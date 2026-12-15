@@ -46,9 +46,9 @@ secrets:
   # -- Key of the Redis URL, used when `redis.urlFromSecret` is on (for a
   # URL with a password).
   redisUrlKey: redis-url
-  # -- Key of the NATS URL, used when `gatewayProxy.broker.natsUrlFromSecret`
-  # is on (for a URL with a password).
-  natsUrlKey: nats-url
+  # -- Key of the NATS or Kafka URL, used when
+  # `gatewayProxy.broker.urlFromSecret` is on (for a URL with a password).
+  brokerUrlKey: broker-url
 
 # Redis: shared store of the bot pods (session leases, identify pacing),
 # broker and cache projection of the gateway proxy and workers, shared
@@ -214,18 +214,25 @@ gatewayProxy:
   # uses. Required.
   intents: 0
   broker:
-    # -- `redis` (Redis Streams on `redis.url`) or `nats` (NATS JetStream;
-    # Redis still holds sessions, leases and the broker's coordination).
+    # -- `redis` (Redis Streams on `redis.url`), `nats` (NATS JetStream) or
+    # `kafka` (Apache Kafka). With `nats` and `kafka`, Redis still holds
+    # sessions, leases and the broker's coordination.
     kind: redis
-    # -- NATS URL without a password, such as `nats://nats:4222` (kind
-    # `nats`).
-    natsUrl: ""
-    # -- Read the NATS URL from the Secret (`secrets.natsUrlKey`) instead.
-    natsUrlFromSecret: false
+    # -- Broker URL without a password (kinds `nats` and `kafka`), such as
+    # `nats://nats:4222` or `kafka://kafka-0:9092,kafka-1:9092`.
+    url: ""
+    # -- Read the URL from the Secret (`secrets.brokerUrlKey`) instead, for
+    # `nats://user:password@...` or `kafka://user:password@...`.
+    urlFromSecret: false
     # -- JetStream stream name prefix; the workers use the same.
     natsStream: RDA
     # -- NATS subject prefix; the workers use the same.
     natsSubject: rda
+    # -- Kafka topic prefix; the workers use the same.
+    kafkaPrefix: rda
+    # -- SASL mechanism for the user in a Kafka URL: `scram-sha-256`,
+    # `scram-sha-512` or `plain`.
+    kafkaSasl: scram-sha-512
   # -- Broker partitions; the workers use the same.
   partitions: 256
   # -- Entries each partition stream keeps.
@@ -266,10 +273,14 @@ gatewayProxy:
 #   RDA_TOKEN_FILE
 #   BOT_REDIS_URL or BOT_REDIS_URL_FILE, BOT_REDIS_PREFIX, BOT_PARTITIONS
 #       -> Broker::redis(url).prefix(..).partitions(..)
-#   with gatewayProxy.broker.kind `nats` also BOT_BROKER=nats,
-#   BOT_NATS_URL or BOT_NATS_URL_FILE, BOT_NATS_STREAM, BOT_NATS_SUBJECT
+#   with gatewayProxy.broker.kind `nats` or `kafka` also BOT_BROKER (the
+#   kind), BOT_BROKER_URL or BOT_BROKER_URL_FILE, and
+#   BOT_NATS_STREAM, BOT_NATS_SUBJECT
 #       -> Broker::nats_with(NatsLog::builder(url).stream(..).subject(..),
-#          &Store::redis(..)).prefix(..).partitions(..)
+#          &Store::redis(..)).partitions(..)
+#   or BOT_KAFKA_PREFIX, BOT_KAFKA_SASL
+#       -> Broker::kafka_with(KafkaLog::builder(brokers).prefix(..)
+#          .partitions(..).sasl(..), &Store::redis(..)).partitions(..)
 #   BOT_SNAPSHOT_URLS (comma-separated), BOT_SNAPSHOT_SECRET_FILE
 #       -> .snapshots(url) per entry, .snapshot_secret(..)
 #   BOT_MAC_KEY_FILE                 (with gatewayProxy.signEnvelopes)

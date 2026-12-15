@@ -44,6 +44,17 @@ All crates in the workspace share one version and one changelog.
   broker's coordination. The Helm chart gains `gatewayProxy.broker`
   (`kind: redis | nats`, NATS URL or Secret key, stream and subject
   prefixes) for the gateway proxy and the workers.
+- Kafka broker: new crate `rda-kafka` with `KafkaLog`, the log broker's
+  `PartitionLog` on three Kafka topics through the pure-Rust `rskafka`
+  client (no librdkafka, no C toolchain), with SASL PLAIN/SCRAM.
+  Workers use `rda::broker::Broker::kafka(brokers, &store)` or
+  `Broker::kafka_with(KafkaLog::builder(..), &store)` (feature `kafka`,
+  `rda::kafka`); `rda-proxy gateway --broker kafka://host:port,...`
+  publishes to it, with `--kafka-prefix` and `--kafka-sasl`. The Helm
+  chart's `gatewayProxy.broker.kind` accepts `kafka`; its NATS URL
+  settings are now `url`, `urlFromSecret` and `secrets.brokerUrlKey`.
+  The conformance suite runs against a cluster when
+  `RDA_TEST_KAFKA_BROKERS` is set.
 
 - HTTP mode: `HttpBotBuilder::replay_store` refuses replayed interaction
   requests across replicas through a shared `ReplayStore`; implemented

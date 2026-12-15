@@ -1,0 +1,31 @@
+[package]
+name = "rda-kafka"
+description = "Apache Kafka event broker for RDA: gateway processes publish, workers consume."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+documentation = "https://docs.rs/rda-kafka"
+keywords = ["discord", "bot", "discord-api", "kafka"]
+categories = ["api-bindings", "asynchronous"]
+
+[dependencies]
+bytes = { workspace = true }
+rda-base = { workspace = true }
+rda-gateway = { workspace = true, features = ["unstable-event-source"] }
+rda-rt = { workspace = true }
+rda-store = { workspace = true }
+rskafka = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+rda-gateway = { path = "../rda-gateway", default-features = false, features = ["conformance"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time"] }
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+all-features = true

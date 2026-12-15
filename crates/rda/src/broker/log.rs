@@ -1,5 +1,5 @@
-//! [`LogSource`]: workers on a log broker (NATS JetStream or a log of your
-//! own).
+//! [`LogSource`]: workers on a log broker (NATS JetStream, Kafka or a log
+//! of your own).
 
 use std::fmt;
 use std::sync::{Arc, PoisonError};
@@ -71,10 +71,46 @@ impl Broker {
             store,
         )
     }
+
+    /// The Kafka broker reachable through `bootstrap` (`host:port` of one
+    /// or more brokers), coordinated through `store`, as a worker's event
+    /// source; the gateway proxy runs with `--broker kafka://...` and the
+    /// same store. Topics `rda.*` with 256 Kafka partitions, consumer group
+    /// `bot` and 256 partitions unless changed; see
+    /// [`kafka_with`](Self::kafka_with) for other topic settings. Give it a
+    /// store on the proxy's Redis server with the proxy's `--redis-prefix`.
+    ///
+    /// Nothing connects until the client runs; while Kafka cannot be
+    /// reached, the worker keeps retrying and receives no events.
+    #[cfg(feature = "kafka")]
+    pub fn kafka<I, S>(bootstrap: I, store: &Store) -> LogSource
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Self::kafka_with(rda_kafka::KafkaLog::builder(bootstrap), store)
+    }
+
+    /// The Kafka broker with the settings of `log` (topic prefix, Kafka
+    /// partitions, SASL), coordinated through `store`; see
+    /// [`kafka`](Self::kafka).
+    #[cfg(feature = "kafka")]
+    pub fn kafka_with(log: rda_kafka::KafkaLogBuilder, store: &Store) -> LogSource {
+        LogSource::new(
+            Arc::new(move || {
+                let log = log.clone();
+                Box::pin(async move {
+                    let log = log.connect().await?;
+                    Ok(Arc::new(log) as Arc<dyn PartitionLog>)
+                })
+            }),
+            store,
+        )
+    }
 }
 
-/// A worker's source on a log broker; see [`Broker::nats`] and
-/// [`Broker::log`].
+/// A worker's source on a log broker; see [`Broker::nats`],
+/// `Broker::kafka` (feature `kafka`) and [`Broker::log`].
 #[derive(Clone)]
 #[must_use = "a source does nothing until it is given to `ClientBuilder::source`"]
 pub struct LogSource {

@@ -44,6 +44,7 @@ automation (self-bots).
 | `rda-redis` | Redis backends and event broker |
 | `rda-postgres` | Postgres backends |
 | `rda-nats` | NATS JetStream event broker |
+| `rda-kafka` | Apache Kafka event broker |
 | `rda-test` | Testing toolkit for bots |
 | `rda-proxy` | REST and gateway proxy for multi-process bots |
 | `rda-cli` | The `rda` command-line tool |

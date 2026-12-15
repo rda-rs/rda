@@ -84,6 +84,9 @@ broker = ["unstable-event-source", "redis", "rda-redis/broker"]
 # Workers fed by the NATS JetStream broker of `rda-proxy gateway`
 # (`rda::broker::Broker::nats`, `rda::nats`).
 nats = ["unstable-event-source", "dep:rda-nats"]
+# Workers fed by the Kafka broker of `rda-proxy gateway`
+# (`rda::broker::Broker::kafka`, `rda::kafka`).
+kafka = ["unstable-event-source", "dep:rda-kafka"]
 # Record a running bot's gateway dispatches and REST exchanges, redacted,
 # to a file (`rda::record`, `ClientBuilder::record`), for replay in tests.
 record = ["gateway", "dep:serde_json", "dep:bytes", "dep:http"]
@@ -110,6 +113,7 @@ rda-postgres = { workspace = true, optional = true }
 rda-redis = { workspace = true, optional = true }
 rda-model = { workspace = true }
 rda-nats = { workspace = true, optional = true }
+rda-kafka = { workspace = true, optional = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
 # The recording file format (`record`).

@@ -1,5 +1,5 @@
 //! Workers fed by an event broker (feature `unstable-event-source`, with
-//! `broker` for Redis and `nats` for NATS JetStream).
+//! `broker` for Redis, `nats` for NATS JetStream and `kafka` for Kafka).
 //!
 //! In a split deployment, `rda-proxy gateway` runs the shards and publishes
 //! every event to a broker; any number of worker processes run the bot's
@@ -26,6 +26,8 @@
 //!   the bot's store.
 //! - [`Broker::nats`] (feature `nats`): NATS JetStream, coordinated
 //!   through the bot's [`Store`](crate::store::Store) (Redis, Postgres).
+//! - `Broker::kafka` (feature `kafka`): Apache Kafka or Redpanda, through
+//!   a pure-Rust client, coordinated through the bot's store.
 //! - [`Broker::log`]: any [`PartitionLog`] of your own, such as the
 //!   in-process [`MemoryLog`](rda_gateway::source::log::MemoryLog).
 //!

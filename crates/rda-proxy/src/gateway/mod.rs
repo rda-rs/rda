@@ -1,8 +1,9 @@
 //! `rda-proxy gateway`: runs a range of shards and publishes their
-//! dispatches to the broker (Redis Streams, or NATS JetStream with
-//! `--broker nats://...`), where worker processes consume them. Redis
-//! holds the session store, leases and identify queue either way, and the
-//! NATS broker's coordination records.
+//! dispatches to the broker (Redis Streams; NATS JetStream with
+//! `--broker nats://...`; Kafka with `--broker kafka://...`), where worker
+//! processes consume them. Redis holds the session store, leases and
+//! identify queue either way, and the coordination records of the NATS and
+//! Kafka brokers.
 //!
 //! An event's partition comes from its own payload (guild, then DM
 //! channel, then shard). Its shards' watermark is the publish
@@ -46,8 +47,9 @@ use rda_gateway::shard::command::BotPresence;
 use rda_gateway::shard::control;
 use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
-use rda_gateway::source::log::LogBroker;
+use rda_gateway::source::log::{LogBroker, PartitionLog};
 use rda_http::client::Http;
+use rda_kafka::{KafkaLog, SaslMechanism};
 use rda_nats::NatsLog;
 use rda_redis::broker::RedisBroker;
 use rda_redis::{RedisCacheProjection, RedisIdentifyQueue, RedisStore};
@@ -58,7 +60,7 @@ use tokio::sync::mpsc;
 
 use self::bus::Bus;
 pub(crate) use self::config::GatewayConfig;
-use self::config::{BrokerChoice, Shards};
+use self::config::{BrokerChoice, KafkaSasl, Shards};
 pub(crate) use self::health::{GatewayManagement, GatewayStats};
 pub(crate) use self::publish::minimal_policy;
 
@@ -281,19 +283,48 @@ async fn broker(
                 .connect()
                 .await
                 .map_err(|error| Stopped::Failed(format!("cannot connect to NATS: {error}")))?;
-            let mut broker = LogBroker::new(
-                Arc::new(log),
-                Arc::new(store.clone()),
-                Arc::new(store.clone()),
-            )
-            .partitions(config.partitions)
-            .clock(Arc::clone(clock));
-            if let Some(keys) = config.keys.clone() {
-                broker = broker.keys(keys);
+            Ok(Bus::Log(log_broker(Arc::new(log), config, store, clock)))
+        }
+        BrokerChoice::Kafka {
+            brokers,
+            sasl,
+            prefix,
+        } => {
+            let mut log = KafkaLog::builder(brokers.clone())
+                .prefix(prefix)
+                .partitions(config.partitions)
+                .clock(Arc::clone(clock));
+            if let Some((mechanism, user, password)) = sasl {
+                let mechanism = match mechanism {
+                    KafkaSasl::Plain => SaslMechanism::Plain,
+                    KafkaSasl::ScramSha256 => SaslMechanism::ScramSha256,
+                    KafkaSasl::ScramSha512 => SaslMechanism::ScramSha512,
+                };
+                log = log.sasl(mechanism, user, password);
             }
-            Ok(Bus::Log(broker))
+            let log = log
+                .connect()
+                .await
+                .map_err(|error| Stopped::Failed(format!("cannot connect to Kafka: {error}")))?;
+            Ok(Bus::Log(log_broker(Arc::new(log), config, store, clock)))
         }
     }
+}
+
+/// The log broker on `log`, coordinated through `store`.
+fn log_broker(
+    log: Arc<dyn PartitionLog>,
+    config: &GatewayConfig,
+    store: &RedisStore,
+    clock: &Arc<dyn Clock>,
+) -> LogBroker {
+    let mut broker = LogBroker::new(log, Arc::new(store.clone()), Arc::new(store.clone()))
+        .partitions(config.partitions)
+        .clock(Arc::clone(clock));
+    if let Some(keys) = config.keys.clone() {
+        broker = broker.keys(keys);
+    }
+    broker
 }
 
 /// The gateway URL, the shard range and `max_concurrency`: from the

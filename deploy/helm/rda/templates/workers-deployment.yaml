@@ -58,16 +58,24 @@ spec:
             - name: BOT_SNAPSHOT_SECRET_FILE
               value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.snapshotSecretKey) | quote }}
             {{- end }}
-            {{- if eq .Values.gatewayProxy.broker.kind "nats" }}
+            {{- if ne .Values.gatewayProxy.broker.kind "redis" }}
             - name: BOT_BROKER
-              value: "nats"
-            {{- if .Values.gatewayProxy.broker.natsUrlFromSecret }}
-            - name: BOT_NATS_URL_FILE
-              value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.natsUrlKey) | quote }}
+              value: {{ .Values.gatewayProxy.broker.kind | quote }}
+            {{- if .Values.gatewayProxy.broker.urlFromSecret }}
+            - name: BOT_BROKER_URL_FILE
+              value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.brokerUrlKey) | quote }}
             {{- else }}
-            - name: BOT_NATS_URL
-              value: {{ .Values.gatewayProxy.broker.natsUrl | quote }}
+            - name: BOT_BROKER_URL
+              value: {{ .Values.gatewayProxy.broker.url | quote }}
             {{- end }}
+            {{- end }}
+            {{- if eq .Values.gatewayProxy.broker.kind "kafka" }}
+            - name: BOT_KAFKA_PREFIX
+              value: {{ .Values.gatewayProxy.broker.kafkaPrefix | quote }}
+            - name: BOT_KAFKA_SASL
+              value: {{ .Values.gatewayProxy.broker.kafkaSasl | quote }}
+            {{- end }}
+            {{- if eq .Values.gatewayProxy.broker.kind "nats" }}
             - name: BOT_NATS_STREAM
               value: {{ .Values.gatewayProxy.broker.natsStream | quote }}
             - name: BOT_NATS_SUBJECT

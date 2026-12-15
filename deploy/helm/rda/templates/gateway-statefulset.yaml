@@ -80,14 +80,22 @@ spec:
             - name: RDA_PROXY_PROJECTION_TTL
               value: {{ int .Values.gatewayProxy.projection.ttlSeconds | quote }}
             {{- end }}
-            {{- if eq .Values.gatewayProxy.broker.kind "nats" }}
-            {{- if .Values.gatewayProxy.broker.natsUrlFromSecret }}
+            {{- if ne .Values.gatewayProxy.broker.kind "redis" }}
+            {{- if .Values.gatewayProxy.broker.urlFromSecret }}
             - name: RDA_PROXY_BROKER_FILE
-              value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.natsUrlKey) | quote }}
+              value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.brokerUrlKey) | quote }}
             {{- else }}
             - name: RDA_PROXY_BROKER
-              value: {{ required "gatewayProxy.broker.natsUrl is required for a NATS broker" .Values.gatewayProxy.broker.natsUrl | quote }}
+              value: {{ required "gatewayProxy.broker.url is required for a NATS or Kafka broker" .Values.gatewayProxy.broker.url | quote }}
             {{- end }}
+            {{- end }}
+            {{- if eq .Values.gatewayProxy.broker.kind "kafka" }}
+            - name: RDA_PROXY_KAFKA_PREFIX
+              value: {{ .Values.gatewayProxy.broker.kafkaPrefix | quote }}
+            - name: RDA_PROXY_KAFKA_SASL
+              value: {{ .Values.gatewayProxy.broker.kafkaSasl | quote }}
+            {{- end }}
+            {{- if eq .Values.gatewayProxy.broker.kind "nats" }}
             - name: RDA_PROXY_NATS_STREAM
               value: {{ .Values.gatewayProxy.broker.natsStream | quote }}
             - name: RDA_PROXY_NATS_SUBJECT

@@ -213,6 +213,11 @@ pub use rda_redis as redis;
 #[cfg(all(feature = "nats", not(target_arch = "wasm32")))]
 pub use rda_nats as nats;
 
+/// The Apache Kafka event broker (feature `kafka`; the `rda-kafka`
+/// crate). Most workers only need `Broker::kafka`.
+#[cfg(all(feature = "kafka", not(target_arch = "wasm32")))]
+pub use rda_kafka as kafka;
+
 /// Postgres backends (feature `postgres`): the store of bots that keep
 /// their state in a PostgreSQL database (the `rda-postgres` crate). Most
 /// bots only need [`Store::postgres`](crate::store::Store::postgres).

@@ -1,5 +1,5 @@
 //! The broker the gateway proxy publishes to: Redis Streams or a log
-//! broker (NATS JetStream), behind one interface.
+//! broker (NATS JetStream, Kafka), behind one interface.
 
 use std::ops::Range;
 

@@ -25,12 +25,12 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--broker",
         "RDA_PROXY_BROKER",
-        "Event broker: `redis` (the --redis server) or a NATS JetStream URL nats://... or tls://... [default: redis]",
+        "Event broker: `redis` (the --redis server), a NATS JetStream URL nats://... or tls://..., or Kafka kafka://[user:password@]host:port[,host:port...] [default: redis]",
     ),
     (
         "--broker-file",
         "RDA_PROXY_BROKER_FILE",
-        "File with the NATS URL, when it holds a password (instead of --broker)",
+        "File with the NATS or Kafka URL, when it holds a password (instead of --broker)",
     ),
     (
         "--nats-creds-file",
@@ -46,6 +46,16 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
         "--nats-subject",
         "RDA_PROXY_NATS_SUBJECT",
         "NATS subject prefix; the workers use the same [default: rda]",
+    ),
+    (
+        "--kafka-prefix",
+        "RDA_PROXY_KAFKA_PREFIX",
+        "Kafka topic prefix; the workers use the same [default: rda]",
+    ),
+    (
+        "--kafka-sasl",
+        "RDA_PROXY_KAFKA_SASL",
+        "SASL mechanism for the user in the Kafka URL: scram-sha-256, scram-sha-512 or plain [default: scram-sha-512]",
     ),
     (
         "--redis-file",
@@ -169,6 +179,23 @@ pub(crate) enum BrokerChoice {
         /// The subject prefix.
         subject: String,
     },
+    /// Apache Kafka.
+    Kafka {
+        /// The bootstrap brokers, `host:port`.
+        brokers: Vec<String>,
+        /// The SASL mechanism, user and password; never shown.
+        sasl: Option<(KafkaSasl, String, String)>,
+        /// The topic prefix.
+        prefix: String,
+    },
+}
+
+/// A SASL mechanism for Kafka.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KafkaSasl {
+    Plain,
+    ScramSha256,
+    ScramSha512,
 }
 
 impl fmt::Debug for BrokerChoice {
@@ -182,6 +209,16 @@ impl fmt::Debug for BrokerChoice {
                 .field("stream", stream)
                 .field("subject", subject)
                 .finish_non_exhaustive(),
+            Self::Kafka {
+                brokers,
+                sasl,
+                prefix,
+            } => f
+                .debug_struct("Kafka")
+                .field("brokers", brokers)
+                .field("sasl", &sasl.as_ref().map(|(mechanism, ..)| mechanism))
+                .field("prefix", prefix)
+                .finish(),
         }
     }
 }
@@ -328,16 +365,25 @@ impl GatewayConfig {
             }
             (Some((_, text)), None) if text == "redis" => BrokerChoice::Redis,
             (None, None) => BrokerChoice::Redis,
-            (Some((_, url)), None) => nats(url, &value)?,
-            (None, Some((source, path))) => nats(read(&source, &path)?.trim().to_owned(), &value)?,
+            (Some((_, url)), None) => remote(url, &value)?,
+            (None, Some((source, path))) => {
+                remote(read(&source, &path)?.trim().to_owned(), &value)?
+            }
         };
-        if broker == BrokerChoice::Redis
+        if !matches!(broker, BrokerChoice::Nats { .. })
             && let Some((source, _)) = value("--nats-creds-file")
                 .or_else(|| value("--nats-stream"))
                 .or_else(|| value("--nats-subject"))
         {
             return Err(ConfigError::Invalid(format!(
                 "`{source}` only applies to a NATS broker; set `--broker nats://...`"
+            )));
+        }
+        if !matches!(broker, BrokerChoice::Kafka { .. })
+            && let Some((source, _)) = value("--kafka-prefix").or_else(|| value("--kafka-sasl"))
+        {
+            return Err(ConfigError::Invalid(format!(
+                "`{source}` only applies to a Kafka broker; set `--broker kafka://...`"
             )));
         }
         let intents = match number("--intents")? {
@@ -480,16 +526,21 @@ impl GatewayConfig {
     }
 }
 
-/// The NATS broker at `url`, with the other `--nats-*` settings `value`
-/// finds.
-fn nats(
+/// The NATS or Kafka broker at `url`, with the other `--nats-*` or
+/// `--kafka-*` settings `value` finds.
+fn remote(
     url: String,
     value: &dyn Fn(&str) -> Option<(String, String)>,
 ) -> Result<BrokerChoice, ConfigError> {
-    // The URL is not quoted: it may hold a password.
+    // The URL is never quoted: it may hold a password.
+    if let Some(rest) = url.strip_prefix("kafka://") {
+        return kafka(rest, value);
+    }
     if !(url.starts_with("nats://") || url.starts_with("tls://")) {
         return Err(ConfigError::Invalid(
-            "the broker must be `redis` or a NATS URL starting with nats:// or tls://".to_owned(),
+            "the broker must be `redis`, a NATS URL starting with nats:// or tls://, or a Kafka \
+             URL starting with kafka://"
+                .to_owned(),
         ));
     }
     let name = |flag: &str, default: &str, valid: fn(&str) -> bool| {
@@ -514,6 +565,74 @@ fn nats(
         subject: name("--nats-subject", "rda", |text| {
             plain(text) && !text.starts_with('.') && !text.ends_with('.')
         })?,
+    })
+}
+
+/// The Kafka broker of the URL `rest` (after `kafka://`):
+/// `[user:password@]host:port[,host:port...]`.
+fn kafka(
+    rest: &str,
+    value: &dyn Fn(&str) -> Option<(String, String)>,
+) -> Result<BrokerChoice, ConfigError> {
+    let rest = rest.trim_end_matches('/');
+    let (user, hosts) = match rest.rsplit_once('@') {
+        Some((user, hosts)) => (Some(user), hosts),
+        None => (None, rest),
+    };
+    let brokers: Vec<String> = hosts
+        .split(',')
+        .map(|host| host.trim().to_owned())
+        .collect();
+    if brokers.iter().any(|host| {
+        host.rsplit_once(':')
+            .is_none_or(|(name, port)| name.is_empty() || port.parse::<u16>().is_err())
+    }) {
+        return Err(ConfigError::Invalid(
+            "a Kafka URL lists its brokers as host:port, separated by commas: \
+             kafka://[user:password@]host:port[,host:port...]"
+                .to_owned(),
+        ));
+    }
+    let mechanism = match value("--kafka-sasl") {
+        None => KafkaSasl::ScramSha512,
+        Some((source, text)) => match text.as_str() {
+            "plain" => KafkaSasl::Plain,
+            "scram-sha-256" => KafkaSasl::ScramSha256,
+            "scram-sha-512" => KafkaSasl::ScramSha512,
+            _ => {
+                return Err(ConfigError::Invalid(format!(
+                    "`{source}` must be scram-sha-256, scram-sha-512 or plain"
+                )));
+            }
+        },
+    };
+    let sasl = match user.map(|user| user.split_once(':')) {
+        None => None,
+        Some(Some((name, password))) if !name.is_empty() => {
+            Some((mechanism, name.to_owned(), password.to_owned()))
+        }
+        Some(_) => {
+            return Err(ConfigError::Invalid(
+                "the user part of a Kafka URL must be user:password".to_owned(),
+            ));
+        }
+    };
+    let (source, prefix) =
+        value("--kafka-prefix").unwrap_or_else(|| ("--kafka-prefix".to_owned(), "rda".to_owned()));
+    if prefix.is_empty()
+        || prefix.len() > 200
+        || !prefix
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    {
+        return Err(ConfigError::Invalid(format!(
+            "`{source}` must be 1 to 200 ASCII letters, digits, `.`, `_` or `-`"
+        )));
+    }
+    Ok(BrokerChoice::Kafka {
+        brokers,
+        sasl,
+        prefix,
     })
 }
 
@@ -586,6 +705,7 @@ mod tests {
             "short.txt" => Ok("too short".to_owned()),
             "snapshot.txt" => Ok("snapshot-secret\n".to_owned()),
             "nats.txt" => Ok("nats://worker:hunter3@10.0.0.6:4222\n".to_owned()),
+            "kafka.txt" => Ok("kafka://bot:hunter4@k0:9092,k1:9092\n".to_owned()),
             _ => Err(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
                 "not found",
@@ -732,6 +852,38 @@ mod tests {
             }
         );
         assert!(!format!("{config:?}").contains("hunter3"));
+        let config = load(
+            &[
+                "--broker-file",
+                "kafka.txt",
+                "--kafka-sasl",
+                "scram-sha-256",
+            ],
+            BASE,
+        )
+        .unwrap();
+        assert_eq!(
+            config.broker,
+            BrokerChoice::Kafka {
+                brokers: vec!["k0:9092".to_owned(), "k1:9092".to_owned()],
+                sasl: Some((
+                    KafkaSasl::ScramSha256,
+                    "bot".to_owned(),
+                    "hunter4".to_owned()
+                )),
+                prefix: "rda".to_owned(),
+            }
+        );
+        assert!(!format!("{config:?}").contains("hunter4"));
+        let config = load(
+            &["--broker", "kafka://k0:9092", "--kafka-prefix", "bot.prod"],
+            BASE,
+        )
+        .unwrap();
+        assert!(matches!(
+            config.broker,
+            BrokerChoice::Kafka { sasl: None, ref prefix, .. } if prefix == "bot.prod"
+        ));
         let env = [
             BASE[0],
             BASE[1],
@@ -746,7 +898,12 @@ mod tests {
             Err(ConfigError::Invalid(message)) => message,
             other => panic!("expected an invalid setting, got {other:?}"),
         };
-        assert!(invalid(&["--broker", "kafka://x"]).contains("nats://"));
+        assert!(invalid(&["--broker", "amqp://x"]).contains("kafka://"));
+        assert!(invalid(&["--broker", "kafka://x"]).contains("host:port"));
+        assert!(invalid(&["--broker", "kafka://k:9092", "--kafka-sasl", "md5"]).contains("scram"));
+        assert!(invalid(&["--broker", "kafka://bot@k:9092"]).contains("user:password"));
+        assert!(invalid(&["--kafka-prefix", "bot"]).contains("Kafka broker"));
+        assert!(invalid(&["--broker", "kafka://k:9092", "--nats-stream", "A"]).contains("NATS"));
         assert!(invalid(&["--nats-stream", "BOT"]).contains("NATS broker"));
         assert!(
             invalid(&["--broker", "nats://x", "--nats-stream", "a.b"]).contains("--nats-stream")
