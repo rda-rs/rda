@@ -126,6 +126,15 @@ pub enum HttpError {
         /// What was wrong with the body.
         message: String,
     },
+    /// The request could not be built because of its path or headers (a
+    /// [raw request](crate::client::Http::raw) on a malformed path, or a
+    /// header the client sets itself), so nothing was sent.
+    InvalidRequest {
+        /// The route, as `METHOD /template`.
+        route: String,
+        /// What was wrong and how to fix it.
+        message: String,
+    },
     /// Discord's successful response did not match the expected model (a
     /// schema change or a bug); the raw body is kept.
     Json {
@@ -280,6 +289,7 @@ impl HttpError {
             Self::RateLimiterUnavailable
             | Self::Unauthorized
             | Self::InvalidBody { .. }
+            | Self::InvalidRequest { .. }
             | Self::Json { .. }
             | Self::WebhookGone { .. }
             | Self::MissingScope { .. }
@@ -328,6 +338,7 @@ impl HttpError {
             | Self::InvalidRequestBrake { .. }
             | Self::RateLimiterUnavailable
             | Self::InvalidBody { .. }
+            | Self::InvalidRequest { .. }
             | Self::Status { .. } => Culprit::Developer,
         }
     }
@@ -381,6 +392,9 @@ impl fmt::Display for HttpError {
             Self::Transport { route, source } => write!(f, "{route}: {source}"),
             Self::InvalidBody { route, message } => {
                 write!(f, "{route}: the request body is invalid and was not sent: {message}")
+            }
+            Self::InvalidRequest { route, message } => {
+                write!(f, "{route}: the request is invalid and was not sent: {message}")
             }
             Self::Json { route, source, .. } => write!(f, "{route}: Discord's response could not be read: {source}"),
             Self::WebhookGone { route } => write!(

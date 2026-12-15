@@ -21,7 +21,7 @@ memstats = ["cache", "rda-cache/memstats"]
 gateway = ["dep:rda-gateway", "dep:tokio", "framework"]
 # The command and component framework (`rda::interaction`, middleware,
 # plugins): the part shared by gateway bots and HTTP-mode bots.
-framework = ["dep:tokio", "dep:async-lock", "dep:event-listener"]
+framework = ["dep:tokio", "dep:async-lock", "dep:event-listener", "dep:serde_json"]
 # zlib-stream gateway compression (pure Rust); needs `gateway` to matter.
 compress-zlib = ["rda-gateway?/compress-zlib"]
 # zstd-stream gateway compression (compiles the C zstd library).

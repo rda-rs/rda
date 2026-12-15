@@ -6,6 +6,10 @@
 //! [`ShardOptions::control`](super::task::ShardOptions::control). The shard
 //! task reads the requests while it runs; once it stops, requests fail.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
 use bytes::Bytes;
 use tokio::sync::{mpsc, oneshot};
 
@@ -65,17 +69,45 @@ pub(crate) enum CommandKind {
 /// reads them from.
 pub fn channel() -> (ShardHandle, ShardControl) {
     let (sender, receiver) = mpsc::unbounded_channel();
-    (ShardHandle { sender }, ShardControl { receiver })
+    let latency = Arc::new(AtomicU64::new(NO_LATENCY));
+    (
+        ShardHandle {
+            sender,
+            latency: Arc::clone(&latency),
+        },
+        ShardControl { receiver, latency },
+    )
 }
+
+/// The value of the latency slot before the first measurement.
+const NO_LATENCY: u64 = u64::MAX;
 
 /// Sends requests to one running shard. Cheap to clone; made by
 /// [`channel`].
 #[derive(Clone, Debug)]
 pub struct ShardHandle {
     sender: mpsc::UnboundedSender<Request>,
+    /// The last heartbeat latency in nanoseconds, written by the shard
+    /// task; [`NO_LATENCY`] until the first one.
+    latency: Arc<AtomicU64>,
 }
 
 impl ShardHandle {
+    /// The shard's last measured heartbeat latency: the time between
+    /// sending a heartbeat and Discord's acknowledgement (opcode 11).
+    ///
+    /// `None` until the shard has received its first acknowledgement,
+    /// which happens within one heartbeat interval (about 41 seconds) of
+    /// connecting, and for a handle whose shard never runs. After a
+    /// disconnect the value of the last connection stays until the next
+    /// acknowledgement.
+    pub fn latency(&self) -> Option<Duration> {
+        match self.latency.load(Ordering::Relaxed) {
+            NO_LATENCY => None,
+            nanos => Some(Duration::from_nanos(nanos)),
+        }
+    }
+
     /// Asks the shard to close its connection and reconnect, resuming the
     /// session or starting a new one as `how` says.
     ///
@@ -204,6 +236,16 @@ impl ShardHandle {
 #[derive(Debug)]
 pub struct ShardControl {
     receiver: mpsc::UnboundedReceiver<Request>,
+    latency: Arc<AtomicU64>,
+}
+
+impl ShardControl {
+    /// Makes `latency` the value [`ShardHandle::latency`] reports.
+    pub(crate) fn record_latency(&self, latency: Duration) {
+        let nanos = u64::try_from(latency.as_nanos()).unwrap_or(NO_LATENCY - 1);
+        self.latency
+            .store(nanos.min(NO_LATENCY - 1), Ordering::Relaxed);
+    }
 }
 
 #[cfg(feature = "unstable-event-source")]
@@ -248,6 +290,11 @@ mod tests {
             requested(&mut control).await,
             Request::Reconnect(Reconnect::Identify)
         ));
+        assert_eq!(handle.latency(), None);
+        if let Some(control) = &control {
+            control.record_latency(Duration::from_millis(42));
+        }
+        assert_eq!(handle.latency(), Some(Duration::from_millis(42)));
         drop(control);
         assert!(handle.is_closed());
         assert!(!handle.reconnect(Reconnect::Resume));

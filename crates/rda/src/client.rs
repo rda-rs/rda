@@ -1190,10 +1190,12 @@ impl ClientBuilder {
             return Err(BuildError::new(problems));
         }
         let command_ids = CommandIds::default();
+        let shard_handles = Arc::new(std::sync::Mutex::new(Vec::new()));
         let router = self
             .router
             .state(crate::event::EventWaiters::new(Arc::clone(&self.clock)))
             .state(command_ids.clone())
+            .state(crate::builtins::Shards(Arc::clone(&shard_handles)))
             .state(self.owners.clone());
         let config = self.config.take().map(crate::config::LiveConfig::new);
         let router = match &config {
@@ -1283,7 +1285,7 @@ impl ClientBuilder {
                 clock_skew,
                 parse_pool: std::sync::Mutex::new(None),
                 command_ids,
-                shards: std::sync::Mutex::new(Vec::new()),
+                shards: shard_handles,
                 presence: self.presence,
                 member_requests: crate::members::MemberRequests::default(),
                 shutdown: Cancellation::new(),
@@ -1557,7 +1559,7 @@ struct Inner {
     parse_pool: std::sync::Mutex<Option<ParsePool>>,
     /// The running shards' handles, by shard number; empty while the
     /// client is not running.
-    shards: std::sync::Mutex<Vec<ShardHandle>>,
+    shards: Arc<std::sync::Mutex<Vec<ShardHandle>>>,
     /// The presence the shards identify with.
     presence: Option<BotPresence>,
     /// Nonces and limits of `request_members`.

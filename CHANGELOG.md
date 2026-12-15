@@ -10,6 +10,32 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Http::new(token)`: a REST client with the default settings on the
+  current tokio runtime (on wasm32 with the `fetch` feature, the
+  JavaScript event loop), for using the REST API without a bot. It panics
+  outside a tokio runtime; `HttpBuilder::build_default` is the same after
+  changing settings and returns the error instead. `rda::http` re-exports
+  the `rda-http` crate.
+- `Http::raw(method, path)`: a request for an endpoint RDA has no method
+  for yet, with the query, body, headers and audit log reason of any
+  request. Known paths use the operation's route and rate-limit bucket;
+  other paths fall back to a route keyed by their channel, guild or
+  webhook. Malformed paths (dot segments, encoded slashes, a query string
+  in the path) fail with the new `HttpError::InvalidRequest` without being
+  sent.
+- `Request::header` sends an extra header with any request; the headers
+  the client manages (credentials, user agent, content type) are refused.
+- `RawResponse::json` parses a response body into any deserializable
+  type, such as `serde_json::Value`.
+- `rda::builtins::help()` and `rda::builtins::ping()`: ready-made
+  commands, registered like any other (`.commands((help(), ping()))`).
+  `/help` lists the registered slash commands and subcommands with their
+  descriptions, in pages of 20, or shows one command's options; `/ping`
+  shows the gateway heartbeat latency and the REST round trip. Their
+  texts ship in English and German and can be replaced through Fluent
+  files with `rda-help-*` and `rda-ping-*` keys.
+- `ShardHandle::latency` in `rda-gateway`: the shard's last measured
+  heartbeat latency.
 - `ReplyHandle::wait_for_click` and `ReplyHandle::clicks`: wait for the
   next click on a sent answer, or collect its clicks, with the filters and
   limits of `Ctx::wait_for_component` and `Ctx::collect_components`

@@ -97,6 +97,9 @@ pub struct Request<'a, T> {
     body: Option<Body>,
     headers: ExtraHeaders,
     invalid: Option<String>,
+    /// A problem with the path or headers: fails with
+    /// [`HttpError::InvalidRequest`] when awaited.
+    refused: Option<String>,
     priority: Option<Priority>,
     max_wait: Option<Duration>,
     output: PhantomData<fn() -> T>,
@@ -107,8 +110,10 @@ impl<'a, T> Request<'a, T> {
     /// `T`.
     ///
     /// Every endpoint method of [`Api`](crate::client::Api) builds its
-    /// request this way. Use it for an endpoint RDA has no method for yet:
-    /// name the route with [`Route::new`] (the template is the path with
+    /// request this way. For an endpoint RDA has no method for yet,
+    /// [`Http::raw`](crate::client::Http::raw) is simpler: it takes the
+    /// path and finds the route itself. Use this function when you want to
+    /// name the route yourself: build it with [`Route::new`] (the template is the path with
     /// `{parameters}`, which keeps the rate-limit bucket right), add the
     /// query and body with
     /// [`query`](Self::query), [`json`](Self::json) or [`body`](Self::body),
@@ -142,6 +147,7 @@ impl<'a, T> Request<'a, T> {
             body: None,
             headers: ExtraHeaders::default(),
             invalid: None,
+            refused: None,
             priority: None,
             max_wait: None,
             output: PhantomData,
@@ -191,6 +197,73 @@ impl<'a, T> Request<'a, T> {
         encode(&mut self.query, name);
         self.query.push('=');
         encode(&mut self.query, &value.to_string());
+        self
+    }
+
+    /// Sends the header `name: value` with the request, after the headers
+    /// the client sets itself: for a header Discord added that RDA has no
+    /// setting for yet. Call it again for more headers; a repeated name is
+    /// sent as many times as it is added. The value is marked sensitive, so
+    /// it never appears in debug output.
+    ///
+    /// The headers the client manages cannot be set this way:
+    /// `Authorization` and `Proxy-Authorization` (credentials),
+    /// `User-Agent`, `Content-Type` and `Content-Length` (from the
+    /// [body](Self::body)), `Host`, `X-Audit-Log-Reason` (use
+    /// [`reason`](Self::reason)) and the REST proxy's `X-Rda-*` headers.
+    ///
+    /// A `GET` with extra headers is never coalesced with an identical
+    /// one in flight (see
+    /// [`HttpBuilder::coalesce_gets`](crate::client::HttpBuilder::coalesce_gets)).
+    ///
+    /// # Errors
+    ///
+    /// Awaiting the request fails with [`HttpError::InvalidRequest`]
+    /// without sending it when `name` is one of the managed headers.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(http: rda_http::client::Http) -> Result<(), rda_http::error::HttpError> {
+    /// use http::{HeaderName, HeaderValue};
+    /// use rda_http::route::Method;
+    ///
+    /// let response = http
+    ///     .raw(Method::Get, "/applications/@me")
+    ///     .header(HeaderName::from_static("x-new-option"), HeaderValue::from_static("1"))
+    ///     .await?;
+    /// # let _ = response;
+    /// # Ok(()) }
+    /// ```
+    pub fn header(mut self, name: http::HeaderName, mut value: HeaderValue) -> Self {
+        const MANAGED: [&str; 7] = [
+            "authorization",
+            "proxy-authorization",
+            "user-agent",
+            "content-type",
+            "content-length",
+            "host",
+            "x-audit-log-reason",
+        ];
+        // `HeaderName` is always lowercase.
+        if MANAGED.contains(&name.as_str()) || name.as_str().starts_with("x-rda-") {
+            self.refused.get_or_insert_with(|| {
+                format!(
+                    "the `{name}` header is set by the client; use the matching setting instead"
+                )
+            });
+            return self;
+        }
+        value.set_sensitive(true);
+        self.headers.other.push((name, value));
+        self
+    }
+
+    /// Makes the request fail with [`HttpError::InvalidRequest`] carrying
+    /// `message` when awaited, without sending it. An earlier problem is
+    /// kept.
+    pub(crate) fn refuse(mut self, message: impl Into<String>) -> Self {
+        self.refused.get_or_insert_with(|| message.into());
         self
     }
 
@@ -339,6 +412,7 @@ impl<'a, T> Request<'a, T> {
             body: self.body,
             headers: self.headers,
             invalid: self.invalid,
+            refused: self.refused,
             priority: self.priority,
             max_wait: self.max_wait,
             output: PhantomData,
@@ -384,6 +458,12 @@ impl<'a, T: FromResponse + MaybeSend + 'a> Request<'a, T> {
     /// Sends the request, recording into `stats` how the rate limit
     /// affected it.
     async fn run(self, stats: &mut RateLimitStats) -> Result<T, HttpError> {
+        if let Some(message) = self.refused {
+            return Err(HttpError::InvalidRequest {
+                route: self.route.to_string(),
+                message,
+            });
+        }
         if let Some(message) = self.invalid {
             return Err(HttpError::InvalidBody {
                 route: self.route.to_string(),

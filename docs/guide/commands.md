@@ -556,6 +556,31 @@ Only slash commands can be mentioned. In a debug build with a development
 guild the IDs are those of the guild's commands, so the links work in that
 guild. Outside handlers, use `client.command_ids()`.
 
+## Ready-made commands
+
+`rda::builtins` has commands most bots want. Nothing is registered unless
+you add them:
+
+```rust
+Client::builder(Token::from_env()?)
+    .commands((roll, tag, rda::builtins::help(), rda::builtins::ping()))
+    .run()
+    .await?;
+```
+
+- `/help` lists every slash command and subcommand with its description,
+  as clickable mentions, in the user's language where your commands have
+  translations. Long lists are split into pages of 20 (`/help page:2`);
+  `/help command:tag add` shows one command with its options. The answer
+  is ephemeral.
+- `/ping` answers "Pong!" and then shows the gateway heartbeat latency of
+  the user's shard and the REST round trip of that answer. In HTTP mode it
+  shows only the REST round trip.
+
+Their texts ship in English and German. Your Fluent files can replace
+them like RDA's other texts (see [RDA's own texts](#rdas-own-texts)); the
+keys are listed in the `rda::builtins` documentation.
+
 ## Entry point (Activities)
 
 An app with an [Activity](https://discord.com/developers/docs/activities/overview)

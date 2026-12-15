@@ -177,11 +177,14 @@ pub(crate) struct ExtraHeaders {
     /// An `Authorization` value that replaces the bot token, such as a
     /// user's bearer token. Marked sensitive.
     pub(crate) authorization: Option<HeaderValue>,
+    /// Headers added with [`Request::header`](crate::request::Request::header),
+    /// in the order they were added. Marked sensitive.
+    pub(crate) other: Vec<(http::HeaderName, HeaderValue)>,
 }
 
 impl ExtraHeaders {
     fn is_empty(&self) -> bool {
-        self.reason.is_none() && self.authorization.is_none()
+        self.reason.is_none() && self.authorization.is_none() && self.other.is_empty()
     }
 }
 
@@ -242,6 +245,19 @@ impl RawResponse {
     /// stays available through [`bytes`](Self::bytes).
     pub fn model<T: FromJson>(&self) -> Result<T, JsonError> {
         T::from_json(&mut self.body.to_vec())
+    }
+
+    /// Parses the body as JSON into any deserializable `T`, such as
+    /// `serde_json::Value` or a struct of your own: for the answer of a
+    /// [raw request](Http::raw) to an endpoint RDA has no model for.
+    /// [`model`](Self::model) is the faster path for RDA's own models.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`JsonError`] when the body is not JSON or does not match
+    /// `T`; the raw body stays available through [`bytes`](Self::bytes).
+    pub fn json<T: serde_core::de::DeserializeOwned>(&self) -> Result<T, JsonError> {
+        rda_model::json::from_slice(&mut self.body.to_vec())
     }
 }
 
@@ -586,6 +602,58 @@ impl HttpBuilder {
         let inner = Arc::new(inner);
         Ok((Http(inner), task))
     }
+
+    /// Creates the client on the default runtime and clock of the target:
+    /// tokio and the system clock on native targets, the JavaScript event
+    /// loop and clock on `wasm32` (with the `fetch` feature).
+    ///
+    /// [`build`](Self::build) without choosing a runtime: the rate limiter
+    /// runs as a detached task that stops once the client and all of its
+    /// clones are dropped. [`Http::new`] is the same for a client without
+    /// further settings.
+    ///
+    /// # Errors
+    ///
+    /// As for [`build`](Self::build): the default transport cannot be
+    /// created (TLS initialization) or the user agent suffix is not a
+    /// valid header value.
+    ///
+    /// # Panics
+    ///
+    /// On native targets, when called outside a tokio runtime: the rate
+    /// limiter task is spawned on the current one.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::client::Http;
+    /// use rda_model::secret::Token;
+    ///
+    /// let http = Http::builder(Token::from_env()?)
+    ///     .user_agent_suffix("deploy-script/1.0")
+    ///     .build_default()?;
+    /// let me = http.api().get_my_user().await?;
+    /// # let _ = me; Ok(()) }
+    /// ```
+    #[cfg(any(not(target_arch = "wasm32"), feature = "fetch"))]
+    #[cfg_attr(docsrs, doc(cfg(any(not(target_arch = "wasm32"), feature = "fetch"))))]
+    pub fn build_default(self) -> Result<Http, TransportError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let (runtime, clock): (_, Arc<dyn Clock>) = (
+            rda_rt::tokio::TokioRuntime::default(),
+            Arc::new(rda_rt::tokio::RealClock::new()),
+        );
+        #[cfg(target_arch = "wasm32")]
+        let (runtime, clock): (_, Arc<dyn Clock>) = (
+            rda_rt::wasm::WasmRuntime,
+            Arc::new(rda_rt::wasm::WasmClock::new()),
+        );
+        // The limiter's task ends by itself once every handle to the
+        // client is gone, so its handle can be dropped.
+        let (http, _limiter) = self.build(&runtime, clock)?;
+        Ok(http)
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -880,6 +948,56 @@ impl Http {
         WeakHttp(Arc::downgrade(&self.0))
     }
 
+    /// A client authorized with the bot `token`, with the default settings,
+    /// on the default runtime and clock: the one-line way to use the REST
+    /// API from a script, a CI job or a web backend.
+    ///
+    /// Use [`builder`](Self::builder) to change a setting (base URL, REST
+    /// proxy, metrics, dry run) or to run the rate limiter on a runtime of
+    /// your own; [`HttpBuilder::build_default`] is the same as this
+    /// function but returns the error instead of panicking.
+    ///
+    /// The client's rate limiter runs as a background task on the current
+    /// tokio runtime (on `wasm32`, the JavaScript event loop) until the
+    /// client and all of its clones are dropped. A bot client
+    /// (`rda::Client`) makes its own `Http`; this one is for using the REST
+    /// API on its own.
+    ///
+    /// # Panics
+    ///
+    /// On native targets, when called outside a tokio runtime. Also when
+    /// the HTTP transport cannot be created, which only happens when the
+    /// TLS backend fails to initialize (for example no usable root
+    /// certificates).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::api::MessageCreateRequest;
+    /// use rda_http::client::Http;
+    /// use rda_model::id::ChannelId;
+    /// use rda_model::secret::Token;
+    ///
+    /// let http = Http::new(Token::from_env()?);
+    /// let channel = ChannelId::new(80351110224678912).unwrap();
+    /// http.api()
+    ///     .create_message(channel, MessageCreateRequest::new().content("Deploy finished"))
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    #[cfg(any(not(target_arch = "wasm32"), feature = "fetch"))]
+    #[cfg_attr(docsrs, doc(cfg(any(not(target_arch = "wasm32"), feature = "fetch"))))]
+    pub fn new(token: Token) -> Self {
+        match Self::builder(token).build_default() {
+            Ok(http) => http,
+            Err(error) => panic!(
+                "the REST client could not be created ({error}); use \
+                 `Http::builder(token).build_default()` to handle the error"
+            ),
+        }
+    }
+
     /// Starts building a client authorized with the bot `token`.
     pub fn builder(token: Token) -> HttpBuilder {
         Self::builder_with(Some(token))
@@ -929,6 +1047,79 @@ impl Http {
             &mut RateLimitStats::default(),
         )
         .await
+    }
+
+    /// A request on `path` for an endpoint RDA has no method for yet, sent
+    /// when awaited: the escape hatch for a Discord feature newer than this
+    /// version.
+    ///
+    /// `path` is the part after the API base, without a query string:
+    /// `/applications/@me` or `/channels/80351110224678912/new-feature`.
+    /// Encode path segments yourself (an emoji in a reaction path as
+    /// `%F0%9F%91%8D`). Add the query with
+    /// [`query`](crate::request::Request::query), a JSON body with
+    /// [`json`](crate::request::Request::json) (or any body with
+    /// [`body`](crate::request::Request::body)), headers with
+    /// [`header`](crate::request::Request::header) and an audit log
+    /// reason with [`reason`](crate::request::Request::reason).
+    ///
+    /// The request goes through everything a generated endpoint goes
+    /// through: the rate limiter, retries, the brakes, circuit breakers,
+    /// dry runs, metrics and redaction. A path of an operation RDA knows
+    /// is mapped to that operation's route ([`Route::recognize`]), so it
+    /// shares the operation's rate-limit bucket and is logged under its
+    /// template. Any other path gets a fallback route keyed by its
+    /// top-level resource and major parameter (the channel, guild or
+    /// webhook in the path); its bucket is learned from Discord's response
+    /// like any route's.
+    ///
+    /// The answer is a [`RawResponse`]: the status, headers and body, read
+    /// as a model with [`model`](RawResponse::model), as any
+    /// deserializable type with [`json`](RawResponse::json), or as bytes.
+    /// [`with_headers`](crate::request::Request::with_headers) is not
+    /// needed, the headers are already in it.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting the request fails with [`HttpError::InvalidRequest`]
+    /// without sending anything when `path` does not start with `/`, has
+    /// empty, `.` or `..` segments, contains `?`, `#`, a backslash, an
+    /// encoded `/`, `\` or `.`, a malformed percent-escape or a character
+    /// that is not visible ASCII. Otherwise it fails like any request; an
+    /// error status from Discord is [`HttpError::Status`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(http: rda_http::client::Http) -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::route::Method;
+    ///
+    /// let response = http
+    ///     .raw(Method::Get, "/channels/80351110224678912/messages")
+    ///     .query("limit", 5)
+    ///     .await?;
+    /// let messages: Vec<serde_json::Value> = response.json()?;
+    ///
+    /// http.raw(Method::Post, "/channels/80351110224678912/new-feature")
+    ///     .json(&serde_json::json!({ "enabled": true }))
+    ///     .reason("Turned on by the dashboard")
+    ///     .await?;
+    /// # let _ = messages; Ok(()) }
+    /// ```
+    pub fn raw(&self, method: Method, path: &str) -> crate::request::Request<'_, RawResponse> {
+        match Route::raw(method, path) {
+            Ok(route) => crate::request::Request::new(self, route),
+            Err(message) => {
+                let route = Route::new(
+                    method,
+                    "/{invalid}",
+                    Major::None,
+                    RouteKind::Standard,
+                    String::new(),
+                );
+                crate::request::Request::new(self, route).refuse(message)
+            }
+        }
     }
 
     /// [`request`](Self::request) with a query string (`?a=1&b=2`, already
@@ -1596,6 +1787,9 @@ impl Inner {
         }
         if let Some(reason) = &headers.reason {
             request = request.header(AUDIT_LOG_REASON, reason.clone());
+        }
+        for (name, value) in &headers.other {
+            request = request.header(name, value.clone());
         }
         let bytes = match body {
             Some(body) => {
