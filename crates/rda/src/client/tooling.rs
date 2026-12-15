@@ -12,7 +12,10 @@
 //!   when its standard input ends, so the next start can resume the
 //!   saved sessions.
 //!
-//! Both are read only when set; a bot run normally never sees them.
+//! - `RDA_JOBS_REQUEST` and `RDA_JOBS_RESPONSE`: `rda jobs` manages the
+//!   bot's jobs through the bot's own store; see `jobs_tool`.
+//!
+//! They are read only when set; a bot run normally never sees them.
 
 use std::io::Read as _;
 use std::path::Path;

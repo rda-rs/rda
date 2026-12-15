@@ -25,6 +25,7 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+mod jobs_tool;
 mod leader;
 mod metrics;
 mod tooling;
@@ -1758,8 +1759,8 @@ impl Client {
     ///
     /// # Tooling hooks
     ///
-    /// Two environment variables let the `rda` command-line tool drive the
-    /// bot's own binary; a bot run normally never has them set:
+    /// These environment variables let the `rda` command-line tool drive
+    /// the bot's own binary; a bot run normally never has them set:
     ///
     /// - `RDA_EXPORT_COMMANDS=<file>`: writes the
     ///   [command manifest](Self::command_manifest) to the file and
@@ -1767,6 +1768,12 @@ impl Client {
     ///   `rda invite --from-commands`). This applies to
     ///   [`run_until`](Self::run_until) and
     ///   [`run_with_http`](Self::run_with_http) too.
+    /// - `RDA_JOBS_REQUEST=<file>` with `RDA_JOBS_RESPONSE=<file>`: answers
+    ///   the job management request in the first file (list, inspect,
+    ///   retry, cancel or purge jobs, queue counts) through the client's
+    ///   [`Jobs`](crate::jobs::Jobs) and its store, writes the answer to
+    ///   the second and returns `Ok(())` without connecting (`rda jobs`).
+    ///   Setting only the first is an error.
     /// - `RDA_STOP_ON_STDIN_EOF=1`: also shuts down gracefully, as on
     ///   Ctrl-C, when standard input ends. `rda dev` stops the bot this way
     ///   before starting the next build, on every platform, so the new
@@ -1879,6 +1886,9 @@ impl Client {
         signal: impl Future<Output = ()>,
     ) -> Result {
         if let Some(result) = tooling::export_if_requested(self) {
+            return result;
+        }
+        if let Some(result) = jobs_tool::answer_if_requested(self).await {
             return result;
         }
         let inner = &self.inner;
