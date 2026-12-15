@@ -56,7 +56,7 @@
         "overrides": []
       },
       "options": {},
-      "description": "How many shards are in each state (connecting, loading, ready, resuming, disconnected)."
+      "description": "How many shards are in each state (connecting, loading, ready, resuming, backing_off, disconnected)."
     },
     {
       "id": 2,

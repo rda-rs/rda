@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The alert of a used-up reconnect budget: the counter
+  `rda_gateway_reconnect_budget_exhausted_total{shard}`, the shard event
+  `ShardEvent::ReconnectBudgetExhausted { retry_after }` and its
+  `Lifecycle::ReconnectBudgetExhausted` for the dispatcher, the shard
+  readiness `ShardReadiness::BackingOff` (`backing_off` in
+  `rda_gateway_shard_status`) and the degraded mode
+  `DegradedReasons::RECONNECT_BUDGET_EXHAUSTED`, reported until the
+  pause ends. The Prometheus rules gain `RdaReconnectBudgetExhausted`.
 - `Request::new`, `Request::query`, `Request::json` and `Request::body`
   are documented public API, for calling an endpoint RDA has no method
   for yet with the same rate limiting, retries and middleware; so is the
@@ -2643,6 +2651,19 @@ All crates in the workspace share one version and one changelog.
 
   `rda-test`'s `replay` keeps its name: it uses the event source only
   internally, and none of its types appear in `rda_test::replay`.
+- **Breaking:** a shard whose connection keeps failing the same way no
+  longer stops for good. When the reconnect budget runs out (the same
+  failure five times in ten minutes, or an unknown close code three
+  times), the shard logs an error, stays offline for 30 minutes
+  (`rda_gateway::shard::governor::BUDGET_EXHAUSTED_BACKOFF`, on the
+  client's clock, cut short by shutdown) and then starts over with a new
+  session and a fresh escalation window; identifies still go through the
+  identify queue and the session start gate. The governor reports this
+  as `Plan::budget_exhausted` instead of
+  `CloseAction::Fatal(FatalReason::ReconnectBudgetExhausted)`, and the
+  `FatalReason::ReconnectBudgetExhausted` variant is removed. Close codes
+  no retry can fix (4004, 4010-4014) and
+  `FatalReason::SessionStartsExhausted` still stop the shard.
 
 - `rda-voice`, `rda-cli` and `rda-proxy` are released with the other
   crates, with the same version, licenses and docs.rs metadata.

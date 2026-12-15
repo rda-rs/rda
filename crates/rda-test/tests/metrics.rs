@@ -245,6 +245,14 @@ async fn metrics_show_what_the_bot_did() {
         1.0,
     );
     expect(r#"rda_degraded_mode{mode="shards_not_ready"}"#, 0.0);
+    expect(
+        r#"rda_degraded_mode{mode="reconnect_budget_exhausted"}"#,
+        0.0,
+    );
+    expect(
+        r#"rda_gateway_shard_status{shard="0",state="backing_off"}"#,
+        0.0,
+    );
     assert!(text.contains("\nrda_build_info{version=\""), "{text}");
     // REST, by route template.
     expect(

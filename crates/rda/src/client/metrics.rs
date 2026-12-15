@@ -112,14 +112,20 @@ pub(super) fn fatal_reason(reason: FatalReason) -> &'static str {
         FatalReason::InvalidApiVersion => "invalid_api_version",
         FatalReason::InvalidIntents => "invalid_intents",
         FatalReason::DisallowedIntents => "disallowed_intents",
-        FatalReason::ReconnectBudgetExhausted => "reconnect_budget_exhausted",
         FatalReason::SessionStartsExhausted { .. } => "session_starts_exhausted",
         _ => "other",
     }
 }
 
 /// Every shard state, as the `state` label of `rda_gateway_shard_status`.
-const SHARD_STATES: [&str; 5] = ["connecting", "loading", "ready", "resuming", "disconnected"];
+const SHARD_STATES: [&str; 6] = [
+    "connecting",
+    "loading",
+    "ready",
+    "resuming",
+    "backing_off",
+    "disconnected",
+];
 
 impl Client {
     /// The registry the client's subsystems report their metrics to: the
@@ -254,6 +260,7 @@ fn state_name(readiness: ShardReadiness) -> &'static str {
         ShardReadiness::Loading { .. } => "loading",
         ShardReadiness::Ready => "ready",
         ShardReadiness::Resuming => "resuming",
+        ShardReadiness::BackingOff => "backing_off",
         _ => "disconnected",
     }
 }

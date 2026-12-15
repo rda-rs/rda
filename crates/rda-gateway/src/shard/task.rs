@@ -100,8 +100,10 @@ pub struct ShardOptions {
     /// Where the shard reports its metrics: heartbeat latency
     /// (`rda_gateway_latency_seconds`), reconnects by close code and kind
     /// (`rda_gateway_reconnects_total`), zombie connections
-    /// (`rda_gateway_zombie_total`) and dispatches by event name
-    /// (`rda_gateway_events_total`). `None` (the default) reports nothing.
+    /// (`rda_gateway_zombie_total`), reconnect budgets used up
+    /// (`rda_gateway_reconnect_budget_exhausted_total`) and dispatches by
+    /// event name (`rda_gateway_events_total`). `None` (the default)
+    /// reports nothing.
     pub metrics: Option<Arc<dyn MetricsSink>>,
     /// Sees every dispatch frame the shard accepts, decompressed, before it
     /// is processed: for a recorder of the gateway stream. `None` (the
@@ -198,6 +200,16 @@ pub enum ShardEvent {
         code: Option<u16>,
         /// Whether the shard will reconnect.
         will_reconnect: bool,
+    },
+    /// The same failure kept repeating until the shard's reconnect budget
+    /// ran out (see [`governor`](super::governor)): the shard stays offline
+    /// for `retry_after` (30 minutes), then starts over with a new session.
+    /// Sent right after the [`Disconnected`](Self::Disconnected) event of
+    /// the connection that used the budget up. The shard does not stop;
+    /// the next `READY` shows that it recovered.
+    ReconnectBudgetExhausted {
+        /// How long the shard stays offline.
+        retry_after: Duration,
     },
 }
 
@@ -338,6 +350,17 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
         }
         if let CloseAction::Fatal(reason) = plan.action {
             return ShardExit::Fatal(reason);
+        }
+        if plan.budget_exhausted {
+            // Counted from when the connection ended, so a slow event
+            // consumer does not stretch the pause.
+            if let Err(exit) = shard
+                .pause(cancel, plan.delay, now.saturating_add(plan.delay))
+                .await
+            {
+                return exit;
+            }
+            continue;
         }
         if failure == Failure::Backpressure {
             tracing::warn!(
@@ -548,6 +571,44 @@ impl Shard {
                     request = control::requested(&mut self.control) => self.on_request_offline(request),
                     () = self.clock.sleep_until(until) => break,
                 }
+            }
+        }
+    }
+
+    /// Waits offline until `until` after the reconnect budget ran out
+    /// (`retry_after` from now), reporting it first: the metric, and a
+    /// [`ShardEvent::ReconnectBudgetExhausted`] for the consumer. The event
+    /// waits for room in the channel (it is the only notice of the pause),
+    /// but never past `until`.
+    async fn pause(
+        &mut self,
+        cancel: &Cancellation,
+        retry_after: Duration,
+        until: Mono,
+    ) -> Result<(), ShardExit> {
+        if let Some(metrics) = &self.metrics {
+            metrics.sink.increment(
+                metrics::GATEWAY_RECONNECT_BUDGET_EXHAUSTED_TOTAL,
+                &[&metrics.shard],
+            );
+        }
+        let event = ShardEvent::ReconnectBudgetExhausted { retry_after };
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(ShardExit::Cancelled),
+            sent = self.events.send(event) => {
+                if sent.is_err() {
+                    return Err(ShardExit::EventsClosed);
+                }
+            }
+            () = self.clock.sleep_until(until) => return Ok(()),
+        }
+        loop {
+            tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(ShardExit::Cancelled),
+                request = control::requested(&mut self.control) => self.on_request_offline(request),
+                () = self.clock.sleep_until(until) => return Ok(()),
             }
         }
     }
@@ -942,6 +1003,17 @@ fn log_disconnect(shard: u32, failure: Failure, code: Option<u16>, plan: &Plan, 
                 "the shard stopped for good"
             );
         }
+        _ if plan.budget_exhausted => tracing::error!(
+            shard,
+            ?failure,
+            ?code,
+            retry_after = ?plan.delay,
+            "the gateway connection kept failing for the same reason, so the shard stays \
+             offline for {} and then starts over with a new session; check the network, \
+             proxies and firewalls between the bot and Discord, and Discord's status page \
+             (earlier failures are logged at DEBUG)",
+            describe_wait(plan.delay)
+        ),
         action if reconnects == 0 => tracing::info!(
             shard,
             ?failure,
