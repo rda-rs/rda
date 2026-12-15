@@ -7,7 +7,7 @@
 use std::process::ExitCode;
 
 use rda_bench::measure::bytes;
-use rda_bench::{shards, timers};
+use rda_bench::{jobs, shards, timers};
 
 const HELP: &str = "\
 rda-bench: RDA's benchmarks and simulations
@@ -18,6 +18,8 @@ USAGE:
 BENCHMARKS:
     shards      the shard simulation (default 512 shards, --full 10,000)
     timers      coarse timers (default 1,000,000, --full 10,000,000)
+    jobs        the job soak (memory: default 1,000,000, --full 10,000,000;
+                local, redis, postgres: default 20,000)
 
 OPTIONS:
     --full                  the full size (see benches/README.md for RAM and time)
@@ -25,6 +27,9 @@ OPTIONS:
     --max-concurrency <N>   identify buckets (default 16)
     --seed <N>              the seed of the run
     --count <N>             timers or jobs to run
+    --backend <NAME>        jobs: memory (default), local, redis or postgres;
+                            redis and postgres read RDA_BENCH_REDIS_URL and
+                            RDA_BENCH_POSTGRES_URL
     --json <PATH>           also write the results as JSON
 
 Exits with 1 when an invariant or budget is broken.";
@@ -37,6 +42,7 @@ struct Args {
     max_concurrency: Option<u16>,
     seed: Option<u64>,
     count: Option<usize>,
+    backend: String,
     json: Option<String>,
 }
 
@@ -49,6 +55,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
         max_concurrency: None,
         seed: None,
         count: None,
+        backend: "memory".to_owned(),
         json: None,
     };
     while let Some(flag) = args.next() {
@@ -67,6 +74,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
             "--seed" => parsed.seed = Some(number(value()?)?),
             "--count" => parsed.count = Some(narrow(number(value()?)?, &flag)?),
             "--json" => parsed.json = Some(value()?),
+            "--backend" => parsed.backend = value()?,
             other => return Err(format!("unknown option `{other}`")),
         }
     }
@@ -92,6 +100,13 @@ fn main() -> ExitCode {
     let (json, violations) = match args.benchmark.as_str() {
         "shards" => run_shards(&args),
         "timers" => run_timers(&args),
+        "jobs" => match run_jobs(&args) {
+            Ok(outcome) => outcome,
+            Err(problem) => {
+                eprintln!("rda-bench: {problem}");
+                return ExitCode::from(2);
+            }
+        },
         other => {
             eprintln!("rda-bench: unknown benchmark `{other}`\n\n{HELP}");
             return ExitCode::from(2);
@@ -207,6 +222,64 @@ fn run_timers(args: &Args) -> (serde_json::Value, Vec<String>) {
         report.real.as_secs_f64()
     );
     (report.to_json(), report.violations())
+}
+
+fn run_jobs(args: &Args) -> Result<(serde_json::Value, Vec<String>), String> {
+    let url = |name: &str| {
+        std::env::var(format!("RDA_BENCH_{name}_URL"))
+            .map_err(|_| format!("set RDA_BENCH_{name}_URL to the server to benchmark"))
+    };
+    let backend = match args.backend.as_str() {
+        "memory" => jobs::Backend::Memory,
+        "local" => jobs::Backend::Local(std::env::temp_dir().join("rda-bench-jobs.redb")),
+        "redis" => jobs::Backend::Redis(url("REDIS")?),
+        "postgres" => jobs::Backend::Postgres(url("POSTGRES")?),
+        other => return Err(format!("unknown backend `{other}`")),
+    };
+    let default = match (&backend, args.full) {
+        (jobs::Backend::Memory, false) => jobs::DEFAULT_JOBS,
+        (jobs::Backend::Memory, true) => jobs::FULL_JOBS,
+        _ => jobs::DEFAULT_EXTERNAL_JOBS,
+    };
+    let count = args.count.map_or(default, |count| count as u64);
+    let config = jobs::Config::new(backend, count);
+    println!(
+        "job soak: {} jobs on {}, backlog {}, batches of {}, {} worker(s)",
+        config.jobs,
+        config.backend.name(),
+        config.backlog,
+        config.batch,
+        config.workers
+    );
+    let report = jobs::run(&config).map_err(|error| error.to_string())?;
+    println!(
+        "{:.0} jobs/s; {} completed in {:.1} s",
+        report.throughput(),
+        report.completed,
+        report.real.as_secs_f64()
+    );
+    let us = |d: std::time::Duration| d.as_secs_f64() * 1e6;
+    for (name, histogram) in [
+        ("enqueue", &report.enqueue),
+        ("claim", &report.claim),
+        ("complete", &report.complete),
+    ] {
+        println!(
+            "{name:<9} p50 {:>9.1} us  p99 {:>9.1} us  p99.9 {:>9.1} us  max {:>9.1} us",
+            us(histogram.quantile(0.5)),
+            us(histogram.quantile(0.99)),
+            us(histogram.quantile(0.999)),
+            us(histogram.max())
+        );
+    }
+    if let (Some(per_job), Some(peak)) = (report.bytes_per_job, report.heap_peak) {
+        println!(
+            "heap: {per_job} B per waiting job (budget {} B for the memory store), peak {}",
+            jobs::BYTES_PER_JOB_BUDGET,
+            bytes(peak)
+        );
+    }
+    Ok((report.to_json(), report.violations()))
 }
 
 #[cfg(test)]

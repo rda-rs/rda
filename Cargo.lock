@@ -2776,6 +2776,8 @@ dependencies = [
  "rda-base",
  "rda-gateway",
  "rda-model",
+ "rda-postgres",
+ "rda-redis",
  "rda-rt",
  "rda-store",
  "serde_json",
