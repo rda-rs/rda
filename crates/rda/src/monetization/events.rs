@@ -509,6 +509,7 @@ impl EntitlementEvents {
     }
 }
 
+#[cfg(feature = "gateway")]
 impl crate::client::ClientBuilder {
     /// Feeds `events` with the gateway's `ENTITLEMENT_CREATE`, `_UPDATE`
     /// and `_DELETE` events, gives it the client's REST client when the
@@ -554,6 +555,7 @@ impl crate::client::ClientBuilder {
     }
 }
 
+#[cfg(feature = "gateway")]
 impl EntitlementEvents {
     /// Delivers a gateway event with the handler context's REST client.
     async fn gateway(

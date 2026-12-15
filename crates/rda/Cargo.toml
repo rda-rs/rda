@@ -12,11 +12,16 @@ keywords = ["discord", "discord-api", "bot", "slash-commands", "async"]
 categories = ["api-bindings", "asynchronous"]
 
 [features]
-default = ["gateway", "cache", "compress-zlib"]
+default = ["gateway", "framework", "cache", "compress-zlib"]
 cache = ["dep:rda-cache", "rda-gateway?/cache"]
 # Estimated cache memory per resource (`CacheStats::bytes_by_resource`).
 memstats = ["cache", "rda-cache/memstats"]
-gateway = ["dep:rda-gateway", "dep:tokio"]
+# The gateway connection: the `Client`, events, the cache feed, tasks and
+# jobs. Includes `framework`.
+gateway = ["dep:rda-gateway", "dep:tokio", "framework"]
+# The command and component framework (`rda::interaction`, middleware,
+# plugins): the part shared by gateway bots and HTTP-mode bots.
+framework = ["dep:tokio"]
 # zlib-stream gateway compression (pure Rust); needs `gateway` to matter.
 compress-zlib = ["rda-gateway?/compress-zlib"]
 # zstd-stream gateway compression (compiles the C zstd library).
@@ -27,7 +32,8 @@ i18n = ["dep:fluent-bundle"]
 telemetry = ["dep:tracing-subscriber"]
 # Receive interactions over HTTP (`rda::http_mode`): an Interactions
 # Endpoint URL server with signature checks, routed like gateway ones.
-http-mode = ["gateway", "rda-rt/crypto"]
+# Builds without the gateway; add `gateway` for a bot that runs both.
+http-mode = ["framework", "rda-rt/crypto"]
 # Discord's webhook events (`rda::webhook_events`), received over HTTP.
 webhook-events = ["dep:tokio", "rda-rt/crypto"]
 # Persistent Views (`rda::interaction::persistent`): Views whose state

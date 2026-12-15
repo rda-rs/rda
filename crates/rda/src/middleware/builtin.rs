@@ -3,10 +3,12 @@
 
 use std::time::Duration;
 
+#[cfg(feature = "gateway")]
 use rda_model::gateway::DispatchEvent;
 
 use super::{Middleware, Next, point};
 use crate::error::{Error, Result};
+#[cfg(feature = "gateway")]
 use crate::event::{AnyEvent, EventCtx};
 use crate::interaction::ctx::Ctx;
 
@@ -34,9 +36,11 @@ use crate::interaction::ctx::Ctx;
 ///
 /// Like every event middleware it does not affect event streams, waits and
 /// collectors, which see events first.
+#[cfg(feature = "gateway")]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct IgnoreBots;
 
+#[cfg(feature = "gateway")]
 impl IgnoreBots {
     /// Whether `event` is caused by a bot, as far as its payload tells.
     fn by_bot(event: &DispatchEvent) -> bool {
@@ -57,6 +61,7 @@ impl IgnoreBots {
     }
 }
 
+#[cfg(feature = "gateway")]
 impl Middleware<point::Event> for IgnoreBots {
     async fn call(&self, input: (AnyEvent, EventCtx), next: Next<point::Event>) -> Result {
         if Self::by_bot(&input.0) {

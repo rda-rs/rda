@@ -202,6 +202,7 @@ pub struct Ctx {
 #[derive(Clone)]
 enum Source {
     Interaction(Arc<Interaction>),
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     Message(Arc<super::prefix::MessageSource>),
 }
 
@@ -227,6 +228,7 @@ impl Ctx {
     }
 
     /// The context of a prefix command invoked by `source`'s message.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     pub(crate) fn from_message(source: super::prefix::MessageSource) -> Self {
         Self {
             user_id: source.message.author.id,
@@ -527,6 +529,7 @@ impl Ctx {
     /// [`EventCtx::wait_for`](crate::event::EventCtx::wait_for). Needs a
     /// gateway [`Client`](crate::client::Client); the event's intents must
     /// be enabled.
+    #[cfg(feature = "gateway")]
     pub fn wait_for<E, F>(&self, filter: F) -> crate::event::WaitFor<E>
     where
         E: crate::event::Event,
@@ -538,6 +541,7 @@ impl Ctx {
     /// Collects every gateway event of type `E` that `filter` accepts
     /// until a limit is reached; see
     /// [`EventCtx::collect`](crate::event::EventCtx::collect).
+    #[cfg(feature = "gateway")]
     pub fn collect<E, F>(&self, filter: F) -> crate::event::Collect<E>
     where
         E: crate::event::Event,
@@ -546,6 +550,7 @@ impl Ctx {
         crate::event::collect(self.states(), filter)
     }
 
+    #[cfg(feature = "gateway")]
     /// Waits for the next click (or select choice) on `source`: a sent
     /// [`Message`] or its ID (any component on it), or a custom ID (that
     /// component on any message); see
@@ -598,6 +603,7 @@ impl Ctx {
         super::collect::WaitForComponent::new(self, source.into())
     }
 
+    #[cfg(feature = "gateway")]
     /// Collects clicks (and select choices) on `source` until a limit is
     /// reached: [`max`](super::collect::CollectComponents::max) clicks,
     /// the [`timeout`](super::collect::CollectComponents::timeout)

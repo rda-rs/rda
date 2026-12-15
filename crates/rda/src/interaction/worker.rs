@@ -10,17 +10,25 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono};
+#[cfg(feature = "gateway")]
 use rda_gateway::shard::interaction::InteractionFrame;
+#[cfg(feature = "gateway")]
 use rda_gateway::shard::peek::peek;
+#[cfg(feature = "gateway")]
 use rda_gateway::waiter::{Registry, WaitKey};
 use rda_http::client::Http;
 use rda_model::id::{ApplicationId, ChannelId, GuildId, InteractionId, MessageId, UserId};
 use rda_model::interaction::{InteractionData, InteractionDetails, InteractionType, Parsed};
+#[cfg(feature = "gateway")]
 use rda_model::json::FromJson;
 use rda_model::monetization::Entitlement;
 use rda_model::raw::RawValue;
-use rda_rt::tokio::{Cancellation, TaskTracker};
-use tokio::sync::{Semaphore, mpsc};
+#[cfg(feature = "gateway")]
+use rda_rt::tokio::Cancellation;
+use rda_rt::tokio::TaskTracker;
+use tokio::sync::Semaphore;
+#[cfg(feature = "gateway")]
+use tokio::sync::mpsc;
 use tracing::Instrument as _;
 
 use super::command::{Defer, ResponseSettings};
@@ -173,6 +181,7 @@ pub struct Interaction {
     pub(crate) states: States,
     /// The collectors' registry, for awaiting a modal or a click from the
     /// handler.
+    #[cfg(feature = "gateway")]
     pub(crate) waiters: Option<Registry<Interaction>>,
     /// The open in-memory Views, for opening one from the handler.
     pub(crate) views: Option<Views>,
@@ -329,6 +338,7 @@ pub struct WorkerConfig {
     /// Collectors waiting for components and modals (see
     /// [`collect`](crate::interaction::collect)). An interaction a waiter
     /// claims goes to it instead of the handler. Default none.
+    #[cfg(feature = "gateway")]
     pub waiters: Option<Registry<Interaction>>,
     /// Open in-memory Views. Clicks on View components (custom IDs
     /// starting with `v:`) go to them instead of the handler, and
@@ -355,6 +365,7 @@ impl Default for WorkerConfig {
             timeout: DEFAULT_INTERACTION_TIMEOUT,
             auto_defer: true,
             ephemeral_defer: false,
+            #[cfg(feature = "gateway")]
             waiters: None,
             views: None,
             clock_skew: None,
@@ -482,6 +493,7 @@ impl InteractionWorker {
     /// [`EndReason::Shutdown`](rda_gateway::waiter::EndReason::Shutdown):
     /// no more interactions will feed them, so handlers waiting for a
     /// click stop waiting instead of holding up the shutdown.
+    #[cfg(feature = "gateway")]
     pub async fn run(&self, mut frames: mpsc::Receiver<InteractionFrame>, cancel: Cancellation) {
         while let Some(Some(frame)) = cancel.run_until_cancelled(frames.recv()).await {
             self.accept(frame);
@@ -493,6 +505,7 @@ impl InteractionWorker {
 
     /// Reads one frame and, if it is an interaction the worker handles,
     /// starts its handler.
+    #[cfg(feature = "gateway")]
     pub fn accept(&self, frame: InteractionFrame) {
         let inner = &self.inner;
         let InteractionFrame {
@@ -618,6 +631,7 @@ impl InteractionWorker {
             }),
             responder,
             states: States::default(),
+            #[cfg(feature = "gateway")]
             waiters: inner.config.waiters.clone(),
             views: inner.config.views.clone(),
             deadline: Some(Arc::new(HandlerDeadline {
@@ -648,6 +662,7 @@ impl InteractionWorker {
         }
         // Waiters first: a handler waiting for this click must get it even
         // if the pool is busy with handlers.
+        #[cfg(feature = "gateway")]
         let interaction = match &inner.config.waiters {
             Some(waiters) if !waiters.is_empty() => {
                 let mut keys = Vec::with_capacity(2);

@@ -50,6 +50,10 @@ jobs:
       # on rda's), so the facade is also checked on its own.
       - name: Clippy (rda without default features)
         run: cargo +stable clippy -p rda --no-default-features -- -D warnings
+      - name: Clippy (rda, HTTP mode without the gateway)
+        run: cargo +stable clippy -p rda --no-default-features --features http-mode -- -D warnings
+      - name: Clippy (rda, gateway without the defaults)
+        run: cargo +stable clippy -p rda --no-default-features --features gateway -- -D warnings
 
   test:
     name: Test (${{ matrix.os }})

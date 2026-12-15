@@ -2394,6 +2394,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The `http-mode` feature of `rda` no longer enables `gateway`: an
+  HTTP-interactions-only bot builds with `default-features = false,
+  features = ["http-mode"]` and contains no gateway client. The command
+  and component framework moved behind a new `framework` feature, which
+  both `gateway` and `http-mode` enable (and the defaults include), so
+  existing feature sets keep compiling. Without `gateway`, event
+  handlers, prefix commands, tasks, jobs, collectors and awaited modals
+  are not compiled. `IntoCommands`, `IntoComponents` and `BuildError` are
+  also exported from `rda::http_mode`.
 - **Breaking (unstable broker API):** `RedisBroker::publish` returns the
   stream entry IDs of the published envelopes. A worker no longer
   applies an external source's `READY` to its cache's guild list; the

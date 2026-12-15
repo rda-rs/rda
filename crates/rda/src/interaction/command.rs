@@ -147,6 +147,7 @@ pub struct Owners(Arc<std::sync::RwLock<OwnerList>>);
 #[derive(Debug, Default)]
 struct OwnerList {
     users: Vec<UserId>,
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     fixed: bool,
 }
 
@@ -171,6 +172,7 @@ impl Owners {
 
     /// Replaces a list that is not fixed with `users` (the client's
     /// start-up read).
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     pub(crate) fn fill(&self, users: Vec<UserId>) {
         let mut list = self
             .0

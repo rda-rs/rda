@@ -1,6 +1,7 @@
 //! Receiving interactions over HTTP: an *Interactions Endpoint URL* server
 //! that runs the same commands, components and modals as a gateway
-//! [`Client`](crate::client::Client).
+//! `Client`. It needs only the `http-mode` feature; the gateway feature
+//! can be left out.
 //!
 //! When an Interactions Endpoint URL is set on the app's *General
 //! Information* page in the Developer Portal, Discord sends every
@@ -97,9 +98,10 @@
 //! # Limits
 //!
 //! There is no gateway: no cache, no gateway events and no collectors.
-//! Waiting for a click or a modal ([`collect`](crate::interaction::collect),
-//! [`Ctx::modal`](crate::interaction::ctx::Ctx::modal)) fails; use routed
-//! components and modals instead. Commands are not synced at startup:
+//! Waiting for a click or a modal (`rda::interaction::collect`,
+//! `Ctx::modal`) does not exist without the `gateway` feature and fails
+//! under an [`HttpBot`] when both are enabled; use routed components and
+//! modals instead. Commands are not synced at startup:
 //! register [`HttpBot::commands`] with Discord yourself, for example from a
 //! deploy step.
 
@@ -122,13 +124,14 @@ use rda_rt::crypto::{
 };
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 
-use crate::client::{BuildError, IntoCommands, IntoComponents, check_commands, check_prefixes};
 use crate::error::{Error, Result};
 use crate::interaction::router::{ErrorHandler, Router};
 use crate::interaction::{
     InitialResponse, InteractionCore, InteractionWorker, Responder, WorkerConfig,
 };
 use crate::server::{Endpoint, Request, Response, Routes};
+pub use crate::setup::{BuildError, IntoCommands, IntoComponents};
+use crate::setup::{check_commands, check_prefixes};
 use rda_model::interaction::InteractionType;
 
 /// How long after a request arrived its HTTP response may wait for the

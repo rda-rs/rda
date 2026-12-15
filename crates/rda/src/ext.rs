@@ -49,14 +49,15 @@ use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::{ChannelAction, MemberAction};
 use rda_model::timestamp::Timestamp;
 
-use crate::client::IntoCommands;
 use crate::error::{Error, Result};
+#[cfg(feature = "gateway")]
 use crate::event::EventCtx;
 use crate::interaction::autocomplete::AutocompleteCtx;
 use crate::interaction::component::ComponentCtx;
 use crate::interaction::ctx::Ctx;
 use crate::interaction::modal::ModalCtx;
 use crate::middleware::{Chain, OutgoingKind, point};
+use crate::setup::IntoCommands;
 
 mod audit_log;
 mod members;
@@ -239,6 +240,7 @@ impl AsHttp for AutocompleteCtx {
     }
 }
 
+#[cfg(feature = "gateway")]
 impl AsHttp for EventCtx {
     fn as_http(&self) -> &Http {
         self.http()

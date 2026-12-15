@@ -44,6 +44,20 @@ Enable the `http-mode` feature:
 rda = { version = "0.1", features = ["http-mode"] }
 ```
 
+The default features still include the gateway. A bot that only receives
+interactions over HTTP can leave it out, which compiles less and drops
+the WebSocket stack:
+
+```toml
+[dependencies]
+rda = { version = "0.1", default-features = false, features = ["http-mode"] }
+```
+
+Without the gateway, what needs gateway events does not exist: event
+handlers, prefix commands, tasks, jobs, the cache, and waiting for a click
+or a modal (`ctx.modal::<T>()`, `wait_for_component`, collectors). Use
+routed components and `#[modal]` handlers instead.
+
 The commands, components and modals are the same ones a gateway bot uses:
 
 ```rust

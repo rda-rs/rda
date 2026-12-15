@@ -83,7 +83,9 @@
 
 mod builtin;
 
-pub use self::builtin::{IgnoreBots, LogCommands, Timeout};
+#[cfg(feature = "gateway")]
+pub use self::builtin::IgnoreBots;
+pub use self::builtin::{LogCommands, Timeout};
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::fmt;
@@ -95,6 +97,7 @@ use rda_base::rt::BoxFuture;
 use rda_http::builders::Reply;
 
 use crate::error::Result;
+#[cfg(feature = "gateway")]
 use crate::event::{AnyEvent, EventCtx};
 use crate::interaction::autocomplete::AutocompleteCtx;
 use crate::interaction::component::ComponentCtx;
@@ -223,6 +226,7 @@ mod sealed {
         type Context: Copy + Send + Sync + 'static;
     }
 
+    #[cfg(feature = "gateway")]
     impl Sealed for super::point::Event {
         type Context = ();
     }
@@ -291,6 +295,7 @@ pub trait Invocation: sealed::Sealed + Send + Sync + 'static {
     type Output: Send + 'static;
 }
 
+#[cfg(feature = "gateway")]
 impl Invocation for point::Event {
     type Input = (AnyEvent, EventCtx);
     type Output = ();
@@ -638,6 +643,7 @@ fn from_fn<I, F>(f: F) -> FromFn<I, F> {
 /// );
 /// # let _ = ignore_bots;
 /// ```
+#[cfg(feature = "gateway")]
 pub fn event<F, Fut>(f: F) -> FromFn<point::Event, F>
 where
     F: Fn(AnyEvent, EventCtx, Next<point::Event>) -> Fut + Send + Sync + 'static,
@@ -646,6 +652,7 @@ where
     from_fn(f)
 }
 
+#[cfg(feature = "gateway")]
 impl<F, Fut> Middleware<point::Event> for FromFn<point::Event, F>
 where
     F: Fn(AnyEvent, EventCtx, Next<point::Event>) -> Fut + Send + Sync + 'static,
