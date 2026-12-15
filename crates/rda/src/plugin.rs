@@ -305,6 +305,19 @@ impl App<'_> {
         self
     }
 
+    /// Registers recurring tasks: one [`task`](crate::task) function, a
+    /// tuple of them or a [`Tasks`](crate::tasks::Tasks) registry. Works
+    /// like [`ClientBuilder::tasks`]; task names must be unique across the
+    /// whole bot, plugins included.
+    ///
+    /// # Panics
+    ///
+    /// As for [`ClientBuilder::tasks`].
+    pub fn tasks(&mut self, tasks: impl crate::tasks::IntoTasks) -> &mut Self {
+        self.builder.add_tasks(tasks);
+        self
+    }
+
     /// Provides a shared value to every handler (a `State<T>` parameter),
     /// like [`ClientBuilder::state`]. There is one value per type for the
     /// whole bot: a later value of the same type, from any plugin or the

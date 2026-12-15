@@ -13,7 +13,6 @@ and, after it, any `State<T>` the bot has:
 
 ```rust
 use rda::prelude::*;
-use rda::tasks::{TaskCtx, Tasks};
 
 #[task(every = mins(5))]
 async fn refresh_status(ctx: TaskCtx, db: State<Db>) -> Result {
@@ -22,15 +21,15 @@ async fn refresh_status(ctx: TaskCtx, db: State<Db>) -> Result {
     Ok(())
 }
 
-let tasks = Tasks::new().register(refresh_status);
 let client = Client::builder(token)
     .state(db)
-    .tasks(tasks)
+    .tasks((refresh_status,)) // or `.tasks(refresh_status)`; a tuple for several
     .build()?;
 ```
 
-The tasks start with the client and stop at shutdown. A closure works
-too: `Tasks::new().add("status", TaskOptions::every(mins(5)), async |ctx| { ... })`.
+The tasks start with the client and stop at shutdown. Plugins add theirs
+with `app.tasks(..)`. A closure works too, through a `Tasks` registry:
+`.tasks(Tasks::new().add("status", TaskOptions::every(mins(5)), async |ctx| { ... }))`.
 
 ## When a task runs
 

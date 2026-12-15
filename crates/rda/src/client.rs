@@ -385,8 +385,19 @@ impl ClientBuilder {
     /// [`TaskCtx`](crate::tasks::TaskCtx), and on shutdown running tasks
     /// are told to stop and get 5 seconds to finish. See
     /// [`tasks`](crate::tasks).
-    pub fn tasks(self, tasks: crate::tasks::Tasks) -> Self {
-        self.state(tasks)
+    ///
+    /// `tasks` is one [`task`](crate::task) function, a tuple of them
+    /// (`.tasks((cleanup, report))`) or a [`Tasks`](crate::tasks::Tasks)
+    /// registry. Later calls, and plugins, add to the tasks given before.
+    ///
+    /// # Panics
+    ///
+    /// When two tasks have the same name, a name is invalid or a task's
+    /// options cannot work (see
+    /// [`Tasks::register`](crate::tasks::Tasks::register)).
+    pub fn tasks(mut self, tasks: impl crate::tasks::IntoTasks) -> Self {
+        self.add_tasks(tasks);
+        self
     }
 
     /// Registers an event handler: an async function or closure taking an
@@ -1342,6 +1353,16 @@ impl ClientBuilder {
             self.modals.push(modal.prefix());
             self.change_router(|router| router.register_modal(modal));
         }
+    }
+
+    pub(crate) fn add_tasks(&mut self, tasks: impl crate::tasks::IntoTasks) {
+        let known = self
+            .router
+            .states()
+            .get::<crate::tasks::Tasks>()
+            .map(|known| (*known).clone())
+            .unwrap_or_default();
+        self.add_state(tasks.add_to(known));
     }
 
     pub(crate) fn add_state<T: Send + Sync + 'static>(&mut self, value: T) {

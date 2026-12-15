@@ -528,3 +528,34 @@ async fn cluster_cron_occurrences_run_once() {
     a.stop().await;
     b.stop().await;
 }
+
+/// A task that does nothing, named `NAME`.
+struct Idle<const N: u8>;
+
+impl<const N: u8> TaskHandler for Idle<N> {
+    const NAME: &'static str = ["first", "second", "third"][N as usize];
+
+    fn options(&self) -> TaskOptions {
+        TaskOptions::every(secs(60))
+    }
+
+    fn run(&self, _ctx: TaskCtx) -> BoxFuture<'static, Result> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[test]
+fn tasks_come_one_by_one_in_tuples_or_as_registries() {
+    let registry = Tasks::new().register(Idle::<2>);
+    let tasks = (Idle::<0>, (Idle::<1>, registry)).add_to(Tasks::new());
+    assert_eq!(
+        tasks.names().collect::<Vec<_>>(),
+        ["first", "second", "third"]
+    );
+}
+
+#[test]
+#[should_panic(expected = "two tasks are named `first`")]
+fn merged_tasks_keep_names_unique() {
+    let _ = (Idle::<0>, Tasks::new().register(Idle::<0>)).add_to(Tasks::new());
+}

@@ -471,6 +471,51 @@ struct Entry {
     handler: Arc<dyn Erased>,
 }
 
+/// Recurring tasks to give the client
+/// ([`ClientBuilder::tasks`](crate::client::ClientBuilder::tasks)): one
+/// [`task`](crate::task) function, a tuple of up to 16 (tuples nest, so
+/// `((a, b), c)` works for more), or a [`Tasks`] registry.
+pub trait IntoTasks {
+    /// Adds the tasks to `tasks`.
+    ///
+    /// # Panics
+    ///
+    /// As for [`Tasks::register`]: an invalid or taken name, or options
+    /// that cannot work.
+    fn add_to(self, tasks: Tasks) -> Tasks;
+}
+
+impl<T: TaskHandler> IntoTasks for T {
+    fn add_to(self, tasks: Tasks) -> Tasks {
+        tasks.register(self)
+    }
+}
+
+impl IntoTasks for Tasks {
+    fn add_to(self, tasks: Tasks) -> Tasks {
+        tasks.merge(self)
+    }
+}
+
+macro_rules! task_tuples {
+    ($first:ident $($rest:ident)*) => {
+        impl<$first: IntoTasks, $($rest: IntoTasks),*> IntoTasks for ($first, $($rest,)*) {
+            #[allow(non_snake_case)]
+            fn add_to(self, tasks: Tasks) -> Tasks {
+                let ($first, $($rest,)*) = self;
+                let tasks = $first.add_to(tasks);
+                $(let tasks = $rest.add_to(tasks);)*
+                tasks
+            }
+        }
+
+        task_tuples!($($rest)*);
+    };
+    () => {};
+}
+
+task_tuples!(A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16);
+
 /// The bot's recurring tasks. Register them with
 /// [`register`](Self::register) or [`add`](Self::add) and give them to the
 /// client ([`ClientBuilder::tasks`](crate::client::ClientBuilder::tasks)),
@@ -530,6 +575,24 @@ impl Tasks {
             options,
             handler,
         }));
+        self
+    }
+
+    /// Adds every task of `other`, in its order.
+    ///
+    /// # Panics
+    ///
+    /// When a task of `other` has the name of one already registered.
+    #[must_use]
+    pub fn merge(mut self, other: Tasks) -> Self {
+        for entry in other.entries.iter() {
+            assert!(
+                self.entries.iter().all(|known| known.name != entry.name),
+                "two tasks are named `{}`; give one another name",
+                entry.name
+            );
+            Arc::make_mut(&mut self.entries).push(Arc::clone(entry));
+        }
         self
     }
 
