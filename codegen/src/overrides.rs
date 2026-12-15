@@ -41,7 +41,9 @@ pub struct Overrides {
     /// lists, by variant schema name.
     #[serde(default)]
     pub extra_discriminator: BTreeMap<String, Vec<serde_json::Value>>,
-    /// Hand-written types for fields, by field name (`nonce` = `message::Nonce`).
+    /// Hand-written types for fields, by field name (`nonce` =
+    /// `message::Nonce`) or by `Schema.field` for one schema only; see
+    /// [`Overrides::custom_type`].
     #[serde(default)]
     pub custom_type: BTreeMap<String, String>,
     /// Optional ID fields where Discord sends `"0"` for none (`Schema.field`).
@@ -206,6 +208,14 @@ struct NamesLock {
 }
 
 impl Overrides {
+    /// The hand-written type of field `json` of schema `owner`: a
+    /// `Schema.field` entry wins over a field-name entry.
+    pub fn custom_type(&self, owner: &str, json: &str) -> Option<&String> {
+        self.custom_type
+            .get(&format!("{owner}.{json}"))
+            .or_else(|| self.custom_type.get(json))
+    }
+
     /// Reads `names.lock` from the codegen package directory into
     /// [`locked`](Self::locked). A missing lock is empty (the first run
     /// creates it).
@@ -292,6 +302,18 @@ mod tests {
             toml::from_str::<Overrides>("[[extra_field]]\nschema = \"A\"\nfield = \"b\"\n")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn schema_field_custom_types_win_over_field_names() {
+        let overrides: Overrides = toml::from_str(
+            "[custom_type]\ncolor = \"a::Any\"\n\"RichEmbed.color\" = \"color::Color\"\n",
+        )
+        .unwrap();
+        let ty = |owner| overrides.custom_type(owner, "color").map(String::as_str);
+        assert_eq!(ty("RichEmbed"), Some("color::Color"));
+        assert_eq!(ty("Role"), Some("a::Any"));
+        assert_eq!(overrides.custom_type("Role", "name"), None);
     }
 
     #[test]

@@ -617,7 +617,7 @@ fn struct_def(
                 field: json,
             };
             let (ty, nullable) = types::resolve(field_schema, &ctx)?;
-            let ty = match overrides.custom_type.get(json) {
+            let ty = match overrides.custom_type(spec_name, json) {
                 Some(path) => {
                     let (module, name) = path.split_once("::").ok_or_else(|| {
                         format!("[custom_type] {json}: write the type as `module::Type`")

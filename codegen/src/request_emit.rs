@@ -363,7 +363,7 @@ fn emit_one(
             field: json,
         };
         let (ty, nullable) = types::resolve(&schema, &ctx)?;
-        let ty = request_type(ty, json, overrides)?;
+        let ty = request_type(ty, &def.source, json, overrides)?;
         let rust = naming::value_name(json);
         if !idents.insert(rust.clone()) {
             return Err(format!("{}: two fields map to `{rust}`", def.source));
@@ -480,8 +480,13 @@ fn emit_one(
 /// (strings), not hashes, permission sets are sent as strings even where
 /// the spec says integer (discord-api-spec#11), and fields with a
 /// hand-written model type (`[custom_type]`, such as the nonce) use it.
-fn request_type(ty: RustType, json: &str, overrides: &Overrides) -> Result<RustType, String> {
-    if let Some(path) = overrides.custom_type.get(json) {
+fn request_type(
+    ty: RustType,
+    owner: &str,
+    json: &str,
+    overrides: &Overrides,
+) -> Result<RustType, String> {
+    if let Some(path) = overrides.custom_type(owner, json) {
         let (module, name) = path
             .split_once("::")
             .ok_or_else(|| format!("[custom_type] {json}: write the type as `module::Type`"))?;
@@ -520,6 +525,11 @@ fn argument(
             quote! { impl Into<rda_model::str::Str> },
             quote! { #field.into() },
         ),
+        // Hand-written value types that convert from plain values.
+        RustType::Named { module, name } if module == "color" && name == "Color" => {
+            let named = http_tokens(ty);
+            (quote! { impl Into<#named> }, quote! { #field.into() })
+        }
         named if is_union(named, unions) => {
             let named = http_tokens(named);
             (quote! { impl Into<#named> }, quote! { #field.into() })

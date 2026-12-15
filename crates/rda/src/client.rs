@@ -423,20 +423,18 @@ impl ClientBuilder {
     /// the [`Http`] client directly keep the per-message default.
     ///
     /// ```
+    /// use rda::builders::AllowedMentions;
     /// use rda::prelude::*;
-    /// use rda_http::api::MessageAllowedMentionsRequest;
     ///
     /// // Lets messages ping users written in their text, never roles or
     /// // @everyone.
-    /// let users = MessageAllowedMentionsRequest::new()
-    ///     .parse([Some(rda_model::message::AllowedMentionType::Users)]);
     /// let client = Client::builder(Token::new("token").unwrap())
-    ///     .allowed_mentions(users)
+    ///     .allowed_mentions(AllowedMentions::none().all_users())
     ///     .build()
     ///     .unwrap();
     /// # let _ = client;
     /// ```
-    pub fn allowed_mentions(self, mentions: rda_http::api::MessageAllowedMentionsRequest) -> Self {
+    pub fn allowed_mentions(self, mentions: rda_http::builders::AllowedMentions) -> Self {
         self.middleware(crate::middleware::outgoing(
             move |reply: rda_http::builders::Reply, next| {
                 next.run(reply.default_mentions(mentions.clone()))

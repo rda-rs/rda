@@ -11534,7 +11534,7 @@ impl serde_core::Serialize for RecurrenceRule {
 pub struct RichEmbed {
     audio: Option<crate::api::RichEmbedAudio>,
     author: Option<crate::api::RichEmbedAuthor>,
-    color: Option<i64>,
+    color: Option<rda_model::color::Color>,
     description: Option<rda_model::str::Str>,
     fields: Option<Vec<crate::api::RichEmbedField>>,
     footer: Option<crate::api::RichEmbedFooter>,
@@ -11579,8 +11579,8 @@ impl RichEmbed {
         self
     }
     /// The `color` field.
-    pub fn color(mut self, color: i64) -> Self {
-        self.color = Some(color);
+    pub fn color(mut self, color: impl Into<rda_model::color::Color>) -> Self {
+        self.color = Some(color.into());
         self
     }
     /// The `description` field.

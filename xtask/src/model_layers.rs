@@ -33,6 +33,7 @@ pub(crate) enum Layer {
 /// Every module of `rda-model` and its layer. A new module must be added here.
 pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("cdn", Layer::Core),
+    ("color", Layer::Core),
     ("de", Layer::Core),
     ("fill", Layer::Core),
     ("format", Layer::Core),

@@ -8,6 +8,7 @@
 
 use super::accessibility::{AccessibilityIssue, AccessibilityProblem, emoji_only};
 use rda_model::channel::ChannelType;
+use rda_model::color::Color;
 use rda_model::component::{
     ButtonStyleType, MessageComponentSeparatorSpacingSize, MessageComponentType,
 };
@@ -726,7 +727,7 @@ impl Section {
 #[must_use]
 pub struct Container {
     children: Vec<Component>,
-    accent_color: Option<u32>,
+    accent_color: Option<Color>,
     spoiler: bool,
 }
 
@@ -740,9 +741,10 @@ impl Container {
         }
     }
 
-    /// Colors the container's left edge (`0xRRGGBB`).
-    pub fn accent_color(mut self, color: u32) -> Self {
-        self.accent_color = Some(color);
+    /// Colors the container's left edge: a [`Color`] such as
+    /// `Color::BLURPLE`, or `0xRRGGBB` as a `u32`.
+    pub fn accent_color(mut self, color: impl Into<Color>) -> Self {
+        self.accent_color = Some(color.into());
         self
     }
 
@@ -1136,7 +1138,7 @@ mod tests {
             Separator::new().into(),
             Component::text("body"),
         ])
-        .accent_color(0x5865F2);
+        .accent_color(Color::BLURPLE);
         assert_eq!(
             json(&Component::from(card)),
             r#"{"type":17,"components":[{"type":9,"components":[{"type":10,"content":"**Title**"}],"accessory":{"type":11,"media":{"url":"https://x.y/a.png"}}},{"type":14,"divider":true,"spacing":1},{"type":10,"content":"body"}],"accent_color":5793266}"#

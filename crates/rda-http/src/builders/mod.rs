@@ -3,17 +3,21 @@
 //! [`Reply`] is one message that converts into each body an interaction
 //! response can take (initial response, followup, edit, and component
 //! update); [`component`] has the components it can carry, [`poll`] the
-//! poll it can carry, [`modal`] the popup forms, and [`role`] the role
-//! colors of role create and edit requests.
+//! poll it can carry, [`modal`] the popup forms, [`role`] the role
+//! colors of role create and edit requests, and [`AllowedMentions`] who a
+//! message may ping.
 
 pub mod accessibility;
 pub mod component;
+mod mentions;
 pub mod modal;
 pub mod poll;
 pub mod role;
 pub mod upload;
 
 use std::fmt;
+
+pub use self::mentions::AllowedMentions;
 
 use self::component::Component;
 use rda_model::format::Mention;
@@ -171,7 +175,7 @@ pub struct Reply {
     /// Send `components` even when empty (set by `clear_components`).
     replace_components: bool,
     flags: i64,
-    mentions: Option<MessageAllowedMentionsRequest>,
+    mentions: Option<AllowedMentions>,
     pings: Vec<Mention>,
     tts: bool,
     files: Vec<upload::Upload>,
@@ -559,7 +563,19 @@ impl Reply {
     }
 
     /// Sets who the message may ping, replacing the default of nobody.
-    pub fn mentions(mut self, mentions: MessageAllowedMentionsRequest) -> Self {
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::{AllowedMentions, Reply};
+    ///
+    /// // Pings the users written in the text, never roles or @everyone.
+    /// let reply = Reply::new()
+    ///     .content("Welcome, <@80351110224678912>!")
+    ///     .mentions(AllowedMentions::none().all_users());
+    /// # let _ = reply;
+    /// ```
+    pub fn mentions(mut self, mentions: AllowedMentions) -> Self {
         self.mentions = Some(mentions);
         self
     }
@@ -568,7 +584,7 @@ impl Reply {
     /// [`mentions`](Self::mentions) and no [`ping`](Self::ping). For a
     /// bot-wide policy (RDA's client applies its `allowed_mentions` this
     /// way); a reply that chose its own keeps it.
-    pub fn default_mentions(mut self, mentions: MessageAllowedMentionsRequest) -> Self {
+    pub fn default_mentions(mut self, mentions: AllowedMentions) -> Self {
         if self.mentions.is_none() && self.pings.is_empty() {
             self.mentions = Some(mentions);
         }
@@ -585,7 +601,7 @@ impl Reply {
     /// targets, else nobody.
     fn allowed_mentions(&self) -> MessageAllowedMentionsRequest {
         if let Some(mentions) = &self.mentions {
-            return mentions.clone();
+            return mentions.clone().into();
         }
         let mut allowed = MessageAllowedMentionsRequest::new().parse([]);
         let users: Vec<_> = self
@@ -777,8 +793,7 @@ mod tests {
     #[test]
     fn default_mentions_apply_only_to_replies_that_chose_none() {
         use rda_model::id::UserId;
-        use rda_model::message::AllowedMentionType;
-        let users = MessageAllowedMentionsRequest::new().parse([Some(AllowedMentionType::Users)]);
+        let users = AllowedMentions::none().all_users();
         let plain = Reply::new().default_mentions(users.clone());
         assert_eq!(
             serde_json::to_value(plain.allowed_mentions()).unwrap(),

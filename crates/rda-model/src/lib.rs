@@ -44,6 +44,7 @@ pub mod audit_log;
 pub mod automod;
 pub mod cdn;
 pub mod channel;
+pub mod color;
 pub mod command;
 pub mod command_lock;
 pub mod component;

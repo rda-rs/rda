@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_model::color::Color`: an RGB color (`Color::BLURPLE`,
+  `Color::from_rgb(88, 101, 242)`, `Color::new(0x5865F2)`) for embeds,
+  containers and roles, shown as `#RRGGBB`.
+- `rda_http::builders::AllowedMentions` (also `rda::builders`): who a
+  message may ping, built from `none()` or `all()` with `all_users`,
+  `users`, `all_roles`, `roles`, `everyone` and `replied_user`. It
+  converts into the request body type.
 - `rda_gateway::shard::identify::SessionStartGate`: the session start
   count of a process, shared by its shards through
   `ShardOptions::session_starts`. A shard takes a start before every
@@ -2617,6 +2624,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Hand-written builders take typed values instead of raw ones:
+  `Container::accent_color` and the embed builder's `RichEmbed::color`
+  take `impl Into<Color>` (a `Color` constant or a `u32` such as
+  `0x5865F2_u32`; `RichEmbed::color` took an `i64` before), and
+  `Reply::mentions`, `Reply::default_mentions` and
+  `ClientBuilder::allowed_mentions` take an `AllowedMentions` instead of
+  the generated `MessageAllowedMentionsRequest`.
 - Renamed types whose names clashed with other public types:
   `rda_model::guild::Permissions` (Discord's `PermissionsResponse`, the
   answer of the command permission endpoints) is now
