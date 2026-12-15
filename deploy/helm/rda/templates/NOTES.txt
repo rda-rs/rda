@@ -19,6 +19,9 @@ BOT_SNAPSHOT_URLS and BOT_SNAPSHOT_SECRET_FILE for Broker::redis(..).
 {{- if .Values.restProxy.enabled }}
 
 REST proxy: http://{{ $fullname }}-rest:{{ .Values.restProxy.port }} (send the proxy secret as Proxy-Authorization).
+{{- if .Values.restProxy.cluster.enabled }}
+{{ .Values.restProxy.replicas }} pods share each bot's rate limits in Redis; while Redis is unreachable they {{ if eq .Values.restProxy.cluster.redisUnavailable "refuse" }}refuse requests{{ else }}use 1/{{ .Values.restProxy.replicas }} of the global limit each{{ end }}.
+{{- end }}
 {{- end }}
 
 Every pod reads its files from the Secret {{ .Values.secrets.name }}, mounted at {{ .Values.secrets.mountPath }}.

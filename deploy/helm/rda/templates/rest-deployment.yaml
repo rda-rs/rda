@@ -1,4 +1,7 @@
 {{- if .Values.restProxy.enabled }}
+{{- if and .Values.restProxy.cluster.enabled (not (or .Values.redis.url .Values.redis.urlFromSecret)) }}
+{{- fail "restProxy.cluster shares the rate limits in Redis: set redis.url or redis.urlFromSecret" }}
+{{- end }}
 {{- $fullname := include "rda.fullname" . }}
 {{- $component := dict "root" . "component" "rest" }}
 apiVersion: apps/v1
@@ -9,10 +12,20 @@ metadata:
     {{- include "rda.labels" $component | nindent 4 }}
 spec:
   replicas: {{ .Values.restProxy.replicas }}
-  # One rate limiter at a time: the old pod stops before the new one
-  # takes traffic, so two limiters never spend the global limit at once.
   strategy:
+    {{- if .Values.restProxy.cluster.enabled }}
+    # The pods share their limits in Redis. No surge: never more pods than
+    # replicas, so the fallback share (1/replicas each) still adds up to
+    # the global limit while Redis is unreachable.
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+    {{- else }}
+    # One rate limiter at a time: the old pod stops before the new one
+    # takes traffic, so two limiters never spend the global limit at once.
     type: Recreate
+    {{- end }}
   selector:
     matchLabels:
       {{- include "rda.selectorLabels" $component | nindent 6 }}
@@ -53,6 +66,16 @@ spec:
             - name: RUST_LOG
               value: {{ .Values.global.logFilter | quote }}
             {{- include "rda.proxyRedisEnv" . | nindent 12 }}
+            {{- if or .Values.redis.url .Values.redis.urlFromSecret }}
+            - name: RDA_PROXY_REDIS_PREFIX
+              value: {{ .Values.redis.prefix | quote }}
+            {{- end }}
+            {{- if .Values.restProxy.cluster.enabled }}
+            - name: RDA_PROXY_CLUSTER_SIZE
+              value: {{ int .Values.restProxy.replicas | quote }}
+            - name: RDA_PROXY_REDIS_UNAVAILABLE
+              value: {{ .Values.restProxy.cluster.redisUnavailable | quote }}
+            {{- end }}
             {{- with .Values.restProxy.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

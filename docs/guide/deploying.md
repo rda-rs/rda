@@ -490,6 +490,9 @@ can also be set with its `RDA_PROXY_*` variable:
 | `--redis` | `RDA_PROXY_REDIS_URL` | none: the invalid request count is not shared |
 | `--redis-file` | `RDA_PROXY_REDIS_URL_FILE` | none (a file with the Redis URL, for one with a password) |
 | `--redis-counter` | `RDA_PROXY_REDIS_COUNTER` | `default` |
+| `--redis-prefix` | `RDA_PROXY_REDIS_PREFIX` | `rda:` |
+| `--cluster-size` | `RDA_PROXY_CLUSTER_SIZE` | none: buckets and the global limit stay in this proxy |
+| `--redis-unavailable` | `RDA_PROXY_REDIS_UNAVAILABLE` | `local` (only with `--cluster-size`) |
 
 Security rules, all on by default:
 
@@ -556,6 +559,33 @@ Things to know:
   exits with code 1; if it fails later, the proxy logs a warning and
   goes on with its own count. Without Redis, give each proxy a share of
   the limit with `--invalid-request-limit`.
+- **Several proxies side by side.** One proxy is a single point of
+  failure, and above some traffic one is not enough. Run several with
+  `--redis` and `--cluster-size <N>` (the number of proxies) and put them
+  behind one service: they then share each bot's buckets and global
+  limit in Redis, so together they stay within what Discord allows one
+  bot. Every request asks Redis once before it goes out and reports its
+  response once (two small atomic Lua scripts, timed by the Redis
+  server's clock): a route's bucket is learned from Discord's
+  `X-RateLimit-Bucket` header by one request across all proxies, a
+  bucket's remaining requests are taken atomically, and a 429 one proxy
+  gets (a bucket's or the global one) holds the others' requests too.
+  The invalid request count is shared as described above. All proxies
+  must use the same Redis database, the same tokens and the same
+  `--global-limit`. All keys of one bot share a hash tag, so Redis
+  Cluster works.
+- **When Redis fails in a cluster.** Asking an unreachable Redis can
+  take seconds, so after a failed call a proxy stops asking for one
+  second and uses its fallback, then tries again. With
+  `--redis-unavailable local` (the default) each proxy goes on with
+  `1/N` of the global limit and its own view of the buckets: all of
+  them together still stay within the global limit, but a bucket may be
+  overrun up to `N` times until Discord's 429s (which every proxy
+  learns from) close it. With `refuse` the proxies answer `503` with
+  `X-Rda-Proxy: unavailable` until Redis answers again. The metrics
+  `rda_proxy_shared_limits_up`, `rda_proxy_shared_limit_waits_total` and
+  `rda_proxy_shared_limit_errors_total` show the state; alert on the
+  first being 0.
 - **Plain HTTP carries the token.** Clients send the bot token to the
   proxy in each request; over plain `http://` it crosses that network
   unencrypted. Keep the proxy on loopback or a private network (the
@@ -685,6 +715,36 @@ How it works:
   each `READY`, the proxy publishes the shard's guild list of every
   partition to that partition; workers apply it to their caches and
   drop the guilds it no longer names. Handlers never see these lists.
+- **Cache projection.** With `--project-cache on` the proxy also writes
+  every guild's metadata, guild channels and roles to Redis after each
+  event, and with `--project-members <N>` up to `N` members per guild
+  (including chunks workers requested). Workers whose partitions do not
+  hold a guild, HTTP-mode replicas and services in other languages read
+  it there instead of asking Discord, with
+  `rda_redis::RedisCacheProjection` (or its keys directly: Discord's
+  JSON in `<prefix>proj:{g<guild>}:meta` (field `guild`), `:channels`,
+  `:roles` and `:members`, and a channel-to-guild index in
+  `<prefix>proj:channels`). It is read-only for readers and lags the
+  proxy by a round trip. Each guild stores the stream position of its
+  last event and older writes are ignored; a guild whose write failed
+  is deleted once Redis answers again (readers then fall back to REST);
+  guilds expire `--projection-ttl` seconds (default a day) after their
+  last event. Threads, emojis and stickers changed after the last
+  `GUILD_UPDATE`, voice states and presences are not projected. Failed
+  writes are counted in `rda_proxy_gateway_projection_failures_total`.
+  In a worker, `rda::resolve::Resolver` looks values up along the chain
+  local cache, projection, REST:
+
+  ```rust,ignore
+  use rda::redis::{RedisCacheProjection, RedisStore};
+  use rda::resolve::Resolver;
+
+  let store = RedisStore::builder(&url).prefix("rda:").connect().await?;
+  let resolver = Resolver::new(http)
+      .cache(cache) // the worker's Arc<Cache>
+      .external(Arc::new(RedisCacheProjection::new(store)));
+  let channel = resolver.channel(channel_id).await?;
+  ```
 - **Health and metrics.** The proxy serves `/healthz`, `/readyz` and
   `/metrics` on `--metrics-listen` (default `127.0.0.1:9091`).
   `/healthz` answers as long as the process runs; `/readyz` once every
@@ -981,9 +1041,16 @@ Every setting is described in `values.yaml`. What the chart does:
   for `RedisSource::snapshots`, and `BOT_SNAPSHOT_SECRET_FILE`, next to
   `BOT_REDIS_URL`, `BOT_REDIS_PREFIX` and `BOT_PARTITIONS`. Both need
   `redis.url` (or `redis.urlFromSecret` for a URL with a password).
-- **REST proxy.** One pod, replaced with `Recreate` so two rate limiters
-  never run at once. Bot and worker pods get its address as
+- **REST proxy.** One pod by default, replaced with `Recreate` so two
+  rate limiters never run at once. With `restProxy.cluster.enabled` (and
+  Redis) `restProxy.replicas` pods share each bot's limits in Redis
+  (`--cluster-size` is the replica count) and are replaced one at a
+  time without surge, so the fallback share of `1/replicas` per pod
+  still adds up to the global limit; `restProxy.cluster.redisUnavailable`
+  picks `local` or `refuse`. Bot and worker pods get its address as
   `BOT_REST_PROXY_URL`.
+- **Cache projection.** `gatewayProxy.projection.enabled` turns on
+  `--project-cache` with `membersPerGuild` and `ttlSeconds`.
 - **Locked down.** Containers run as the distroless `nonroot` user with
   a read-only root file system and no capabilities; secrets are files
   under `/run/secrets/rda`, never environment values.

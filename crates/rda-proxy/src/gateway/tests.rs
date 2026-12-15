@@ -71,6 +71,7 @@ pub(crate) fn config(url: &str, prefix: &str, gateway: &FakeGateway) -> GatewayC
         shutdown_grace: Duration::from_secs(10),
         metrics_listen: std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
         snapshot_secret: None,
+        projection: None,
     }
 }
 
@@ -238,6 +239,66 @@ async fn events_are_published_and_a_restart_resumes_without_loss() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(events.try_recv().is_err(), "nothing twice");
     consuming.cancel();
+    cleanup(&url, &prefix).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn published_events_are_projected_into_redis_for_other_processes() {
+    use rda_redis::{RedisCacheProjection, RedisStore};
+
+    let Some(url) = redis_url() else { return };
+    let prefix = prefix("proxy-projection");
+    let gateway = FakeGateway::start().await.unwrap();
+    let guild = rda_model::id::GuildId::new(197_038_439_483_310_086).unwrap();
+    let fixture = include_str!("../../../rda-model/tests/fixtures/guild_create.json");
+    let mut settings = config(&url, &prefix, &gateway);
+    settings.projection = Some(super::config::Projection {
+        members: 10,
+        ttl: Duration::from_secs(3600),
+    });
+    let proxy = start(settings);
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    connection.dispatch("GUILD_CREATE", fixture).await.unwrap();
+    let channel = r#"{"id":"77","guild_id":"197038439483310086","name":"news","type":0,"position":3,"permission_overwrites":[],"flags":0}"#;
+    connection
+        .dispatch("CHANNEL_CREATE", channel)
+        .await
+        .unwrap();
+
+    // Another process reads what the proxy projected.
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    let reader = RedisCacheProjection::new(store);
+    let news = rda_model::id::ChannelId::new(77).unwrap();
+    timeout(LIMIT, async {
+        while reader.channel(news).await.unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(reader.guild(guild).await.unwrap().is_some());
+    let member = rda_model::id::UserId::new(80_351_110_224_678_912).unwrap();
+    assert!(
+        reader.member(guild, member).await.unwrap().is_some(),
+        "the projection keeps members the proxy's cache does not"
+    );
+    let position = reader.position(guild).await.unwrap().unwrap();
+    assert_eq!(
+        Some(position),
+        proxy.cache.guild(guild).unwrap().applied(),
+        "the same stream position as the proxy's cache"
+    );
+    stop(proxy, &mut connection).await;
     cleanup(&url, &prefix).await;
 }
 

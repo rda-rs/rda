@@ -44,7 +44,7 @@ use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
 use rda_http::client::Http;
 use rda_redis::broker::RedisBroker;
-use rda_redis::{RedisIdentifyQueue, RedisStore};
+use rda_redis::{RedisCacheProjection, RedisIdentifyQueue, RedisStore};
 use rda_rt::tokio::{Cancellation, TaskTracker, TokioRuntime};
 use rda_store::Lease;
 use rda_store::session::{SessionStore, SnapshotStore};
@@ -92,6 +92,18 @@ pub(crate) async fn run(
         // The error never holds the URL, so never its password.
         Err(error) => return Stopped::Failed(format!("cannot connect to Redis: {error}")),
     };
+    let projection = config.projection.map(|settings| {
+        tracing::info!(
+            members_per_guild = settings.members,
+            ttl = ?settings.ttl,
+            "projecting guilds, channels and roles into Redis"
+        );
+        Arc::new(
+            RedisCacheProjection::new(store.clone())
+                .ttl(settings.ttl)
+                .members_per_guild(settings.members),
+        )
+    });
     let mut broker = RedisBroker::new(store.clone())
         .partitions(config.partitions)
         .max_len(config.max_len);
@@ -174,7 +186,10 @@ pub(crate) async fn run(
             (shard.number, shard.total),
             received,
             broker.clone(),
-            Arc::clone(&cache),
+            publish::Caches {
+                cache: Arc::clone(&cache),
+                projection: projection.clone(),
+            },
             session_id,
             Arc::clone(&clock),
             Arc::clone(&stats),

@@ -41,6 +41,54 @@ All crates in the workspace share one version and one changelog.
   with `--exec`) with `RDA_JOBS_REQUEST` and `RDA_JOBS_RESPONSE` set;
   `Client::run` then answers through the client's `Jobs` and its store
   (memory, local, Redis or Postgres) and returns without connecting.
+- Helm chart: `restProxy.cluster.enabled` runs `restProxy.replicas` REST
+  proxies that share their rate limits in Redis (rolling replacement
+  without surge, `restProxy.cluster.redisUnavailable` for the fallback),
+  and `gatewayProxy.projection` turns on the cache projection.
+  `rda-proxy rest --redis-prefix` sets the prefix of the shared keys.
+
+- `rda::resolve::Resolver` (feature `cache`): looks guilds, guild
+  channels, roles and members up in the local cache, then in an
+  `ExternalStore` such as the Redis cache projection, then over REST,
+  and offers channels and roles fetched over REST to the cache. A store
+  that fails is skipped. The `redis` feature now includes the projection
+  reader (`rda::redis::RedisCacheProjection`).
+
+- `rda-proxy gateway --project-cache on` writes guild metadata, guild
+  channels and roles to a `RedisCacheProjection` after each published
+  event, at the event's stream position; `--project-members <N>` keeps up
+  to `N` members per guild (member chunks included) and
+  `--projection-ttl` sets how long a guild stays after its last event.
+  New metric `rda_proxy_gateway_projection_failures_total`.
+
+- `rda_redis::RedisCacheProjection` (feature `projection`): a read-only
+  copy of guild metadata, guild channels, roles and (up to a limit per
+  guild, off by default) members in Redis, written from gateway events
+  by the process that receives them and read by any other process, also
+  as an `rda_cache::ExternalStore`. Each event is one Lua script; events
+  older than a guild's stored position are ignored, a guild whose write
+  failed is deleted once Redis answers again, and guilds expire a day
+  (configurable) after their last write. Values are Discord's JSON.
+
+- `rda_cache::ExternalStore`: an asynchronous second place to look up
+  guilds, guild channels, roles and members the local cache does not
+  hold, such as a cache projection another process keeps in a shared
+  database. A miss or an `ExternalStoreError` sends the caller on to
+  REST.
+
+- `rda-proxy rest` runs as a cluster: with `--redis` and
+  `--cluster-size <N>`, several proxies share each bot's per-route
+  buckets and global limit in Redis, so they can serve one bot side by
+  side. `--redis-unavailable local|refuse` chooses what a proxy does
+  while Redis cannot be reached: go on with `1/N` of the global limit
+  (default) or answer `503`. New metrics `rda_proxy_shared_limits_up`,
+  `rda_proxy_shared_limit_waits_total` and
+  `rda_proxy_shared_limit_errors_total`.
+- `rda_redis::RedisRateLimits` (feature `ratelimit`): a bot's buckets and
+  global limit kept in Redis for several processes sending with its
+  token. `acquire` and `complete` are atomic Lua scripts timed by the
+  server's clock; a route's bucket is learned by one request across all
+  processes, and 429s close buckets or the global limit for everyone.
 
 - REST: per-request rate limit statistics. `Response::rate_limit()` and
   `RawResponse::rate_limit()` return a `RateLimitStats` with how long the

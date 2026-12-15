@@ -1,0 +1,519 @@
+//! The resolver chain: guild data from the local cache, else from an
+//! [`ExternalStore`] such as a cache projection in Redis, else from
+//! Discord.
+//!
+//! ```text
+//! local cache (sync) → ExternalStore (async) → REST (single-flight GET)
+//!                                                → fills the local cache
+//! ```
+//!
+//! A worker that receives only some guilds' events, or a bot that keeps
+//! few members, uses a [`Resolver`] where a value may be missing from its
+//! own cache: most lookups are answered locally, many of the rest by the
+//! projection another process keeps, and only the remainder costs a REST
+//! request (which the client coalesces with identical ones in flight).
+
+use std::fmt;
+use std::sync::Arc;
+
+use rda_cache::{Cache, CacheCommand, CacheEntity, CachedMember, ExternalStore};
+use rda_http::client::Http;
+use rda_model::channel::Channel;
+use rda_model::guild::{Guild, GuildChannel, GuildMember, GuildRole};
+use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
+
+use crate::error::{Error, Result};
+
+/// Looks guild data up along the resolver chain; see the
+/// [module docs](self). Cheap to clone.
+///
+/// - The **local cache** answers first, synchronously. It is skipped for a
+///   guild whose cache state is not ready (stale or suspect after a
+///   failure), since its data may be wrong.
+/// - The **external store**, if one is set, answers next. A miss or an
+///   error there (a store that cannot be reached) goes on to REST; errors
+///   are logged at `debug`.
+/// - **REST** answers last. A guild channel or role fetched there is
+///   offered to the local cache (`CacheCommand::FillIfAbsent`), which takes
+///   it only if it has the guild and no newer data.
+///
+/// Values from the external store or REST can be as old as the time the
+/// store took to write them or the request took to come back; they are the
+/// right source for display and lookups, not for checks that must see the
+/// latest state (fetch those directly).
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(cache: std::sync::Arc<rda::cache::Cache>, http: rda_http::client::Http, store: std::sync::Arc<dyn rda::cache::ExternalStore>) -> rda::Result {
+/// use rda::model::id::ChannelId;
+/// use rda::resolve::Resolver;
+///
+/// let resolver = Resolver::new(http).cache(cache).external(store);
+/// let channel = resolver.channel(ChannelId::new(1).unwrap()).await?;
+/// println!("#{}", channel.name);
+/// # Ok(()) }
+/// ```
+#[derive(Clone)]
+pub struct Resolver {
+    http: Http,
+    cache: Option<Arc<Cache>>,
+    external: Option<Arc<dyn ExternalStore>>,
+}
+
+/// A member from [`Resolver::member`]: the local cache keeps its own
+/// compact form, the other sources return Discord's.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum ResolvedMember {
+    /// From the local cache.
+    Cached(Arc<CachedMember>),
+    /// From the external store or REST.
+    Fetched(Box<GuildMember>),
+}
+
+impl ResolvedMember {
+    /// The member's user ID.
+    pub fn user_id(&self) -> UserId {
+        match self {
+            Self::Cached(member) => member.user_id,
+            Self::Fetched(member) => member.user.id,
+        }
+    }
+
+    /// The member's roles, without the @everyone role.
+    pub fn roles(&self) -> &[RoleId] {
+        match self {
+            Self::Cached(member) => &member.roles,
+            Self::Fetched(member) => &member.roles,
+        }
+    }
+
+    /// The member's nickname in the guild.
+    pub fn nick(&self) -> Option<&str> {
+        match self {
+            Self::Cached(member) => member.nick.as_deref(),
+            Self::Fetched(member) => member.nick.as_deref(),
+        }
+    }
+}
+
+impl Resolver {
+    /// A resolver that asks Discord through `http`; add the local cache
+    /// with [`cache`](Self::cache) and a store with
+    /// [`external`](Self::external).
+    pub fn new(http: Http) -> Self {
+        Self {
+            http,
+            cache: None,
+            external: None,
+        }
+    }
+
+    /// Asks `cache` first.
+    #[must_use]
+    pub fn cache(mut self, cache: Arc<Cache>) -> Self {
+        self.cache = Some(cache);
+        self
+    }
+
+    /// Asks `store` after the local cache and before REST.
+    #[must_use]
+    pub fn external(mut self, store: Arc<dyn ExternalStore>) -> Self {
+        self.external = Some(store);
+        self
+    }
+
+    /// The guild's metadata and roles.
+    ///
+    /// # Errors
+    ///
+    /// The REST error when no earlier source has the guild and Discord's
+    /// answer is an error (for example `404` for a guild the bot is not
+    /// in).
+    pub async fn guild(&self, guild: GuildId) -> Result<Arc<Guild>> {
+        if let Some(found) = self.local(guild, |cache| cache.structure().guild().cloned()) {
+            return Ok(found);
+        }
+        if let Some(found) = self.ask("guild", |store| store.guild(guild)).await {
+            return Ok(Arc::new(found));
+        }
+        let fetched = self.http.get_guild(guild).await?;
+        // `GET /guilds/{id}` answers with the guild and optional counts; the
+        // guild's fields are the same.
+        let mut json = rda_model::json::to_vec(&fetched).map_err(|error| {
+            Error::internal(format!("cannot re-encode a fetched guild: {error}"))
+        })?;
+        let found: Guild = rda_model::json::from_slice(&mut json).map_err(|error| {
+            Error::internal(format!("cannot read a fetched guild as a guild: {error}"))
+        })?;
+        Ok(Arc::new(found))
+    }
+
+    /// A guild channel (not a thread or DM channel).
+    ///
+    /// # Errors
+    ///
+    /// The REST error when no earlier source has the channel and Discord's
+    /// answer is an error; an internal error when the channel is not a
+    /// guild channel.
+    pub async fn channel(&self, channel: ChannelId) -> Result<Arc<GuildChannel>> {
+        if let Some(cache) = &self.cache
+            && let Some(guild) = cache.guild_of_channel(channel)
+            && let Some(found) =
+                self.local(guild, |cached| match cached.structure().channel(channel) {
+                    Some(rda_cache::CachedChannel::Visible(found)) => Some(Arc::clone(found)),
+                    _ => None,
+                })
+        {
+            return Ok(found);
+        }
+        if let Some(found) = self.ask("channel", |store| store.channel(channel)).await {
+            return Ok(Arc::new(found));
+        }
+        match self.http.get_channel(channel).await? {
+            Channel::Guild(found) => {
+                self.fill(CacheEntity::Channel(Box::new(found.clone())));
+                Ok(Arc::new(found))
+            }
+            _ => Err(Error::internal(format!(
+                "channel {channel} is not a guild channel"
+            ))),
+        }
+    }
+
+    /// A role of `guild`.
+    ///
+    /// # Errors
+    ///
+    /// The REST error when no earlier source has the role and Discord's
+    /// answer is an error.
+    pub async fn role(&self, guild: GuildId, role: RoleId) -> Result<Arc<GuildRole>> {
+        if let Some(found) = self.local(guild, |cached| cached.structure().role(role).cloned()) {
+            return Ok(found);
+        }
+        if let Some(found) = self.ask("role", |store| store.role(guild, role)).await {
+            return Ok(Arc::new(found));
+        }
+        let found = self.http.get_guild_role(guild, role).await?;
+        self.fill(CacheEntity::Role {
+            guild_id: guild,
+            role: Box::new(found.clone()),
+        });
+        Ok(Arc::new(found))
+    }
+
+    /// The member `user` of `guild`.
+    ///
+    /// Members fetched from the external store or REST are not added to the
+    /// local cache: which members it keeps is its policy's decision.
+    ///
+    /// # Errors
+    ///
+    /// The REST error when no earlier source has the member and Discord's
+    /// answer is an error (`404` when the user is not a member).
+    pub async fn member(&self, guild: GuildId, user: UserId) -> Result<ResolvedMember> {
+        if let Some(found) = self.local(guild, |cached| cached.member(user)) {
+            return Ok(ResolvedMember::Cached(found));
+        }
+        if let Some(found) = self.ask("member", |store| store.member(guild, user)).await {
+            return Ok(ResolvedMember::Fetched(Box::new(found)));
+        }
+        let found = self.http.get_guild_member(guild, user).await?;
+        Ok(ResolvedMember::Fetched(Box::new(found)))
+    }
+
+    /// Looks `guild` up in the local cache with `read`, unless the guild's
+    /// data is not trustworthy right now.
+    fn local<T>(
+        &self,
+        guild: GuildId,
+        read: impl FnOnce(&rda_cache::GuildCache) -> Option<T>,
+    ) -> Option<T> {
+        let cached = self.cache.as_ref()?.guild(guild)?;
+        if cached.state() != rda_cache::GuildCacheState::Ready {
+            return None;
+        }
+        read(&cached)
+    }
+
+    /// Asks the external store; a miss and an error both give `None`.
+    async fn ask<'a, T>(
+        &'a self,
+        what: &str,
+        call: impl FnOnce(
+            &'a dyn ExternalStore,
+        ) -> rda_base::rt::BoxFuture<
+            'a,
+            std::result::Result<Option<T>, rda_cache::ExternalStoreError>,
+        >,
+    ) -> Option<T> {
+        let store = self.external.as_deref()?;
+        match call(store).await {
+            Ok(found) => found,
+            Err(error) => {
+                tracing::debug!(%error, what, "the external store did not answer");
+                None
+            }
+        }
+    }
+
+    /// Offers an entity fetched over REST to the local cache.
+    fn fill(&self, entity: CacheEntity) {
+        if let Some(cache) = &self.cache {
+            // Refused when the guild is unknown or its writer is gone;
+            // either way the cache stays as it was.
+            let _ = cache.submit(CacheCommand::FillIfAbsent(entity));
+        }
+    }
+}
+
+impl fmt::Debug for Resolver {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Resolver")
+            .field("cache", &self.cache.is_some())
+            .field("external", &self.external.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use bytes::Bytes;
+    use rda_base::rt::BoxFuture;
+    use rda_cache::ExternalStoreError;
+    use rda_http::transport::{Transport, TransportError};
+    use rda_model::gateway::{DispatchEvent, EventKind};
+
+    use super::*;
+
+    const FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
+    const GUILD: u64 = 197_038_439_483_310_086;
+    const TEXT: u64 = 41_771_983_423_143_937;
+
+    fn role_json(id: u64) -> String {
+        format!(
+            r#"{{"id":"{id}","name":"r{id}","color":0,"colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,"position":1,"permissions":"0","managed":false,"mentionable":false,"flags":0}}"#
+        )
+    }
+
+    fn member_json(user: u64) -> String {
+        format!(
+            r#"{{"roles":[],"user":{{"id":"{user}","username":"u","discriminator":"0","global_name":null,"avatar":null}},"nick":"rest","avatar":null,"premium_since":null,"joined_at":"2026-01-02T03:04:05.678+00:00","pending":false,"deaf":false,"mute":false,"flags":0}}"#
+        )
+    }
+
+    /// Discord: answers roles and members, and records the paths asked.
+    #[derive(Default)]
+    struct Discord {
+        paths: Mutex<Vec<String>>,
+    }
+
+    impl Transport for Discord {
+        fn send(
+            &self,
+            request: http::Request<Bytes>,
+        ) -> BoxFuture<'static, std::result::Result<http::Response<Bytes>, TransportError>>
+        {
+            let path = request.uri().path().to_owned();
+            self.paths.lock().unwrap().push(path.clone());
+            let last = path.rsplit('/').next().unwrap_or("").parse().unwrap_or(1);
+            let body = if path.contains("/roles/") {
+                role_json(last)
+            } else {
+                member_json(last)
+            };
+            let response = http::Response::builder()
+                .status(200)
+                .header("content-type", "application/json")
+                .body(Bytes::from(body))
+                .unwrap();
+            Box::pin(async move { Ok(response) })
+        }
+    }
+
+    /// A store with role 5 only, or one that always fails.
+    struct Store {
+        failing: bool,
+        asked: AtomicUsize,
+    }
+
+    impl ExternalStore for Store {
+        fn guild(
+            &self,
+            _: GuildId,
+        ) -> BoxFuture<'_, std::result::Result<Option<Guild>, ExternalStoreError>> {
+            Box::pin(async { Ok(None) })
+        }
+        fn channel(
+            &self,
+            _: ChannelId,
+        ) -> BoxFuture<'_, std::result::Result<Option<GuildChannel>, ExternalStoreError>> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(None) })
+        }
+        fn role(
+            &self,
+            _: GuildId,
+            role: RoleId,
+        ) -> BoxFuture<'_, std::result::Result<Option<GuildRole>, ExternalStoreError>> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            let failing = self.failing;
+            Box::pin(async move {
+                if failing {
+                    return Err(ExternalStoreError::new("connection refused"));
+                }
+                Ok((role.get() == 5)
+                    .then(|| rda_model::json::from_slice(&mut role_json(5).into_bytes()).unwrap()))
+            })
+        }
+        fn member(
+            &self,
+            _: GuildId,
+            _: UserId,
+        ) -> BoxFuture<'_, std::result::Result<Option<GuildMember>, ExternalStoreError>> {
+            Box::pin(async { Ok(None) })
+        }
+    }
+
+    fn setup(failing: bool) -> (Resolver, Arc<Cache>, Arc<Discord>, Arc<Store>) {
+        let cache = Arc::new(Cache::new());
+        let ready = r#"{"v":10,"session_id":"s","resume_gateway_url":"wss://x","guilds":[],"user":{"id":"1","username":"b","discriminator":"0","global_name":null,"avatar":null},"application":{"id":"1","flags":0}}"#;
+        cache.apply(
+            &DispatchEvent::from_json(EventKind::Ready, &mut ready.as_bytes().to_vec()).unwrap(),
+        );
+        let event =
+            DispatchEvent::from_json(EventKind::GuildCreate, &mut FIXTURE.as_bytes().to_vec())
+                .unwrap();
+        cache.apply(&event);
+        let discord = Arc::new(Discord::default());
+        let runtime = rda_rt::tokio::TokioRuntime::new(rda_rt::tokio::TaskTracker::new());
+        let (http, _limiter) = Http::builder(rda_model::secret::Token::new("token").unwrap())
+            .transport(discord.clone())
+            .build(&runtime, Arc::new(rda_rt::tokio::RealClock::new()))
+            .unwrap();
+        let store = Arc::new(Store {
+            failing,
+            asked: AtomicUsize::new(0),
+        });
+        let resolver = Resolver::new(http)
+            .cache(cache.clone())
+            .external(store.clone());
+        (resolver, cache, discord, store)
+    }
+
+    fn guild() -> GuildId {
+        GuildId::new(GUILD).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_local_cache_answers_first_then_the_store_then_discord() {
+        let (resolver, cache, discord, store) = setup(false);
+        let text = resolver
+            .channel(ChannelId::new(TEXT).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(text.name.as_ref(), "general");
+        assert_eq!(store.asked.load(Ordering::SeqCst), 0, "answered locally");
+
+        let five = resolver
+            .role(guild(), RoleId::new(5).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(five.id.get(), 5);
+        assert!(discord.paths.lock().unwrap().is_empty(), "the store had it");
+
+        let six = RoleId::new(6).unwrap();
+        assert_eq!(resolver.role(guild(), six).await.unwrap().id, six);
+        assert_eq!(
+            *discord.paths.lock().unwrap(),
+            [format!("/api/v10/guilds/{GUILD}/roles/6")]
+        );
+        // The fetched role was offered to the cache, which took it.
+        cache.run_commands(0);
+        assert!(
+            cache
+                .guild(guild())
+                .unwrap()
+                .structure()
+                .role(six)
+                .is_some()
+        );
+        assert_eq!(resolver.role(guild(), six).await.unwrap().id, six);
+        assert_eq!(discord.paths.lock().unwrap().len(), 1, "now local");
+
+        let member = resolver
+            .member(guild(), UserId::new(9).unwrap())
+            .await
+            .unwrap();
+        assert!(matches!(member, ResolvedMember::Fetched(_)));
+        assert_eq!((member.user_id().get(), member.nick()), (9, Some("rest")));
+    }
+
+    #[tokio::test]
+    async fn a_failing_store_falls_back_to_discord() {
+        let (resolver, _, discord, store) = setup(true);
+        let role = resolver
+            .role(guild(), RoleId::new(5).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(role.id.get(), 5);
+        assert_eq!(store.asked.load(Ordering::SeqCst), 1);
+        assert_eq!(discord.paths.lock().unwrap().len(), 1);
+    }
+
+    /// A worker without the guild reads it from the projection another
+    /// process wrote, against a real Redis (`RDA_TEST_REDIS_URL`).
+    #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
+    #[tokio::test]
+    async fn a_worker_reads_what_the_projection_holds() {
+        use rda_redis::{RedisCacheProjection, RedisStore};
+
+        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+            return;
+        };
+        #[allow(clippy::disallowed_methods, reason = "a unique key prefix per run")]
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let prefix = format!("rda-test:resolve:{nanos}:");
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        // The keys expire a minute after the test.
+        let writer =
+            RedisCacheProjection::new(store.clone()).ttl(std::time::Duration::from_secs(60));
+        let event =
+            DispatchEvent::from_json(EventKind::GuildCreate, &mut FIXTURE.as_bytes().to_vec())
+                .unwrap();
+        writer
+            .apply(&[(&event, rda_cache::EventPosition::new(1, 1))])
+            .await
+            .unwrap();
+
+        let discord = Arc::new(Discord::default());
+        let runtime = rda_rt::tokio::TokioRuntime::new(rda_rt::tokio::TaskTracker::new());
+        let (http, _limiter) = Http::builder(rda_model::secret::Token::new("token").unwrap())
+            .transport(discord.clone())
+            .build(&runtime, Arc::new(rda_rt::tokio::RealClock::new()))
+            .unwrap();
+        // An empty local cache: this worker does not hold the guild.
+        let resolver = Resolver::new(http)
+            .cache(Arc::new(Cache::new()))
+            .external(Arc::new(RedisCacheProjection::new(store)));
+        let text = resolver
+            .channel(ChannelId::new(TEXT).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(text.guild_id, guild());
+        let projected = resolver.guild(guild()).await.unwrap();
+        assert_eq!(projected.id, guild());
+        assert!(discord.paths.lock().unwrap().is_empty(), "no REST request");
+    }
+}

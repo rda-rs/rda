@@ -199,6 +199,29 @@ fn templates_use_only_proxy_variables_the_proxy_reads() {
 }
 
 #[test]
+fn a_clustered_rest_proxy_shares_its_limits_and_rolls_without_surge() {
+    let template = read(&chart().join("templates/rest-deployment.yaml"));
+    for needed in [
+        "RDA_PROXY_CLUSTER_SIZE",
+        "RDA_PROXY_REDIS_UNAVAILABLE",
+        "maxSurge: 0",
+        "type: Recreate",
+    ] {
+        assert!(
+            template.contains(needed),
+            "rest-deployment.yaml: `{needed}`"
+        );
+    }
+    // The cluster size is the replica count, the base of the fallback share.
+    assert!(template.contains("value: {{ int .Values.restProxy.replicas | quote }}"));
+    let values = read(&chart().join("values.yaml"));
+    assert!(
+        values.contains("redisUnavailable: local"),
+        "the default policy"
+    );
+}
+
+#[test]
 fn the_parsers_see_what_they_should() {
     let paths = key_paths("a:\n  b: 1\n  c:\n    - d: 2\n    - e\n  f: {}\ng: x # g\n");
     assert_eq!(
