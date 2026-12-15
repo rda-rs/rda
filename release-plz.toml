@@ -5,8 +5,8 @@
 # docs/release-checklist.md for the steps.
 #
 # All published crates share one version (lockstep) and are released together.
-# Crates with `publish = false` (empty skeletons, examples, benchmarks and
-# internal tools) are skipped by release-plz automatically.
+# Crates with `publish = false` (examples, benchmarks and internal tools) are
+# skipped by release-plz automatically.
 
 [workspace]
 # Changelog entries are generated with git-cliff from conventional commits.
@@ -47,9 +47,15 @@ changelog_include = [
     "rda-http",
     "rda-cache",
     "rda-gateway",
+    "rda-voice",
+    "rda-lavalink",
     "rda-redis",
     "rda-postgres",
+    "rda-nats",
+    "rda-kafka",
     "rda-test",
+    "rda-proxy",
+    "rda-cli",
 ]
 git_tag_enable = true
 git_tag_name = "v{{ version }}"
@@ -91,6 +97,10 @@ name = "rda-gateway"
 version_group = "rda"
 
 [[package]]
+name = "rda-voice"
+version_group = "rda"
+
+[[package]]
 name = "rda-lavalink"
 version_group = "rda"
 
@@ -103,5 +113,21 @@ name = "rda-postgres"
 version_group = "rda"
 
 [[package]]
+name = "rda-nats"
+version_group = "rda"
+
+[[package]]
+name = "rda-kafka"
+version_group = "rda"
+
+[[package]]
 name = "rda-test"
+version_group = "rda"
+
+[[package]]
+name = "rda-proxy"
+version_group = "rda"
+
+[[package]]
+name = "rda-cli"
 version_group = "rda"

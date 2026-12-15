@@ -42,10 +42,6 @@ use crate::forward::Proxy;
 use crate::server::Management;
 use rda_redis::{RedisSharedCounters, RedisStore};
 
-// The skeleton links its planned dependencies so the crate graph is built and checked
-// from the start; these lines go away as real code uses the crates.
-use rda_cache as _;
-
 /// Serving failed after start-up.
 const EXIT_FAILED: u8 = 1;
 /// The command line was wrong.

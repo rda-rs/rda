@@ -47,8 +47,8 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::process::ExitCode;
 
-// The skeleton links its planned dependencies so the crate graph is built and checked
-// from the start; these lines go away as real code uses the crates.
+// Not named by the code: `rda jobs` reaches the store through the bot's
+// own binary.
 use rda_store as _;
 
 /// Success, or a check with warnings only.

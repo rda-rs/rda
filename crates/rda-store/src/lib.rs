@@ -1,7 +1,5 @@
 //! Storage capability traits (key-value, lease, queue), the domain stores built on them, an in-memory backend and a conformance test suite for backend authors.
 //!
-//! This crate is part of RDA and is in early development.
-//!
 //! # Capabilities
 //!
 //! A storage backend implements up to three capability traits, and RDA builds

@@ -1,7 +1,6 @@
 //! An in-memory Discord cache with per-resource policies, sweepers and snapshots. It is synchronous and has no runtime dependency.
 //!
-//! This crate is part of RDA and is in early development. The [`Cache`] is
-//! updated from gateway events with [`Cache::apply`] and keeps:
+//! The [`Cache`] is updated from gateway events with [`Cache::apply`] and keeps:
 //!
 //! - by default: guilds with their state and metadata, roles, channels
 //!   (including channels Discord obfuscates because the bot cannot see

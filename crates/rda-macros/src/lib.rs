@@ -1,7 +1,8 @@
 //! Procedural macros for RDA (`#[command]`, `#[component]`, `#[derive(Modal)]` and others). Use them through the `rda` crate.
 //!
-//! This crate is part of RDA and is in early development. The macros are
-//! documented where the `rda` crate re-exports them.
+//! The macros are documented where the `rda` crate re-exports them; the
+//! code they generate refers to `rda`, so depend on `rda`, not on this
+//! crate.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod args;

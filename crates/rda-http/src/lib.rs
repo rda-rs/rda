@@ -1,7 +1,8 @@
 //! The Discord REST client: rate limiter, retries and circuit breakers, generated
 //! endpoints, message builders, OAuth2 protocol support and pagination.
 //!
-//! This crate is in early development. Available so far:
+//! Most bots use it through the `rda` crate; it also works on its own,
+//! for programs that only call the REST API. Its modules:
 //!
 //! - [`circuit`]: the circuit breakers that stop sending requests that
 //!   keep failing on Discord's side.
@@ -67,6 +68,5 @@ mod sync;
 pub mod transport;
 pub mod webhook;
 
-// The skeleton links its planned dependencies so the crate graph is built and checked
-// from the start; these lines go away as real code uses the crates.
+// Not named by the library code yet; the tests use its test runtime.
 use rda_rt as _;

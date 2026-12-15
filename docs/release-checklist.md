@@ -6,10 +6,9 @@ together; a release is started by hand and nothing is published automatically.
 ## What gets published
 
 The crates with `publish = false` in their `Cargo.toml` are never uploaded:
-empty crates that get their content in a later release, examples, benchmarks
-and internal tools. `cargo xtask publish-check` lists the crates that are
-published, in the order they must be uploaded (each crate after the crates it
-depends on). For 0.1.0 that is:
+examples, benchmarks and internal tools. `cargo xtask publish-check` lists
+the crates that are published, in the order they must be uploaded (each
+crate after the crates it depends on). For 0.1.0 that is:
 
 1. `rda-base`
 2. `rda-macros`
@@ -18,13 +17,21 @@ depends on). For 0.1.0 that is:
 5. `rda-store`
 6. `rda-cache`
 7. `rda-http`
-8. `rda-gateway`
-9. `rda`
-10. `rda-test`
+8. `rda-postgres`
+9. `rda-voice`
+10. `rda-cli`
+11. `rda-gateway`
+12. `rda-lavalink`
+13. `rda-kafka`
+14. `rda-nats`
+15. `rda-redis`
+16. `rda`
+17. `rda-proxy`
+18. `rda-test`
 
-A crate joins this list in the release that gives it real content: remove its
-`publish = false`, add the package metadata, copy `LICENSE-MIT` and
-`LICENSE-APACHE` from the workspace root into its directory (and
+A new crate joins this list in its first release: add the package
+metadata, copy `LICENSE-MIT` and `LICENSE-APACHE` from the workspace root
+into its directory (and
 `THIRD-PARTY-NOTICES.md` if it has generated code), and add it to
 `release-plz.toml` with `version_group = "rda"`. `cargo xtask publish-check`
 reports anything that is missing.
@@ -85,7 +92,9 @@ reports anything that is missing.
       cargo xtask check-layers
       cargo xtask publish-check
       cargo package -p rda-base -p rda-macros -p rda-model -p rda-rt \
-        -p rda-store -p rda-cache -p rda-http -p rda-gateway -p rda -p rda-test
+        -p rda-store -p rda-cache -p rda-http -p rda-postgres -p rda-voice \
+        -p rda-cli -p rda-gateway -p rda-lavalink -p rda-kafka -p rda-nats \
+        -p rda-redis -p rda -p rda-proxy -p rda-test
       ```
 
       `cargo package` builds each crate from its packaged sources and uploads

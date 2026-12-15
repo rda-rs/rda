@@ -2628,6 +2628,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `rda-voice`, `rda-cli` and `rda-proxy` are released with the other
+  crates, with the same version, licenses and docs.rs metadata.
 - Switches that are off by default and only ever turned on take no
   argument, like `ClientBuilder::strict_accessibility()` and
   `ClientBuilder::allow_mass_identify()` already did:

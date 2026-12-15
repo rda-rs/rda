@@ -91,10 +91,6 @@
     allow(dead_code, unreachable_pub)
 )]
 
-// The skeleton links its planned dependencies so the crate graph is built and checked
-// from the start; these lines go away as real code uses the crates.
-use rda_base as _;
-
 // The gateway needs sockets and threads, which wasm32 does not have; the
 // framework and HTTP mode build there without it.
 #[cfg(all(feature = "gateway", target_arch = "wasm32"))]
@@ -102,8 +98,6 @@ compile_error!(
     "the `gateway` feature of rda (on by default) does not build for wasm32; \
      use `default-features = false, features = [\"http-mode\"]` there"
 );
-use rda_macros as _;
-use rda_rt as _;
 use rda_store as _;
 
 #[cfg(all(

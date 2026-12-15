@@ -6,10 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+readme.workspace = true
+documentation = "https://docs.rs/rda-cli"
 keywords = ["discord", "bot", "discord-api"]
 categories = ["command-line-utilities"]
-# Not published until the crate has real content (no empty placeholder releases).
-publish = false
 
 [[bin]]
 name = "rda"
@@ -32,3 +32,7 @@ rda-test = { path = "../rda-test", default-features = false }
 
 [lints]
 workspace = true
+
+[package.metadata.docs.rs]
+# The binary has no library API; docs.rs shows the crate page only.
+all-features = true
