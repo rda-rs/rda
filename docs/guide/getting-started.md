@@ -193,6 +193,25 @@ async fn main() -> Result {
 (a REST proxy, a dry run, metrics), start with `Http::builder(token)` and
 finish with `.build_default()?`.
 
+When Discord adds an endpoint that RDA has no method for yet, call it
+with `http.raw(method, path)`. A path RDA knows uses that endpoint's rate
+limit; any other path is limited by its channel, guild or webhook, like
+Discord does:
+
+```rust
+use rda::http::route::Method;
+
+let response = http
+    .raw(Method::Get, "/channels/80351110224678912/new-feature")
+    .query("limit", 5)
+    .await?;
+let value: serde_json::Value = response.json()?;
+```
+
+The request takes `.json(..)`, `.query(..)`, `.header(..)` and
+`.reason(..)` like any other, and goes through the same rate limiter and
+retries.
+
 ## Next
 
 - [Commands](commands.md): options, choices, groups and more.

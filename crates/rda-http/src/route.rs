@@ -271,6 +271,61 @@ impl Route {
         Some(Self::new(method, template, major, kind, path.to_owned()))
     }
 
+    /// The route of a raw request on `path`, for [`Http::raw`]: the route
+    /// of the Discord operation when [`recognize`](Self::recognize) knows
+    /// the path, otherwise a fallback route.
+    ///
+    /// A fallback route takes its major parameter from the path's
+    /// top-level resource, as Discord does (`/channels/{id}`,
+    /// `/guilds/{id}`, `/webhooks/{id}` with its token), and a template
+    /// per top-level resource (`/channels/{channel_id}/{unrecognized}`,
+    /// `/users/{unrecognized}`, `/{unrecognized}`). Unknown paths under one
+    /// resource therefore share a rate-limit key: the limiter learns its
+    /// bucket from the first response, as for any route it has not seen,
+    /// and errs on the side of waiting when two unknown endpoints share a
+    /// key. Logs and metrics see only the template, so the label set stays
+    /// bounded and tokens in the path stay hidden.
+    ///
+    /// # Errors
+    ///
+    /// A message saying what is wrong when `path` does not start with `/`,
+    /// has empty, `.` or `..` segments, contains a query string or
+    /// fragment (`?`, `#`), a backslash, an encoded `/`, `\` or `.`, a
+    /// malformed percent-escape, or a character that is not visible ASCII
+    /// (encode it first).
+    ///
+    /// [`Http::raw`]: crate::client::Http::raw
+    pub(crate) fn raw(method: Method, path: &str) -> Result<Self, String> {
+        check_raw_path(path)?;
+        if let Some(route) = Self::recognize(method, path) {
+            return Ok(route);
+        }
+        let segments: Vec<&str> = path[1..].split('/').collect();
+        let id = |index: usize| segments.get(index).and_then(|s| s.parse::<u64>().ok());
+        // discord: developers/topics/rate-limits.mdx, "Rate Limits": the
+        // top-level resources are channels, guilds and webhooks (ID, plus
+        // the token when the path has one).
+        let (template, major) = match (segments[0], id(1)) {
+            ("channels", Some(channel)) => (
+                "/channels/{channel_id}/{unrecognized}",
+                Major::Channel(channel),
+            ),
+            ("guilds", Some(guild)) => ("/guilds/{guild_id}/{unrecognized}", Major::Guild(guild)),
+            ("webhooks", Some(webhook)) => (
+                "/webhooks/{webhook_id}/{unrecognized}",
+                Major::webhook(webhook, segments.get(2).copied()),
+            ),
+            (first, _) => (fallback_template(first), Major::None),
+        };
+        Ok(Self::new(
+            method,
+            template,
+            major,
+            RouteKind::Standard,
+            path.to_owned(),
+        ))
+    }
+
     /// The HTTP method.
     pub fn method(&self) -> Method {
         self.key.method
@@ -301,6 +356,74 @@ impl Route {
     pub fn path(&self) -> &str {
         self.path.expose_secret()
     }
+}
+
+/// The fallback template of an unknown path under the top-level resource
+/// `first`; resources Discord's API does not have share `/{unrecognized}`,
+/// so the set of templates stays fixed.
+fn fallback_template(first: &str) -> &'static str {
+    match first {
+        "applications" => "/applications/{unrecognized}",
+        "channels" => "/channels/{unrecognized}",
+        "gateway" => "/gateway/{unrecognized}",
+        "guilds" => "/guilds/{unrecognized}",
+        "interactions" => "/interactions/{unrecognized}",
+        "invites" => "/invites/{unrecognized}",
+        "lobbies" => "/lobbies/{unrecognized}",
+        "oauth2" => "/oauth2/{unrecognized}",
+        "partner-sdk" => "/partner-sdk/{unrecognized}",
+        "skus" => "/skus/{unrecognized}",
+        "stage-instances" => "/stage-instances/{unrecognized}",
+        "sticker-packs" => "/sticker-packs/{unrecognized}",
+        "stickers" => "/stickers/{unrecognized}",
+        "users" => "/users/{unrecognized}",
+        "voice" => "/voice/{unrecognized}",
+        "webhooks" => "/webhooks/{unrecognized}",
+        _ => "/{unrecognized}",
+    }
+}
+
+/// Checks a raw request path: see [`Route::raw`].
+fn check_raw_path(path: &str) -> Result<(), String> {
+    let Some(rest) = path.strip_prefix('/') else {
+        return Err("the path must start with `/`, after the API base (`/channels/123`)".into());
+    };
+    if let Some(bad) = path.chars().find(|c| !c.is_ascii_graphic()) {
+        return Err(format!(
+            "the path contains {bad:?}; percent-encode characters that are not visible ASCII"
+        ));
+    }
+    if path.contains(['?', '#']) {
+        return Err("the path contains `?` or `#`; add query parameters with `.query(..)`".into());
+    }
+    if path.contains('\\') {
+        return Err("the path contains a backslash".into());
+    }
+    let bytes = path.as_bytes();
+    for (index, _) in path.match_indices('%') {
+        let escape = bytes.get(index + 1..index + 3);
+        let Some(&[high, low]) = escape else {
+            return Err("the path ends in an incomplete percent-escape".into());
+        };
+        if !high.is_ascii_hexdigit() || !low.is_ascii_hexdigit() {
+            return Err("the path contains a malformed percent-escape".into());
+        }
+        // `%2F`, `%5C` and `%2E` would hide a separator or a dot segment
+        // from the checks here but not from every server on the way.
+        if matches!(
+            [high.to_ascii_uppercase(), low.to_ascii_uppercase()],
+            [b'2', b'F' | b'E'] | [b'5', b'C']
+        ) {
+            return Err("the path contains an encoded `/`, `\\` or `.`".into());
+        }
+    }
+    if rest
+        .split('/')
+        .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+    {
+        return Err("the path has an empty, `.` or `..` segment".into());
+    }
+    Ok(())
 }
 
 impl fmt::Display for Route {
@@ -363,6 +486,63 @@ mod tests {
         assert_eq!(a, Major::bearer("user-a"));
         assert_ne!(a, Major::bearer("user-b"));
         assert!(!format!("{a:?}").contains("user-a"));
+    }
+
+    #[test]
+    fn raw_paths_use_the_known_route_or_a_fallback_by_resource() {
+        let known = Route::raw(Method::Delete, "/channels/7/messages/9").unwrap();
+        assert_eq!(
+            known.template(),
+            "/channels/{channel_id}/messages/{message_id}"
+        );
+        assert_eq!(known.major(), Major::Channel(7));
+        let channel = Route::raw(Method::Post, "/channels/7/new-thing/3").unwrap();
+        assert_eq!(channel.template(), "/channels/{channel_id}/{unrecognized}");
+        assert_eq!(channel.major(), Major::Channel(7));
+        assert_eq!(channel.path(), "/channels/7/new-thing/3");
+        let guild = Route::raw(Method::Get, "/guilds/5/new-thing").unwrap();
+        assert_eq!(guild.major(), Major::Guild(5));
+        let webhook = Route::raw(Method::Post, "/webhooks/4/secret/new-thing").unwrap();
+        assert_eq!(webhook.major(), Major::webhook(4, Some("secret")));
+        assert!(!format!("{webhook:?}").contains("secret"));
+        let user = Route::raw(Method::Get, "/users/@me/new-thing").unwrap();
+        assert_eq!(
+            (user.template(), user.major()),
+            ("/users/{unrecognized}", Major::None)
+        );
+        let other = Route::raw(Method::Get, "/brand-new").unwrap();
+        assert_eq!(other.template(), "/{unrecognized}");
+        assert_eq!(other.kind(), RouteKind::Standard);
+    }
+
+    #[test]
+    fn raw_paths_that_could_escape_their_place_are_refused() {
+        for path in [
+            "channels/1",
+            "/",
+            "/channels//1",
+            "/channels/../users",
+            "/channels/1/.",
+            "/channels/1?limit=2",
+            "/channels/1#x",
+            "/channels/1%2F..",
+            "/channels/1%2e%2e",
+            "/channels/1%5cx",
+            "/channels/1\\x",
+            "/channels/1%",
+            "/channels/1%zz",
+            "/channels/a b",
+            "/channels/\u{fc}ber",
+        ] {
+            assert!(Route::raw(Method::Get, path).is_err(), "{path}");
+        }
+        assert!(
+            Route::raw(
+                Method::Get,
+                "/channels/1/messages/2/reactions/%F0%9F%91%8D/@me"
+            )
+            .is_ok()
+        );
     }
 
     #[test]

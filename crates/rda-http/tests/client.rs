@@ -506,3 +506,96 @@ async fn new_needs_only_a_token() {
     assert_eq!(http.invalid_requests(), 0);
     assert!(http.dry_run().is_none());
 }
+
+#[tokio::test(start_paused = true)]
+async fn raw_requests_on_known_paths_use_the_operations_route() {
+    let script = Script::new([response(204, &[], "")]);
+    let (http, _clock) = client(&script);
+    let request = http.raw(Method::Delete, "/channels/7/messages/9");
+    assert_eq!(
+        request.route().template(),
+        "/channels/{channel_id}/messages/{message_id}"
+    );
+    assert_eq!(request.route().major(), Major::Channel(7));
+    let response = request.reason("Cleaning up").await.unwrap();
+    assert_eq!(response.status(), 204);
+    let seen = script.seen.lock().unwrap();
+    assert_eq!(seen[0].method(), "DELETE");
+    assert_eq!(
+        seen[0].uri(),
+        "https://discord.test/api/v10/channels/7/messages/9"
+    );
+    assert_eq!(seen[0].headers()["authorization"], "Bot abc.def");
+    assert_eq!(seen[0].headers()["x-audit-log-reason"], "Cleaning%20up");
+}
+
+#[tokio::test(start_paused = true)]
+async fn raw_requests_on_unknown_paths_get_a_fallback_route_and_429s_still_wait() {
+    let limited = [
+        ("x-ratelimit-bucket", "new"),
+        ("x-ratelimit-limit", "1"),
+        ("x-ratelimit-remaining", "0"),
+        ("x-ratelimit-reset-after", "3"),
+    ];
+    let script = Script::new([
+        response(429, &limited, r#"{"retry_after": 3}"#),
+        response(200, &[], r#"{"answer": 42}"#),
+    ]);
+    let (http, clock) = client(&script);
+    let request = http
+        .raw(Method::Post, "/guilds/5/brand-new")
+        .query("dry", true)
+        .json(&serde_json::json!({ "on": true }))
+        .header(
+            http::HeaderName::from_static("x-new-option"),
+            http::HeaderValue::from_static("1"),
+        );
+    assert_eq!(
+        request.route().template(),
+        "/guilds/{guild_id}/{unrecognized}"
+    );
+    assert_eq!(request.route().major(), Major::Guild(5));
+    let start = clock.mono();
+    let response = request.await.unwrap();
+    assert_eq!(clock.mono() - start, secs(3), "the 429's wait was kept");
+    let value: serde_json::Value = response.json().unwrap();
+    assert_eq!(value["answer"], 42);
+    let seen = script.seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(
+        seen[1].uri(),
+        "https://discord.test/api/v10/guilds/5/brand-new?dry=true"
+    );
+    assert_eq!(seen[1].headers()["content-type"], "application/json");
+    assert_eq!(seen[1].headers()["x-new-option"], "1");
+    assert_eq!(seen[1].body().as_ref(), br#"{"on":true}"#);
+}
+
+#[tokio::test(start_paused = true)]
+async fn invalid_raw_paths_and_managed_headers_are_refused_without_sending() {
+    let script = Script::new([]);
+    let (http, _clock) = client(&script);
+    for path in [
+        "/channels/../users/@me",
+        "/users/@me?x=1",
+        "users/@me",
+        "/a%2Fb",
+    ] {
+        let error = http.raw(Method::Get, path).await.unwrap_err();
+        assert!(
+            matches!(error, HttpError::InvalidRequest { .. }),
+            "{path}: {error}"
+        );
+        assert!(!error.to_string().contains("users/@me?x"), "{error}");
+    }
+    let error = http
+        .raw(Method::Get, "/users/@me")
+        .header(
+            http::header::AUTHORIZATION,
+            http::HeaderValue::from_static("Bot other"),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, HttpError::InvalidRequest { .. }), "{error}");
+    assert!(script.seen.lock().unwrap().is_empty());
+}

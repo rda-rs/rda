@@ -177,11 +177,14 @@ pub(crate) struct ExtraHeaders {
     /// An `Authorization` value that replaces the bot token, such as a
     /// user's bearer token. Marked sensitive.
     pub(crate) authorization: Option<HeaderValue>,
+    /// Headers added with [`Request::header`](crate::request::Request::header),
+    /// in the order they were added. Marked sensitive.
+    pub(crate) other: Vec<(http::HeaderName, HeaderValue)>,
 }
 
 impl ExtraHeaders {
     fn is_empty(&self) -> bool {
-        self.reason.is_none() && self.authorization.is_none()
+        self.reason.is_none() && self.authorization.is_none() && self.other.is_empty()
     }
 }
 
@@ -242,6 +245,19 @@ impl RawResponse {
     /// stays available through [`bytes`](Self::bytes).
     pub fn model<T: FromJson>(&self) -> Result<T, JsonError> {
         T::from_json(&mut self.body.to_vec())
+    }
+
+    /// Parses the body as JSON into any deserializable `T`, such as
+    /// `serde_json::Value` or a struct of your own: for the answer of a
+    /// [raw request](Http::raw) to an endpoint RDA has no model for.
+    /// [`model`](Self::model) is the faster path for RDA's own models.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`JsonError`] when the body is not JSON or does not match
+    /// `T`; the raw body stays available through [`bytes`](Self::bytes).
+    pub fn json<T: serde_core::de::DeserializeOwned>(&self) -> Result<T, JsonError> {
+        rda_model::json::from_slice(&mut self.body.to_vec())
     }
 }
 
@@ -1033,6 +1049,79 @@ impl Http {
         .await
     }
 
+    /// A request on `path` for an endpoint RDA has no method for yet, sent
+    /// when awaited: the escape hatch for a Discord feature newer than this
+    /// version.
+    ///
+    /// `path` is the part after the API base, without a query string:
+    /// `/applications/@me` or `/channels/80351110224678912/new-feature`.
+    /// Encode path segments yourself (an emoji in a reaction path as
+    /// `%F0%9F%91%8D`). Add the query with
+    /// [`query`](crate::request::Request::query), a JSON body with
+    /// [`json`](crate::request::Request::json) (or any body with
+    /// [`body`](crate::request::Request::body)), headers with
+    /// [`header`](crate::request::Request::header) and an audit log
+    /// reason with [`reason`](crate::request::Request::reason).
+    ///
+    /// The request goes through everything a generated endpoint goes
+    /// through: the rate limiter, retries, the brakes, circuit breakers,
+    /// dry runs, metrics and redaction. A path of an operation RDA knows
+    /// is mapped to that operation's route ([`Route::recognize`]), so it
+    /// shares the operation's rate-limit bucket and is logged under its
+    /// template. Any other path gets a fallback route keyed by its
+    /// top-level resource and major parameter (the channel, guild or
+    /// webhook in the path); its bucket is learned from Discord's response
+    /// like any route's.
+    ///
+    /// The answer is a [`RawResponse`]: the status, headers and body, read
+    /// as a model with [`model`](RawResponse::model), as any
+    /// deserializable type with [`json`](RawResponse::json), or as bytes.
+    /// [`with_headers`](crate::request::Request::with_headers) is not
+    /// needed, the headers are already in it.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting the request fails with [`HttpError::InvalidRequest`]
+    /// without sending anything when `path` does not start with `/`, has
+    /// empty, `.` or `..` segments, contains `?`, `#`, a backslash, an
+    /// encoded `/`, `\` or `.`, a malformed percent-escape or a character
+    /// that is not visible ASCII. Otherwise it fails like any request; an
+    /// error status from Discord is [`HttpError::Status`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(http: rda_http::client::Http) -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::route::Method;
+    ///
+    /// let response = http
+    ///     .raw(Method::Get, "/channels/80351110224678912/messages")
+    ///     .query("limit", 5)
+    ///     .await?;
+    /// let messages: Vec<serde_json::Value> = response.json()?;
+    ///
+    /// http.raw(Method::Post, "/channels/80351110224678912/new-feature")
+    ///     .json(&serde_json::json!({ "enabled": true }))
+    ///     .reason("Turned on by the dashboard")
+    ///     .await?;
+    /// # let _ = messages; Ok(()) }
+    /// ```
+    pub fn raw(&self, method: Method, path: &str) -> crate::request::Request<'_, RawResponse> {
+        match Route::raw(method, path) {
+            Ok(route) => crate::request::Request::new(self, route),
+            Err(message) => {
+                let route = Route::new(
+                    method,
+                    "/{invalid}",
+                    Major::None,
+                    RouteKind::Standard,
+                    String::new(),
+                );
+                crate::request::Request::new(self, route).refuse(message)
+            }
+        }
+    }
+
     /// [`request`](Self::request) with a query string (`?a=1&b=2`, already
     /// encoded), used by [`Request`](crate::request::Request).
     ///
@@ -1698,6 +1787,9 @@ impl Inner {
         }
         if let Some(reason) = &headers.reason {
             request = request.header(AUDIT_LOG_REASON, reason.clone());
+        }
+        for (name, value) in &headers.other {
+            request = request.header(name, value.clone());
         }
         let bytes = match body {
             Some(body) => {
