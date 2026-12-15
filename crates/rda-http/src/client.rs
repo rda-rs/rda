@@ -587,6 +587,7 @@ impl HttpBuilder {
             flights: Flights::default(),
             coalesce_gets: self.coalesce_gets,
             strict_accessibility: self.strict_accessibility,
+            deprecations: crate::deprecation::Warned::default(),
             guard: Mutex::new(Guard {
                 auth: Auth::Valid,
                 invalid: InvalidRequests::new(self.invalid_request_limit),
@@ -714,6 +715,8 @@ struct Inner {
     flights: Flights,
     coalesce_gets: bool,
     strict_accessibility: bool,
+    /// The deprecated items this client has warned about.
+    deprecations: crate::deprecation::Warned,
     guard: Mutex<Guard>,
 }
 
@@ -917,6 +920,31 @@ impl Http {
     /// endpoint unless it was built with a sink of its own.
     pub fn attach_metrics(&self, sink: Arc<dyn MetricsSink>) -> bool {
         self.0.metrics.attach(sink)
+    }
+
+    /// Reports a use of an endpoint or request field Discord announced to
+    /// remove; the generated code of deprecated items calls it. The first
+    /// use of each item on this client (or a clone of it) logs a warning
+    /// with the dates and the replacement; every use is counted in
+    /// `deprecated_usage_total{item}`. Returns whether it warned.
+    // Called only by generated code, which has no call while
+    // `deprecations.toml` is empty.
+    #[allow(dead_code)]
+    pub(crate) fn deprecated_use(&self, item: &crate::deprecation::Deprecated) -> bool {
+        self.0.metrics.deprecated(item.item);
+        let first = self.0.deprecations.first_use(item.item);
+        if first {
+            tracing::warn!(
+                item = item.item,
+                since = item.since,
+                removal = item.removal,
+                replacement = item.replacement,
+                link = item.link,
+                "{}",
+                item.warning()
+            );
+        }
+        first
     }
 
     /// The dry-run settings, if the client runs a

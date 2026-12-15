@@ -302,6 +302,40 @@ fn array_items(schema: &Schema) -> Option<&Schema> {
     }
 }
 
+impl Requests {
+    /// The request struct an operation takes directly as its body, when
+    /// the body is a named schema with a struct of its own (not a list or a
+    /// union of objects).
+    pub fn body_def(&self, operation: &crate::openapi::Operation) -> Option<&RequestDef> {
+        let Some(Schema::Ref(name)) = json_body(operation) else {
+            return None;
+        };
+        let location = self.locations.get(name)?;
+        let direct = matches!(
+            self.bodies.get(&operation.id),
+            Some(BodyType::Typed(ty)) if ty.to_string() == type_path(location).to_string()
+        );
+        if !direct {
+            return None;
+        }
+        self.defs
+            .get(&location.name)
+            .filter(|def| def.source == *name && location.module == MODULE)
+    }
+}
+
+/// Whether `def` gets a `note_deprecated` method: it has an optional field
+/// that `deprecations.toml` lists.
+pub fn notes_deprecated(def: &RequestDef, overrides: &Overrides) -> bool {
+    def.properties.iter().any(|(json, _)| {
+        !def.required.iter().any(|r| r == json)
+            && overrides
+                .deprecations
+                .get(&format!("{}.{json}", def.source))
+                .is_some()
+    })
+}
+
 /// The JSON request body schema of an operation, if it accepts JSON.
 pub fn json_body(operation: &crate::openapi::Operation) -> Option<&Schema> {
     let index = operation
@@ -352,6 +386,9 @@ fn emit_one(
     let mut inits = Vec::new();
     let mut setters = Vec::new();
     let mut writes = Vec::new();
+    // Runtime reports of the deprecated optional fields this body sets.
+    let mut notes = Vec::new();
+    let http = quote! { http };
     let mut idents = BTreeSet::new();
     for (json, schema) in &def.properties {
         let schema = deref_aliases(schema, spec, 0);
@@ -371,9 +408,9 @@ fn emit_one(
         let field = format_ident!("{rust}");
         let inner = http_tokens(&ty);
         let doc = format!(" The `{json}` field.");
-        let deprecated = overrides
-            .deprecations
-            .attribute(&format!("{}.{json}", def.source));
+        let item = format!("{}.{json}", def.source);
+        let deprecated = overrides.deprecations.attribute(&item);
+        let record = overrides.deprecations.record(&item, &http);
         let required = def.required.iter().any(|r| r == json);
         let (arg, convert) = argument(&ty, &field, &requests.unions);
         if required {
@@ -418,6 +455,13 @@ fn emit_one(
                     state.serialize_entry(#json, &self.#field)?;
                 }
             });
+            if !record.is_empty() {
+                notes.push(quote! {
+                    if !self.#field.is_absent() {
+                        #record
+                    }
+                });
+            }
         } else {
             fields.push(quote! { #field: Option<#inner>, });
             inits.push(quote! { #field: None, });
@@ -434,6 +478,13 @@ fn emit_one(
                     state.serialize_entry(#json, value)?;
                 }
             });
+            if !record.is_empty() {
+                notes.push(quote! {
+                    if self.#field.is_some() {
+                        #record
+                    }
+                });
+            }
         }
     }
     let new_doc = if params.is_empty() {
@@ -441,6 +492,20 @@ fn emit_one(
     } else {
         " A body with the required fields; set the others with the setters.".to_owned()
     };
+    // Only the endpoints that take this body directly call it, so a body
+    // used only inside another one leaves it unused.
+    let note = (!notes.is_empty()).then(|| {
+        quote! {
+            impl #name {
+                /// Reports each deprecated field this body sets to `http`,
+                /// which warns once per field and counts every use.
+                #[allow(dead_code)]
+                pub(crate) fn note_deprecated(&self, http: &crate::client::Http) {
+                    #( #notes )*
+                }
+            }
+        }
+    });
     let default = params.is_empty().then(|| {
         quote! {
             impl Default for #name {
@@ -469,6 +534,8 @@ fn emit_one(
         }
 
         #default
+
+        #note
 
         impl serde_core::Serialize for #name {
             fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {

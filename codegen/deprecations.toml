@@ -11,3 +11,5 @@
 # replacement = "stickers"                   # optional
 #
 # Every item must exist in the pinned schema; a stale entry fails generation.
+# At runtime, the first use of an item on a client logs a warning with these
+# details, and every use counts in `deprecated_usage_total{item}`.

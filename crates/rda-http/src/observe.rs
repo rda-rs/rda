@@ -58,6 +58,14 @@ impl RestMetrics {
         }
     }
 
+    /// A use of the deprecated `item` (an operation ID or `Schema.field`;
+    /// the list is fixed at build time, so the label stays bounded).
+    pub(crate) fn deprecated(&self, item: &str) {
+        if let Some(sink) = self.sink() {
+            sink.increment(metrics::DEPRECATED_USAGE_TOTAL, &[item]);
+        }
+    }
+
     /// A request a dry run refused.
     pub(crate) fn dry_run_blocked(&self, route: &Route) {
         if let Some(sink) = self.sink() {

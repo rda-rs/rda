@@ -19,6 +19,14 @@
 //! request builder are marked) or `Schema.field` of a request body (its
 //! setter is marked). Every item must exist in the pinned schema, so a stale
 //! entry fails generation instead of being ignored.
+//!
+//! Besides the attribute, the generated code reports a use at runtime: a
+//! deprecated endpoint method calls `Http::deprecated_use` when it is
+//! called, and the endpoint whose body schema has deprecated fields asks
+//! the body (`note_deprecated`) which of them are set before sending it.
+//! The client logs a warning once per item and counts every use in the
+//! `deprecated_usage_total{item}` metric. Fields of objects nested inside
+//! a body are marked at compile time only.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -126,13 +134,51 @@ impl Deprecations {
         }
     }
 
+    /// The entry for `item`, if it is deprecated.
+    pub fn get(&self, item: &str) -> Option<&Deprecation> {
+        self.by_item.get(item)
+    }
+
+    /// The statement that reports a use of `item` to the client `http` (an
+    /// expression of type `&Http`) at runtime, or nothing when `item` is not
+    /// deprecated.
+    pub fn record(&self, item: &str, http: &TokenStream) -> TokenStream {
+        let Some(entry) = self.by_item.get(item) else {
+            return TokenStream::new();
+        };
+        let Deprecation {
+            item,
+            since,
+            removal,
+            link,
+            replacement,
+        } = entry;
+        let replacement = match replacement {
+            Some(replacement) => quote! { Some(#replacement) },
+            None => quote! { None },
+        };
+        quote! {
+            #http.deprecated_use(&crate::deprecation::Deprecated {
+                item: #item,
+                since: #since,
+                removal: #removal,
+                replacement: #replacement,
+                link: #link,
+            });
+        }
+    }
+
     /// The `#[deprecated]` attribute for `item`, or nothing.
+    ///
+    /// The attribute has no `since`: Rust reads it as the version of the
+    /// crate that deprecated the item (and Clippy requires a semver
+    /// version), while `since` here is Discord's announcement date. The
+    /// runtime warning reports that date.
     pub fn attribute(&self, item: &str) -> TokenStream {
         match self.by_item.get(item) {
             Some(entry) => {
-                let since = &entry.since;
                 let note = entry.note();
-                quote! { #[deprecated(since = #since, note = #note)] }
+                quote! { #[deprecated(note = #note)] }
             }
             None => TokenStream::new(),
         }
@@ -170,7 +216,7 @@ replacement = "get_other_thing"
     fn makes_the_attribute_with_the_note() {
         let deprecations = Deprecations::parse(ENTRY).unwrap();
         let attribute = deprecations.attribute("get_thing").to_string();
-        assert!(attribute.contains("since = \"2026-11-01\""), "{attribute}");
+        assert!(!attribute.contains("since"), "{attribute}");
         assert!(
             attribute.contains(
                 "Discord: removal 2027-03-01 · use get_other_thing · https://example.com/change"
@@ -178,6 +224,29 @@ replacement = "get_other_thing"
             "{attribute}"
         );
         assert!(deprecations.attribute("other").is_empty());
+    }
+
+    #[test]
+    fn records_a_use_with_every_detail() {
+        let deprecations = Deprecations::parse(ENTRY).unwrap();
+        let http = quote! { self.http };
+        let record = deprecations.record("get_thing", &http).to_string();
+        for part in [
+            "self . http . deprecated_use",
+            "item : \"get_thing\"",
+            "since : \"2026-11-01\"",
+            "removal : \"2027-03-01\"",
+            "replacement : Some (\"get_other_thing\")",
+            "link : \"https://example.com/change\"",
+        ] {
+            assert!(record.contains(part), "{part} in {record}");
+        }
+        assert!(deprecations.record("other", &http).is_empty());
+
+        let without =
+            Deprecations::parse(&ENTRY.replace("replacement = \"get_other_thing\"", "")).unwrap();
+        let record = without.record("get_thing", &http).to_string();
+        assert!(record.contains("replacement : None"), "{record}");
     }
 
     #[test]

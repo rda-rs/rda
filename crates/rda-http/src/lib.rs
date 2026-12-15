@@ -57,6 +57,10 @@ pub mod circuit;
 pub mod client;
 mod coalesce;
 pub mod commands;
+// Only the generated code of deprecated endpoints and fields reports to it,
+// so it is unused while Discord has announced no removals.
+#[allow(dead_code)]
+mod deprecation;
 pub mod dry_run;
 pub mod error;
 pub mod interaction;

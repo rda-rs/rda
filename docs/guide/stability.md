@@ -115,6 +115,14 @@ Discord removes it, what to use instead and where it was announced:
 warning: use of deprecated method `...`: Discord: removal 2027-03-01 · use stickers · https://discord.com/developers/docs/change-log#...
 ```
 
+Code built with `#[allow(deprecated)]`, or a dependency's code, does not
+see that warning, so RDA also reports uses at runtime: the first time a
+client calls a deprecated endpoint or sends a deprecated field, it logs a
+warning with the announcement date, the removal date, the replacement and
+the link, and every use is counted in the `rda_deprecated_usage_total`
+metric, labelled with the item. An alert on that metric tells you before
+the removal date which deprecated items your bot still uses.
+
 The item keeps working until Discord removes it; after that date,
 requests that use it fail with Discord's error. RDA removes the item
 itself in the next major release. RDA's own deprecations follow the same rule: a deprecated item

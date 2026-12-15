@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Endpoints and request fields Discord announced to remove are marked
+  `#[deprecated]` (the note gives the removal date, the replacement and
+  Discord's announcement) and report their use at runtime: the first use
+  of each on a client logs a warning with the announcement date, the
+  removal date, the replacement and the link, and every use is counted in
+  `rda_deprecated_usage_total{item}`. Code that silences the compile-time
+  warning, or a dependency's code, is caught as well.
 - The guide's "Migrating to 1.0" page (`docs/guide/migrating-to-1.0.md`):
   every breaking change of this release with the code before and after,
   grouped by area, behaviour changes and the upgrade order for stored

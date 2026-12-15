@@ -358,11 +358,22 @@ fn endpoint(
         #body_call
     };
     let deprecated = overrides.deprecations.attribute(&operation.id);
+    // Runtime reports: a deprecated endpoint is reported when it is called,
+    // and a body with deprecated fields reports the ones it sets.
+    let http = quote! { self.http };
+    let record = overrides.deprecations.record(&operation.id, &http);
+    let note_body = query
+        .requests
+        .body_def(operation)
+        .filter(|def| crate::request_emit::notes_deprecated(def, overrides))
+        .map(|_| quote! { body.note_deprecated(self.http); });
     if setters.is_empty() {
         let method = quote! {
             #[doc = #doc]
             #deprecated
             pub fn #method_name(self, #( #arguments ),*) -> crate::request::Request<'a, #output> {
+                #record
+                #note_body
                 #request
             }
         };
@@ -377,6 +388,8 @@ fn endpoint(
         #[doc = #doc]
         #deprecated
         pub fn #method_name(self, #( #arguments ),*) -> #builder<'a> {
+            #record
+            #note_body
             #builder(#request)
         }
     };
