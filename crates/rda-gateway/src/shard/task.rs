@@ -856,11 +856,25 @@ async fn send(clock: &dyn Clock, socket: &mut Socket, message: Message) -> bool 
     matches!(timeout(clock, WRITE_TIMEOUT, write).await, Some(Ok(())))
 }
 
-/// Sends a close frame with `code`, waiting at most [`CLOSE_TIMEOUT`].
+/// Sends a close frame with `code` and waits for the server's close frame,
+/// at most [`CLOSE_TIMEOUT`] in all.
+///
+/// Waiting for the reply completes the closing handshake. Dropping the
+/// socket right after sending would leave unread frames in its receive
+/// buffer, and some systems (Windows) then reset the connection, which can
+/// make the server lose the close frame and with it the close code.
 async fn close(clock: &dyn Clock, socket: &mut Socket, code: u16) {
     if let Ok(code) = CloseCode::try_from(code) {
         let _ = timeout(clock, CLOSE_TIMEOUT, async {
-            send(clock, socket, Message::close(Some(code), "")).await
+            if !send(clock, socket, Message::close(Some(code), "")).await {
+                return;
+            }
+            // Frames that were already in flight are read and dropped.
+            while let Some(Ok(message)) = poll_fn(|cx| Pin::new(&mut *socket).poll_next(cx)).await {
+                if message.is_close() {
+                    break;
+                }
+            }
         })
         .await;
     }
