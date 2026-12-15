@@ -155,9 +155,18 @@ impl FileUpload {
         }
     }
 
-    /// How many files may be uploaded (0 to 10; Discord's default is one).
-    pub fn files(mut self, min: u8, max: u8) -> Self {
+    // discord: developers/components/reference.mdx, "File Upload
+    // Structure": min_values 0-10 and max_values up to 10, both default 1;
+    // min_values 0 only together with `required: false`.
+    /// The fewest files the user must upload: 0 to 10, default 1. A
+    /// minimum of 0 needs [`optional`](Self::optional) as well.
+    pub fn min(mut self, min: u8) -> Self {
         self.min_values = Some(min);
+        self
+    }
+
+    /// The most files the user may upload: 1 to 10, default 1.
+    pub fn max(mut self, max: u8) -> Self {
         self.max_values = Some(max);
         self
     }
@@ -285,10 +294,20 @@ impl CheckboxGroup {
         }
     }
 
-    /// How many options may be checked (Discord's default is one up to
-    /// all of them).
-    pub fn values(mut self, min: u8, max: u8) -> Self {
+    // discord: developers/components/reference.mdx, "Checkbox Group
+    // Structure": min_values 0-10 (default 1) and max_values 1-10 (default
+    // the number of options); min_values 0 only together with
+    // `required: false`.
+    /// The fewest options the user must check: 0 to 10, default 1. A
+    /// minimum of 0 needs [`optional`](Self::optional) as well.
+    pub fn min(mut self, min: u8) -> Self {
         self.min_values = Some(min);
+        self
+    }
+
+    /// The most options the user may check: 1 to 10, at most the number of
+    /// options; by default all of them.
+    pub fn max(mut self, max: u8) -> Self {
         self.max_values = Some(max);
         self
     }
@@ -432,9 +451,16 @@ impl TextInput {
         Self::new(custom_id, TextInputStyleType::Paragraph)
     }
 
-    /// The allowed length of the answer (Discord allows up to 4000).
-    pub fn length(mut self, min: u16, max: u16) -> Self {
+    // discord: developers/components/reference.mdx, "Text Input
+    // Structure": min_length 0-4000, max_length 1-4000.
+    /// The shortest answer the user may give, in characters: 0 to 4000.
+    pub fn min_length(mut self, min: u16) -> Self {
         self.min_length = Some(min);
+        self
+    }
+
+    /// The longest answer the user may give, in characters: 1 to 4000.
+    pub fn max_length(mut self, max: u16) -> Self {
         self.max_length = Some(max);
         self
     }
@@ -844,9 +870,13 @@ mod tests {
 
     #[test]
     fn a_modal_serializes_its_labels_and_inputs() {
-        let modal = Modal::new("feedback", "Feedback")
-            .text("Tell us")
-            .label("Name", TextInput::short("name").length(1, 32).optional());
+        let modal = Modal::new("feedback", "Feedback").text("Tell us").label(
+            "Name",
+            TextInput::short("name")
+                .min_length(1)
+                .max_length(32)
+                .optional(),
+        );
         let body = ModalInteractionCallbackRequest::from(modal);
         assert_eq!(
             serde_json::to_string(&body).unwrap(),
@@ -860,7 +890,8 @@ mod tests {
             .label(
                 "Screenshots",
                 FileUpload::new("shots")
-                    .files(0, 3)
+                    .min(0)
+                    .max(3)
                     .file_types(["image"])
                     .optional(),
             )
@@ -876,14 +907,17 @@ mod tests {
             )
             .label(
                 "Areas",
-                CheckboxGroup::new("areas", [ChoiceOption::new("Chat", "chat")]).values(0, 1),
+                CheckboxGroup::new("areas", [ChoiceOption::new("Chat", "chat")])
+                    .min(0)
+                    .max(1)
+                    .optional(),
             )
             .label("Contact me", Checkbox::new("contact").checked());
         assert!(modal.validate().is_ok());
         let json = serde_json::to_string(&ModalInteractionCallbackRequest::from(modal)).unwrap();
         assert!(json.contains(r#"{"type":19,"custom_id":"shots","min_values":0,"max_values":3,"required":false,"file_types":["image"]}"#), "{json}");
         assert!(json.contains(r#"{"type":21,"custom_id":"severity","options":[{"value":"low","label":"Low"},{"value":"high","label":"High","default":true}]}"#), "{json}");
-        assert!(json.contains(r#"{"type":22,"custom_id":"areas","options":[{"value":"chat","label":"Chat"}],"min_values":0,"max_values":1}"#), "{json}");
+        assert!(json.contains(r#"{"type":22,"custom_id":"areas","options":[{"value":"chat","label":"Chat"}],"min_values":0,"max_values":1,"required":false}"#), "{json}");
         assert!(
             json.contains(r#"{"type":23,"custom_id":"contact","default":true}"#),
             "{json}"
@@ -898,11 +932,11 @@ mod tests {
             lonely.validate().unwrap_err().what,
             "radio options (2 to 10)"
         );
-        let files = Modal::new("m", "t").label("a", FileUpload::new("f").files(1, 11));
+        let files = Modal::new("m", "t").label("a", FileUpload::new("f").min(1).max(11));
         assert_eq!(files.validate().unwrap_err().what, "files");
         let wide = Modal::new("m", "t").label(
             "a",
-            CheckboxGroup::new("c", [ChoiceOption::new("One", "1")]).values(1, 2),
+            CheckboxGroup::new("c", [ChoiceOption::new("One", "1")]).max(2),
         );
         assert!(wide.validate().is_err());
         let twice = Modal::new("m", "t")

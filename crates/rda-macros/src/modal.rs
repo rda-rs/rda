@@ -10,7 +10,6 @@ use syn::{Data, DeriveInput, Expr, Fields, LitStr, Path, Type};
 use crate::command::Errors;
 use crate::limits::{
     LABEL, LABEL_DESCRIPTION, MODAL_COMPONENTS, MODAL_TITLE, TEXT_INPUT_PLACEHOLDER,
-    TEXT_INPUT_VALUE,
 };
 
 /// One text input field.
@@ -199,16 +198,11 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
             quote!(short)
         };
         let mut input = quote!(#private::TextInput::#constructor(#id));
-        if item.min_length.is_some() || item.max_length.is_some() {
-            let min = item
-                .min_length
-                .as_ref()
-                .map_or_else(|| quote!(0), |min| quote!(#min));
-            let max = item
-                .max_length
-                .as_ref()
-                .map_or_else(|| quote!(#TEXT_INPUT_VALUE as u16), |max| quote!(#max));
-            input = quote!(#input.length(#min, #max));
+        if let Some(min) = &item.min_length {
+            input = quote!(#input.min_length(#min));
+        }
+        if let Some(max) = &item.max_length {
+            input = quote!(#input.max_length(#max));
         }
         if let Some(placeholder) = &item.placeholder {
             input = quote!(#input.placeholder(#placeholder));

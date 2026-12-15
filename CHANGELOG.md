@@ -2802,6 +2802,13 @@ All crates in the workspace share one version and one changelog.
 - **Breaking:** `Select::min` and `Select::max` replace
   `Select::values(min, max)`, and `Select::string(id).options(..)`
   replaces `Select::strings(id, options)`.
+- **Breaking:** the modal inputs set their ranges with one setter per
+  bound, like `Select`: `CheckboxGroup::min` and `CheckboxGroup::max`
+  replace `CheckboxGroup::values(min, max)`, `FileUpload::min` and
+  `FileUpload::max` replace `FileUpload::files(min, max)`, and
+  `TextInput::min_length` and `TextInput::max_length` replace
+  `TextInput::length(min, max)`. Either bound can now be set alone,
+  leaving the other at Discord's default.
 - **Breaking:** `rda::interaction::Interaction` is renamed to
   `rda::interaction::IncomingInteraction`, so it no longer shares its
   name with the data object `rda_model::interaction::Interaction`. It is

@@ -365,6 +365,9 @@ Prelude changes:
 | `rda::tasks::Misfire` | `rda::tasks::TaskMisfire` |
 | `Select::strings(id, options)` | `Select::string(id).options(options)` |
 | `Select::values(min, max)` | `Select::min(min).max(max)` |
+| `CheckboxGroup::values(min, max)` | `CheckboxGroup::min(min).max(max)` |
+| `FileUpload::files(min, max)` | `FileUpload::min(min).max(max)` |
+| `TextInput::length(min, max)` | `TextInput::min_length(min).max_length(max)` |
 | `ClientBuilder::plugin(closure)` | `ClientBuilder::plugin_fn(closure)` |
 | `Ctx::try_interaction()` | `Ctx::interaction()` |
 | `RequiredPermissions::sku()` | `RequiredPermissions::skus()` |

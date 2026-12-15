@@ -222,7 +222,7 @@ example for both styles.
 ### Other modal inputs
 
 Besides text inputs and selects, a modal label can hold a file picker
-(`FileUpload::new("shots").files(0, 3).file_types(["image"])`), a radio
+(`FileUpload::new("shots").max(3).file_types(["image"])`), a radio
 group (`RadioGroup::new("severity", [ChoiceOption::new("Low", "low"), ..])`),
 a checkbox group (`CheckboxGroup::new(..)`) or a single `Checkbox`. The
 handler reads them from `ModalCtx`:
