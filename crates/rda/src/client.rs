@@ -2677,6 +2677,10 @@ impl Client {
             (None, None) => inner.health.draining(),
         }
         tracing::info!("shutting down: waiting for running handlers");
+        // The metrics hold a clone of the event executor for scrapes; its
+        // ordering-key tasks end only when every clone is gone, so let go
+        // of it before waiting for them.
+        inner.metrics.set_executor(None);
         if let Some(work) = signals.signal(ClientSignal::Shutdown) {
             // Tracked: shutdown waits for it.
             let _ = tracker.spawn(work);
