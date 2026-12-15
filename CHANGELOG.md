@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The guide's "Migrating to 1.0" page (`docs/guide/migrating-to-1.0.md`):
+  every breaking change of this release with the code before and after,
+  grouped by area, behaviour changes and the upgrade order for stored
+  data and split deployments.
 - The guide's "Stability and support" page (`docs/guide/stability.md`):
   what the 1.0 semver promise covers and what it leaves out (`unstable-*`
   features, `rda-nats`, `rda-kafka`, `rda-test`, hidden items), how

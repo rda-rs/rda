@@ -172,3 +172,5 @@ Until 1.0.0, RDA uses 0.x versions. A minor release (0.4 to 0.5) may
 contain breaking changes, each listed under "Breaking" in the
 [changelog](../../CHANGELOG.md) with what to change; a patch release
 (0.4.1 to 0.4.2) does not break. Only the latest release receives fixes.
+[Migrating to 1.0](migrating-to-1.0.md) lists the changes from the 0.x
+API to 1.0.

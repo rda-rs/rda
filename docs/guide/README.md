@@ -65,6 +65,8 @@ Reference:
 - [Stability and support](stability.md): what the semver promise covers,
   unstable features, Discord deprecations, the MSRV policy and supported
   releases.
+- [Migrating to 1.0](migrating-to-1.0.md): every change a bot written
+  against the 0.x API needs, with the code before and after.
 
 ## Examples
 
