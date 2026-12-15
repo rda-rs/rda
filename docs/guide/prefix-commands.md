@@ -128,6 +128,7 @@ For a message, the answers become channel messages:
 | `ctx.reply(..)` | A reply to the invoking message (without pinging its author) |
 | `ctx.followup(..)` | A plain message in the channel |
 | `ctx.defer()` | The typing indicator (up to 10 seconds, or until the bot sends a message) |
+| `handle.edit(..)` / `handle.delete()` on the `ReplyHandle` an answer returns | Edits or deletes the channel message, with the same code as for a slash command |
 | `.ephemeral()` / `#[command(ephemeral)]` | Follows `PrefixConfig::ephemeral`: `EphemeralFallback::Error` (the default) refuses with "This only works with the slash command.", `Dm` sends it as a DM, `Public` posts it normally |
 | `ctx.show_modal(..)`, `ctx.modal::<M>()`, Views, persistent Views, `wait_for_component`, Activities | Fail with `ErrorKind::NeedsInteraction` |
 

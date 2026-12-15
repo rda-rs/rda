@@ -82,7 +82,7 @@ then.
 
 | Call | What it does |
 |---|---|
-| `ctx.update(..)` | Edits the message the component is on, instead of sending a new one. |
+| `ctx.update(..)` | Edits the message the component is on, instead of sending a new one. Awaited, a `ReplyHandle` to that message. |
 | `ctx.defer_update()` | Acknowledges the click without changing anything yet. |
 | `ctx.reply(..)` | Sends a new message (often `.ephemeral()`, visible only to the clicker). |
 | `ctx.message_id()` | The message the component is on. |
@@ -113,7 +113,8 @@ let menu = Select::strings(
 )
 .placeholder("Choose up to two")
 .values(1, 2);
-ctx.reply(Reply::new().content("Which colours do you like?").component(Component::row([menu])))
+ctx.reply("Which colours do you like?")
+    .component(Component::row([menu]))
     .await?;
 ```
 
@@ -125,8 +126,7 @@ use rda::interaction::component::Selected;
 
 #[component("colors")]
 async fn pick_colors(ctx: ComponentCtx, Selected(picked): Selected<String>) -> Result {
-    ctx.update(Reply::new().content(format!("You like: {}", picked.join(", "))))
-        .await?;
+    ctx.update(format!("You like: {}", picked.join(", "))).await?;
     Ok(())
 }
 ```
@@ -203,7 +203,8 @@ For a short exchange, open the form and wait for it in the same handler:
 async fn rename(ctx: Ctx) -> Result {
     let (form, submitted) = ctx.modal::<Nickname>().timeout(mins(5)).await?;
     submitted
-        .reply(Reply::new().content(format!("“{}” is a fine name.", form.name)).ephemeral())
+        .reply(format!("“{}” is a fine name.", form.name))
+        .ephemeral()
         .await?;
     Ok(())
 }

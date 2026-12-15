@@ -12,7 +12,6 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rda::builders::Reply;
 use rda::builders::component::{Button, Component};
 use rda::client::Client;
 use rda::event::Ready;
@@ -34,13 +33,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ping =
         CommandBuilder::slash("ping", "Checks that the bot is alive").handler(async |ctx: Ctx| {
             let again = Component::row([Button::secondary("Ping again", "ping-again")]);
-            ctx.reply(Reply::new().content("Pong!").component(again))
-                .await?;
+            ctx.reply("Pong!").component(again).await?;
             Ok(())
         });
     let ping_again = ComponentBuilder::new("ping-again").handler(async |ctx: ComponentCtx| {
-        ctx.reply(Reply::new().content("Pong again!").ephemeral())
-            .await?;
+        ctx.reply("Pong again!").ephemeral().await?;
         Ok(())
     });
 

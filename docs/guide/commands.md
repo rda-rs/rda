@@ -51,16 +51,44 @@ or parameter in that module may be called like a command (`ping`, `roll`,
 | `ctx.defer()` / `ctx.defer_ephemeral()` | Shows "thinking..." before slow work. |
 | `ctx.show_modal(..)` | Opens a form; must be the first answer. See [Components and modals](components-and-modals.md). |
 
-`reply` and `followup` take a string or a `Reply` builder:
+`reply` and `followup` take a string or a whole `Reply`, and options can
+be chained before the `.await`. These two send the same message:
 
 ```rust
-ctx.reply(
-    Reply::new()
-        .content("Only you can see this.")
-        .ephemeral(),
-)
-.await?;
+ctx.reply("Only you can see this.").ephemeral().await?;
+
+ctx.reply(Reply::new().content("Only you can see this.").ephemeral())
+    .await?;
 ```
+
+Awaiting an answer gives a `ReplyHandle` to the sent message. It works
+the same for a slash command and a prefix command, for the first answer
+and for a followup, so editing or deleting a reply needs one code path:
+
+```rust
+/// Counts down
+#[command]
+async fn countdown(ctx: Ctx) -> Result {
+    let handle = ctx.reply("3...").await?;
+    handle.edit("2...").await?;
+    handle.edit("Lift-off!").await?;
+    let message = handle.message().await?; // the `Message`, fetched if needed
+    ctx.reply(format!("That was message {}.", message.id)).await?;
+    Ok(())
+}
+```
+
+| On a `ReplyHandle` | What it does |
+|---|---|
+| `.edit(..)` | Changes the message; only what you set changes. |
+| `.delete()` | Deletes the message. |
+| `.message()` | The `Message`; fetched from Discord when it was not returned. |
+| `.followup(..)` | Sends another message after it. |
+
+Interaction replies are reached with the interaction token, which works
+for 15 minutes. After that a public reply is changed with the bot token;
+an ephemeral reply can no longer be changed, and the call fails with an
+error that says so.
 
 Discord wants a first answer within three seconds. You rarely need to
 defer by hand: a command that has not answered after 2.5 seconds is
