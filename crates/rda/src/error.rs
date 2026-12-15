@@ -277,10 +277,7 @@ impl Error {
 
     /// The [`Timeout`](ErrorKind::Timeout) error for a handler cancelled
     /// after `limit`.
-    #[cfg_attr(
-        not(all(feature = "framework", not(target_arch = "wasm32"))),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(feature = "framework"), allow(dead_code))]
     pub(crate) fn timeout(limit: Duration) -> Self {
         let message = format!("the handler ran longer than {limit:?} and was cancelled");
         Self::new(ErrorKind::Timeout { limit }, Some(message), None)
@@ -371,10 +368,7 @@ impl Error {
 
     /// The user message as `translator` shows it: translated for a
     /// framework text the client's translations have.
-    #[cfg_attr(
-        not(all(feature = "framework", not(target_arch = "wasm32"))),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(feature = "framework"), allow(dead_code))]
     pub(crate) fn user_message_in(
         &self,
         translator: &crate::messages::Translator,
@@ -454,7 +448,7 @@ impl<E: StdError + Send + Sync + 'static> From<E> for Error {
     fn from(error: E) -> Self {
         // A reply an outgoing middleware stopped carries the middleware's
         // own error: give that back as is, so a user error stays one.
-        #[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
+        #[cfg(feature = "framework")]
         let error = {
             use crate::interaction::ResponseError;
             let mut slot = Some(error);
@@ -526,7 +520,7 @@ fn classify(error: &(dyn StdError + 'static)) -> ErrorKind {
     if error.is::<rda_http::builders::ValidationError>() {
         return ErrorKind::InvalidMessage;
     }
-    #[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
+    #[cfg(feature = "framework")]
     {
         use crate::interaction::ResponseError;
         #[cfg(feature = "gateway")]

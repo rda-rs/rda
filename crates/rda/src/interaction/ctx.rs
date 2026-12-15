@@ -47,14 +47,16 @@ use crate::sync::SharedAny;
 pub const GUILD_ONLY: &str = "This only works in a server.";
 
 /// Shared values provided with [`Router::state`](super::router::Router::state),
-/// one per type.
+/// one per type. Each is stored as an `Arc<T>`, so a lookup clones the
+/// `Arc` out of a borrow (an `Arc<dyn Any>` without `Send + Sync`, as on
+/// wasm32, cannot be downcast directly).
 #[derive(Clone, Default)]
 pub(crate) struct States(Arc<HashMap<TypeId, Arc<SharedAny>>>);
 
 impl States {
     /// Adds `value`, replacing an earlier value of the same type.
     pub(crate) fn insert<T: MaybeSend + MaybeSync + 'static>(&mut self, value: T) {
-        Arc::make_mut(&mut self.0).insert(TypeId::of::<T>(), Arc::new(value));
+        Arc::make_mut(&mut self.0).insert(TypeId::of::<T>(), Arc::new(Arc::new(value)));
     }
 
     /// The value of type `T`.
@@ -65,9 +67,10 @@ impl States {
                 type_name::<T>()
             ))
         })?;
-        let value = Arc::clone(value)
-            .downcast::<T>()
-            .map_err(|_| Error::internal("state map holds a value of the wrong type"))?;
+        let value = value
+            .downcast_ref::<Arc<T>>()
+            .cloned()
+            .ok_or_else(|| Error::internal("state map holds a value of the wrong type"))?;
         Ok(State(value))
     }
 }

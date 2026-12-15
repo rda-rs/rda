@@ -8,6 +8,12 @@
 //! interaction to that URL as a signed `POST` request **instead of** over
 //! the gateway. [`HttpBot`] serves that URL:
 //!
+//! The example uses the built-in server, which exists on native targets.
+//! On wasm32 (a serverless platform such as Cloudflare Workers) there is
+//! no server and no tokio: the platform's request handler passes each
+//! request to [`HttpBot::into_handler`], and time comes from the
+//! JavaScript clock.
+//!
 //! ```no_run
 //! use rda::http_mode::HttpBot;
 //! use rda::prelude::*;
@@ -107,6 +113,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
+#[cfg(not(target_arch = "wasm32"))]
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -118,21 +125,28 @@ use rda_model::command::CommandSpec;
 use rda_model::id::InteractionId;
 use rda_model::json::FromJson;
 use rda_model::raw::RawValue;
+#[cfg(not(target_arch = "wasm32"))]
 use rda_model::secret::Token;
 use rda_rt::crypto::{
     DEFAULT_TIMESTAMP_WINDOW, PublicKey, RequestVerifier, SIGNATURE_HEADER, TIMESTAMP_HEADER,
 };
-use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
+#[cfg(not(target_arch = "wasm32"))]
+use rda_rt::tokio::TokioRuntime;
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::endpoint::Endpoint;
+use crate::endpoint::{MAX_BODY, Request, Response, SHUTDOWN_ALLOWANCE};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::error::{Error, Result};
 use crate::interaction::router::{ErrorHandler, Router};
 use crate::interaction::{
     InitialResponse, InteractionCore, InteractionWorker, Responder, WorkerConfig,
 };
-use crate::server::{Endpoint, Request, Response, Routes};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::server::Routes;
 pub use crate::setup::{BuildError, IntoCommands, IntoComponents};
 use crate::setup::{check_commands, check_prefixes};
-use crate::sync::{Either, first, oneshot};
+use crate::sync::{Either, SystemClock, TaskTracker, first, oneshot};
 use rda_model::interaction::InteractionType;
 
 /// How long after a request arrived its HTTP response may wait for the
@@ -370,7 +384,7 @@ impl HttpBot {
     /// A builder for a bot whose requests are signed with `key`, the app's
     /// public key from the Developer Portal's *General Information* page.
     pub fn builder(key: PublicKey) -> HttpBotBuilder {
-        let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
         HttpBotBuilder {
             key,
             router: Router::new(Arc::clone(&clock)),
@@ -396,10 +410,14 @@ impl HttpBot {
     /// the first one is sent with a REST client built for `token`, the
     /// app's bot token.
     ///
+    /// Native targets only; on wasm32 use
+    /// [`into_handler`](Self::into_handler).
+    ///
     /// # Errors
     ///
     /// An internal [`Error`] when `address` cannot be bound or the REST
     /// client cannot be built.
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn serve(
         self,
         token: Token,
@@ -427,9 +445,13 @@ impl HttpBot {
     /// sends every answer after the first one; its rate limiter task keeps
     /// running on your runtime until every clone of it is dropped.
     ///
+    /// Native targets only; on wasm32 use
+    /// [`into_handler`](Self::into_handler).
+    ///
     /// # Errors
     ///
     /// An internal [`Error`] when the listener cannot be used.
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn serve_listener(
         self,
         http: Http,
@@ -646,7 +668,7 @@ impl InteractionHandler {
     ) -> impl Future<Output = InteractionResponse> + MaybeSend + 'static {
         let response = if !request.method.eq_ignore_ascii_case("POST") {
             Err(Response::text("405 Method Not Allowed", "use POST"))
-        } else if request.body.len() > crate::server::MAX_BODY {
+        } else if request.body.len() > MAX_BODY {
             Err(Response::text(
                 "413 Content Too Large",
                 "the body is too large",
@@ -680,13 +702,13 @@ impl InteractionHandler {
     pub async fn shutdown(&self) {
         if self
             .tracker
-            .shutdown(&*self.clock, crate::server::SHUTDOWN_ALLOWANCE)
+            .shutdown(&*self.clock, SHUTDOWN_ALLOWANCE)
             .await
             .is_err()
         {
             tracing::warn!(
                 "interaction handlers were still running {:?} after the shutdown began",
-                crate::server::SHUTDOWN_ALLOWANCE
+                SHUTDOWN_ALLOWANCE
             );
         }
     }
@@ -860,6 +882,7 @@ async fn initial_response(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Endpoint for Interactions {
     fn handle(&self, request: Request) -> BoxFuture<'static, Response> {
         self.receive(request)

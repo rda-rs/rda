@@ -43,6 +43,7 @@ use std::sync::Arc;
 #[cfg(feature = "gateway")]
 use std::time::Duration;
 
+#[cfg(feature = "gateway")]
 use rda_base::rt::MaybeSend;
 use rda_http::builders::Reply;
 use rda_http::builders::modal::Modal as Form;

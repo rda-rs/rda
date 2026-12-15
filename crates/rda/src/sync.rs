@@ -25,6 +25,12 @@ pub(crate) use rda_rt::tokio::TaskTracker;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use rda_rt::wasm::TaskTracker;
 
+/// The system clock of the target.
+#[cfg(all(feature = "http-mode", not(target_arch = "wasm32")))]
+pub(crate) use rda_rt::tokio::RealClock as SystemClock;
+#[cfg(all(feature = "http-mode", target_arch = "wasm32"))]
+pub(crate) use rda_rt::wasm::WasmClock as SystemClock;
+
 /// A value of any type shared between tasks: `Send + Sync` on native
 /// targets, where tasks move between threads; unbounded on wasm32.
 #[cfg(not(target_arch = "wasm32"))]
