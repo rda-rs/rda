@@ -511,28 +511,48 @@ fn file_type_matches(attachment: &Attachment, kind: &str) -> bool {
         .is_some_and(|group| group.eq_ignore_ascii_case(kind))
 }
 
-/// The parameter types `#[option(types = [..])]` works on.
-#[doc(hidden)]
+/// The option types `#[option(types = [..])]` works on: [`Attachment`] and
+/// `Option<Attachment>`.
+///
+/// The `types` list (file extensions such as `".png"`, or the groups
+/// `"image"`, `"video"` and `"audio"`) is checked with
+/// [`check_file_types`] before the command runs. The trait is sealed, so
+/// it cannot be implemented outside this crate.
 #[diagnostic::on_unimplemented(
     message = "`types` only works on `Attachment` and `Option<Attachment>` options, not `{Self}`",
     label = "not an attachment option"
 )]
-pub trait FileTypes {
-    /// Runs [`check_file_types`] on the file, if there is one.
-    ///
-    /// # Errors
-    ///
-    /// As for [`check_file_types`].
-    fn check_file_types(&self, name: &str, types: &[&str]) -> crate::Result<()>;
+pub trait FileTypes: sealed::FileTypesImpl {}
+
+/// The internal half of [`FileTypes`]: a public trait in a private
+/// module, so other crates can only reach it through generated code.
+pub(crate) mod sealed {
+    /// Checks an option's file against a `types` list.
+    #[diagnostic::on_unimplemented(
+        message = "`types` only works on `Attachment` and `Option<Attachment>` options, not `{Self}`",
+        label = "not an attachment option"
+    )]
+    pub trait FileTypesImpl {
+        /// Runs `check_file_types` on the file, if there is one.
+        ///
+        /// # Errors
+        ///
+        /// As for `check_file_types`.
+        fn check_file_types(&self, name: &str, types: &[&str]) -> crate::Result<()>;
+    }
 }
 
-impl FileTypes for Attachment {
+impl FileTypes for Attachment {}
+
+impl sealed::FileTypesImpl for Attachment {
     fn check_file_types(&self, name: &str, types: &[&str]) -> crate::Result<()> {
         check_file_types(name, self, types)
     }
 }
 
-impl FileTypes for Option<Attachment> {
+impl FileTypes for Option<Attachment> {}
+
+impl sealed::FileTypesImpl for Option<Attachment> {
     fn check_file_types(&self, name: &str, types: &[&str]) -> crate::Result<()> {
         self.as_ref()
             .map_or(Ok(()), |file| check_file_types(name, file, types))
@@ -543,6 +563,7 @@ impl FileTypes for Option<Attachment> {
 mod tests {
     use rda_model::json::FromJson;
 
+    use super::sealed::FileTypesImpl as _;
     use super::*;
     use crate::interaction::command::OptionErrorKind;
 

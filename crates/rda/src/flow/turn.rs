@@ -18,7 +18,7 @@ use super::record::{Entry, MAX_JOURNAL_BYTES, MAX_STEPS, Pending, Record, Status
 use super::{Answer, FLOW_PREFIX, FlowDef};
 use crate::base64url::encode;
 use crate::error::{Error, Result};
-use crate::interaction::Interaction;
+use crate::interaction::IncomingInteraction;
 use crate::interaction::component::ComponentId;
 use crate::interaction::ctx::States;
 use crate::interaction::modal::Modal;
@@ -75,7 +75,7 @@ pub(crate) fn check(states: &States, components: &[&'static str], problems: &mut
 pub(super) struct Turn {
     pub(super) def: FlowDef,
     pub(super) id: String,
-    pub(super) interaction: Interaction,
+    pub(super) interaction: IncomingInteraction,
     store: Store,
     signer: CustomIdSigner,
     state: Mutex<RunState>,
@@ -102,7 +102,7 @@ impl Turn {
     pub(super) fn new(
         def: FlowDef,
         id: String,
-        interaction: Interaction,
+        interaction: IncomingInteraction,
         record: Record,
         version: u64,
     ) -> Result<Arc<Self>> {
@@ -141,7 +141,11 @@ impl Turn {
     }
 
     /// Starts a new instance of `def` answering `interaction`.
-    pub(super) async fn start(def: &FlowDef, interaction: Interaction, input: Vec<u8>) -> Result {
+    pub(super) async fn start(
+        def: &FlowDef,
+        interaction: IncomingInteraction,
+        input: Vec<u8>,
+    ) -> Result {
         let registered = interaction
             .states
             .get::<FlowRegistry>()
@@ -513,7 +517,7 @@ pub(super) fn append(record: &mut Record, key: &str, kind: StepKind, value: Vec<
 
 /// The bytes the signatures cover besides the body: the application and
 /// the guild (0 in DMs), so an ID only works where it was sent.
-pub(super) fn context(interaction: &Interaction) -> [u8; 16] {
+pub(super) fn context(interaction: &IncomingInteraction) -> [u8; 16] {
     let mut context = [0; 16];
     context[..8].copy_from_slice(&interaction.core.application_id.get().to_be_bytes());
     let guild = interaction.core.guild_id.map_or(0, GuildId::get);

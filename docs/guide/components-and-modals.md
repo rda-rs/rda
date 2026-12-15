@@ -268,7 +268,7 @@ impl PersistentView for Counter {
     fn on_action<'a>(
         &'a mut self,
         action: &'a str,
-        _interaction: &'a Interaction,
+        _interaction: &'a IncomingInteraction,
     ) -> BoxFuture<'a, rda::Result> {
         match action {
             "inc" => self.count += 1,

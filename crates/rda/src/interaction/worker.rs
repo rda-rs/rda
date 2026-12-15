@@ -163,9 +163,15 @@ impl InteractionCore {
 ///
 /// Cloning it shares the [`Responder`]: every clone answers the same
 /// interaction.
+///
+/// This is the framework's live interaction, which can be answered; the
+/// plain data object Discord sends is
+/// [`rda_model::interaction::Interaction`], and the parts of it are
+/// reached through [`core`](Self::core), [`data`](Self::data) and
+/// [`details`](Self::details).
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct Interaction {
+pub struct IncomingInteraction {
     /// The shard that received it.
     pub shard: u32,
     /// Its core fields.
@@ -181,14 +187,14 @@ pub struct Interaction {
     /// The collectors' registry, for awaiting a modal or a click from the
     /// handler.
     #[cfg(feature = "gateway")]
-    pub(crate) waiters: Option<Registry<Interaction>>,
+    pub(crate) waiters: Option<Registry<IncomingInteraction>>,
     /// The open in-memory Views, for opening one from the handler.
     pub(crate) views: Option<Views>,
     /// When the handler must be done; `None` outside a worker.
     pub(crate) deadline: Option<Arc<HandlerDeadline>>,
 }
 
-impl Interaction {
+impl IncomingInteraction {
     /// The typed data of the interaction: the command and its options,
     /// the component and the values chosen, or the submitted modal, with
     /// the resolved objects. Parts RDA could not read are
@@ -280,12 +286,12 @@ fn read_entitlements(value: Option<&RawValue>) -> (Vec<Parsed<Entitlement>>, usi
 /// Runs the handler for one interaction.
 pub trait InteractionHandler: MaybeSend + MaybeSync + 'static {
     /// The work for `interaction`.
-    fn handle(&self, interaction: Interaction) -> BoxFuture<'static, ()>;
+    fn handle(&self, interaction: IncomingInteraction) -> BoxFuture<'static, ()>;
 
     /// How `interaction` is answered by default; unset fields fall back
     /// to the [`WorkerConfig`]. Called by the worker before it waits for
     /// a free slot, so it must be quick. Default: nothing set.
-    fn settings(&self, interaction: &Interaction) -> ResponseSettings {
+    fn settings(&self, interaction: &IncomingInteraction) -> ResponseSettings {
         let _ = interaction;
         ResponseSettings::new()
     }
@@ -293,20 +299,20 @@ pub trait InteractionHandler: MaybeSend + MaybeSync + 'static {
 
 impl<F, Fut> InteractionHandler for F
 where
-    F: Fn(Interaction) -> Fut + MaybeSend + MaybeSync + 'static,
+    F: Fn(IncomingInteraction) -> Fut + MaybeSend + MaybeSync + 'static,
     Fut: Future<Output = ()> + MaybeSend + 'static,
 {
-    fn handle(&self, interaction: Interaction) -> BoxFuture<'static, ()> {
+    fn handle(&self, interaction: IncomingInteraction) -> BoxFuture<'static, ()> {
         Box::pin(self(interaction))
     }
 }
 
 impl<H: InteractionHandler> InteractionHandler for Arc<H> {
-    fn handle(&self, interaction: Interaction) -> BoxFuture<'static, ()> {
+    fn handle(&self, interaction: IncomingInteraction) -> BoxFuture<'static, ()> {
         (**self).handle(interaction)
     }
 
-    fn settings(&self, interaction: &Interaction) -> ResponseSettings {
+    fn settings(&self, interaction: &IncomingInteraction) -> ResponseSettings {
         (**self).settings(interaction)
     }
 }
@@ -338,7 +344,7 @@ pub struct WorkerConfig {
     /// [`collect`](crate::interaction::collect)). An interaction a waiter
     /// claims goes to it instead of the handler. Default none.
     #[cfg(feature = "gateway")]
-    pub waiters: Option<Registry<Interaction>>,
+    pub waiters: Option<Registry<IncomingInteraction>>,
     /// Open in-memory Views. Clicks on View components (custom IDs
     /// starting with `v:`) go to them instead of the handler, and
     /// handlers open Views here (see
@@ -622,7 +628,7 @@ impl InteractionWorker {
                 "parts of the interaction could not be read",
             );
         }
-        let interaction = Interaction {
+        let interaction = IncomingInteraction {
             shard,
             core,
             payload,

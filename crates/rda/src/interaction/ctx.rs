@@ -1,7 +1,7 @@
 //! [`Ctx`], the context a command runs with, and extractors: parameters
 //! filled from the context instead of from the command's options.
 //!
-//! A `#[command]` takes either `Ctx` or the raw [`Interaction`] as its
+//! A `#[command]` takes either `Ctx` or the raw [`IncomingInteraction`] as its
 //! first parameter. Every later parameter is an option, an
 //! [`Args`](super::command::Args) group or an extractor ([`Extract`]), such
 //! as [`State`]:
@@ -38,7 +38,7 @@ use rda_model::message::Message;
 use rda_model::permissions::Permissions;
 use rda_model::user::Locale;
 
-use super::Interaction;
+use super::IncomingInteraction;
 use super::command::Options;
 use super::reply::{ReplyBuilder, ReplyHandle, ReplyKind};
 use crate::error::{Error, Result};
@@ -148,7 +148,7 @@ impl<T: ?Sized + fmt::Debug> fmt::Debug for State<T> {
 pub enum Origin<'a> {
     /// An interaction: a slash command, a context-menu command, or a
     /// component or modal (through their contexts).
-    Interaction(&'a Interaction),
+    Interaction(&'a IncomingInteraction),
     /// A message that invoked a prefix command (`#[command(prefix)]`),
     /// as Discord sent it in `MESSAGE_CREATE`.
     Message(&'a rda_model::gateway::MessageCreate),
@@ -166,7 +166,7 @@ impl<'a> Origin<'a> {
     }
 
     /// The interaction, if the use came from one.
-    pub fn interaction(&self) -> Option<&'a Interaction> {
+    pub fn interaction(&self) -> Option<&'a IncomingInteraction> {
         match self {
             Self::Interaction(interaction) => Some(interaction),
             Self::Message(_) => None,
@@ -207,7 +207,7 @@ pub struct Ctx {
 /// What a [`Ctx`] answers.
 #[derive(Clone)]
 enum Source {
-    Interaction(Arc<Interaction>),
+    Interaction(Arc<IncomingInteraction>),
     #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     Message(Arc<super::prefix::MessageSource>),
 }
@@ -222,7 +222,7 @@ impl Ctx {
     ///
     /// An internal [`Error`] when the interaction names no user, which
     /// Discord only does for PING interactions.
-    pub fn new(interaction: Interaction) -> Result<Self> {
+    pub fn new(interaction: IncomingInteraction) -> Result<Self> {
         let user_id = interaction
             .core
             .user_id
@@ -284,12 +284,12 @@ impl Ctx {
     /// });
     /// # let _ = audit;
     /// ```
-    pub fn interaction(&self) -> Option<&Interaction> {
+    pub fn interaction(&self) -> Option<&IncomingInteraction> {
         self.shared_interaction().map(|interaction| &**interaction)
     }
 
     /// The interaction, shared, for the contexts that wrap a `Ctx`.
-    pub(crate) fn shared_interaction(&self) -> Option<&Arc<Interaction>> {
+    pub(crate) fn shared_interaction(&self) -> Option<&Arc<IncomingInteraction>> {
         match &self.source {
             Source::Interaction(interaction) => Some(interaction),
             Source::Message(_) => None,
@@ -348,7 +348,7 @@ impl Ctx {
     ///
     /// The context itself, unchanged, when it answers a prefix command
     /// ([`Origin::Message`]), which has no interaction.
-    pub fn into_interaction(self) -> std::result::Result<Interaction, Self> {
+    pub fn into_interaction(self) -> std::result::Result<IncomingInteraction, Self> {
         match self.source {
             Source::Interaction(interaction) => {
                 Ok(Arc::try_unwrap(interaction).unwrap_or_else(|shared| (*shared).clone()))
@@ -412,7 +412,7 @@ impl Ctx {
     }
 
     /// The interaction's typed top-level fields (see
-    /// [`Interaction::details`]): languages, the app's permissions, the
+    /// [`IncomingInteraction::details`]): languages, the app's permissions, the
     /// context and the authorizing installations. `None` for a prefix
     /// command, which has no interaction.
     pub fn details(&self) -> Option<&InteractionDetails> {
@@ -1179,29 +1179,55 @@ impl HybridExtract for rda_http::client::Http {}
 
 impl<E: HybridExtract> HybridExtract for Option<E> {}
 
-/// A command's first parameter: [`Ctx`] or the raw [`Interaction`].
-#[doc(hidden)]
+/// What a handler can take as its first parameter: [`Ctx`],
+/// [`ComponentCtx`](crate::interaction::component::ComponentCtx),
+/// [`ModalCtx`](crate::interaction::modal::ModalCtx) or the raw
+/// [`IncomingInteraction`].
+///
+/// `#[command]`, `#[component]` and `#[modal]` functions and the
+/// macro-free [`CommandBuilder`](crate::interaction::builder::CommandBuilder)
+/// handlers accept these types first; the parameters after it are
+/// [`Extract`] types. The trait is sealed: how a context is converted is
+/// internal to RDA, so it cannot be implemented outside this crate.
 #[diagnostic::on_unimplemented(
-    message = "a command's first parameter must be `Ctx` or `Interaction`, not `{Self}`",
+    message = "a command's first parameter must be `Ctx` or `IncomingInteraction`, not `{Self}`",
     label = "not a command context"
 )]
-pub trait Entry: Sized {
-    /// Converts the context into the parameter.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::needs_interaction`] when the parameter needs an
-    /// interaction and the context answers a prefix command.
-    fn from_ctx(ctx: Ctx) -> Result<Self>;
+pub trait Entry: sealed::EntryImpl {}
+
+/// The internal half of [`Entry`]: a public trait in a private module, so
+/// other crates can only reach it through generated code.
+pub(crate) mod sealed {
+    use super::Ctx;
+    use crate::error::Result;
+
+    /// Converts the context of a handler into its first parameter.
+    #[diagnostic::on_unimplemented(
+        message = "a command's first parameter must be `Ctx` or `IncomingInteraction`, not `{Self}`",
+        label = "not a command context"
+    )]
+    pub trait EntryImpl: Sized {
+        /// Converts the context into the parameter.
+        ///
+        /// # Errors
+        ///
+        /// `Error::needs_interaction` when the parameter needs an
+        /// interaction and the context answers a prefix command.
+        fn from_ctx(ctx: Ctx) -> Result<Self>;
+    }
 }
 
-impl Entry for Ctx {
+impl Entry for Ctx {}
+
+impl sealed::EntryImpl for Ctx {
     fn from_ctx(ctx: Ctx) -> Result<Self> {
         Ok(ctx)
     }
 }
 
-impl Entry for Interaction {
+impl Entry for IncomingInteraction {}
+
+impl sealed::EntryImpl for IncomingInteraction {
     fn from_ctx(ctx: Ctx) -> Result<Self> {
         take_interaction(ctx)
     }
@@ -1212,7 +1238,7 @@ impl Entry for Interaction {
 /// # Errors
 ///
 /// [`Error::needs_interaction`] for a prefix command.
-pub(crate) fn require_interaction(ctx: &Ctx) -> Result<&Interaction> {
+pub(crate) fn require_interaction(ctx: &Ctx) -> Result<&IncomingInteraction> {
     ctx.interaction().ok_or_else(Error::needs_interaction)
 }
 
@@ -1221,7 +1247,7 @@ pub(crate) fn require_interaction(ctx: &Ctx) -> Result<&Interaction> {
 /// # Errors
 ///
 /// [`Error::needs_interaction`] for a prefix command.
-pub(crate) fn take_interaction(ctx: Ctx) -> Result<Interaction> {
+pub(crate) fn take_interaction(ctx: Ctx) -> Result<IncomingInteraction> {
     ctx.into_interaction()
         .map_err(|_| Error::needs_interaction())
 }

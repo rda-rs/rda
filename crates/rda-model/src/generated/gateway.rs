@@ -4690,7 +4690,7 @@ pub struct MessageCreate {
     /// The `embeds` field.
     pub embeds: Vec<crate::message::MessageEmbed>,
     /// The `flags` field.
-    pub flags: i64,
+    pub flags: crate::message::MessageFlags,
     /// The `id` field.
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
     /// The `interaction` field.
@@ -4951,7 +4951,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageCreate {
                 let mut field_9: Option<crate::str::Str> = None;
                 let mut field_10: Option<crate::timestamp::Timestamp> = None;
                 let mut field_11: Option<Vec<crate::message::MessageEmbed>> = None;
-                let mut field_12: Option<i64> = None;
+                let mut field_12: Option<crate::message::MessageFlags> = None;
                 let mut field_13: Option<
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;

@@ -25,7 +25,7 @@
 //!
 //! ```no_run
 //! use std::sync::Arc;
-//! use rda::interaction::Interaction;
+//! use rda::interaction::IncomingInteraction;
 //! use rda::interaction::persistent::PersistentView;
 //! use rda::interaction::view::Ui;
 //! use rda::prelude::*;
@@ -48,7 +48,7 @@
 //!     fn on_action<'a>(
 //!         &'a mut self,
 //!         action: &'a str,
-//!         _interaction: &'a Interaction,
+//!         _interaction: &'a IncomingInteraction,
 //!     ) -> BoxFuture<'a, rda::Result> {
 //!         match action {
 //!             "inc" => self.count += 1,
@@ -121,7 +121,7 @@ use rda_model::message::Message;
 use rda_rt::crypto::{CustomIdSigner, SignError, SignedIdError};
 use rda_store::Expect;
 
-use super::Interaction;
+use super::IncomingInteraction;
 use super::ctx::{Ctx, States};
 use super::reply::ReplyHandle;
 use super::router::Router;
@@ -189,7 +189,7 @@ pub trait PersistentView: Serialize + DeserializeOwned + Send + Sync + 'static {
     fn on_action<'a>(
         &'a mut self,
         action: &'a str,
-        interaction: &'a Interaction,
+        interaction: &'a IncomingInteraction,
     ) -> BoxFuture<'a, Result>;
 
     /// How long the components of a render stay valid. Default
@@ -275,7 +275,7 @@ impl PersistentViews {
     }
 
     /// The handle for clicks and replies of an interaction.
-    fn from_interaction(states: &States, interaction: &Interaction) -> Result<Self> {
+    fn from_interaction(states: &States, interaction: &IncomingInteraction) -> Result<Self> {
         let signer = states.get::<CustomIdSigner>().map_err(|_| {
             Error::internal(
                 "persistent Views need a custom ID signer: give the client one with \
@@ -601,7 +601,7 @@ impl Router {
         if first {
             router = router.component(
                 PERSISTENT_VIEW_PREFIX,
-                |interaction: Interaction| async move {
+                |interaction: IncomingInteraction| async move {
                     note(&interaction, messages::VIEW_EXPIRED, EXPIRED).await;
                     Ok(())
                 },
@@ -610,7 +610,7 @@ impl Router {
         let locks = Arc::new(MessageLocks::default());
         router.component(
             format!("{PERSISTENT_VIEW_PREFIX}{tag}:"),
-            move |interaction: Interaction| click::<T>(interaction, Arc::clone(&locks)),
+            move |interaction: IncomingInteraction| click::<T>(interaction, Arc::clone(&locks)),
         )
     }
 }
@@ -646,7 +646,7 @@ pub(crate) fn check(router: &Router, components: &[&'static str], problems: &mut
 }
 
 /// Answers `interaction` with the ephemeral framework text `key`.
-async fn note(interaction: &Interaction, key: &'static str, english: &str) {
+async fn note(interaction: &IncomingInteraction, key: &'static str, english: &str) {
     let text = Translator::new(&interaction.states, &interaction.payload).show_key(key, english);
     let _ = interaction
         .responder
@@ -655,7 +655,10 @@ async fn note(interaction: &Interaction, key: &'static str, english: &str) {
 }
 
 /// Handles a click on a component of a `T` View.
-async fn click<T: PersistentView>(interaction: Interaction, locks: Arc<MessageLocks>) -> Result {
+async fn click<T: PersistentView>(
+    interaction: IncomingInteraction,
+    locks: Arc<MessageLocks>,
+) -> Result {
     let views = PersistentViews::from_interaction(&interaction.states, &interaction)?;
     let custom_id = interaction.core.custom_id.clone().unwrap_or_default();
     let body = match views.signer.verify(&custom_id, &views.context()) {

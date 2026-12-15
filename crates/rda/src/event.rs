@@ -62,75 +62,114 @@ use crate::executor::EventHandler;
 use crate::interaction::ctx::{State, States};
 use crate::middleware::{Chain, point};
 
+pub(crate) use self::sealed::{ClientSignal, EventImpl};
+
 /// An event type a handler can take as its first parameter.
-pub trait Event: Sized + Send + 'static {
+///
+/// Every event in this module implements it: the typed gateway events
+/// ([`MessageCreate`], [`GuildCreate`], ...), the events RDA makes itself
+/// ([`Shutdown`], [`Reload`], [`PollEnded`], the cache's
+/// `ChannelHidden`/`ChannelRevealed`), [`UnknownEvent`],
+/// [`EventParseError`] and [`AnyEvent`]. Use it as a bound to write code
+/// that works with any event, for example a helper that registers the
+/// same logging handler for several event types.
+///
+/// The trait is sealed: how an event is made from a gateway payload and
+/// given the client's REST client is internal to RDA, so it cannot be
+/// implemented outside this crate.
+///
+/// # Examples
+///
+/// ```
+/// use rda::event::{Event, MessageCreate, intents_of};
+/// use rda::model::gateway::Intents;
+///
+/// fn needs<E: Event>() -> Intents {
+///     intents_of::<E>()
+/// }
+///
+/// assert!(needs::<MessageCreate>().contains(Intents::GUILD_MESSAGES));
+/// ```
+pub trait Event: Sized + Send + 'static + EventImpl {
     /// The dispatches this event is made from; their intents are added to
     /// the client's.
     const KINDS: &'static [EventKind];
 
-    /// Whether the event is made from a parsed dispatch (the default), or
-    /// from another payload: a cache event ([`ChannelHidden`]) or an
-    /// unknown dispatch ([`UnknownEvent`]). For those, `KINDS` only names
-    /// the intents to add.
-    #[doc(hidden)]
-    const DISPATCH: bool = true;
-
     /// The event for `dispatch`, or `None` if it is a different event.
     fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self>;
+}
 
-    /// The event for any payload; the default reads parsed dispatches with
-    /// [`from_dispatch`](Self::from_dispatch).
-    #[doc(hidden)]
-    fn from_payload(payload: &Payload) -> Option<Self> {
-        match payload {
-            Payload::Event(dispatch) => Self::from_dispatch(dispatch),
-            _ => None,
+/// The internal half of [`Event`]: a public trait in a private module, so
+/// other crates can neither name nor implement it.
+pub(crate) mod sealed {
+    use rda_gateway::dispatch::Payload;
+    use rda_http::client::Http;
+
+    use super::Event;
+    use crate::middleware::{Chain, point};
+
+    /// How an event is made from other payloads than parsed dispatches
+    /// and given the client's parts. Every item has a default for an
+    /// event made from one parsed dispatch.
+    pub trait EventImpl: Sized {
+        /// Whether the event is made from a parsed dispatch (the default),
+        /// or from another payload: a cache event (`ChannelHidden`) or an
+        /// unknown dispatch (`UnknownEvent`). For those, `KINDS` only names
+        /// the intents to add.
+        const DISPATCH: bool = true;
+
+        /// The event for any payload; the default reads parsed dispatches
+        /// with [`Event::from_dispatch`].
+        fn from_payload(payload: &Payload) -> Option<Self>
+        where
+            Self: Event,
+        {
+            match payload {
+                Payload::Event(dispatch) => Self::from_dispatch(dispatch),
+                _ => None,
+            }
+        }
+
+        /// The event for a signal of the client itself (`Shutdown`,
+        /// `Reload`); the default is `None`.
+        fn from_client(signal: ClientSignal) -> Option<Self> {
+            let _ = signal;
+            None
+        }
+
+        /// Gives an update event the cached value it replaced, and a delete
+        /// event the cached value it removed. The default ignores it.
+        #[cfg(feature = "cache")]
+        fn with_old(self, old: &rda_cache::OldValue) -> Self {
+            let _ = old;
+            self
+        }
+
+        /// Gives the event the client's REST client and outgoing
+        /// middleware, for helpers such as `MessageCreate::reply`. The
+        /// default ignores them.
+        fn with_http(self, http: &Http, outgoing: &Chain<point::Outgoing>) -> Self {
+            let _ = (http, outgoing);
+            self
         }
     }
 
-    /// The event for a signal of the client itself ([`Shutdown`],
-    /// [`Reload`]); the default is `None`.
-    #[doc(hidden)]
-    fn from_client(signal: ClientSignal) -> Option<Self> {
-        let _ = signal;
-        None
+    /// A signal of the client itself, made into `Shutdown` or `Reload`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ClientSignal {
+        /// The client began to shut down.
+        Shutdown,
+        /// The client was asked to reload.
+        Reload,
     }
 
-    /// Gives an update event the cached value it replaced, and a delete
-    /// event the cached value it removed. The default ignores it.
-    #[cfg(feature = "cache")]
-    #[doc(hidden)]
-    fn with_old(self, old: &rda_cache::OldValue) -> Self {
-        let _ = old;
-        self
-    }
-
-    /// Gives the event the client's REST client and outgoing middleware,
-    /// for helpers such as [`MessageCreate::reply`]. The default ignores
-    /// them.
-    #[doc(hidden)]
-    fn with_http(self, http: &Http, outgoing: &Chain<point::Outgoing>) -> Self {
-        let _ = (http, outgoing);
-        self
-    }
-}
-
-/// A signal of the client itself, made into [`Shutdown`] or [`Reload`].
-#[doc(hidden)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClientSignal {
-    /// The client began to shut down.
-    Shutdown,
-    /// The client was asked to reload.
-    Reload,
-}
-
-impl ClientSignal {
-    /// The name event errors report for it.
-    fn name(self) -> &'static str {
-        match self {
-            Self::Shutdown => "SHUTDOWN",
-            Self::Reload => "RELOAD",
+    impl ClientSignal {
+        /// The name event errors report for it.
+        pub(crate) fn name(self) -> &'static str {
+            match self {
+                Self::Shutdown => "SHUTDOWN",
+                Self::Reload => "RELOAD",
+            }
         }
     }
 }
@@ -155,11 +194,14 @@ pub struct Shutdown;
 
 impl Event for Shutdown {
     const KINDS: &'static [EventKind] = &[];
-    const DISPATCH: bool = false;
 
     fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
         None
     }
+}
+
+impl EventImpl for Shutdown {
+    const DISPATCH: bool = false;
 
     fn from_payload(_: &Payload) -> Option<Self> {
         None
@@ -189,11 +231,14 @@ pub struct Reload;
 
 impl Event for Reload {
     const KINDS: &'static [EventKind] = &[];
-    const DISPATCH: bool = false;
 
     fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
         None
     }
+}
+
+impl EventImpl for Reload {
+    const DISPATCH: bool = false;
 
     fn from_payload(_: &Payload) -> Option<Self> {
         None
@@ -224,11 +269,15 @@ pub struct ChannelHidden {
 #[cfg(feature = "cache")]
 impl Event for ChannelHidden {
     const KINDS: &'static [EventKind] = &[EventKind::ChannelUpdate];
-    const DISPATCH: bool = false;
 
     fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
         None
     }
+}
+
+#[cfg(feature = "cache")]
+impl EventImpl for ChannelHidden {
+    const DISPATCH: bool = false;
 
     fn from_payload(payload: &Payload) -> Option<Self> {
         match payload {
@@ -260,11 +309,15 @@ pub struct ChannelRevealed {
 #[cfg(feature = "cache")]
 impl Event for ChannelRevealed {
     const KINDS: &'static [EventKind] = &[EventKind::ChannelUpdate];
-    const DISPATCH: bool = false;
 
     fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
         None
     }
+}
+
+#[cfg(feature = "cache")]
+impl EventImpl for ChannelRevealed {
+    const DISPATCH: bool = false;
 
     fn from_payload(payload: &Payload) -> Option<Self> {
         match payload {
@@ -320,6 +373,8 @@ macro_rules! events {
                 }
             }
         }
+
+        impl EventImpl for $name {}
     )*};
 }
 
@@ -346,11 +401,14 @@ impl UnknownEvent {
 
 impl Event for UnknownEvent {
     const KINDS: &'static [EventKind] = &[];
-    const DISPATCH: bool = false;
 
     fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
         None
     }
+}
+
+impl EventImpl for UnknownEvent {
+    const DISPATCH: bool = false;
 
     fn from_payload(payload: &Payload) -> Option<Self> {
         match payload {
@@ -415,11 +473,14 @@ impl EventParseError {
 
 impl Event for EventParseError {
     const KINDS: &'static [EventKind] = &[];
-    const DISPATCH: bool = false;
 
     fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
         None
     }
+}
+
+impl EventImpl for EventParseError {
+    const DISPATCH: bool = false;
 
     fn from_payload(payload: &Payload) -> Option<Self> {
         match payload {
@@ -561,7 +622,9 @@ impl Event for MessageCreate {
             _ => None,
         }
     }
+}
 
+impl EventImpl for MessageCreate {
     fn with_http(mut self, http: &Http, outgoing: &Chain<point::Outgoing>) -> Self {
         self.http = Some(http.downgrade());
         self.outgoing = (!outgoing.is_empty()).then(|| outgoing.clone());
@@ -778,7 +841,9 @@ macro_rules! updates {
                     _ => None,
                 }
             }
+        }
 
+        impl EventImpl for $name {
             #[cfg(feature = "cache")]
             fn with_old(self, old: &rda_cache::OldValue) -> Self {
                 self.take_old(old)
@@ -961,6 +1026,8 @@ impl Event for AnyEvent {
         Some(Self(Arc::new(dispatch.clone())))
     }
 }
+
+impl EventImpl for AnyEvent {}
 
 /// What an event handler can use besides the event: the REST client and
 /// the shared state.

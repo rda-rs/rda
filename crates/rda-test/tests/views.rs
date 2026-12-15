@@ -6,7 +6,7 @@
 mod support;
 
 use rda::client::Client;
-use rda::interaction::Interaction;
+use rda::interaction::IncomingInteraction;
 use rda::interaction::ctx::{Ctx, State};
 use rda::interaction::view::{Ui, View};
 use rda_base::rt::BoxFuture;
@@ -32,7 +32,7 @@ impl View for Counter {
     fn on_action<'a>(
         &'a mut self,
         action: &'a str,
-        interaction: &'a Interaction,
+        interaction: &'a IncomingInteraction,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             if action == "inc" {

@@ -122,7 +122,7 @@ pub use self::timeout::FlowTimeouts;
 use self::turn::Turn;
 pub(crate) use self::turn::check;
 use crate::error::{Error, Result};
-use crate::interaction::Interaction;
+use crate::interaction::IncomingInteraction;
 use crate::interaction::ctx::State;
 use crate::interaction::modal::Modal;
 use crate::interaction::view::Ui;
@@ -339,7 +339,7 @@ impl Flow {
 
     /// The interaction this run answers: the one that started the flow
     /// or answered its last prompt.
-    pub fn interaction(&self) -> &Interaction {
+    pub fn interaction(&self) -> &IncomingInteraction {
         &self.turn.interaction
     }
 

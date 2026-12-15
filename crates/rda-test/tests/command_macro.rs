@@ -1,6 +1,6 @@
 //! `#[rda::command]` end to end through `TestBot`.
 
-use rda::interaction::Interaction;
+use rda::interaction::IncomingInteraction;
 use rda::interaction::command::Command;
 use rda_http::builders::Reply;
 use rda_test::bot::TestBot;
@@ -10,7 +10,7 @@ use rda_test::bot::TestBot;
 /// Extra help that is not part of the description.
 #[rda::command]
 async fn roll(
-    interaction: Interaction,
+    interaction: IncomingInteraction,
     #[option(desc = "Number of sides", min = 2, max = 100)] sides: Option<u8>,
 ) -> rda::Result {
     let sides = sides.unwrap_or(6);
@@ -24,7 +24,7 @@ async fn roll(
 /// Bans a member
 #[rda::command(name = "ban-member", guild_only)]
 async fn ban(
-    _interaction: Interaction,
+    _interaction: IncomingInteraction,
     member: rda_model::id::UserId,
     #[option(desc = "Why", max_length = 512)] reason: Option<String>,
 ) -> rda::Result {
@@ -33,7 +33,7 @@ async fn ban(
 }
 
 #[rda::command(user_menu = "Report user")]
-async fn report(interaction: Interaction) -> rda::Result {
+async fn report(interaction: IncomingInteraction) -> rda::Result {
     interaction
         .responder
         .reply(Reply::new().content("Reported").ephemeral())
@@ -91,7 +91,7 @@ enum Unit {
 /// Converts a temperature
 #[rda::command]
 async fn convert(
-    interaction: Interaction,
+    interaction: IncomingInteraction,
     #[option(desc = "Degrees")] degrees: f64,
     #[option(desc = "Target unit")] unit: Option<Unit>,
 ) -> rda::Result {
@@ -157,7 +157,7 @@ async fn city_names(
 /// Shows the weather
 #[rda::command]
 async fn weather(
-    interaction: Interaction,
+    interaction: IncomingInteraction,
     #[option(desc = "City", autocomplete = city_names)] city: String,
     #[option(desc = "Country code")] country: Option<String>,
 ) -> rda::Result {
@@ -221,7 +221,7 @@ struct Location {
 /// Shows the forecast
 #[rda::command]
 async fn forecast(
-    interaction: Interaction,
+    interaction: IncomingInteraction,
     location: Location,
     #[option(desc = "Days ahead", min = 1, max = 7)] days: Option<i64>,
 ) -> rda::Result {
@@ -282,7 +282,7 @@ pub struct tag;
 /// Add a tag
 #[rda::command(name = "add")]
 async fn tag_add(
-    interaction: Interaction,
+    interaction: IncomingInteraction,
     #[option(desc = "Tag name", autocomplete = tag_names)] name: String,
 ) -> rda::Result {
     interaction
@@ -305,7 +305,7 @@ pub struct tag_config;
 
 /// Reset the settings
 #[rda::command(name = "reset")]
-async fn tag_config_reset(interaction: Interaction) -> rda::Result {
+async fn tag_config_reset(interaction: IncomingInteraction) -> rda::Result {
     interaction
         .responder
         .reply(Reply::new().content("Reset"))
@@ -575,7 +575,7 @@ async fn modals_open_and_route_submissions_into_the_form() {
     contexts = [guild, private_channel],
     install = [guild, user]
 )]
-async fn kick_member(interaction: Interaction) -> rda::Result {
+async fn kick_member(interaction: IncomingInteraction) -> rda::Result {
     let _ = interaction;
     Ok(())
 }
@@ -997,7 +997,7 @@ async fn a_target_outside_its_menu_is_an_internal_error() {
 /// Buys items
 #[rda::command]
 async fn buy(
-    _interaction: Interaction,
+    _interaction: IncomingInteraction,
     #[option(desc = "How many", min = 1)] amount: u8,
     #[option(desc = "A comment", min_length = 3)] comment: String,
 ) -> rda::Result {
@@ -1034,7 +1034,7 @@ enum Heat {
 
 /// Orders a pizza
 #[rda::command]
-async fn pizza(interaction: Interaction, size: Size, heat: Heat) -> rda::Result {
+async fn pizza(interaction: IncomingInteraction, size: Size, heat: Heat) -> rda::Result {
     interaction
         .responder
         .reply(Reply::new().content(format!(

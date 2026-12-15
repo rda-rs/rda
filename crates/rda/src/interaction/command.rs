@@ -6,7 +6,7 @@
 //! (and whenever full control is wanted) they are written by hand:
 //!
 //! ```
-//! use rda::interaction::Interaction;
+//! use rda::interaction::IncomingInteraction;
 //! use rda::interaction::command::{Command, Options, SlashOption};
 //! use rda_base::rt::BoxFuture;
 //! use rda_model::command::CommandSpec;
@@ -19,7 +19,7 @@
 //!             .option(<Option<i64> as SlashOption>::option("sides", "How many sides"))
 //!     }
 //!
-//!     fn call(&self, interaction: Interaction) -> BoxFuture<'static, rda::Result> {
+//!     fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, rda::Result> {
 //!         Box::pin(async move {
 //!             let sides: Option<i64> = Options::of(&interaction).get("sides")?;
 //!             let _ = sides.unwrap_or(6);
@@ -41,7 +41,7 @@ use rda_model::interaction::{CommandData, CommandDataOption, Parsed};
 use rda_model::permissions::Permissions;
 use rda_model::raw::RawValue;
 
-use super::Interaction;
+use super::IncomingInteraction;
 use super::autocomplete::{AutocompleteCtx, Suggestion};
 use super::ctx::GUILD_ONLY;
 use super::resolved::Resolved;
@@ -367,7 +367,7 @@ impl RequiredPermissions {
     /// user error naming what is missing:
     /// [`Error::missing_user_permissions`] when the user lacks something,
     /// otherwise [`Error::missing_bot_permissions`] when the bot does.
-    pub fn check(&self, interaction: &Interaction) -> Result<()> {
+    pub fn check(&self, interaction: &IncomingInteraction) -> Result<()> {
         self.check_payload(&interaction.payload)?;
         if self.owners_only {
             let owners = interaction.states.get::<Owners>().ok();
@@ -438,12 +438,12 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
     fn spec(&self) -> CommandSpec;
 
     /// Handles one use of the command.
-    fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result>;
+    fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result>;
 
     /// Answers an autocomplete request for one of the command's options
     /// (see [`autocomplete`](super::autocomplete)). The default answers
     /// with no suggestions.
-    fn autocomplete(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
+    fn autocomplete(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
         Box::pin(async move {
             super::autocomplete::suggest(&interaction.responder, Vec::<String>::new()).await?;
             Ok(())
@@ -452,7 +452,11 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
     /// Handles a use whose subcommand path (see [`Options::subcommand`])
     /// continues at `depth` below this command: a group picks the child
     /// named there. Other commands ignore `depth`.
-    fn call_at(&self, interaction: Interaction, depth: usize) -> BoxFuture<'static, Result> {
+    fn call_at(
+        &self,
+        interaction: IncomingInteraction,
+        depth: usize,
+    ) -> BoxFuture<'static, Result> {
         let _ = depth;
         self.call(interaction)
     }
@@ -461,7 +465,7 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
     /// down a subcommand path.
     fn autocomplete_at(
         &self,
-        interaction: Interaction,
+        interaction: IncomingInteraction,
         depth: usize,
     ) -> BoxFuture<'static, Result> {
         let _ = depth;
@@ -484,7 +488,7 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
     /// turns the checks off for one option (for suggestions that are not
     /// sensitive and must stay fast), and a group asks the subcommand
     /// named at `depth`.
-    fn autocomplete_checks_at(&self, interaction: &Interaction, depth: usize) -> bool {
+    fn autocomplete_checks_at(&self, interaction: &IncomingInteraction, depth: usize) -> bool {
         let _ = (interaction, depth);
         true
     }
@@ -496,7 +500,7 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
 
     /// The settings for a use `depth` levels down a subcommand path: a
     /// group returns its child's settings, filled in with its own.
-    fn settings_at(&self, interaction: &Interaction, depth: usize) -> ResponseSettings {
+    fn settings_at(&self, interaction: &IncomingInteraction, depth: usize) -> ResponseSettings {
         let _ = (interaction, depth);
         self.settings()
     }
@@ -512,7 +516,11 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
     /// requirements are inherited by its subcommands. The router checks
     /// the result of `permissions_at(interaction, 0)` before running the
     /// command.
-    fn permissions_at(&self, interaction: &Interaction, depth: usize) -> RequiredPermissions {
+    fn permissions_at(
+        &self,
+        interaction: &IncomingInteraction,
+        depth: usize,
+    ) -> RequiredPermissions {
         let _ = (interaction, depth);
         self.permissions()
     }
@@ -532,7 +540,7 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
     /// group's (see [`scope`](super::scope)). The router calls
     /// `scopes_at(interaction, 0)` for each use; empty scopes are
     /// skipped.
-    fn scopes_at(&self, interaction: &Interaction, depth: usize) -> Vec<Scope> {
+    fn scopes_at(&self, interaction: &IncomingInteraction, depth: usize) -> Vec<Scope> {
         let _ = (interaction, depth);
         vec![self.scope()]
     }
@@ -575,7 +583,7 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
 ///
 /// An internal [`Error`] when the path is shorter: the registered command
 /// does not match the code.
-pub(crate) fn subcommand_at(interaction: &Interaction, depth: usize) -> Result<String> {
+pub(crate) fn subcommand_at(interaction: &IncomingInteraction, depth: usize) -> Result<String> {
     Options::of(interaction)
         .subcommand()
         .get(depth)
@@ -1060,7 +1068,7 @@ pub struct Options<'a> {
 impl<'a> Options<'a> {
     /// The options of `interaction` (none for other interaction types).
     /// If a subcommand was used, these are the subcommand's options.
-    pub fn of(interaction: &'a Interaction) -> Self {
+    pub fn of(interaction: &'a IncomingInteraction) -> Self {
         Self::from_data(
             interaction.data().as_command(),
             interaction.core.guild_id.is_some(),

@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use rda::interaction::Interaction;
+use rda::interaction::IncomingInteraction;
 use rda::interaction::component::ComponentCtx;
 use rda::interaction::ctx::Ctx;
 use rda::interaction::router::ErrorCtx;
@@ -36,9 +36,10 @@ fn around(log: &Log, name: &'static str) -> impl Middleware<point::Command> {
 fn answer(
     log: &Log,
     text: &'static str,
-) -> impl Fn(Interaction) -> rda_base::rt::BoxFuture<'static, Result> + Send + Sync + 'static {
+) -> impl Fn(IncomingInteraction) -> rda_base::rt::BoxFuture<'static, Result> + Send + Sync + 'static
+{
     let log = Arc::clone(log);
-    move |interaction: Interaction| {
+    move |interaction: IncomingInteraction| {
         let log = Arc::clone(&log);
         Box::pin(async move {
             log.lock().unwrap().push("handler".to_owned());
@@ -358,7 +359,7 @@ async fn autocomplete_middleware_can_withhold_suggestions() {
                     }
                 },
             ))
-            .autocomplete("tag", move |interaction: Interaction| {
+            .autocomplete("tag", move |interaction: IncomingInteraction| {
                 let log = Arc::clone(&handled);
                 async move {
                     log.lock().unwrap().push("handler".to_owned());

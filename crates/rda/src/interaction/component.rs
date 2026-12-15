@@ -40,7 +40,7 @@ use rda_http::builders::Reply;
 use rda_model::id::{Id, MessageId};
 use rda_model::str::Str;
 
-use super::Interaction;
+use super::IncomingInteraction;
 use super::ctx::{Ctx, Entry, Extract};
 use super::reply::{ReplyBuilder, ReplyKind};
 use crate::error::{Error, Result};
@@ -168,7 +168,7 @@ pub trait Component: MaybeSend + MaybeSync + 'static {
     fn prefix(&self) -> &'static str;
 
     /// Handles one click (or select).
-    fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result>;
+    fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result>;
 
     /// How its interactions are answered by default (the `defer` key of
     /// `#[component]` and `#[modal]`); unset fields fall back to the
@@ -229,7 +229,7 @@ pub(crate) fn parse_segment<T: IdSegment>(text: &str, name: &str) -> Result<T> {
 pub struct ComponentCtx {
     ctx: Ctx,
     /// The click; the same interaction `ctx` answers.
-    interaction: Arc<Interaction>,
+    interaction: Arc<IncomingInteraction>,
 }
 
 impl ComponentCtx {
@@ -248,7 +248,7 @@ impl ComponentCtx {
 
     /// The click itself: the raw interaction, for anything the other
     /// methods do not cover.
-    pub fn interaction(&self) -> &Interaction {
+    pub fn interaction(&self) -> &IncomingInteraction {
         &self.interaction
     }
 
@@ -359,7 +359,9 @@ impl<T: FromStr + MaybeSend> Extract for Selected<T> {
     }
 }
 
-impl Entry for ComponentCtx {
+impl Entry for ComponentCtx {}
+
+impl super::ctx::sealed::EntryImpl for ComponentCtx {
     fn from_ctx(ctx: Ctx) -> Result<Self> {
         Self::new(ctx)
     }

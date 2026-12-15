@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda::client::Client;
-use rda::interaction::Interaction;
+use rda::interaction::IncomingInteraction;
 use rda::interaction::ctx::Ctx;
 use rda::interaction::persistent::PersistentView;
 use rda::interaction::router::Router;
@@ -47,7 +47,7 @@ impl PersistentView for Counter {
     fn on_action<'a>(
         &'a mut self,
         action: &'a str,
-        _interaction: &'a Interaction,
+        _interaction: &'a IncomingInteraction,
     ) -> BoxFuture<'a, rda::Result> {
         if action == "inc" {
             self.count += 1;
@@ -78,7 +78,7 @@ impl PersistentView for Tally {
     fn on_action<'a>(
         &'a mut self,
         _action: &'a str,
-        _interaction: &'a Interaction,
+        _interaction: &'a IncomingInteraction,
     ) -> BoxFuture<'a, rda::Result> {
         self.count += 1;
         Box::pin(async { Ok(()) })
@@ -113,7 +113,7 @@ impl PersistentView for Notes {
     fn on_action<'a>(
         &'a mut self,
         _action: &'a str,
-        _interaction: &'a Interaction,
+        _interaction: &'a IncomingInteraction,
     ) -> BoxFuture<'a, rda::Result> {
         self.lines.push(format!("line {}", self.lines.len() + 1));
         Box::pin(async { Ok(()) })

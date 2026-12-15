@@ -11,7 +11,7 @@ use super::record::{Record, Status, StepKind};
 use super::turn::{FlowRegistry, Turn, append, context, drive, is_conflict, record_key};
 use super::{FLOW_PREFIX, IntoFlow};
 use crate::error::Result;
-use crate::interaction::Interaction;
+use crate::interaction::IncomingInteraction;
 use crate::interaction::command::{Defer, ResponseSettings};
 use crate::interaction::component::Component;
 use crate::interaction::router::Router;
@@ -81,7 +81,7 @@ impl Component for FlowRoute {
         FLOW_PREFIX
     }
 
-    fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
+    fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
         Box::pin(answer(interaction))
     }
 
@@ -93,7 +93,7 @@ impl Component for FlowRoute {
 }
 
 /// Answers `interaction` with the ephemeral framework text `key`.
-async fn note(interaction: &Interaction, key: &'static str, english: &str) {
+async fn note(interaction: &IncomingInteraction, key: &'static str, english: &str) {
     let text = Translator::new(&interaction.states, &interaction.payload).show_key(key, english);
     let _ = interaction
         .responder
@@ -103,7 +103,7 @@ async fn note(interaction: &Interaction, key: &'static str, english: &str) {
 
 /// Answers a click on a prompt of a flow that is over: removes the
 /// prompt's components where it can and tells the user.
-async fn expired(interaction: &Interaction) {
+async fn expired(interaction: &IncomingInteraction) {
     if interaction.core.message_id.is_some()
         && interaction
             .responder
@@ -123,7 +123,7 @@ async fn expired(interaction: &Interaction) {
 }
 
 /// Acknowledges a click on an older prompt without doing anything.
-pub(super) async fn stale(interaction: &Interaction) {
+pub(super) async fn stale(interaction: &IncomingInteraction) {
     if interaction.core.message_id.is_some() {
         let _ = interaction.responder.defer_update().await;
     } else {
@@ -142,7 +142,7 @@ fn parse_body(body: &str) -> Option<(&str, u32, &str)> {
 
 /// Handles a click or a modal submission on a flow's prompt: checks it,
 /// records the answer and runs the flow's next turn.
-async fn answer(interaction: Interaction) -> Result {
+async fn answer(interaction: IncomingInteraction) -> Result {
     let registry = interaction.states.get::<FlowRegistry>()?;
     let signer = interaction.states.get::<CustomIdSigner>()?;
     let custom_id = interaction.core.custom_id.clone().unwrap_or_default();

@@ -2716,7 +2716,7 @@ pub struct BaseCreateMessageCreateRequest {
     components: Option<Vec<crate::builders::component::Component>>,
     content: Option<rda_model::str::Str>,
     embeds: Option<Vec<crate::api::RichEmbed>>,
-    flags: Option<i64>,
+    flags: Option<rda_model::message::MessageFlags>,
     poll: Option<crate::api::PollCreateRequest>,
     shared_client_theme: Option<crate::api::CustomClientThemeShareRequest>,
     sticker_ids: Option<Vec<rda_model::id::Id<rda_model::id::marker::GenericMarker>>>,
@@ -2777,7 +2777,7 @@ impl BaseCreateMessageCreateRequest {
         self
     }
     /// The `flags` field.
-    pub fn flags(mut self, flags: i64) -> Self {
+    pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
@@ -8074,7 +8074,7 @@ pub struct IncomingWebhookInteractionRequest {
     components: Option<Vec<crate::builders::component::Component>>,
     content: Option<rda_model::str::Str>,
     embeds: Option<Vec<crate::api::RichEmbed>>,
-    flags: Option<i64>,
+    flags: Option<rda_model::message::MessageFlags>,
     poll: Option<crate::api::PollCreateRequest>,
     tts: Option<bool>,
 }
@@ -8133,7 +8133,7 @@ impl IncomingWebhookInteractionRequest {
         self
     }
     /// The `flags` field.
-    pub fn flags(mut self, flags: i64) -> Self {
+    pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
@@ -8198,7 +8198,7 @@ pub struct IncomingWebhookRequestPartial {
     components: Option<Vec<crate::builders::component::Component>>,
     content: Option<rda_model::str::Str>,
     embeds: Option<Vec<crate::api::RichEmbed>>,
-    flags: Option<i64>,
+    flags: Option<rda_model::message::MessageFlags>,
     poll: Option<crate::api::PollCreateRequest>,
     thread_name: Option<rda_model::str::Str>,
     tts: Option<bool>,
@@ -8278,7 +8278,7 @@ impl IncomingWebhookRequestPartial {
         self
     }
     /// The `flags` field.
-    pub fn flags(mut self, flags: i64) -> Self {
+    pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
@@ -8363,7 +8363,7 @@ pub struct IncomingWebhookUpdateForInteractionCallbackRequestPartial {
     components: Option<Vec<crate::builders::component::Component>>,
     content: Option<rda_model::str::Str>,
     embeds: Option<Vec<crate::api::RichEmbed>>,
-    flags: Option<i64>,
+    flags: Option<rda_model::message::MessageFlags>,
 }
 impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
     /// An empty body; set fields with the setters.
@@ -8418,7 +8418,7 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
         self
     }
     /// The `flags` field.
-    pub fn flags(mut self, flags: i64) -> Self {
+    pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
@@ -8466,7 +8466,7 @@ pub struct IncomingWebhookUpdateRequestPartial {
     components: rda_model::patch::Patch<Vec<crate::builders::component::Component>>,
     content: rda_model::patch::Patch<rda_model::str::Str>,
     embeds: rda_model::patch::Patch<Vec<crate::api::RichEmbed>>,
-    flags: rda_model::patch::Patch<i64>,
+    flags: rda_model::patch::Patch<rda_model::message::MessageFlags>,
     poll: rda_model::patch::Patch<crate::api::PollCreateRequest>,
 }
 impl IncomingWebhookUpdateRequestPartial {
@@ -8552,7 +8552,7 @@ impl IncomingWebhookUpdateRequestPartial {
         self
     }
     /// The `flags` field.
-    pub fn flags(mut self, flags: i64) -> Self {
+    pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
     }
@@ -9955,7 +9955,7 @@ pub struct MessageCreateRequest {
     content: Option<rda_model::str::Str>,
     embeds: Option<Vec<crate::api::RichEmbed>>,
     enforce_nonce: Option<bool>,
-    flags: Option<i64>,
+    flags: Option<rda_model::message::MessageFlags>,
     message_reference: Option<crate::api::MessageReferenceRequest>,
     nonce: Option<rda_model::message::Nonce>,
     poll: Option<crate::api::PollCreateRequest>,
@@ -10028,7 +10028,7 @@ impl MessageCreateRequest {
         self
     }
     /// The `flags` field.
-    pub fn flags(mut self, flags: i64) -> Self {
+    pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
@@ -10137,7 +10137,7 @@ pub struct MessageEditRequestPartial {
     components: rda_model::patch::Patch<Vec<crate::builders::component::Component>>,
     content: rda_model::patch::Patch<rda_model::str::Str>,
     embeds: rda_model::patch::Patch<Vec<crate::api::RichEmbed>>,
-    flags: rda_model::patch::Patch<i64>,
+    flags: rda_model::patch::Patch<rda_model::message::MessageFlags>,
     sticker_ids: rda_model::patch::Patch<
         Vec<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
     >,
@@ -10225,7 +10225,7 @@ impl MessageEditRequestPartial {
         self
     }
     /// The `flags` field.
-    pub fn flags(mut self, flags: i64) -> Self {
+    pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
     }
@@ -12538,7 +12538,7 @@ pub struct SdkMessageRequest {
     content: Option<rda_model::str::Str>,
     embeds: Option<Vec<crate::api::RichEmbed>>,
     enforce_nonce: Option<bool>,
-    flags: Option<i64>,
+    flags: Option<rda_model::message::MessageFlags>,
     message_reference: Option<crate::api::MessageReferenceRequest>,
     nonce: Option<rda_model::message::Nonce>,
     poll: Option<crate::api::PollCreateRequest>,
@@ -12611,7 +12611,7 @@ impl SdkMessageRequest {
         self
     }
     /// The `flags` field.
-    pub fn flags(mut self, flags: i64) -> Self {
+    pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rda::interaction::{Interaction, InteractionWorker, WorkerConfig};
+use rda::interaction::{IncomingInteraction, InteractionWorker, WorkerConfig};
 use rda::skew::ClockSkewTracker;
 use rda_base::skew::ClockSkew;
 use rda_base::time::{Clock, Wall, ms, secs};
@@ -44,7 +44,7 @@ fn setup(clock: TestClock, skew: &ClockSkewTracker) -> Setup {
     let handler_clock = clock.clone();
     let worker = InteractionWorker::new(
         http,
-        move |interaction: Interaction| {
+        move |interaction: IncomingInteraction| {
             let clock = handler_clock.clone();
             async move {
                 // Slow: only the automatic defer answers in time.

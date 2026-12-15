@@ -4,7 +4,7 @@ use rda_model::gateway::{DispatchEvent, EventKind, MessageCreate};
 use rda_model::id::{ChannelId, EmojiId, GuildId, MessageId};
 use rda_model::message::{MessageEmbed, MessageType};
 
-use super::Event;
+use super::{Event, EventImpl};
 
 /// A poll ended and its votes are counted. Made from the poll result
 /// message Discord posts once the final tally is done, so it comes once
@@ -145,6 +145,8 @@ impl Event for PollEnded {
         }
     }
 }
+
+impl EventImpl for PollEnded {}
 
 #[cfg(test)]
 mod tests {

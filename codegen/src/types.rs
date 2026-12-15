@@ -33,6 +33,14 @@ pub enum RustType {
     /// such keys as flags (`premium_subscriber: null` means "is the Booster
     /// role").
     Presence,
+    /// A hand-written bit set type (`[flags_type]`), by module and name.
+    /// It has a `Default` (the empty set).
+    Flags {
+        /// The public module.
+        module: String,
+        /// The Rust type name.
+        name: String,
+    },
     /// A generated type, by module and name.
     Named {
         /// The public module.
@@ -63,6 +71,7 @@ impl RustType {
                 | Self::Raw
                 | Self::Permissions
                 | Self::Presence
+                | Self::Flags { .. }
                 | Self::Vec(_)
                 | Self::Map(_)
         )
@@ -84,7 +93,7 @@ impl RustType {
             Self::Float => quote! { f64 },
             Self::Raw => quote! { crate::raw::RawValue },
             Self::Presence => quote! { bool },
-            Self::Named { module, name } => {
+            Self::Named { module, name } | Self::Flags { module, name } => {
                 let module = format_ident!("{module}");
                 let name = format_ident!("{name}");
                 quote! { crate::#module::#name }

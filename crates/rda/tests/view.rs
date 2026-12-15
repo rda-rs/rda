@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rda::interaction::view::{Ui, View, Views};
-use rda::interaction::{Interaction, InteractionWorker, WorkerConfig};
+use rda::interaction::{IncomingInteraction, InteractionWorker, WorkerConfig};
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall};
 use rda_gateway::shard::interaction::InteractionFrame;
@@ -28,7 +28,11 @@ impl View for Counter {
         ui.buttons([("+1", "inc")]);
     }
 
-    fn on_action<'a>(&'a mut self, action: &'a str, _: &'a Interaction) -> BoxFuture<'a, ()> {
+    fn on_action<'a>(
+        &'a mut self,
+        action: &'a str,
+        _: &'a IncomingInteraction,
+    ) -> BoxFuture<'a, ()> {
         if action == "inc" {
             self.0 += 1;
         }
@@ -73,7 +77,7 @@ async fn a_view_updates_its_message_checks_its_owner_and_expires() {
     config.auto_defer = false;
     let worker = InteractionWorker::new(
         http,
-        |_: Interaction| Box::pin(async {}) as BoxFuture<'static, ()>,
+        |_: IncomingInteraction| Box::pin(async {}) as BoxFuture<'static, ()>,
         Arc::clone(&clock),
         tracker,
         config,

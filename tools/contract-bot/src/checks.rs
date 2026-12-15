@@ -34,10 +34,6 @@ use crate::unknown::{UnknownField, scan_response};
 /// The name of the guild command the command checks overwrite.
 pub const COMMAND_NAME: &str = "contract-check";
 
-// discord: developers/resources/message.mdx, "Message Flags":
-// IS_COMPONENTS_V2 is 1 << 15.
-const IS_COMPONENTS_V2: i64 = 1 << 15;
-
 /// Where the checks run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Target {
@@ -398,7 +394,9 @@ impl Walker {
                 .await
                 .map_err(|e| e.to_string())?;
             let drift = scan("POST /channels/{channel_id}/messages (V2)", &message);
-            let flagged = message.flags & IS_COMPONENTS_V2 != 0;
+            let flagged = message
+                .flags
+                .contains(rda::model::message::MessageFlags::IS_COMPONENTS_V2);
             let components = message.components.len();
             message.delete(&http).await.map_err(|e| e.to_string())?;
             ensure(flagged, || {

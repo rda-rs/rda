@@ -35,10 +35,10 @@ use rda_http::api::RichEmbed;
 use rda_http::builders::component::Component;
 use rda_http::builders::poll::Poll;
 use rda_http::builders::upload::Upload;
-use rda_http::builders::{AllowedMentions, EPHEMERAL, Reply};
+use rda_http::builders::{AllowedMentions, Reply};
 use rda_model::format::Mention;
 use rda_model::id::{ChannelId, MessageId};
-use rda_model::message::Message;
+use rda_model::message::{Message, MessageFlags};
 use rda_model::str::Str;
 
 use super::ctx::Ctx;
@@ -208,8 +208,9 @@ impl<'a> ReplyBuilder<'a> {
         self.with(|reply| reply.mentions(mentions))
     }
 
-    /// Adds raw message flags; see [`Reply::flags`].
-    pub fn flags(self, flags: i64) -> Self {
+    /// Adds message flags such as [`MessageFlags::SUPPRESS_EMBEDS`]; see
+    /// [`Reply::flags`].
+    pub fn flags(self, flags: MessageFlags) -> Self {
         self.with(|reply| reply.flags(flags))
     }
 
@@ -436,7 +437,7 @@ impl ReplyHandle {
         self.inner.ephemeral
             || self
                 .cached()
-                .is_some_and(|message| message.flags & EPHEMERAL != 0)
+                .is_some_and(|message| message.flags.contains(MessageFlags::EPHEMERAL))
     }
 
     /// The message's ID, when known without a request: always for a

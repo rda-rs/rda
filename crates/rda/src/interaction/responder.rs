@@ -13,13 +13,13 @@ use rda_http::api::{
 };
 use rda_http::builders::modal::Modal;
 use rda_http::builders::upload::Upload;
-use rda_http::builders::{EPHEMERAL, Reply, ValidationError};
+use rda_http::builders::{Reply, ValidationError};
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::interaction::InteractionResponse;
 use rda_model::id::{ApplicationId, InteractionId, MessageId};
 use rda_model::interaction::{InteractionCallbackResource, InteractionCallbackType};
-use rda_model::message::Message;
+use rda_model::message::{Message, MessageFlags};
 
 use super::reply::ReplyHandle;
 use crate::middleware::{Chain, OutgoingKind, point};
@@ -1007,7 +1007,8 @@ impl Responder {
             InteractionCallbackType::DeferredChannelMessageWithSource,
         );
         if ephemeral {
-            body = body.data(IncomingWebhookInteractionRequest::new().flags(EPHEMERAL));
+            body =
+                body.data(IncomingWebhookInteractionRequest::new().flags(MessageFlags::EPHEMERAL));
         }
         let next = ResponseState::Deferred {
             ephemeral,

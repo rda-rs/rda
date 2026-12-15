@@ -60,7 +60,7 @@ impl Component for Box<dyn Component> {
 
     fn call(
         &self,
-        interaction: crate::interaction::Interaction,
+        interaction: crate::interaction::IncomingInteraction,
     ) -> rda_base::rt::BoxFuture<'static, crate::error::Result> {
         (**self).call(interaction)
     }

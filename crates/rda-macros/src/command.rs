@@ -182,7 +182,7 @@ pub(crate) fn file_type_check(option: &OptionParam, krate: &Path) -> Option<Toke
         binding, ty, name, ..
     } = option;
     Some(quote_spanned! {ty.span()=>
-        <#ty as #krate::__private::FileTypes>::check_file_types(&#binding, #name, &[#(#types),*])?;
+        <#ty as #krate::__private::FileTypesImpl>::check_file_types(&#binding, #name, &[#(#types),*])?;
     })
 }
 
@@ -406,7 +406,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         None => {
             errors.at(
                 function.sig.paren_token.span.join(),
-                "a command takes `Ctx` or `Interaction` as its first parameter",
+                "a command takes `Ctx` or `IncomingInteraction` as its first parameter",
             );
             None
         }
@@ -589,7 +589,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         quote! {
             fn autocomplete_checks_at(
                 &self,
-                interaction: &#krate::__private::Interaction,
+                interaction: &#krate::__private::IncomingInteraction,
                 _depth: usize,
             ) -> bool {
                 let ::core::option::Option::Some(focused) =
@@ -607,7 +607,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     let autocomplete = quote! {
         fn autocomplete(
             &self,
-            interaction: #krate::__private::Interaction,
+            interaction: #krate::__private::IncomingInteraction,
         ) -> #krate::__private::BoxFuture<'static, #krate::__private::Result> {
             #checked
             ::std::boxed::Box::pin(async move {
@@ -705,13 +705,13 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
 
             fn call(
                 &self,
-                interaction: #krate::__private::Interaction,
+                interaction: #krate::__private::IncomingInteraction,
             ) -> #krate::__private::BoxFuture<'static, #krate::__private::Result> {
                 ::std::boxed::Box::pin(async move {
                     let __ctx = #krate::__private::Ctx::new(interaction)?;
                     #run_checks
                     #(#reads)*
-                    let __entry = <#interaction_ty as #krate::__private::Entry>::from_ctx(__ctx)?;
+                    let __entry = <#interaction_ty as #krate::__private::EntryImpl>::from_ctx(__ctx)?;
                     let result = #ident::run(__entry, #(#bindings),*).await;
                     result.map_err(::core::convert::Into::<#krate::__private::Error>::into)
                 })
@@ -763,7 +763,7 @@ fn prefix_methods(
     if first.is_some_and(|ty| last_segment(ty).is_none_or(|name| name != "Ctx")) {
         errors.at(
             span,
-            "a prefix command takes `Ctx` as its first parameter: a message has no `Interaction`",
+            "a prefix command takes `Ctx` as its first parameter: a message has no `IncomingInteraction`",
         );
     }
     for alias in &args.aliases {
@@ -1114,7 +1114,7 @@ mod tests {
             quote!(prefix),
             quote! {
                 /// Rolls a die
-                async fn roll(interaction: Interaction) -> R { Ok(()) }
+                async fn roll(interaction: IncomingInteraction) -> R { Ok(()) }
             },
         );
         assert!(output.contains("takes `Ctx`"), "{output}");

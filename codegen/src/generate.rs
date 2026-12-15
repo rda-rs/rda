@@ -627,7 +627,10 @@ fn struct_def(
                         name: name.to_owned(),
                     }
                 }
-                None => ty,
+                None => match overrides.flags_type(spec_name, json)? {
+                    Some((module, name)) => types::RustType::Flags { module, name },
+                    None => ty,
+                },
             };
             let zero_is_none = overrides
                 .zero_is_none

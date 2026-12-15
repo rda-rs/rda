@@ -25,7 +25,7 @@ use rda_model::str::Str;
 
 use super::command::{Focused, Options, SlashOption};
 use super::ctx::{Ctx, State};
-use super::{Interaction, Responder, ResponseError};
+use super::{IncomingInteraction, Responder, ResponseError};
 use crate::error::{Error, Result};
 
 /// The context of an autocomplete completer. It cannot answer: the
@@ -34,7 +34,7 @@ use crate::error::{Error, Result};
 pub struct AutocompleteCtx {
     ctx: Ctx,
     /// The request; the same interaction `ctx` answers.
-    interaction: Arc<Interaction>,
+    interaction: Arc<IncomingInteraction>,
 }
 
 impl AutocompleteCtx {
@@ -43,12 +43,12 @@ impl AutocompleteCtx {
     /// # Errors
     ///
     /// As for [`Ctx::new`].
-    pub fn new(interaction: Interaction) -> Result<Self> {
+    pub fn new(interaction: IncomingInteraction) -> Result<Self> {
         Self::from_command_ctx(Ctx::new(interaction)?)
     }
 
     /// The autocomplete request.
-    pub fn interaction(&self) -> &Interaction {
+    pub fn interaction(&self) -> &IncomingInteraction {
         &self.interaction
     }
 
@@ -74,7 +74,7 @@ impl AutocompleteCtx {
 
     /// The autocomplete request, taken out of the context: without
     /// copying if this is the only clone.
-    pub(crate) fn into_interaction(self) -> Interaction {
+    pub(crate) fn into_interaction(self) -> IncomingInteraction {
         let Self { ctx, interaction } = self;
         // The context holds the other reference to the request.
         drop(ctx);
@@ -257,7 +257,7 @@ pub async fn suggest(
 ///
 /// As for [`Responder::autocomplete`].
 pub(crate) async fn withhold_suggestions(
-    interaction: &Interaction,
+    interaction: &IncomingInteraction,
     error: crate::Error,
 ) -> Result<(), ResponseError> {
     let command = interaction.core.name.as_deref().unwrap_or("?");

@@ -17,7 +17,7 @@
 //! [`Ctx::reply_view`](super::ctx::Ctx::reply_view):
 //!
 //! ```no_run
-//! use rda::interaction::Interaction;
+//! use rda::interaction::IncomingInteraction;
 //! use rda::interaction::view::{Ui, View};
 //! use rda::prelude::*;
 //! use rda_base::rt::BoxFuture;
@@ -35,7 +35,7 @@
 //!     fn on_action<'a>(
 //!         &'a mut self,
 //!         action: &'a str,
-//!         _interaction: &'a Interaction,
+//!         _interaction: &'a IncomingInteraction,
 //!     ) -> BoxFuture<'a, ()> {
 //!         match action {
 //!             "inc" => self.count += 1,
@@ -71,7 +71,7 @@ use rda_http::builders::Reply;
 use rda_http::builders::component::{Button, Component, Select};
 use rda_model::id::UserId;
 
-use super::Interaction;
+use super::IncomingInteraction;
 use super::ctx::States;
 use crate::sync::SharedFn;
 
@@ -98,7 +98,7 @@ pub trait View: MaybeSend + 'static {
     fn on_action<'a>(
         &'a mut self,
         action: &'a str,
-        interaction: &'a Interaction,
+        interaction: &'a IncomingInteraction,
     ) -> BoxFuture<'a, ()>;
 }
 
@@ -249,7 +249,7 @@ impl Views {
     /// away), and returns its first render: send it as a reply.
     ///
     /// Actions of a View opened here see no shared values
-    /// ([`Interaction::state`] fails); open it with
+    /// ([`IncomingInteraction::state`] fails); open it with
     /// [`Ctx::open_view`](super::ctx::Ctx::open_view) for that.
     pub fn open(&self, view: impl View, owner: Option<UserId>) -> Reply {
         self.open_with_states(view, owner, None)
@@ -286,7 +286,7 @@ impl Views {
     /// action, and updates the message to the new render if the action
     /// sent nothing. A click on a closed View gets an ephemeral "expired"
     /// answer.
-    pub async fn dispatch(&self, mut interaction: Interaction) {
+    pub async fn dispatch(&self, mut interaction: IncomingInteraction) {
         let Some((id, action)) = interaction
             .core
             .custom_id

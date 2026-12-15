@@ -40,7 +40,7 @@
 //! end at once when the client shuts down.
 //!
 //! The interactions a collector returns still need an answer: use their
-//! [`responder`](super::Interaction::responder) (the automatic defer covers
+//! [`responder`](super::IncomingInteraction::responder) (the automatic defer covers
 //! them like any other interaction).
 //!
 //! [`Ctx::wait_for_component`]: super::ctx::Ctx::wait_for_component
@@ -62,7 +62,7 @@ use rda_model::message::Message;
 
 use super::component::{ComponentCtx, ComponentId};
 use super::ctx::{Ctx, States};
-use super::{Interaction, InteractionCore};
+use super::{IncomingInteraction, InteractionCore};
 use crate::error::{Error, Result};
 use crate::sync::SharedFn;
 
@@ -73,7 +73,7 @@ pub const DEFAULT_COLLECTOR_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// message.
 #[derive(Debug)]
 pub struct ComponentCollector {
-    subscription: Subscription<Interaction>,
+    subscription: Subscription<IncomingInteraction>,
 }
 
 /// What a [`ComponentCollector`] accepts.
@@ -127,7 +127,7 @@ impl ComponentCollector {
     ///
     /// [`CapacityExceeded`] when too many collectors are open.
     pub fn new(
-        waiters: &Registry<Interaction>,
+        waiters: &Registry<IncomingInteraction>,
         message: MessageId,
         options: CollectorOptions,
     ) -> Result<Self, CapacityExceeded> {
@@ -137,7 +137,7 @@ impl ComponentCollector {
             vec![WaitKey::Message(message)],
             options.timeout,
         )
-        .filter(move |interaction: &Interaction| {
+        .filter(move |interaction: &IncomingInteraction| {
             let core = &interaction.core;
             core.kind == InteractionType::MessageComponent
                 && core.message_id == Some(message)
@@ -156,7 +156,7 @@ impl ComponentCollector {
 
     /// The next interaction, or `None` once the collector ended (see
     /// [`end_reason`](Self::end_reason)).
-    pub async fn next(&mut self) -> Option<Interaction> {
+    pub async fn next(&mut self) -> Option<IncomingInteraction> {
         self.subscription.next().await
     }
 
@@ -173,11 +173,11 @@ impl ComponentCollector {
 ///
 /// [`CapacityExceeded`] when too many collectors are open.
 pub async fn wait_for_component(
-    waiters: &Registry<Interaction>,
+    waiters: &Registry<IncomingInteraction>,
     message: MessageId,
     user: Option<UserId>,
     timeout: Duration,
-) -> Result<Option<Interaction>, CapacityExceeded> {
+) -> Result<Option<IncomingInteraction>, CapacityExceeded> {
     let mut options = CollectorOptions::new().timeout(timeout).max(1);
     if let Some(user) = user {
         options = options.user(user);
@@ -196,11 +196,11 @@ pub async fn wait_for_component(
 ///
 /// [`CapacityExceeded`] when too many collectors are open.
 pub async fn wait_for_modal(
-    waiters: &Registry<Interaction>,
+    waiters: &Registry<IncomingInteraction>,
     custom_id: &str,
     user: UserId,
     timeout: Duration,
-) -> Result<Option<Interaction>, CapacityExceeded> {
+) -> Result<Option<IncomingInteraction>, CapacityExceeded> {
     let mut subscription = modal_subscription(waiters, custom_id, user, timeout)?;
     Ok(subscription.next().await)
 }
@@ -208,11 +208,11 @@ pub async fn wait_for_modal(
 /// Registers a wait for `user` to submit the modal with `custom_id`, at
 /// once; the submission is the subscription's next item.
 pub(crate) fn modal_subscription(
-    waiters: &Registry<Interaction>,
+    waiters: &Registry<IncomingInteraction>,
     custom_id: &str,
     user: UserId,
     timeout: Duration,
-) -> Result<Subscription<Interaction>, CapacityExceeded> {
+) -> Result<Subscription<IncomingInteraction>, CapacityExceeded> {
     let expected = custom_id.to_owned();
     let wait = WaitOptions::new(
         Mode::Exclusive,
@@ -221,7 +221,7 @@ pub(crate) fn modal_subscription(
     )
     .user(user)
     .max_items(1)
-    .filter(move |interaction: &Interaction| {
+    .filter(move |interaction: &IncomingInteraction| {
         let core = &interaction.core;
         core.kind == InteractionType::ModalSubmit
             && core.custom_id.as_deref() == Some(expected.as_str())
@@ -302,7 +302,7 @@ impl From<&ComponentId> for ComponentSource {
     }
 }
 
-type InteractionFilter = Arc<dyn for<'a> SharedFn<&'a Interaction, bool>>;
+type InteractionFilter = Arc<dyn for<'a> SharedFn<&'a IncomingInteraction, bool>>;
 
 /// The filters a wait's builder sets after the wait was registered; the
 /// registered filter reads them on every candidate click.
@@ -314,7 +314,7 @@ struct Criteria {
 
 /// A registered component wait, before its limits are fixed.
 pub(crate) struct Pending {
-    subscription: Subscription<Interaction>,
+    subscription: Subscription<IncomingInteraction>,
     criteria: Arc<Mutex<Criteria>>,
     /// The user who invoked the handler, for `only_invoker`.
     invoker: UserId,
@@ -346,7 +346,7 @@ pub(crate) fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
     let key = source.key();
     let wait = WaitOptions::new(Mode::Exclusive, vec![key], MAX_TIMEOUT)
         .user(ctx.user_id())
-        .filter(move |interaction: &Interaction| {
+        .filter(move |interaction: &IncomingInteraction| {
             let core = &interaction.core;
             if core.kind != InteractionType::MessageComponent || !source.matches(core) {
                 return false;
@@ -403,7 +403,7 @@ macro_rules! component_filters {
         /// is open, so keep it quick; a filter that panics ends the wait.
         pub fn filter(
             self,
-            filter: impl Fn(&Interaction) -> bool + MaybeSend + MaybeSync + 'static,
+            filter: impl Fn(&IncomingInteraction) -> bool + MaybeSend + MaybeSync + 'static,
         ) -> Self {
             if let Ok(pending) = &self.pending {
                 criteria(&pending.criteria).filter = Some(Arc::new(filter));
@@ -575,14 +575,14 @@ impl IntoFuture for CollectComponents {
 
 /// What one wait in [`ComponentStream::next`] gave.
 enum Next {
-    Item(Option<Interaction>),
+    Item(Option<IncomingInteraction>),
     Ended(EndReason),
 }
 
 /// Collected clicks one at a time, from [`CollectComponents::stream`].
 /// Dropping it ends the collection; clicks after that go to the handlers.
 pub struct ComponentStream {
-    subscription: Option<Subscription<Interaction>>,
+    subscription: Option<Subscription<IncomingInteraction>>,
     clock: Arc<dyn Clock>,
     deadline: Mono,
     idle: Option<Duration>,

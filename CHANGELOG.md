@@ -43,6 +43,10 @@ All crates in the workspace share one version and one changelog.
 - `CommandOption::string`, `integer`, `number`, `boolean`, `user`,
   `channel`, `role`, `mentionable` and `attachment`: hand-written
   command options named by their kind.
+- `rda_model::message::MessageFlags` (also in `rda::prelude`): the
+  message flags as a bit set, with every documented flag
+  (`SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS`, `EPHEMERAL`,
+  `IS_COMPONENTS_V2`, `HAS_THREAD`, ...). Unknown bits are kept.
 - The alert of a used-up reconnect budget: the counter
   `rda_gateway_reconnect_budget_exhausted_total{shard}`, the shard event
   `ShardEvent::ReconnectBudgetExhausted { retry_after }` and its
@@ -2675,6 +2679,33 @@ All crates in the workspace share one version and one changelog.
 - **Breaking:** `Select::min` and `Select::max` replace
   `Select::values(min, max)`, and `Select::string(id).options(..)`
   replaces `Select::strings(id, options)`.
+- **Breaking:** `rda::interaction::Interaction` is renamed to
+  `rda::interaction::IncomingInteraction`, so it no longer shares its
+  name with the data object `rda_model::interaction::Interaction`. It is
+  the received interaction with its responder, taken by handlers that
+  use the raw interaction instead of `Ctx`. Migration: replace
+  `use rda::interaction::Interaction` and `interaction: Interaction`
+  parameters with `IncomingInteraction`; nothing else changes.
+- **Breaking:** `rda::event::Event`, `rda::interaction::ctx::Entry` and
+  `rda::interaction::resolved::FileTypes` are sealed. They stay usable as
+  bounds (`fn f<E: Event>()`), and `Event::KINDS` and
+  `Event::from_dispatch` stay public; the internal items (how an event is
+  made from a cache or client payload, and how a context is converted
+  into a handler's first parameter) moved to private supertraits and are
+  no longer part of the public API. `rda::event::ClientSignal` is no
+  longer public. `Entry` and `FileTypes` are now documented instead of
+  hidden. None of these traits can be implemented outside RDA.
+- **Breaking:** message flags are typed. `Reply::flags` and
+  `ReplyBuilder::flags` take `MessageFlags` instead of `i64`; the
+  `flags` fields of `Message`, `BasicMessage`, `MinimalContentMessage`,
+  `SearchMessage`, `LobbyMessage`, the gateway `MessageCreate` and the
+  cached message, and the `flags` setters of the message, webhook and
+  interaction request bodies use it too. The constants
+  `rda_http::builders::EPHEMERAL` and `IS_COMPONENTS_V2` are removed.
+  Migration: `.flags(4)` becomes `.flags(MessageFlags::SUPPRESS_EMBEDS)`,
+  `message.flags & 32 != 0` becomes
+  `message.flags.contains(MessageFlags::HAS_THREAD)`;
+  `MessageFlags::from_bits_retain(raw)` and `.bits()` convert raw values.
 - **Breaking:** the answers of a handler return an awaited builder and a
   handle to the sent message. `Ctx::reply`, `Ctx::followup`,
   `ComponentCtx::update`, `ModalCtx::update` and `ErrorCtx::reply` now

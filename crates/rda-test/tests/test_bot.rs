@@ -1,12 +1,12 @@
 //! `TestBot` drives a router like a user would.
 
-use rda::interaction::Interaction;
+use rda::interaction::IncomingInteraction;
 use rda::{Result, bail};
 use rda_base::time::Clock;
 use rda_http::builders::Reply;
 use rda_test::bot::TestBot;
 
-async fn roll(interaction: Interaction) -> Result {
+async fn roll(interaction: IncomingInteraction) -> Result {
     let option = |key: &str| {
         let options = interaction.payload.get("data")?.get("options")?;
         let rda_model::raw::RawValue::Array(options) = options else {
@@ -26,11 +26,11 @@ async fn roll(interaction: Interaction) -> Result {
     Ok(())
 }
 
-async fn ban(_: Interaction) -> Result {
+async fn ban(_: IncomingInteraction) -> Result {
     bail!("You can't ban yourself.")
 }
 
-async fn slow(interaction: Interaction) -> Result {
+async fn slow(interaction: IncomingInteraction) -> Result {
     rda_rt::tokio::RealClock::new()
         .sleep(std::time::Duration::from_secs(5))
         .await;
@@ -41,7 +41,7 @@ async fn slow(interaction: Interaction) -> Result {
     Ok(())
 }
 
-async fn vote(interaction: Interaction) -> Result {
+async fn vote(interaction: IncomingInteraction) -> Result {
     interaction
         .responder
         .reply(Reply::new().content("Vote counted").ephemeral())
@@ -89,7 +89,7 @@ impl rda::interaction::command::Command for Greet {
             .option(<String as SlashOption>::option("name", "Who"))
     }
 
-    fn call(&self, interaction: Interaction) -> rda_base::rt::BoxFuture<'static, Result> {
+    fn call(&self, interaction: IncomingInteraction) -> rda_base::rt::BoxFuture<'static, Result> {
         Box::pin(async move {
             let name: String = rda::interaction::command::Options::of(&interaction).get("name")?;
             interaction

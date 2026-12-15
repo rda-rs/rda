@@ -174,8 +174,8 @@ pub struct CachedMessage {
     pub timestamp: Timestamp,
     /// When the message was last edited.
     pub edited_timestamp: Option<Timestamp>,
-    /// The message's flags, as Discord's raw bit field.
-    pub flags: i64,
+    /// The message's flags.
+    pub flags: rda_model::message::MessageFlags,
     /// The message's type.
     pub kind: MessageType,
     /// Whether the message is pinned.

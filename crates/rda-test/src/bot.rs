@@ -10,10 +10,10 @@
 //!
 //! ```no_run
 //! # async fn example() {
-//! use rda::interaction::Interaction;
+//! use rda::interaction::IncomingInteraction;
 //! use rda_test::bot::TestBot;
 //!
-//! async fn ping(interaction: Interaction) -> rda::Result {
+//! async fn ping(interaction: IncomingInteraction) -> rda::Result {
 //!     interaction
 //!         .responder
 //!         .reply(rda_http::builders::Reply::new().content("pong"))
@@ -33,7 +33,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use bytes::Bytes;
 use rda::interaction::command::ResponseSettings;
 use rda::interaction::router::Router;
-use rda::interaction::{Interaction, InteractionHandler, InteractionWorker, WorkerConfig};
+use rda::interaction::{IncomingInteraction, InteractionHandler, InteractionWorker, WorkerConfig};
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall};
 use rda_gateway::shard::interaction::InteractionFrame;
@@ -92,7 +92,7 @@ impl Drop for Notify {
 }
 
 impl InteractionHandler for Tracked {
-    fn handle(&self, interaction: Interaction) -> BoxFuture<'static, ()> {
+    fn handle(&self, interaction: IncomingInteraction) -> BoxFuture<'static, ()> {
         let notify = Notify(self.done.clone());
         let work = self.router.handle(interaction);
         Box::pin(async move {
@@ -101,7 +101,7 @@ impl InteractionHandler for Tracked {
         })
     }
 
-    fn settings(&self, interaction: &Interaction) -> ResponseSettings {
+    fn settings(&self, interaction: &IncomingInteraction) -> ResponseSettings {
         self.router.settings(interaction)
     }
 }
