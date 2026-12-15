@@ -3078,6 +3078,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `rda-kafka`: a partition with new records no longer waits behind idle
+  ones. Fetches used to wait up to 500 ms on the broker, and Kafka answers
+  the requests of a connection one at a time, so with many partitions
+  read through one broker a record could be noticed only after many such
+  waits, and a reader whose fetch was cancelled each round could see none
+  at all. Fetches now return at once and readers wait between empty
+  fetches on their own: `KafkaLogBuilder::fetch_interval` (default
+  200 ms) sets how long.
+
 - `cargo doc -p rda` failed with the default features and with
   `--no-default-features --features http-mode`: links to items of a
   disabled feature did not resolve. They now point to the crate's new

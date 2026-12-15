@@ -114,8 +114,16 @@ pub const DEFAULT_PARTITIONS: u32 = 256;
 pub const DEFAULT_COMMAND_PARTITIONS: u32 = 16;
 /// The record header that carries the record's deduplication ID.
 const ID_HEADER: &str = "rda-id";
-/// How long a fetch waits on the server for new records.
-const FETCH_WAIT_MS: i32 = 500;
+/// How long a fetch waits on the server for new records: not at all.
+/// The client sends every request to a broker over one connection, and
+/// Kafka answers the requests of a connection one at a time in order
+/// (Kafka protocol guide, "Network"), so a fetch waiting on the server
+/// would hold up the fetches of every other partition read through the
+/// same broker. Readers wait between empty fetches on their own instead;
+/// see [`KafkaLogBuilder::fetch_interval`].
+const FETCH_WAIT_MS: i32 = 0;
+/// How long a reader waits after an empty fetch by default.
+pub const DEFAULT_FETCH_INTERVAL: Duration = Duration::from_millis(200);
 /// The most bytes one fetch returns.
 const FETCH_BYTES: i32 = 4 * 1024 * 1024;
 
@@ -130,6 +138,7 @@ struct Inner {
     prefix: String,
     partitions: u32,
     command_partitions: u32,
+    fetch_interval: Duration,
     clock: Arc<dyn Clock>,
     /// Partition clients by topic and Kafka partition, created on first use.
     clients: Mutex<HashMap<(Topic, i32), Arc<PartitionClient>>>,
@@ -148,6 +157,7 @@ impl KafkaLog {
             prefix: "rda".to_owned(),
             partitions: DEFAULT_PARTITIONS,
             command_partitions: DEFAULT_COMMAND_PARTITIONS,
+            fetch_interval: DEFAULT_FETCH_INTERVAL,
             replication: 1,
             sasl: None,
             clock: None,
@@ -242,6 +252,7 @@ pub struct KafkaLogBuilder {
     prefix: String,
     partitions: u32,
     command_partitions: u32,
+    fetch_interval: Duration,
     replication: i16,
     sasl: Option<(SaslMechanism, String, String)>,
     clock: Option<Arc<dyn Clock>>,
@@ -279,6 +290,22 @@ impl KafkaLogBuilder {
     /// partition count.
     pub fn command_partitions(mut self, partitions: u32) -> Self {
         self.command_partitions = partitions.clamp(1, i32::MAX.unsigned_abs());
+        self
+    }
+
+    /// How long a reader waits before it asks again after a fetch found
+    /// no new records (default 200 ms, at least 10 ms). While records keep
+    /// coming, readers fetch again at once; the interval is how late a
+    /// record can be noticed in a partition that was idle.
+    ///
+    /// Every partition a process reads costs one fetch request per
+    /// interval while idle, so a shorter interval means quicker delivery
+    /// and more requests: a worker reading 64 idle partitions sends 320
+    /// requests a second at the default. Fetches do not wait on the
+    /// server, because the client reads every partition of a broker over
+    /// one connection, which Kafka serves one request at a time.
+    pub fn fetch_interval(mut self, interval: Duration) -> Self {
+        self.fetch_interval = interval.max(Duration::from_millis(10));
         self
     }
 
@@ -326,6 +353,7 @@ impl KafkaLogBuilder {
             prefix: self.prefix,
             partitions: self.partitions,
             command_partitions: self.command_partitions,
+            fetch_interval: self.fetch_interval,
             clock: self.clock.unwrap_or_else(|| Arc::new(RealClock::new())),
             clients: Mutex::default(),
         };
@@ -355,6 +383,7 @@ impl fmt::Debug for KafkaLogBuilder {
             .field("prefix", &self.prefix)
             .field("partitions", &self.partitions)
             .field("command_partitions", &self.command_partitions)
+            .field("fetch_interval", &self.fetch_interval)
             .field("replication", &self.replication)
             .field("sasl", &self.sasl.as_ref().map(|(mechanism, ..)| mechanism))
             .finish_non_exhaustive()
@@ -434,6 +463,8 @@ impl PartitionLog for KafkaLog {
                 client,
                 key,
                 offset,
+                clock: Arc::clone(&self.inner.clock),
+                interval: self.inner.fetch_interval,
             }) as Box<dyn LogReader>)
         })
     }
@@ -446,6 +477,9 @@ struct Reader {
     key: Vec<u8>,
     /// The next Kafka offset to fetch.
     offset: i64,
+    clock: Arc<dyn Clock>,
+    /// The wait after a fetch that found nothing new.
+    interval: Duration,
 }
 
 impl LogReader for Reader {
@@ -457,6 +491,10 @@ impl LogReader for Reader {
                     .fetch_records(self.offset, 1..FETCH_BYTES, FETCH_WAIT_MS)
                     .await;
                 let records = match fetched {
+                    Ok((records, _high_watermark)) if records.is_empty() => {
+                        self.clock.sleep(self.interval).await;
+                        continue;
+                    }
                     Ok((records, _high_watermark)) => records,
                     // Retention removed what was next: go on from what is
                     // left, as the log contract asks.
