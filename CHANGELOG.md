@@ -31,6 +31,10 @@ All crates in the workspace share one version and one changelog.
   times within a minute gets no requests but interaction responses for
   five minutes; they fail with the new `HttpError::GuildForbidden`
   without being sent, keeping the invalid request counter clear.
+- REST: a retry budget. Retries after 5xx responses, network errors and
+  429s are capped for the whole client at a tenth of the requests of the
+  last ten seconds (at least five per second); beyond it the failure is
+  returned at once, a 429 as `HttpError::RateLimited`.
 - Health: the `gateway_only` degraded mode is now reported, while the
   REST client's circuit breakers keep the bot's REST calls from going
   out (`Http::rest_unavailable`).

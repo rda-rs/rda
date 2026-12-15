@@ -30,6 +30,7 @@ use crate::ratelimit::{
     AcquireError, BrakeLevel, DEFAULT_GLOBAL_PER_SECOND, ForbiddenGuilds, INVALID_REQUEST_LIMIT,
     InvalidRequests, RateLimitHeaders, RateLimitStats, RateLimiter, TooManyKind, classify_429,
 };
+use crate::retry_budget::RetryBudget;
 use crate::route::{Major, Method, Route, RouteKind};
 use crate::sync::{Sender, oneshot};
 use crate::transport::{Transport, TransportError, TransportErrorKind};
@@ -70,6 +71,8 @@ struct Guard {
     breakers: Option<Breakers>,
     /// The per-guild 403 breaker; `None` without circuit breakers.
     forbidden: Option<ForbiddenGuilds>,
+    /// The ceiling on retries across all requests.
+    budget: RetryBudget,
 }
 
 /// A request body with its content type.
@@ -563,6 +566,7 @@ impl HttpBuilder {
                 invalid: InvalidRequests::new(self.invalid_request_limit),
                 breakers: self.circuit_breakers.then(Breakers::default),
                 forbidden: self.circuit_breakers.then(ForbiddenGuilds::default),
+                budget: RetryBudget::default(),
             }),
         };
         Ok((Http(Arc::new(inner)), task))
@@ -632,6 +636,11 @@ struct Inner {
 ///   three attempts in all; a Cloudflare ban fails at once.
 /// - Network errors and 5xx responses are retried only for idempotent methods
 ///   (`GET`, `PUT`, `DELETE`), with jittered exponential backoff.
+/// - Retries of all requests together are capped: within ten seconds, at
+///   most a tenth of the requests sent, and at least five per second.
+///   Beyond that a failure is returned at once (a 429 as
+///   [`HttpError::RateLimited`]), so retries never multiply the load
+///   while Discord struggles.
 /// - 401, 403 and 429 responses (except shared 429s) are counted over ten
 ///   minutes. At 95 % of Discord's limit of 10,000 only interaction routes are
 ///   sent ([`HttpError::InvalidRequestBrake`]), so the bot never gets its IP
@@ -917,6 +926,7 @@ impl Http {
         stats: &mut RateLimitStats,
     ) -> Result<RawResponse, HttpError> {
         let inner = &*self.0;
+        inner.lock().budget.request(inner.clock.mono());
         let mut attempt = 0;
         loop {
             attempt += 1;
@@ -973,6 +983,7 @@ impl Http {
                     if attempt < MAX_ATTEMPTS
                         && route.method().is_idempotent()
                         && inner.may_retry(route)
+                        && inner.try_retry()
                     {
                         inner.metrics.retry();
                         inner.backoff(attempt).await;
@@ -1036,7 +1047,7 @@ impl Http {
                         retry_after: too_many.retry_after,
                     });
                 }
-                if attempt < MAX_ATTEMPTS {
+                if attempt < MAX_ATTEMPTS && inner.try_retry() {
                     inner.metrics.retry();
                     continue;
                 }
@@ -1073,6 +1084,7 @@ impl Http {
                 && attempt < MAX_ATTEMPTS
                 && route.method().is_idempotent()
                 && inner.may_retry(route)
+                && inner.try_retry()
             {
                 inner.metrics.retry();
                 inner.backoff(attempt).await;
@@ -1137,6 +1149,16 @@ impl Inner {
     fn record_invalid(&self) {
         let now = self.clock.mono();
         self.lock().invalid.record(now);
+    }
+
+    /// Takes a retry from the client's retry budget; whether one was left.
+    fn try_retry(&self) -> bool {
+        let now = self.clock.mono();
+        let allowed = self.lock().budget.try_retry(now);
+        if !allowed {
+            tracing::debug!("the retry budget is spent; the failure is returned instead");
+        }
+        allowed
     }
 
     /// Counts a 403 toward the per-guild 403 breaker.

@@ -60,6 +60,7 @@ pub mod positions;
 pub mod proxy;
 pub mod ratelimit;
 pub mod request;
+mod retry_budget;
 pub mod route;
 mod sync;
 pub mod transport;

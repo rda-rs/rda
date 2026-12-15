@@ -720,7 +720,10 @@ resumes the session, and it waits out rate limits before sending.
 
 When part of Discord's API has an outage, requests fail slowly: each
 waits for a timeout or a server error, and reads are tried up to three
-times. To keep a bot responsive, the REST client has circuit breakers
+times. Retries are capped for the whole client: within ten seconds at
+most a tenth of the requests sent, and at least five per second, so
+they never multiply the load on a struggling API. To keep a bot
+responsive, the REST client has circuit breakers
 for five groups of routes (`messages`, `members`, `guild-admin`,
 `webhooks`, `other`) and for the host it sends to (`discord.com`, or
 `proxy` with a [REST proxy](#several-processes-the-rest-proxy)):

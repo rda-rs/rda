@@ -447,3 +447,41 @@ async fn send_with_stats_reports_failed_requests_too() {
     assert_eq!(response.rate_limit(), stats);
     assert_eq!(stats.attempts, 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn retries_of_all_requests_together_are_capped() {
+    // More server errors than the requests below can use.
+    let script = Script::new((0..120).map(|_| response(502, &[], "")));
+    let clock = TestClock::new(Wall::from_unix_millis(0));
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .base_url("https://discord.test/api/v10/")
+        .transport(script.clone())
+        // Without breakers, which would stop the retries first.
+        .circuit_breakers(false)
+        .build(&runtime, Arc::new(clock.clone()))
+        .unwrap();
+    // Thirty reads fail at once; each would be retried twice, sixty
+    // retries in all, but a quiet client may retry fifty times in ten
+    // seconds.
+    // Different channels, so they are neither coalesced nor queued
+    // behind one bucket.
+    let requests: Vec<_> = (1..=30)
+        .map(|channel| {
+            let http = http.clone();
+            let route = Route::new(
+                Method::Get,
+                "/channels/{channel_id}/messages",
+                Major::Channel(channel),
+                RouteKind::Standard,
+                format!("/channels/{channel}/messages"),
+            );
+            tokio::spawn(async move { http.request(&route, None, secs(5)).await })
+        })
+        .collect();
+    for request in requests {
+        let error = request.await.unwrap().unwrap_err();
+        assert_eq!(error.status(), Some(502));
+    }
+    assert_eq!(script.seen.lock().unwrap().len(), 30 + 50);
+}
