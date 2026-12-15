@@ -237,23 +237,45 @@ impl PrefixSpec {
 
     /// Refuses uses in DMs.
     #[must_use]
-    pub fn guild_only(mut self) -> Self {
-        self.guild_only = true;
+    pub fn guild_only(self) -> Self {
+        self.guild_only_if(true)
+    }
+
+    /// Refuses uses in DMs if `condition` is true and allows them if it is
+    /// false, undoing an earlier [`guild_only`](Self::guild_only).
+    #[must_use]
+    pub fn guild_only_if(mut self, condition: bool) -> Self {
+        self.guild_only = condition;
         self
     }
 
     /// Refuses uses in servers: only DMs with the bot may invoke the
     /// command.
     #[must_use]
-    pub fn dm_only(mut self) -> Self {
-        self.dm_only = true;
+    pub fn dm_only(self) -> Self {
+        self.dm_only_if(true)
+    }
+
+    /// Refuses uses in servers if `condition` is true and allows them if it
+    /// is false, undoing an earlier [`dm_only`](Self::dm_only).
+    #[must_use]
+    pub fn dm_only_if(mut self, condition: bool) -> Self {
+        self.dm_only = condition;
         self
     }
 
     /// Marks the command as age-restricted; see [`nsfw`](Self#structfield.nsfw).
     #[must_use]
-    pub fn nsfw(mut self) -> Self {
-        self.nsfw = true;
+    pub fn nsfw(self) -> Self {
+        self.nsfw_if(true)
+    }
+
+    /// Marks the command as age-restricted if `condition` is true and
+    /// leaves it unrestricted if it is false, undoing an earlier
+    /// [`nsfw`](Self::nsfw). Use it when commands are built from data.
+    #[must_use]
+    pub fn nsfw_if(mut self, condition: bool) -> Self {
+        self.nsfw = condition;
         self
     }
 
@@ -527,5 +549,29 @@ impl MessageSource {
         {
             tracing::debug!(%error, "the typing indicator could not be shown");
         }
+    }
+}
+
+#[cfg(test)]
+mod flag_tests {
+    use super::*;
+
+    #[test]
+    fn flag_setters_with_a_condition_match_the_plain_ones() {
+        let spec = || PrefixSpec::new("info");
+        assert_eq!(
+            spec().guild_only_if(true).dm_only_if(true).nsfw_if(true),
+            spec().guild_only().dm_only().nsfw()
+        );
+        assert_eq!(
+            spec()
+                .guild_only()
+                .dm_only()
+                .nsfw()
+                .guild_only_if(false)
+                .dm_only_if(false)
+                .nsfw_if(false),
+            spec()
+        );
     }
 }

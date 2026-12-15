@@ -112,14 +112,29 @@ impl AllowedMentions {
     }
 
     /// Lets `@everyone` and `@here` in the text ping.
-    pub fn everyone(mut self) -> Self {
-        self.everyone = true;
+    pub fn everyone(self) -> Self {
+        self.everyone_if(true)
+    }
+
+    /// Lets `@everyone` and `@here` in the text ping if `condition` is
+    /// true and keeps them silent if it is false, undoing an earlier
+    /// [`everyone`](Self::everyone). Use it for announcements where
+    /// pinging everyone is a setting.
+    pub fn everyone_if(mut self, condition: bool) -> Self {
+        self.everyone = condition;
         self
     }
 
     /// Pings the author of the message this one replies to.
-    pub fn replied_user(mut self) -> Self {
-        self.replied_user = true;
+    pub fn replied_user(self) -> Self {
+        self.replied_user_if(true)
+    }
+
+    /// Pings the author of the message this one replies to if `condition`
+    /// is true and leaves them unpinged if it is false, undoing an earlier
+    /// [`replied_user`](Self::replied_user).
+    pub fn replied_user_if(mut self, condition: bool) -> Self {
+        self.replied_user = condition;
         self
     }
 
@@ -167,6 +182,23 @@ mod tests {
     fn none_parses_nothing() {
         assert_eq!(json(AllowedMentions::none()), r#"{"parse":[]}"#);
         assert!(AllowedMentions::none().is_none());
+    }
+
+    #[test]
+    fn flag_setters_with_a_condition_match_the_plain_ones() {
+        assert_eq!(
+            AllowedMentions::none()
+                .everyone_if(true)
+                .replied_user_if(true),
+            AllowedMentions::none().everyone().replied_user()
+        );
+        let off = AllowedMentions::none()
+            .everyone()
+            .replied_user()
+            .everyone_if(false)
+            .replied_user_if(false);
+        assert!(off.is_none());
+        assert_eq!(json(off), r#"{"parse":[]}"#);
     }
 
     #[test]

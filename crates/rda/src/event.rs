@@ -654,8 +654,16 @@ pub struct MessageReply {
 
 impl MessageReply {
     /// Lets the reply ping the author of the message it answers.
-    pub fn ping_reply(mut self) -> Self {
-        self.ping_reply = true;
+    pub fn ping_reply(self) -> Self {
+        self.ping_reply_if(true)
+    }
+
+    /// Lets the reply ping the author of the message it answers if
+    /// `condition` is true and leaves them unpinged if it is false,
+    /// undoing an earlier [`ping_reply`](Self::ping_reply). Use it when a
+    /// user setting decides whether replies ping.
+    pub fn ping_reply_if(mut self, condition: bool) -> Self {
+        self.ping_reply = condition;
         self
     }
 
@@ -725,6 +733,12 @@ impl MessageReply {
     /// Sends the message as text-to-speech; see [`Reply::tts`].
     pub fn tts(self) -> Self {
         self.with(Reply::tts)
+    }
+
+    /// Sends the message as text-to-speech if `condition` is true and as a
+    /// normal message if it is false; see [`Reply::tts_if`].
+    pub fn tts_if(self, condition: bool) -> Self {
+        self.with(|reply| reply.tts_if(condition))
     }
 }
 
@@ -2034,6 +2048,22 @@ impl rda_gateway::dispatch::Dispatch for WaitingDispatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn message_reply_flags_with_a_condition_match_the_plain_ones() {
+        let reply = || MessageReply {
+            http: None,
+            outgoing: None,
+            channel_id: rda_model::id::ChannelId::new(1).unwrap(),
+            message_id: rda_model::id::MessageId::new(2).unwrap(),
+            reply: Reply::new(),
+            ping_reply: false,
+        };
+        assert!(reply().ping_reply_if(true).ping_reply);
+        assert!(!reply().ping_reply().ping_reply_if(false).ping_reply);
+        assert_eq!(reply().tts_if(true).reply, Reply::new().tts());
+        assert_eq!(reply().tts().tts_if(false).reply, Reply::new());
+    }
 
     #[test]
     fn events_bring_their_intents_and_match_only_their_dispatch() {

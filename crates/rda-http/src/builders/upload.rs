@@ -86,8 +86,16 @@ impl Upload {
     }
 
     /// Hides the file behind a spoiler.
-    pub fn spoiler(mut self) -> Self {
-        self.spoiler = true;
+    pub fn spoiler(self) -> Self {
+        self.spoiler_if(true)
+    }
+
+    /// Hides the file behind a spoiler if `condition` is true and shows it
+    /// openly if it is false, undoing an earlier
+    /// [`spoiler`](Self::spoiler). Use it when the user chooses whether
+    /// an upload is a spoiler.
+    pub fn spoiler_if(mut self, condition: bool) -> Self {
+        self.spoiler = condition;
         self
     }
 
@@ -268,7 +276,14 @@ mod tests {
             "my_report__final_.pdf"
         );
         assert_eq!(Upload::bytes("", "x").name(), "file");
-        assert_eq!(Upload::bytes("çay.png", "x").name(), "_ay.png");
+        assert_eq!(Upload::bytes("Über.png", "x").name(), "_ber.png");
+    }
+
+    #[test]
+    fn spoiler_with_a_condition_matches_the_plain_setter() {
+        let upload = || Upload::bytes("a.png", "x");
+        assert!(upload().spoiler_if(true) == upload().spoiler());
+        assert!(upload().spoiler().spoiler_if(false) == upload());
     }
 
     #[test]

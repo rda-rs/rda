@@ -291,8 +291,16 @@ impl RequiredPermissions {
 
     /// Allows only the application's owners (see [`Owners`]).
     #[must_use]
-    pub const fn owners_only(mut self) -> Self {
-        self.owners_only = true;
+    pub const fn owners_only(self) -> Self {
+        self.owners_only_if(true)
+    }
+
+    /// Allows only the application's owners if `condition` is true and
+    /// drops that requirement if it is false, undoing an earlier
+    /// [`owners_only`](Self::owners_only).
+    #[must_use]
+    pub const fn owners_only_if(mut self, condition: bool) -> Self {
+        self.owners_only = condition;
         self
     }
 
@@ -1211,6 +1219,13 @@ mod tests {
     use rda_model::json::FromJson;
 
     use super::*;
+
+    #[test]
+    fn owners_only_with_a_condition_matches_the_plain_setter() {
+        let required = RequiredPermissions::new;
+        assert_eq!(required().owners_only_if(true), required().owners_only());
+        assert_eq!(required().owners_only().owners_only_if(false), required());
+    }
 
     fn command(json: &str) -> CommandData {
         let data = rda_model::interaction::InteractionData::parse(

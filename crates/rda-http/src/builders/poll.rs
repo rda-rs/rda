@@ -164,8 +164,16 @@ impl Poll {
 
     /// Lets members pick more than one answer. By default each member picks
     /// one.
-    pub fn multiselect(mut self) -> Self {
-        self.multiselect = true;
+    pub fn multiselect(self) -> Self {
+        self.multiselect_if(true)
+    }
+
+    /// Lets members pick more than one answer if `condition` is true and
+    /// only one if it is false, undoing an earlier
+    /// [`multiselect`](Self::multiselect). Use it when the poll's author
+    /// chooses, for example through a command option.
+    pub fn multiselect_if(mut self, condition: bool) -> Self {
+        self.multiselect = condition;
         self
     }
 
@@ -293,6 +301,18 @@ mod tests {
 
     fn hours(hours: u64) -> Duration {
         Duration::from_secs(hours * HOUR)
+    }
+
+    #[test]
+    fn multiselect_with_a_condition_matches_the_plain_setter() {
+        assert_eq!(
+            Poll::new("Lunch?").multiselect_if(true),
+            Poll::new("Lunch?").multiselect()
+        );
+        assert_eq!(
+            Poll::new("Lunch?").multiselect().multiselect_if(false),
+            Poll::new("Lunch?")
+        );
     }
 
     #[test]

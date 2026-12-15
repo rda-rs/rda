@@ -157,6 +157,25 @@ impl<'a> ReplyBuilder<'a> {
         self.with(Reply::ephemeral)
     }
 
+    /// Makes the message ephemeral if `condition` is true and public if it
+    /// is false; see [`Reply::ephemeral_if`]. Use it when the visibility is
+    /// decided at runtime, such as by a `hidden` option of the command.
+    /// The same limits as for [`ephemeral`](Self::ephemeral) apply.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use rda::prelude::*;
+    /// # async fn run(ctx: Ctx, hidden: bool) -> Result {
+    /// ctx.reply("Your settings were saved.")
+    ///     .ephemeral_if(hidden)
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn ephemeral_if(self, condition: bool) -> Self {
+        self.with(|reply| reply.ephemeral_if(condition))
+    }
+
     /// Adds an embed; see [`Reply::embed`].
     pub fn embed(self, embed: RichEmbed) -> Self {
         self.with(|reply| reply.embed(embed))
@@ -217,6 +236,12 @@ impl<'a> ReplyBuilder<'a> {
     /// Sends the message as text-to-speech; see [`Reply::tts`].
     pub fn tts(self) -> Self {
         self.with(Reply::tts)
+    }
+
+    /// Sends the message as text-to-speech if `condition` is true and as a
+    /// normal message if it is false; see [`Reply::tts_if`].
+    pub fn tts_if(self, condition: bool) -> Self {
+        self.with(|reply| reply.tts_if(condition))
     }
 }
 

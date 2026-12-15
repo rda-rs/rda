@@ -464,9 +464,27 @@ impl Button {
         Ok(())
     }
 
-    /// Greys the button out.
-    pub fn disabled(mut self) -> Self {
-        self.disabled = true;
+    /// Greys the button out: it is shown but cannot be clicked.
+    pub fn disabled(self) -> Self {
+        self.disabled_if(true)
+    }
+
+    /// Greys the button out if `condition` is true and leaves it clickable
+    /// if it is false, undoing an earlier [`disabled`](Self::disabled).
+    /// Use it when the state is known only at runtime, such as a vote
+    /// button that closes once the vote has ended.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::component::Button;
+    ///
+    /// let vote_closed = true;
+    /// let button = Button::primary("Vote", "vote").disabled_if(vote_closed);
+    /// assert_eq!(button, Button::primary("Vote", "vote").disabled());
+    /// ```
+    pub fn disabled_if(mut self, condition: bool) -> Self {
+        self.disabled = condition;
         self
     }
 }
@@ -533,8 +551,16 @@ impl SelectOption {
     }
 
     /// Selects the choice initially.
-    pub fn selected(mut self) -> Self {
-        self.default = true;
+    pub fn selected(self) -> Self {
+        self.selected_if(true)
+    }
+
+    /// Selects the choice initially if `condition` is true and leaves it
+    /// unselected if it is false, undoing an earlier
+    /// [`selected`](Self::selected). Use it to show the user's current
+    /// setting, such as `.selected_if(current == value)`.
+    pub fn selected_if(mut self, condition: bool) -> Self {
+        self.default = condition;
         self
     }
 }
@@ -744,9 +770,16 @@ impl Select {
         self
     }
 
-    /// Greys the menu out.
-    pub fn disabled(mut self) -> Self {
-        self.disabled = true;
+    /// Greys the menu out: it is shown but cannot be opened.
+    pub fn disabled(self) -> Self {
+        self.disabled_if(true)
+    }
+
+    /// Greys the menu out if `condition` is true and leaves it usable if it
+    /// is false, undoing an earlier [`disabled`](Self::disabled). Use it
+    /// when the state is known only at runtime.
+    pub fn disabled_if(mut self, condition: bool) -> Self {
+        self.disabled = condition;
         self
     }
 
@@ -814,8 +847,16 @@ impl Container {
     }
 
     /// Hides the content until clicked.
-    pub fn spoiler(mut self) -> Self {
-        self.spoiler = true;
+    pub fn spoiler(self) -> Self {
+        self.spoiler_if(true)
+    }
+
+    /// Hides the content until clicked if `condition` is true and shows it
+    /// openly if it is false, undoing an earlier
+    /// [`spoiler`](Self::spoiler). Use it when only some content needs
+    /// hiding, such as a spoiler setting chosen by the user.
+    pub fn spoiler_if(mut self, condition: bool) -> Self {
+        self.spoiler = condition;
         self
     }
 }
@@ -838,14 +879,26 @@ impl Separator {
     }
 
     /// Leaves out the line.
-    pub fn invisible(mut self) -> Self {
-        self.divider = false;
+    pub fn invisible(self) -> Self {
+        self.invisible_if(true)
+    }
+
+    /// Leaves out the line if `condition` is true and draws it if it is
+    /// false, undoing an earlier [`invisible`](Self::invisible).
+    pub fn invisible_if(mut self, condition: bool) -> Self {
+        self.divider = !condition;
         self
     }
 
     /// Uses large space.
-    pub fn large(mut self) -> Self {
-        self.large = true;
+    pub fn large(self) -> Self {
+        self.large_if(true)
+    }
+
+    /// Uses large space if `condition` is true and small space if it is
+    /// false, undoing an earlier [`large`](Self::large).
+    pub fn large_if(mut self, condition: bool) -> Self {
+        self.large = condition;
         self
     }
 }
@@ -882,8 +935,15 @@ impl Thumbnail {
     }
 
     /// Blurs the image until clicked.
-    pub fn spoiler(mut self) -> Self {
-        self.spoiler = true;
+    pub fn spoiler(self) -> Self {
+        self.spoiler_if(true)
+    }
+
+    /// Blurs the image until clicked if `condition` is true and shows it
+    /// openly if it is false, undoing an earlier
+    /// [`spoiler`](Self::spoiler).
+    pub fn spoiler_if(mut self, condition: bool) -> Self {
+        self.spoiler = condition;
         self
     }
 }
@@ -931,8 +991,16 @@ impl MediaItem {
     }
 
     /// Blurs the media until clicked.
-    pub fn spoiler(mut self) -> Self {
-        self.spoiler = true;
+    pub fn spoiler(self) -> Self {
+        self.spoiler_if(true)
+    }
+
+    /// Blurs the media until clicked if `condition` is true and shows it
+    /// openly if it is false, undoing an earlier
+    /// [`spoiler`](Self::spoiler). Use it for galleries where only some
+    /// items need hiding.
+    pub fn spoiler_if(mut self, condition: bool) -> Self {
+        self.spoiler = condition;
         self
     }
 }
@@ -964,8 +1032,15 @@ impl FileDisplay {
     }
 
     /// Hides the file until clicked.
-    pub fn spoiler(mut self) -> Self {
-        self.spoiler = true;
+    pub fn spoiler(self) -> Self {
+        self.spoiler_if(true)
+    }
+
+    /// Hides the file until clicked if `condition` is true and shows it
+    /// openly if it is false, undoing an earlier
+    /// [`spoiler`](Self::spoiler).
+    pub fn spoiler_if(mut self, condition: bool) -> Self {
+        self.spoiler = condition;
         self
     }
 }
@@ -1183,6 +1258,62 @@ mod tests {
 
     fn json(value: &impl serde_core::Serialize) -> String {
         serde_json::to_string(value).unwrap()
+    }
+
+    #[test]
+    fn flag_setters_with_a_condition_match_the_plain_ones() {
+        assert_eq!(
+            Button::primary("A", "a").disabled_if(true),
+            Button::primary("A", "a").disabled()
+        );
+        assert_eq!(
+            Button::primary("A", "a").disabled().disabled_if(false),
+            Button::primary("A", "a")
+        );
+        assert_eq!(
+            SelectOption::new("A", "a").selected_if(true),
+            SelectOption::new("A", "a").selected()
+        );
+        assert_eq!(
+            SelectOption::new("A", "a").selected().selected_if(false),
+            SelectOption::new("A", "a")
+        );
+        assert_eq!(
+            Select::users("u").disabled_if(true),
+            Select::users("u").disabled()
+        );
+        assert_eq!(
+            Select::users("u").disabled().disabled_if(false),
+            Select::users("u")
+        );
+        assert_eq!(
+            Separator::new().invisible_if(true).large_if(true),
+            Separator::new().invisible().large()
+        );
+        assert_eq!(
+            Separator::new()
+                .invisible()
+                .large()
+                .invisible_if(false)
+                .large_if(false),
+            Separator::new()
+        );
+        let container = || Container::new([Component::text("a")]);
+        assert_eq!(container().spoiler_if(true), container().spoiler());
+        assert_eq!(container().spoiler().spoiler_if(false), container());
+        let thumbnail = || Thumbnail::new("https://x.y/a.png");
+        assert_eq!(thumbnail().spoiler_if(true), thumbnail().spoiler());
+        assert_eq!(thumbnail().spoiler().spoiler_if(false), thumbnail());
+        let item = || MediaItem::new("https://x.y/a.png");
+        assert_eq!(item().spoiler_if(true), item().spoiler());
+        assert_eq!(item().spoiler().spoiler_if(false), item());
+        let file = || FileDisplay::new("log.txt");
+        assert_eq!(file().spoiler_if(true), file().spoiler());
+        assert_eq!(file().spoiler().spoiler_if(false), file());
+        assert_eq!(
+            json(&Component::from(file().spoiler_if(false))),
+            json(&Component::from(file()))
+        );
     }
 
     #[test]

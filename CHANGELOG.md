@@ -10,6 +10,28 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Every argument-less flag setter of the message, component, modal and
+  command builders has a `_if(bool)` variant that sets the flag from a
+  value known only at runtime, so no `if` around the builder is needed:
+  `ctx.reply(text).ephemeral_if(hidden)`. `x_if(true)` is the same as
+  `x()`; `x_if(false)` leaves the flag off and turns it off when an
+  earlier call set it. Added: `Reply::{ephemeral_if, tts_if}`,
+  `ReplyBuilder::{ephemeral_if, tts_if}`,
+  `MessageReply::{ping_reply_if, tts_if}`,
+  `AllowedMentions::{everyone_if, replied_user_if}`,
+  `Button::disabled_if`, `Select::disabled_if`,
+  `SelectOption::selected_if`, `ChoiceOption::selected_if`,
+  `Checkbox::checked_if`, `spoiler_if` on `Container`, `Thumbnail`,
+  `MediaItem`, `FileDisplay` and `Upload`,
+  `Separator::{invisible_if, large_if}`, `Poll::multiselect_if`,
+  `optional_if` on `TextInput`, `FileUpload`, `RadioGroup` and
+  `CheckboxGroup` (optional when `true`, required when `false`),
+  `CommandOption::{required_if, optional_if, autocomplete_if}`,
+  `CommandSpec::nsfw_if`, `CdnUrl::force_static_if`,
+  `CommandBuilder::{ephemeral_if, owners_only_if}`,
+  `GroupBuilder::{ephemeral_if, owners_only_if}`,
+  `RequiredPermissions::owners_only_if` and
+  `PrefixSpec::{guild_only_if, dm_only_if, nsfw_if}`.
 - Endpoints and request fields Discord announced to remove are marked
   `#[deprecated]` (the note gives the removal date, the replacement and
   Discord's announcement) and report their use at runtime: the first use

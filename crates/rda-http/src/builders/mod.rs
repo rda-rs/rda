@@ -530,8 +530,32 @@ impl Reply {
     /// Visibility is fixed when a message is created: an edit cannot make a
     /// public message ephemeral or the other way around, so the flag is left
     /// out of edits.
-    pub fn ephemeral(mut self) -> Self {
-        self.flags |= MessageFlags::EPHEMERAL;
+    pub fn ephemeral(self) -> Self {
+        self.ephemeral_if(true)
+    }
+
+    /// Makes the message ephemeral if `condition` is true and public if it
+    /// is false. Use it when the visibility is decided at runtime, such as
+    /// a `hidden` option of the command.
+    ///
+    /// With `false` the [`MessageFlags::EPHEMERAL`] flag is removed, also
+    /// when an earlier [`ephemeral`](Self::ephemeral) or
+    /// [`flags`](Self::flags) call added it. Like
+    /// [`ephemeral`](Self::ephemeral), it only matters when the message is
+    /// created.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    ///
+    /// let hidden = false;
+    /// let reply = Reply::new().content("Pong!").ephemeral_if(hidden);
+    /// assert!(!reply.is_ephemeral());
+    /// assert!(Reply::new().ephemeral_if(true).is_ephemeral());
+    /// ```
+    pub fn ephemeral_if(mut self, condition: bool) -> Self {
+        self.flags.set(MessageFlags::EPHEMERAL, condition);
         self
     }
 
@@ -611,8 +635,15 @@ impl Reply {
     }
 
     /// Sends the message as text-to-speech.
-    pub fn tts(mut self) -> Self {
-        self.tts = true;
+    pub fn tts(self) -> Self {
+        self.tts_if(true)
+    }
+
+    /// Sends the message as text-to-speech if `condition` is true and as a
+    /// normal message if it is false, undoing an earlier
+    /// [`tts`](Self::tts).
+    pub fn tts_if(mut self, condition: bool) -> Self {
+        self.tts = condition;
         self
     }
 
@@ -808,6 +839,19 @@ impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flag_setters_with_a_condition_match_the_plain_ones() {
+        assert_eq!(Reply::new().ephemeral_if(true), Reply::new().ephemeral());
+        assert_eq!(Reply::new().ephemeral().ephemeral_if(false), Reply::new());
+        let flagged = Reply::new().flags(MessageFlags::EPHEMERAL | MessageFlags::SUPPRESS_EMBEDS);
+        assert_eq!(
+            flagged.ephemeral_if(false).effective_flags(),
+            MessageFlags::SUPPRESS_EMBEDS
+        );
+        assert_eq!(Reply::new().tts_if(true), Reply::new().tts());
+        assert_eq!(Reply::new().tts().tts_if(false), Reply::new());
+    }
 
     #[test]
     fn default_mentions_apply_only_to_replies_that_chose_none() {

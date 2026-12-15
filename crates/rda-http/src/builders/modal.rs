@@ -163,8 +163,15 @@ impl FileUpload {
     }
 
     /// Lets the modal be submitted without a file.
-    pub fn optional(mut self) -> Self {
-        self.required = false;
+    pub fn optional(self) -> Self {
+        self.optional_if(true)
+    }
+
+    /// Makes the picker optional if `condition` is true and required if it
+    /// is false, undoing an earlier [`optional`](Self::optional). Use it
+    /// when whether a file is needed is decided at runtime.
+    pub fn optional_if(mut self, condition: bool) -> Self {
+        self.required = !condition;
         self
     }
 
@@ -206,8 +213,16 @@ impl ChoiceOption {
     }
 
     /// Selects the option initially.
-    pub fn selected(mut self) -> Self {
-        self.default = true;
+    pub fn selected(self) -> Self {
+        self.selected_if(true)
+    }
+
+    /// Selects the option initially if `condition` is true and leaves it
+    /// unselected if it is false, undoing an earlier
+    /// [`selected`](Self::selected). Use it to show the user's current
+    /// setting, such as `.selected_if(current == value)`.
+    pub fn selected_if(mut self, condition: bool) -> Self {
+        self.default = condition;
         self
     }
 }
@@ -234,8 +249,14 @@ impl RadioGroup {
     }
 
     /// Lets the modal be submitted with no option chosen.
-    pub fn optional(mut self) -> Self {
-        self.required = false;
+    pub fn optional(self) -> Self {
+        self.optional_if(true)
+    }
+
+    /// Makes the group optional if `condition` is true and required if it
+    /// is false, undoing an earlier [`optional`](Self::optional).
+    pub fn optional_if(mut self, condition: bool) -> Self {
+        self.required = !condition;
         self
     }
 }
@@ -273,8 +294,14 @@ impl CheckboxGroup {
     }
 
     /// Lets the modal be submitted with nothing checked.
-    pub fn optional(mut self) -> Self {
-        self.required = false;
+    pub fn optional(self) -> Self {
+        self.optional_if(true)
+    }
+
+    /// Makes the group optional if `condition` is true and required if it
+    /// is false, undoing an earlier [`optional`](Self::optional).
+    pub fn optional_if(mut self, condition: bool) -> Self {
+        self.required = !condition;
         self
     }
 }
@@ -297,8 +324,26 @@ impl Checkbox {
     }
 
     /// Checks the box initially.
-    pub fn checked(mut self) -> Self {
-        self.default = true;
+    pub fn checked(self) -> Self {
+        self.checked_if(true)
+    }
+
+    /// Checks the box initially if `condition` is true and leaves it
+    /// unchecked if it is false, undoing an earlier
+    /// [`checked`](Self::checked). Use it to show the user's current
+    /// setting.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::modal::Checkbox;
+    ///
+    /// let subscribed = true;
+    /// let checkbox = Checkbox::new("newsletter").checked_if(subscribed);
+    /// assert_eq!(checkbox, Checkbox::new("newsletter").checked());
+    /// ```
+    pub fn checked_if(mut self, condition: bool) -> Self {
+        self.default = condition;
         self
     }
 }
@@ -395,8 +440,25 @@ impl TextInput {
     }
 
     /// Lets the user leave the box empty.
-    pub fn optional(mut self) -> Self {
-        self.required = false;
+    pub fn optional(self) -> Self {
+        self.optional_if(true)
+    }
+
+    /// Makes the box optional if `condition` is true and required if it is
+    /// false, undoing an earlier [`optional`](Self::optional). Use it when
+    /// whether an answer is needed is decided at runtime.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::modal::TextInput;
+    ///
+    /// let anonymous_allowed = true;
+    /// let name = TextInput::short("name").optional_if(anonymous_allowed);
+    /// assert_eq!(name, TextInput::short("name").optional());
+    /// ```
+    pub fn optional_if(mut self, condition: bool) -> Self {
+        self.required = !condition;
         self
     }
 
@@ -723,6 +785,62 @@ impl serde_core::Serialize for Checkbox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flag_setters_with_a_condition_match_the_plain_ones() {
+        assert_eq!(
+            TextInput::short("t").optional_if(true),
+            TextInput::short("t").optional()
+        );
+        assert_eq!(
+            TextInput::short("t").optional().optional_if(false),
+            TextInput::short("t")
+        );
+        assert_eq!(
+            FileUpload::new("f").optional_if(true),
+            FileUpload::new("f").optional()
+        );
+        assert_eq!(
+            FileUpload::new("f").optional().optional_if(false),
+            FileUpload::new("f")
+        );
+        let options = || [ChoiceOption::new("A", "a"), ChoiceOption::new("B", "b")];
+        assert_eq!(
+            RadioGroup::new("r", options()).optional_if(true),
+            RadioGroup::new("r", options()).optional()
+        );
+        assert_eq!(
+            RadioGroup::new("r", options())
+                .optional()
+                .optional_if(false),
+            RadioGroup::new("r", options())
+        );
+        assert_eq!(
+            CheckboxGroup::new("c", options()).optional_if(true),
+            CheckboxGroup::new("c", options()).optional()
+        );
+        assert_eq!(
+            CheckboxGroup::new("c", options())
+                .optional()
+                .optional_if(false),
+            CheckboxGroup::new("c", options())
+        );
+        assert_eq!(
+            ChoiceOption::new("A", "a").selected_if(true),
+            ChoiceOption::new("A", "a").selected()
+        );
+        assert_eq!(
+            ChoiceOption::new("A", "a").selected().selected_if(false),
+            ChoiceOption::new("A", "a")
+        );
+        assert_eq!(
+            Checkbox::new("x").checked().checked_if(false),
+            Checkbox::new("x")
+        );
+        let required = Modal::new("m", "t").label("a", TextInput::short("t").optional_if(false));
+        let json = serde_json::to_string(&ModalInteractionCallbackRequest::from(required)).unwrap();
+        assert!(!json.contains("required"), "{json}");
+    }
 
     #[test]
     fn a_modal_serializes_its_labels_and_inputs() {

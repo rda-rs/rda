@@ -239,21 +239,54 @@ impl CommandOption {
 
     /// Makes the parameter required. Required parameters must come before
     /// optional ones.
-    pub fn required(mut self) -> Self {
-        self.required = true;
+    pub fn required(self) -> Self {
+        self.required_if(true)
+    }
+
+    /// Makes the parameter required if `condition` is true and optional if
+    /// it is false. Use it when commands are built from data, such as a
+    /// configuration file that says which parameters are needed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::command::{CommandOption, OptionKind};
+    ///
+    /// let needs_reason = true;
+    /// let reason = CommandOption::new(OptionKind::String, "reason", "Why")
+    ///     .required_if(needs_reason);
+    /// assert_eq!(
+    ///     reason,
+    ///     CommandOption::new(OptionKind::String, "reason", "Why").required()
+    /// );
+    /// ```
+    pub fn required_if(mut self, condition: bool) -> Self {
+        self.required = condition;
         self
     }
 
     /// Makes the parameter optional again (the default).
-    pub fn optional(mut self) -> Self {
-        self.required = false;
-        self
+    pub fn optional(self) -> Self {
+        self.optional_if(true)
+    }
+
+    /// Makes the parameter optional if `condition` is true and required if
+    /// it is false: the opposite of [`required_if`](Self::required_if).
+    pub fn optional_if(self, condition: bool) -> Self {
+        self.required_if(!condition)
     }
 
     /// Asks the bot for suggestions while the user types (not together
     /// with choices).
-    pub fn autocomplete(mut self) -> Self {
-        self.autocomplete = true;
+    pub fn autocomplete(self) -> Self {
+        self.autocomplete_if(true)
+    }
+
+    /// Asks the bot for suggestions like
+    /// [`autocomplete`](Self::autocomplete) if `condition` is true and
+    /// turns them off if it is false.
+    pub fn autocomplete_if(mut self, condition: bool) -> Self {
+        self.autocomplete = condition;
         self
     }
 
@@ -476,8 +509,15 @@ impl CommandSpec {
     }
 
     /// Marks the command age-restricted.
-    pub fn nsfw(mut self) -> Self {
-        self.nsfw = true;
+    pub fn nsfw(self) -> Self {
+        self.nsfw_if(true)
+    }
+
+    /// Marks the command age-restricted if `condition` is true and leaves
+    /// it unrestricted if it is false, undoing an earlier
+    /// [`nsfw`](Self::nsfw). Use it when commands are built from data.
+    pub fn nsfw_if(mut self, condition: bool) -> Self {
+        self.nsfw = condition;
         self
     }
 
@@ -1155,6 +1195,20 @@ mod tests {
                     .value_range(Some(0.0), Some(7.0)),
             )
             .name_localization("en-GB", "ban-member")
+    }
+
+    #[test]
+    fn flag_setters_with_a_condition_match_the_plain_ones() {
+        let option = || CommandOption::new(OptionKind::String, "reason", "Why");
+        assert_eq!(option().required_if(true), option().required());
+        assert_eq!(option().required().required_if(false), option());
+        assert_eq!(option().required().optional_if(true), option().optional());
+        assert_eq!(option().optional_if(false), option().required());
+        assert_eq!(option().autocomplete_if(true), option().autocomplete());
+        assert_eq!(option().autocomplete().autocomplete_if(false), option());
+        let spec = || CommandSpec::slash("info", "Show info");
+        assert_eq!(spec().nsfw_if(true), spec().nsfw());
+        assert_eq!(spec().nsfw().nsfw_if(false), spec());
     }
 
     #[test]

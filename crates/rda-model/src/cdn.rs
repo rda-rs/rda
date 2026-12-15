@@ -664,8 +664,16 @@ impl CdnUrl {
     /// lose the `animated=true` parameter and a chosen GIF falls back to the
     /// default still format.
     #[must_use]
-    pub fn force_static(mut self) -> Self {
-        self.force_static = true;
+    pub fn force_static(self) -> Self {
+        self.force_static_if(true)
+    }
+
+    /// Requests the still image like [`force_static`](Self::force_static)
+    /// if `condition` is true and the animation (when the image has one)
+    /// if it is false. Use it for a setting such as reduced motion.
+    #[must_use]
+    pub fn force_static_if(mut self, condition: bool) -> Self {
+        self.force_static = condition;
         self
     }
 

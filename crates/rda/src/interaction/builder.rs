@@ -184,8 +184,20 @@ impl CommandBuilder {
     }
 
     /// Makes answers seen only by the user (the `ephemeral` key).
-    pub fn ephemeral(mut self) -> Self {
-        self.settings = self.settings.ephemeral(true);
+    pub fn ephemeral(self) -> Self {
+        self.ephemeral_if(true)
+    }
+
+    /// Makes answers seen only by the user if `condition` is true and
+    /// public if it is false. Use it when commands are built from data,
+    /// such as a configuration file.
+    ///
+    /// Either way the choice is set on the command: with `false` its
+    /// answers are public even when its group or the
+    /// [worker settings](super::worker::WorkerConfig) make answers
+    /// ephemeral. A handler can still choose per reply.
+    pub fn ephemeral_if(mut self, condition: bool) -> Self {
+        self.settings = self.settings.ephemeral(condition);
         self
     }
 
@@ -213,8 +225,17 @@ impl CommandBuilder {
     /// use by anyone else is refused with a user error. The owners are
     /// read when the client starts (see
     /// [`Owners`](super::command::Owners)).
-    pub fn owners_only(mut self) -> Self {
-        self.permissions = self.permissions.owners_only();
+    pub fn owners_only(self) -> Self {
+        self.owners_only_if(true)
+    }
+
+    /// Allows only the application's owners like
+    /// [`owners_only`](Self::owners_only) if `condition` is true and drops
+    /// that requirement from this level if it is false. Use it when
+    /// commands are built from data, such as a configuration file that
+    /// marks admin commands.
+    pub fn owners_only_if(mut self, condition: bool) -> Self {
+        self.permissions = self.permissions.owners_only_if(condition);
         self
     }
 
@@ -635,8 +656,16 @@ impl GroupBuilder {
     }
 
     /// Makes answers ephemeral for subcommands that do not say otherwise.
-    pub fn ephemeral(mut self) -> Self {
-        self.settings = self.settings.ephemeral(true);
+    pub fn ephemeral(self) -> Self {
+        self.ephemeral_if(true)
+    }
+
+    /// Makes answers ephemeral for subcommands that do not say otherwise if
+    /// `condition` is true, and public for them if it is false (also when
+    /// the [worker settings](super::worker::WorkerConfig) make answers
+    /// ephemeral).
+    pub fn ephemeral_if(mut self, condition: bool) -> Self {
+        self.settings = self.settings.ephemeral(condition);
         self
     }
 
@@ -674,8 +703,17 @@ impl GroupBuilder {
     /// use by anyone else is refused with a user error. The owners are
     /// read when the client starts (see
     /// [`Owners`](super::command::Owners)).
-    pub fn owners_only(mut self) -> Self {
-        self.permissions = self.permissions.owners_only();
+    pub fn owners_only(self) -> Self {
+        self.owners_only_if(true)
+    }
+
+    /// Allows only the application's owners like
+    /// [`owners_only`](Self::owners_only) if `condition` is true and drops
+    /// that requirement from this level if it is false. Use it when
+    /// commands are built from data, such as a configuration file that
+    /// marks admin commands.
+    pub fn owners_only_if(mut self, condition: bool) -> Self {
+        self.permissions = self.permissions.owners_only_if(condition);
         self
     }
 
@@ -864,5 +902,38 @@ impl Command for BuiltGroup {
             .fold(self.permissions.bot, |all, (_, child)| {
                 all | child.all_bot_permissions()
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flag_setters_with_a_condition_match_the_plain_ones() {
+        let command = || CommandBuilder::slash("info", "Show info");
+        let on = command().ephemeral_if(true).owners_only_if(true);
+        let plain = command().ephemeral().owners_only();
+        assert_eq!(on.settings, plain.settings);
+        assert_eq!(on.permissions, plain.permissions);
+        let off = command()
+            .ephemeral()
+            .owners_only()
+            .ephemeral_if(false)
+            .owners_only_if(false);
+        assert_eq!(off.settings.ephemeral, Some(false));
+        assert!(!off.permissions.owners_only);
+
+        let group = || GroupBuilder::new("tag", "Manage tags");
+        let on = group().ephemeral_if(true).owners_only_if(true);
+        let plain = group().ephemeral().owners_only();
+        assert_eq!(on.settings, plain.settings);
+        assert_eq!(on.permissions, plain.permissions);
+        let off = group()
+            .owners_only()
+            .owners_only_if(false)
+            .ephemeral_if(false);
+        assert_eq!(off.settings.ephemeral, Some(false));
+        assert!(!off.permissions.owners_only);
     }
 }

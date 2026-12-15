@@ -157,6 +157,13 @@ fn animated_hashes_default_to_animated_webp() {
 }
 
 #[test]
+fn force_static_with_a_condition_matches_the_plain_setter() {
+    let url = || CdnUrl::user_avatar(user(), &hash(ANIMATED));
+    assert_eq!(url().force_static_if(true), url().force_static());
+    assert_eq!(url().force_static().force_static_if(false), url());
+}
+
+#[test]
 fn force_static_drops_animation() {
     let url = CdnUrl::user_avatar(user(), &hash(ANIMATED)).force_static();
     assert!(url.is_animated());
