@@ -418,10 +418,15 @@ impl SessionStartGate {
         let mut stop = std::pin::pin!(stop);
         loop {
             let next = self.lock().starts.next_refresh();
+            // A refresh under way is abandoned when `stop` completes too.
+            let due = async {
+                self.clock.sleep_until(next).await;
+                self.refresh().await;
+            };
             tokio::select! {
                 biased;
                 () = &mut stop => return,
-                () = self.clock.sleep_until(next) => self.refresh().await,
+                () = due => {}
             }
         }
     }

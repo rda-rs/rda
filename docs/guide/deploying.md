@@ -282,7 +282,10 @@ Around the cut-over, events of one guild may arrive from both
 generations, so one can overtake an earlier one by the lag between the
 connections. The new shards identify at the pace of the identify queue,
 so a large bot takes a while to cut over; the log shows the start
-(`Discord requires more shards`) and the cut-over.
+(`Discord requires more shards`) and the cut-over. Every new shard uses a
+daily session start (see [session starts](#session-starts)): if the new
+generation would leave less than the reserve, the client stops with an
+error instead of starting it.
 
 With a shard range (shards split across processes) or persisted
 sessions, 4011 stays fatal: `run` returns an error, and the processes
@@ -485,6 +488,14 @@ let client = Client::builder(token)
   belongs to one set of commands, so a deploy that changes them syncs at
   once; it is held for 10 minutes (`LeaderLease::ttl`). Deploy the same
   commands everywhere.
+- **Session starts are counted per process.** Each process counts the
+  starts its own shards use and sees the others' only when it reads
+  `GET /gateway/bot` again (when the limit resets, every ten minutes and
+  after a shard stopped for good). The reserve below is sized on the
+  bot's whole shard count, which is what keeps the processes apart
+  between those reads; start the processes one after another rather
+  than all at the same moment when the limit is low. See
+  [session starts](#session-starts).
 - **Large bot sharding.** Once Discord moves a bot to large bot
   sharding, the total number of shards must be a multiple of the number
   Discord assigned (it is in the message about the move); otherwise
@@ -883,6 +894,35 @@ The NATS and Kafka conformance tests run against a server when
 `RDA_TEST_NATS_URL` or `RDA_TEST_KAFKA_BROKERS` is set; without one they
 are skipped.
 
+## Session starts
+
+Every IDENTIFY (a new session; resuming one is free) uses one of the
+bot's daily session starts: 1,000 a day for most bots, more for large
+bots. When they run out, Discord ends every session of the bot and
+resets its token. The client therefore counts them:
+
+- It reads `session_start_limit` from `GET /gateway/bot` at start-up,
+  counts every IDENTIFY its shards send (at start-up, after Discord
+  invalidated a session, and for a new generation of shards when it
+  [reshards](#resharding)), and reads the limit again when it resets,
+  every ten minutes, and after a shard stopped for good. All shards of a
+  process share one count and one read at a time.
+- It keeps a reserve of `max(5, 2% of the shard count)` starts for
+  single shards that must start a new session. Several shards starting
+  sessions at once (start-up, a new generation, or every shard after an
+  outage) may not dig into it: the client checks start-up and a new
+  generation before any shard connects, and a shard that would take a
+  start below the reserve while others identify stops the client.
+  `run` then returns an error that says when the limit resets, and
+  `rda_fatal_state{reason="session_starts_exhausted"}` is set.
+- A single shard with no start left at all waits, offline, until the
+  limit resets, and then identifies.
+
+`ClientBuilder::allow_mass_identify()` lets a deployment use the reserve
+anyway, down to the last start; use it only when you know the limit
+will last, for example right after it reset. `rda_gateway_session_starts_remaining`
+shows the count; alert well before it reaches the reserve.
+
 ## Errors at start-up
 
 `run` returns an error, instead of retrying forever, when:
@@ -892,7 +932,9 @@ are skipped.
   Portal (the message names it),
 - command sync fails, for example because of the removal guard above,
 - a gateway connection stops for good, for example after the token was
-  reset while the bot was running.
+  reset while the bot was running,
+- starting the shards would use the reserve of the daily
+  [session starts](#session-starts) (the message says when they reset).
 
 Temporary problems (network errors, Discord restarting a gateway
 connection, rate limits) are handled inside the client: it reconnects and
@@ -1024,7 +1066,7 @@ What the bot exports, and where each value comes from:
 | | `rda_gateway_latency_seconds{shard}` | on each acknowledged heartbeat |
 | | `rda_gateway_reconnects_total{shard,code,kind}`, `rda_gateway_zombie_total{shard}` | when a connection ends |
 | | `rda_gateway_events_total{event}` | per dispatch Discord sends |
-| | `rda_gateway_session_starts_remaining` | from `GET /gateway/bot` at start-up |
+| | `rda_gateway_session_starts_remaining` | from `GET /gateway/bot`, then on every IDENTIFY and refresh |
 | Process | `rda_build_info{version,features}`, `rda_fatal_state{reason}`, `rda_degraded_mode{mode}`, `rda_clock_skew_seconds` | at start-up, on a fatal stop, on each scrape |
 | REST | `rda_rest_requests_total{route,method,status}`, `rda_rest_request_duration_seconds{route}`, `rda_rest_ratelimit_wait_seconds{priority}`, `rda_rest_429_total{scope}`, `rda_cloudflare_ban_total`, `rda_rest_retries_total`, `rda_rest_timeouts_total` | per request |
 | | `rda_rest_invalid_requests_window` | on each scrape |

@@ -11,6 +11,9 @@
 //!    applies events in the order they are admitted.
 //! 2. The new generation identifies (paced by the identify queue like any
 //!    start) while the old one keeps delivering the events of its guilds.
+//!    Each new shard uses a daily session start: the client reads the
+//!    limit again first, and stops with `SessionStartsExhausted` instead
+//!    if the new shards would leave less than the reserve.
 //! 3. Once every new shard received `READY`, the client cuts over: commands
 //!    and voice go to the new shards, health and jobs follow the new shard
 //!    count, and the old shards close. Their processing tasks finish what
@@ -26,7 +29,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rda_gateway::dispatch::Dispatch;
 use rda_gateway::pipeline::process;
+use rda_gateway::shard::close::FatalReason;
 use rda_gateway::shard::control::{self, ShardHandle};
+use rda_gateway::shard::identify::SessionStartGate;
 use rda_gateway::shard::interaction::InteractionSender;
 use rda_gateway::shard::overlap::{FrameFilter, Overlap};
 use rda_gateway::shard::peek::peek;
@@ -52,7 +57,15 @@ pub(super) type Exit = (u64, ShardExit);
 /// A generation being prepared: done once it is ready to take over, or
 /// with the reason it cannot.
 pub(super) type Preparing =
-    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Generation, String>> + Send>>;
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Generation, PrepareError>> + Send>>;
+
+/// Why a new generation could not be started: the client stops with
+/// `reason`, logging `message`.
+#[derive(Debug)]
+pub(super) struct PrepareError {
+    pub(super) reason: FatalReason,
+    pub(super) message: String,
+}
 
 /// A running generation of shards.
 #[derive(Debug)]
@@ -80,6 +93,8 @@ pub(super) struct Launcher {
     /// The client's cancellation: processing tasks stop with it.
     pub(super) stop: Cancellation,
     pub(super) overlap: Overlap,
+    /// The session start count every generation's shards share.
+    pub(super) starts: Option<Arc<SessionStartGate>>,
     /// The generation the health monitor follows.
     pub(super) current: Arc<AtomicU64>,
     pub(super) exits: mpsc::UnboundedSender<Exit>,
@@ -129,6 +144,7 @@ impl Launcher {
             options.metrics = Some(inner.metrics.registry.clone());
             options.filter = Some(Arc::clone(&filter));
             options.epoch_base = number * GENERATION_EPOCHS;
+            options.session_starts = self.starts.clone();
             #[cfg(feature = "record")]
             {
                 options.tap = inner.recorder.as_ref().map(crate::record::Recorder::tap);
@@ -192,14 +208,27 @@ impl Launcher {
         http: Http,
         number: u64,
         old: u32,
-    ) -> Result<Generation, String> {
-        let gateway = http
-            .get_bot_gateway()
-            .await
-            .map_err(|error| format!("cannot read the recommended shard count: {error}"))?;
+    ) -> Result<Generation, PrepareError> {
+        let gateway = http.get_bot_gateway().await.map_err(|error| PrepareError {
+            reason: FatalReason::ShardingRequired,
+            message: format!("cannot read the recommended shard count: {error}"),
+        })?;
         // discord: topics/gateway.mdx, "Sharding": the recommended count.
         let recommended = u32::try_from(gateway.shards.max(1)).unwrap_or(1);
         let total = next_total(old, recommended, self.inner.shard_multiple);
+        if let Some(starts) = &self.starts {
+            // discord: discord-api-docs developers/events/gateway.mdx,
+            // "Session Start Limit Object": every new shard identifies.
+            starts.update(&gateway.session_start_limit);
+            starts.set_shard_total(total);
+            starts.check_mass(total).map_err(|reason| PrepareError {
+                reason,
+                message: format!(
+                    "{total} new shards would each use a session start, and only {} are left: {reason}",
+                    starts.remaining()
+                ),
+            })?;
+        }
         tracing::warn!(
             old,
             new = total,

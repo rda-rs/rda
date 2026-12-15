@@ -22,6 +22,9 @@ All crates in the workspace share one version and one changelog.
   reshard up front (`check_mass`), reports
   `rda_gateway_session_starts_remaining`, and can allow a mass identify
   explicitly (`allow_mass_identify`).
+- `ClientBuilder::allow_mass_identify()`: lets a startup, a new
+  generation of shards or a recovery after an outage use the reserve of
+  the daily session start limit.
 - Broker conformance suite: `rda_gateway::source::conformance` (feature
   `conformance`) drives a broker backend's publisher and consumer through
   the event source contract (partition sharing and order, repeats, crash
@@ -2757,6 +2760,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Gateway: the client never counted session starts. The
+  `session_start_limit` of `GET /gateway/bot` only fed the
+  `rda_gateway_session_starts_remaining` gauge once at start-up, so a
+  mass identify (start-up, every shard after an outage, a new generation
+  of shards) could use up the daily limit, which makes Discord end every
+  session and reset the bot token. The client now counts every IDENTIFY
+  across its shards, refreshes the limit single-flight, refuses a
+  startup or reshard that would dig into the reserve of
+  `max(5, 2% of the shard count)` before any shard connects, stops with
+  `SessionStartsExhausted` (and says when the limit resets) when a shard
+  would use the reserve during a mass identify, and lets a lone shard
+  with no start left wait offline for the reset.
 - The message of `FatalReason::SessionStartsExhausted` says when the
   session start limit resets, and a mass identify is refused below the
   reserve even when no start is left at all.

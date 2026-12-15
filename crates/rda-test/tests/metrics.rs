@@ -232,7 +232,8 @@ async fn metrics_show_what_the_bot_did() {
         r#"rda_gateway_shard_status{shard="0",state="resuming"}"#,
         0.0,
     );
-    expect("rda_gateway_session_starts_remaining", 997.0);
+    // 997 from GET /gateway/bot, less the one IDENTIFY.
+    expect("rda_gateway_session_starts_remaining", 996.0);
     expect(r#"rda_gateway_events_total{event="READY"}"#, 1.0);
     expect(
         r#"rda_gateway_events_total{event="INTERACTION_CREATE"}"#,

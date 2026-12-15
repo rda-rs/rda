@@ -25,6 +25,7 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+mod gateway_rest;
 mod jobs_tool;
 mod leader;
 mod metrics;
@@ -44,6 +45,7 @@ use rda_gateway::pipeline::parse_pool::ParsePool;
 use rda_gateway::pipeline::process::Stages;
 use rda_gateway::shard::close::FatalReason;
 use rda_gateway::shard::control::ShardHandle;
+use rda_gateway::shard::identify::SessionStartGate;
 use rda_gateway::shard::interaction;
 use rda_gateway::shard::task::ShardExit;
 use rda_http::client::Http;
@@ -135,6 +137,8 @@ pub struct ClientBuilder {
     shard_multiple: Option<u32>,
     /// Whether close code 4011 starts a new generation of shards.
     auto_reshard: bool,
+    /// Whether a mass identify may use the session start reserve.
+    allow_mass_identify: bool,
     /// Makes the identify queue, set in code (wins over the store's).
     identify_queue: Option<IdentifyQueues>,
     /// Where a worker takes its events from, instead of shards.
@@ -937,6 +941,24 @@ impl ClientBuilder {
         self
     }
 
+    /// Lets the shards identify all at once even when that uses the
+    /// reserve of the daily session start limit.
+    ///
+    /// Every IDENTIFY uses one of the bot's daily session starts
+    /// (`session_start_limit` of `GET /gateway/bot`); running out makes
+    /// Discord end every session and reset the bot token. The client counts
+    /// the starts and keeps a reserve of `max(5, 2% of the shard count)`
+    /// for single shards that have to identify again. Without this option,
+    /// a startup, a new generation of shards or a recovery after an outage
+    /// that would dig into the reserve stops the client with an error
+    /// saying when the limit resets. Turn it on only when you know the
+    /// limit will last, for example for one deployment right after it
+    /// reset.
+    pub fn allow_mass_identify(mut self) -> Self {
+        self.allow_mass_identify = true;
+        self
+    }
+
     /// Paces IDENTIFY with the queue `make` returns for the bot's
     /// `max_concurrency` (from Discord, read when the client starts),
     /// instead of the [store](Self::store)'s shared queue or the in-memory
@@ -1147,6 +1169,7 @@ impl ClientBuilder {
                 shard_range: shards,
                 shard_multiple: self.shard_multiple,
                 auto_reshard: self.auto_reshard,
+                allow_mass_identify: self.allow_mass_identify,
                 identify_queue: self.identify_queue,
                 source: self.source,
                 #[cfg(feature = "record")]
@@ -1369,6 +1392,8 @@ struct Inner {
     shard_multiple: Option<u32>,
     /// Whether close code 4011 starts a new generation of shards.
     auto_reshard: bool,
+    /// Whether a mass identify may use the session start reserve.
+    allow_mass_identify: bool,
     /// Makes the identify queue, when set in the builder.
     identify_queue: Option<IdentifyQueues>,
     /// Where a worker takes its events from, instead of shards.
@@ -1502,6 +1527,7 @@ impl Client {
             shards: None,
             shard_multiple: None,
             auto_reshard: true,
+            allow_mass_identify: false,
             identify_queue: None,
             source: None,
             #[cfg(feature = "record")]
@@ -2193,14 +2219,29 @@ impl Client {
         let cancel = inner.shutdown.child();
         // A worker runs no shards: `total` is 0 and the range unused.
         let source = inner.source.as_ref();
-        let (range, total, max_concurrency, gateway_url) = match &source {
+        let (range, total, max_concurrency, gateway_url, starts) = match &source {
             Some(_) => (
                 crate::config::ShardRange::full(1).expect("one shard"),
                 0,
                 1,
                 String::new(),
+                None,
             ),
-            None => self.shard_plan(&http).await?,
+            None => {
+                let (range, total, max_concurrency, gateway_url, limit) =
+                    self.shard_plan(&http).await?;
+                let starts = SessionStartGate::new(&limit, Arc::clone(&inner.clock), total)
+                    .rest(Arc::new(gateway_rest::ClientRest(http.clone())))
+                    .metrics(inner.metrics.registry.clone())
+                    .allow_mass_identify(inner.allow_mass_identify);
+                (
+                    range,
+                    total,
+                    max_concurrency,
+                    gateway_url,
+                    Some(Arc::new(starts)),
+                )
+            }
         };
         let mut signal = std::pin::pin!(signal);
         #[cfg(feature = "persist")]
@@ -2395,11 +2436,34 @@ impl Client {
             tracker: tracker.clone(),
             stop: cancel.clone(),
             overlap: overlap.clone(),
+            starts: starts.clone(),
             current: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             exits: exits.clone(),
         });
+        // Shards with a stored session resume and take no session start.
+        #[cfg(feature = "persist")]
+        let resuming = persisted.as_ref().map_or(0, |(_, started)| {
+            started
+                .resume
+                .iter()
+                .filter(|stored| stored.is_some())
+                .count()
+        });
+        #[cfg(not(feature = "persist"))]
+        let resuming = 0;
+        let identifying = (range.end() - range.start())
+            .saturating_sub(u32::try_from(resuming).unwrap_or(u32::MAX));
+        // Refused before any shard starts, so none of the reserve is used.
+        let mut refused = starts
+            .as_ref()
+            .and_then(|starts| starts.check_mass(identifying).err());
+        if let Some(starts) = starts.clone().filter(|_| refused.is_none()) {
+            let stop = cancel.clone();
+            // Tracked: shutdown waits for it.
+            let _ = tracker.spawn(async move { starts.run_refresh(stop.cancelled()).await });
+        }
         // A worker runs no shards of its own.
-        let mut active = source.is_none().then(|| {
+        let mut active = (source.is_none() && refused.is_none()).then(|| {
             launcher.launch(
                 0,
                 range,
@@ -2493,6 +2557,10 @@ impl Client {
         let mut reloads = Box::pin(reloads);
         let mut preparing: Option<reshard::Preparing> = None;
         let fatal = loop {
+            if let Some(reason) = refused.take() {
+                tracing::error!("the shards do not start: {reason}");
+                break Some(reason);
+            }
             let current = active.as_ref().map_or(0, |generation| generation.number);
             tokio::select! {
                 () = &mut signal => break None,
@@ -2526,8 +2594,8 @@ impl Client {
                     let mut generation = match generation {
                         Ok(generation) => generation,
                         Err(error) => {
-                            tracing::error!(%error, "cannot reshard");
-                            break Some(FatalReason::ShardingRequired);
+                            tracing::error!(error = %error.message, "cannot reshard");
+                            break Some(error.reason);
                         }
                     };
                     let range = generation.range;
@@ -2582,7 +2650,7 @@ impl Client {
             }
         };
         // They hold the REST client, whose task shutdown waits for.
-        drop((preparing, reloads, launcher, reshard_http));
+        drop((preparing, reloads, launcher, reshard_http, starts));
         match (&fatal, &source_failed) {
             (Some(reason), _) => {
                 inner.metrics.fatal(metrics::fatal_reason(*reason));
@@ -2646,7 +2714,13 @@ impl Client {
     async fn shard_plan(
         &self,
         http: &Http,
-    ) -> Result<(crate::config::ShardRange, u32, u32, String)> {
+    ) -> Result<(
+        crate::config::ShardRange,
+        u32,
+        u32,
+        String,
+        rda_model::gateway::GatewayBotSessionStartLimit,
+    )> {
         let inner = &self.inner;
         let gateway = http
             .get_bot_gateway()
@@ -2669,12 +2743,6 @@ impl Client {
         {
             return Err(Error::internal(shard_multiple_problem(total, multiple)));
         }
-        #[allow(clippy::cast_precision_loss)]
-        inner.metrics.registry.set(
-            rda_base::metrics::GATEWAY_SESSION_STARTS_REMAINING,
-            &[],
-            gateway.session_start_limit.remaining as f64,
-        );
         let max_concurrency =
             u32::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(1);
         if !range.is_aligned(max_concurrency) {
@@ -2687,7 +2755,13 @@ impl Client {
                      multiple of it per process"
             )));
         }
-        Ok((range, total, max_concurrency, gateway.url.to_string()))
+        Ok((
+            range,
+            total,
+            max_concurrency,
+            gateway.url.to_string(),
+            gateway.session_start_limit,
+        ))
     }
 
     /// The session persister of this run, if sessions are persisted.
