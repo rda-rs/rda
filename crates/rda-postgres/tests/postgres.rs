@@ -474,8 +474,11 @@ async fn identify_permits_are_paced_per_bucket_in_order() {
         first >= Duration::from_millis(4500) && first < Duration::from_secs(8),
         "a bucket opens once per five seconds: {first:?}"
     );
+    // Permits are scheduled on the server's clock (start + 5 s, start +
+    // 10 s); a waiter may notice its permit late, so the second is measured
+    // from the start rather than from when the first woke.
     assert!(
-        second >= first + Duration::from_millis(4500) && second < first + secs(8),
+        second > first && second >= Duration::from_millis(9500) && second < secs(14),
         "the next waiter follows five seconds later: {first:?}, {second:?}"
     );
     drop((one, two));
