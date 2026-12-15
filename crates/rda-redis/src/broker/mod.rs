@@ -167,20 +167,23 @@ impl RedisBroker {
     }
 
     /// Publishes `envelopes`, each to the stream of its
-    /// [`partition`](EventEnvelope::partition), in one round trip. Returns
-    /// once Redis has stored all of them: only then may the publisher count
-    /// them as delivered (for a gateway process: advance its watermark).
+    /// [`partition`](EventEnvelope::partition), in one round trip, and
+    /// returns the stream entry ID of each, in the same order. Returns once
+    /// Redis has stored all of them: only then may the publisher count them
+    /// as delivered (for a gateway process: advance its watermark).
     ///
-    /// Envelopes of one partition are stored in the order given.
+    /// Envelopes of one partition are stored in the order given. Workers
+    /// order the cache by the entry IDs (see [`EntryId`]), so a publisher
+    /// that keeps a cache of its own records the same IDs in it.
     ///
     /// # Errors
     ///
     /// [`StoreError`] (`Unavailable`) when Redis cannot be reached or
     /// refuses a write; some envelopes may have been stored, so publish them
     /// all again (workers drop the repeats).
-    pub async fn publish(&self, envelopes: &[EventEnvelope]) -> Result<(), StoreError> {
+    pub async fn publish(&self, envelopes: &[EventEnvelope]) -> Result<Vec<EntryId>, StoreError> {
         if envelopes.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let mut pipe = redis::pipe();
         for envelope in envelopes {
@@ -192,12 +195,18 @@ impl RedisBroker {
                 .arg(self.max_len)
                 .arg("*")
                 .arg(FIELD)
-                .arg(codec::encode(envelope, self.keys.as_ref()))
-                .ignore();
+                .arg(codec::encode(envelope, self.keys.as_ref()));
         }
-        pipe.query_async::<()>(&mut self.store.connection())
+        let ids: Vec<String> = pipe
+            .query_async(&mut self.store.connection())
             .await
-            .map_err(unavailable)
+            .map_err(unavailable)?;
+        ids.iter()
+            .map(|id| {
+                EntryId::parse(id)
+                    .ok_or_else(|| crate::corrupt("XADD returned an invalid entry ID"))
+            })
+            .collect()
     }
 
     /// A consumer in the group `group`, to give a worker's client as its
@@ -240,6 +249,47 @@ impl RedisBroker {
     /// A key of the whole broker (members, consumer numbers).
     fn shared(&self, name: &str) -> String {
         format!("{}{{broker}}:{name}", self.store.prefix())
+    }
+}
+
+/// The ID of a stream entry, Redis's `<milliseconds>-<sequence>`.
+///
+/// Redis makes the IDs of a stream grow with every entry, and all events
+/// of a guild go to one stream, so a guild's events are ordered by their
+/// entry IDs across every publisher and every restart. Consumers give each
+/// event's token this position
+/// ([`SeqToken::ordered_at`](rda_gateway::pipeline::watermark::SeqToken::ordered_at)),
+/// and a publisher's cache records it, so a worker that loads a cache
+/// snapshot skips the events the snapshot already holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub struct EntryId {
+    /// The milliseconds part.
+    pub millis: u64,
+    /// The sequence part, within the millisecond.
+    pub seq: u64,
+}
+
+impl EntryId {
+    /// The ID `millis-seq`.
+    pub fn new(millis: u64, seq: u64) -> Self {
+        Self { millis, seq }
+    }
+
+    /// Parses `text`, such as `1718000000000-3`; `None` when it is not an
+    /// entry ID.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (millis, seq) = text.split_once('-')?;
+        Some(Self {
+            millis: millis.parse().ok()?,
+            seq: seq.parse().ok()?,
+        })
+    }
+}
+
+impl fmt::Display for EntryId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}-{}", self.millis, self.seq)
     }
 }
 

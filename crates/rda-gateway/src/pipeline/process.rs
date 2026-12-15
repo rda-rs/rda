@@ -161,13 +161,42 @@ impl Stages {
         if let Some(probe) = &self.probe {
             probe(&payload);
         }
+        #[cfg(all(feature = "cache", feature = "unstable-event-source"))]
+        if let (Some(cache), Payload::Unknown(raw)) = (&self.cache, &payload)
+            && raw.t == crate::source::control::SHARD_GUILDS
+        {
+            if let Some(list) = crate::source::control::ShardGuilds::from_data(&raw.d)
+                && let Some(user) = rda_model::id::UserId::new(list.user_id)
+            {
+                let guilds: Vec<rda_model::id::GuildId> = list
+                    .guilds
+                    .iter()
+                    .filter_map(|&id| rda_model::id::GuildId::new(id))
+                    .collect();
+                let at = seq
+                    .and_then(SeqToken::cache_position)
+                    .map(|(major, minor)| rda_cache::EventPosition::new(major, minor));
+                cache.sync_shard_guilds(user, (list.shard, list.total), &guilds, at, |guild| {
+                    list.covers(guild.get())
+                });
+            }
+            return (payload, Old::default());
+        }
         #[cfg(feature = "cache")]
         if let (Some(cache), Payload::Event(event)) = (&self.cache, &payload) {
-            // Only a shard's own positions order its events; an external
-            // source's tokens carry positions another process counted.
+            // An external source's READY is applied by its control
+            // envelopes, partition by partition (see `source::control`):
+            // the whole guild list would add guilds of other consumers.
+            if matches!(event, DispatchEvent::Ready(_))
+                && seq.is_some_and(|token| !token.is_watermarked())
+            {
+                return (payload, Old::default());
+            }
+            // A shard's own positions order its events; an external
+            // source's only when it gives an order of its own.
             let at = seq
-                .filter(|token| token.is_watermarked())
-                .map(|token| rda_cache::EventPosition::new(token.epoch(), token.seq()));
+                .and_then(SeqToken::cache_position)
+                .map(|(epoch, seq)| rda_cache::EventPosition::new(epoch, seq));
             // Read first: applying replaces it.
             let old = cache.old_value(event, at);
             // A guild's applied position makes a repeated event a no-op.
@@ -267,7 +296,16 @@ async fn drive(
         }
         // The stages and the dispatcher take events strictly in order.
         if let Some((event, parsed)) = buffer.pop_ready() {
-            *pending = Some(envelope(shard, stages, &**clock, event, parsed));
+            let envelope = envelope(shard, stages, &**clock, event, parsed);
+            // A control envelope of an external source is applied; it is
+            // no event for the handlers. Dropping it completes it.
+            #[cfg(feature = "unstable-event-source")]
+            if matches!(&envelope.payload, Payload::Unknown(raw)
+                if raw.t == crate::source::control::SHARD_GUILDS)
+            {
+                continue;
+            }
+            *pending = Some(envelope);
             continue;
         }
         if closed && buffer.is_idle() {
@@ -1001,6 +1039,88 @@ mod tests {
             panic!("expected the old channel, got {old:?}");
         };
         assert_eq!(&*old.name, "first");
+    }
+
+    #[cfg(feature = "cache")]
+    #[test]
+    fn external_tokens_order_the_cache_only_with_a_position_and_skip_ready() {
+        let cache = Arc::new(rda_cache::Cache::new());
+        let stages = Stages::new().cache(Arc::clone(&cache));
+        let frame = |kind: &str, data: &str| {
+            Bytes::from(format!(r#"{{"op":0,"s":1,"t":"{kind}","d":{data}}}"#))
+        };
+        let external = |position: Option<(u64, u64)>| {
+            let token = SeqToken::external(1, 1, || {});
+            match position {
+                Some((major, minor)) => token.ordered_at(major, minor),
+                None => token,
+            }
+        };
+        let guild = rda_model::id::GuildId::new(1).unwrap();
+        let create = frame("GUILD_CREATE", r#"{"id":"1","unavailable":true}"#);
+        let _ = stages.run(parse(create), Some(&external(Some((10, 0)))));
+        let applied = cache.guild(guild).unwrap().applied();
+        assert_eq!(applied, Some(rda_cache::EventPosition::new(10, 0)));
+        // An earlier stream position is a repeat; no position, no check.
+        let delete = frame("GUILD_DELETE", r#"{"id":"1"}"#);
+        let _ = stages.run(parse(delete.clone()), Some(&external(Some((9, 5)))));
+        assert!(cache.guild(guild).is_some(), "repeat skipped");
+        let _ = stages.run(parse(delete), Some(&external(None)));
+        assert!(cache.guild(guild).is_none());
+        // A READY from elsewhere adds no guilds; the control lists do.
+        let ready = frame(
+            "READY",
+            r#"{"v":10,"user":{"id":"42","username":"b","discriminator":"0","avatar":null,"global_name":null},"guilds":[{"id":"7","unavailable":true}],"session_id":"s","resume_gateway_url":"wss://x","shard":[0,1],"application":{"id":"42","flags":0}}"#,
+        );
+        let (payload, _) = stages.run(parse(ready), Some(&external(Some((11, 0)))));
+        assert!(matches!(payload, Payload::Event(DispatchEvent::Ready(_))));
+        assert_eq!(cache.guild_count(), 0);
+    }
+
+    #[cfg(all(feature = "cache", feature = "unstable-event-source"))]
+    #[tokio::test]
+    async fn control_envelopes_update_the_cache_and_are_not_dispatched() {
+        use crate::source::control::ShardGuilds;
+        let budget = ByteBudget::new(1024 * 1024)
+            .unwrap()
+            .shard(1024 * 1024, 0)
+            .unwrap();
+        let (sender, receiver) = mpsc::channel(8);
+        let create = Bytes::from_static(
+            br#"{"op":0,"s":1,"t":"GUILD_CREATE","d":{"id":"1","unavailable":true}}"#,
+        );
+        let ready =
+            br#"{"op":0,"s":1,"t":"READY","d":{"user":{"id":"42"},"guilds":[],"shard":[0,1]}}"#;
+        let control = ShardGuilds::from_ready(ready, 0, 1, 1).unwrap()[0].frame();
+        for frame in [create, control] {
+            sender
+                .send(ShardEvent::Dispatch {
+                    charge: budget.try_charge(frame.len()).unwrap(),
+                    seq: Some(SeqToken::external(1, 1, || {})),
+                    frame,
+                    received_at: Mono::ZERO,
+                })
+                .await
+                .unwrap();
+        }
+        drop(sender);
+        let cache = Arc::new(rda_cache::Cache::new());
+        let dispatch = Arc::new(SeesCache {
+            cache: cache.clone(),
+            seen: Mutex::default(),
+        });
+        run(
+            0,
+            receiver,
+            dispatch.clone(),
+            Stages::new().cache(cache.clone()),
+            Arc::new(RealClock::new()),
+            Cancellation::new(),
+        )
+        .await;
+        assert_eq!(dispatch.seen.lock().unwrap().len(), 1, "only GUILD_CREATE");
+        assert_eq!(cache.guild_count(), 0, "the empty list removed the guild");
+        assert_eq!(cache.current_user_id().map(|id| id.get()), Some(42));
     }
 
     #[cfg(feature = "cache")]

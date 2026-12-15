@@ -1,0 +1,142 @@
+{{- if .Values.gatewayProxy.enabled }}
+{{- $fullname := include "rda.fullname" . }}
+{{- $component := dict "root" . "component" "gateway" }}
+{{- $replicas := int .Values.gatewayProxy.replicas }}
+{{- if lt $replicas 1 }}
+{{- $replicas = int (include "rda.shardPods" .) }}
+{{- end }}
+{{- if lt (int .Values.gatewayProxy.intents) 1 }}
+{{- fail "gatewayProxy.intents must be the bot's gateway intents as a number" }}
+{{- end }}
+{{- if not (or .Values.redis.url .Values.redis.urlFromSecret) }}
+{{- fail "the gateway proxy needs Redis: set redis.url or redis.urlFromSecret" }}
+{{- end }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}-gateway
+  labels:
+    {{- include "rda.labels" $component | nindent 4 }}
+spec:
+  serviceName: {{ $fullname }}-gateway
+  replicas: {{ $replicas }}
+  # Proxies take turns through the identify queue in Redis, and each
+  # shard's session lease keeps a replacement waiting until the old pod
+  # saved and released it, so they may start side by side.
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "rda.selectorLabels" $component | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "rda.selectorLabels" $component | nindent 8 }}
+      {{- with .Values.gatewayProxy.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      # SIGTERM: close the shards resumably (up to 10 s), publish the last
+      # events (shutdownGrace), save the sessions with cache snapshots.
+      terminationGracePeriodSeconds: {{ .Values.gatewayProxy.terminationGracePeriodSeconds }}
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "rda.podSecurity" . | nindent 6 }}
+      containers:
+        - name: gateway
+          image: {{ include "rda.image" (dict "root" . "image" .Values.gatewayProxy.image) | quote }}
+          imagePullPolicy: {{ .Values.gatewayProxy.image.pullPolicy }}
+          args: ["gateway"]
+          env:
+            - name: RDA_TOKEN_FILE
+              value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.tokenKey) | quote }}
+            - name: RDA_PROXY_ORDINAL
+              {{- include "rda.podIndex" . | nindent 14 }}
+            - name: RDA_PROXY_SHARDS_PER_PROXY
+              value: {{ printf "%d/%d" (int .Values.shards.perPod) (int .Values.shards.total) | quote }}
+            - name: RDA_PROXY_INTENTS
+              value: {{ int .Values.gatewayProxy.intents | quote }}
+            - name: RDA_PROXY_REDIS_PREFIX
+              value: {{ .Values.redis.prefix | quote }}
+            - name: RDA_PROXY_PARTITIONS
+              value: {{ int .Values.gatewayProxy.partitions | quote }}
+            - name: RDA_PROXY_STREAM_MAX_LEN
+              value: {{ int .Values.gatewayProxy.streamMaxLen | quote }}
+            - name: RDA_PROXY_METRICS_LISTEN
+              value: {{ printf "0.0.0.0:%d" (int .Values.gatewayProxy.metricsPort) | quote }}
+            - name: RDA_PROXY_SNAPSHOT_SECRET_FILE
+              value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.snapshotSecretKey) | quote }}
+            - name: RDA_PROXY_SHUTDOWN_GRACE
+              value: {{ int .Values.gatewayProxy.shutdownGrace | quote }}
+            {{- if .Values.gatewayProxy.signEnvelopes }}
+            - name: RDA_PROXY_MAC_KEY_FILE
+              value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.macKeyKey) | quote }}
+            {{- end }}
+            - name: RUST_LOG
+              value: {{ .Values.global.logFilter | quote }}
+            {{- include "rda.proxyRedisEnv" . | nindent 12 }}
+            {{- with .Values.gatewayProxy.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: management
+              containerPort: {{ .Values.gatewayProxy.metricsPort }}
+          {{- include "rda.probes" (dict "port" "management" "startup" .Values.gatewayProxy.startupProbe) | nindent 10 }}
+          {{- with .Values.gatewayProxy.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- include "rda.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            {{- include "rda.secretMount" . | nindent 12 }}
+      volumes:
+        {{- include "rda.secretVolume" . | nindent 8 }}
+      {{- with .Values.gatewayProxy.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.gatewayProxy.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.gatewayProxy.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+# Headless: workers reach each proxy's snapshot endpoint by its pod name.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-gateway
+  labels:
+    {{- include "rda.labels" $component | nindent 4 }}
+spec:
+  clusterIP: None
+  # Snapshots are wanted from a proxy that is still starting its shards.
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "rda.selectorLabels" $component | nindent 4 }}
+  ports:
+    - name: management
+      port: {{ .Values.gatewayProxy.metricsPort }}
+      targetPort: management
+{{- if .Values.gatewayProxy.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-gateway
+  labels:
+    {{- include "rda.labels" $component | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "rda.selectorLabels" $component | nindent 6 }}
+{{- end }}
+{{- end }}

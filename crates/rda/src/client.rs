@@ -2474,6 +2474,8 @@ impl Client {
             });
             worker::start(
                 make,
+                #[cfg(feature = "cache")]
+                inner.cache.clone(),
                 executor.clone(),
                 move || stages.stages(),
                 sender.clone(),

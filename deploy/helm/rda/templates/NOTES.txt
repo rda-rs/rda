@@ -1,0 +1,24 @@
+{{- $fullname := include "rda.fullname" . -}}
+RDA release {{ .Release.Name }}: {{ .Values.shards.total }} shards, {{ .Values.shards.perPod }} per pod.
+{{- if .Values.bot.enabled }}
+
+Bot: StatefulSet {{ $fullname }}-bot. Pod k runs shards k*{{ .Values.shards.perPod }} up to {{ .Values.shards.perPod }} more; it reads
+BOT_POD_ORDINAL, BOT_SHARDS_PER_POD and BOT_SHARD_TOTAL (pass them to
+ShardRange::from_ordinal) and serves /healthz and /readyz on BOT_HEALTH_LISTEN.
+{{- end }}
+{{- if .Values.gatewayProxy.enabled }}
+
+Gateway proxy: StatefulSet {{ $fullname }}-gateway, snapshots at
+  {{ include "rda.snapshotUrls" . }}
+{{- end }}
+{{- if .Values.workers.enabled }}
+
+Workers: Deployment {{ $fullname }}-worker. They read BOT_REDIS_URL(_FILE), BOT_PARTITIONS,
+BOT_SNAPSHOT_URLS and BOT_SNAPSHOT_SECRET_FILE for Broker::redis(..).
+{{- end }}
+{{- if .Values.restProxy.enabled }}
+
+REST proxy: http://{{ $fullname }}-rest:{{ .Values.restProxy.port }} (send the proxy secret as Proxy-Authorization).
+{{- end }}
+
+Every pod reads its files from the Secret {{ .Values.secrets.name }}, mounted at {{ .Values.secrets.mountPath }}.

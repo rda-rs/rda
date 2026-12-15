@@ -2699,6 +2699,7 @@ dependencies = [
  "bytes",
  "croner",
  "fluent-bundle",
+ "http",
  "jiff",
  "rda-base",
  "rda-cache",

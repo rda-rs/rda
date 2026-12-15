@@ -43,6 +43,9 @@ enum Ring {
     External {
         epoch: u64,
         seq: u64,
+        /// The position that orders the event among its guild's events,
+        /// if the source knows one (see [`SeqToken::ordered_at`]).
+        order: Option<(u64, u64)>,
         /// Runs once when the token is dropped; taken out when the token
         /// was left unfinished.
         complete: Mutex<Option<Completion>>,
@@ -102,7 +105,8 @@ impl SeqToken {
     /// shard that received it; they are reported by [`epoch`](Self::epoch)
     /// and [`seq`](Self::seq) but, unlike a shard's own tokens, not used to
     /// recognize repeated events in the cache (see
-    /// [`is_watermarked`](Self::is_watermarked)). `complete` runs on the
+    /// [`is_watermarked`](Self::is_watermarked)) unless the source gives an
+    /// order of its own with [`ordered_at`](Self::ordered_at). `complete` runs on the
     /// thread that drops the token, so keep it short and non-blocking: send
     /// a message, do not wait for one.
     pub fn external(epoch: u64, seq: u64, complete: impl FnOnce() + Send + 'static) -> Self {
@@ -110,9 +114,43 @@ impl SeqToken {
             ring: Arc::new(Ring::External {
                 epoch,
                 seq,
+                order: None,
                 complete: Mutex::new(Some(Box::new(complete))),
             }),
             value: 1,
+        }
+    }
+
+    /// Gives an [external](Self::external) token the position that orders
+    /// its event among the other events of the same guild, `(major,
+    /// minor)`, compared major first. The cache then applies the event only
+    /// if its guild has not applied one at that position or later
+    /// ([`cache_position`](Self::cache_position)).
+    ///
+    /// A source may set it only when the position grows with every event
+    /// of a guild, across every process that ever published or consumed
+    /// them, and when the publisher's cache snapshots record the same
+    /// positions. A broker's stream entry ID (milliseconds, counter) is
+    /// such a position: Redis makes it grow within a stream, and a guild's
+    /// events all go to one stream. Does nothing on a shard's own token,
+    /// whose position orders it already.
+    #[must_use = "the token is returned with its position"]
+    pub fn ordered_at(mut self, major: u64, minor: u64) -> Self {
+        if let Some(Ring::External { order, .. }) = Arc::get_mut(&mut self.ring) {
+            *order = Some((major, minor));
+        }
+        self
+    }
+
+    /// The position that orders the event among its guild's events for
+    /// the cache, as `(major, minor)`: `(epoch, seq)` for a shard's own
+    /// token, the position given with [`ordered_at`](Self::ordered_at) for
+    /// an external one, and `None` for an external token without one (the
+    /// cache then applies the event without checking for a repeat).
+    pub fn cache_position(&self) -> Option<(u64, u64)> {
+        match &*self.ring {
+            Ring::Slots(_) => Some((self.epoch(), self.seq())),
+            Ring::External { order, .. } => *order,
         }
     }
 
@@ -455,10 +493,18 @@ mod tests {
         let first = token(1);
         assert_eq!((first.epoch(), first.seq()), (7, 1));
         assert!(!first.is_watermarked());
+        assert_eq!(first.cache_position(), None);
+        let first = first.ordered_at(1_700_000_000_000, 3);
+        assert_eq!(first.cache_position(), Some((1_700_000_000_000, 3)));
+        assert_eq!((first.epoch(), first.seq()), (7, 1), "reported as before");
         drop(first);
         token(10).leave_unfinished();
         assert_eq!(done.load(Ordering::Relaxed), 1);
         let mut watermark = Watermark::new(64);
-        assert!(watermark.issue(1, at(0)).unwrap().is_watermarked());
+        let own = watermark.issue(1, at(0)).unwrap();
+        assert!(own.is_watermarked());
+        let epoch = own.epoch();
+        assert_eq!(own.cache_position(), Some((epoch, 1)));
+        assert_eq!(own.ordered_at(9, 9).cache_position(), Some((epoch, 1)));
     }
 }

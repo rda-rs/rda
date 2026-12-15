@@ -17,7 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 rda-base = { workspace = true }
-rda-cache = { workspace = true }
+rda-cache = { workspace = true, features = ["snapshot"] }
 rda-gateway = { workspace = true, features = ["unstable-event-source"] }
 rda-http = { workspace = true }
 rda-model = { workspace = true }

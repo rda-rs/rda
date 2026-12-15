@@ -61,11 +61,17 @@ postgres = ["dep:rda-postgres", "rda-postgres/tls"]
 # change in a minor release.
 unstable-event-source = ["gateway", "rda-gateway/unstable-event-source"]
 # Workers fed by the Redis broker of `rda-proxy gateway` (`rda::broker`).
-broker = ["unstable-event-source", "redis", "rda-redis/broker"]
+# With `cache`, a worker loads the guilds of a partition it takes over from
+# the gateway proxy's snapshot endpoint.
+broker = ["unstable-event-source", "redis", "rda-redis/broker", "rda-cache?/snapshot", "dep:bytes", "dep:http"]
 test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]
 rda-base = { workspace = true }
+# The snapshot requests of broker workers (`broker`), through rda-http's
+# transport, whose interface uses these types.
+bytes = { workspace = true, optional = true }
+http = { workspace = true, optional = true }
 croner = { workspace = true, optional = true }
 fluent-bundle = { workspace = true, optional = true }
 jiff = { workspace = true, optional = true }

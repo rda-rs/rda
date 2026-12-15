@@ -647,6 +647,45 @@ How it works:
   member requests. The commands fail as "shard not running" for the
   first moments after a worker starts, until it read the shard count
   the proxy publishes.
+- **Warm caches.** The proxy keeps a minimal cache of what it
+  published: each guild's structure (metadata, roles, channels,
+  threads, emojis, stickers, stage instances, scheduled events) and the
+  bot's own member, nothing personal beyond that. A worker that takes a
+  partition over (at start, or when workers come and go) first loads
+  the partition's guilds from every proxy's `GET /snapshot/{partition}`
+  and only then reads the partition, so it knows guilds whose
+  `GUILD_CREATE` another worker handled. Each cached guild carries the
+  stream position of the last event applied to it, in the proxy and in
+  the worker alike; events the snapshot already reflects are not
+  applied to the worker's cache again, newer ones are, and handlers see
+  every event once either way. Members beyond the bot refill from events
+  and member requests. Give the worker every proxy's management address
+  and the snapshot secret:
+
+  ```rust,ignore
+  Broker::redis("redis://redis:6379")
+      .snapshots("http://gateway-0.gateway:9091")
+      .snapshots("http://gateway-1.gateway:9091")
+      .snapshot_secret(ProxySecret::new(std::fs::read_to_string(path)?)?)
+  ```
+
+  The snapshot holds every guild of the partition, so off loopback the
+  proxy serves it only with `--snapshot-secret-file`
+  (`RDA_PROXY_SNAPSHOT_SECRET_FILE`), checked against
+  `Proxy-Authorization: Bearer <secret>`; without a secret it answers
+  `404` there and logs a warning at start. A proxy that cannot be
+  reached is asked three times over about two seconds, then the worker
+  reads the partition without that proxy's guilds. A partition a worker
+  gives up is dropped from its cache. On a graceful stop the proxy
+  saves a snapshot of each shard's guilds with the session and resumes
+  a session only together with it, since a resumed session gets no
+  `GUILD_CREATE`.
+- **Guilds removed while a shard was away.** `READY` goes to one
+  partition, but it ends guilds in every partition (for example after
+  the bot was removed while the shard was disconnected). Right after
+  each `READY`, the proxy publishes the shard's guild list of every
+  partition to that partition; workers apply it to their caches and
+  drop the guilds it no longer names. Handlers never see these lists.
 - **Health and metrics.** The proxy serves `/healthz`, `/readyz` and
   `/metrics` on `--metrics-listen` (default `127.0.0.1:9091`).
   `/healthz` answers as long as the process runs; `/readyz` once every
@@ -655,9 +694,9 @@ How it works:
   the proxy restarted.
 
 What workers cannot do: their cache holds only what their partitions
-carry, and a worker that takes over a partition starts with an empty
-cache for its guilds (it fills as events arrive; the proxy does not
-serve cache snapshots yet). Interactions work as usual; REST goes to
+carry. Voice events go to the worker that holds the guild, so drive
+voice from that worker (it is the one that receives the guild's
+interactions and commands anyway). Interactions work as usual; REST goes to
 Discord or the [REST proxy](#several-processes-the-rest-proxy). Redis
 Cluster is not supported by the broker yet. `rda-proxy gateway --help`
 lists every option; each has an `RDA_PROXY_*` variable.
@@ -842,6 +881,72 @@ write the token to disk. The container stops with SIGTERM, which the
 client handles with a [graceful shutdown](#graceful-shutdown). The REST
 proxy has its own image (`crates/rda-proxy/Dockerfile`).
 
+### Kubernetes with Helm
+
+`deploy/helm/rda` is a Helm chart for either layout: a sharded bot, or
+the gateway proxy with workers, each optionally with the REST proxy.
+Create a Secret with the files first; the chart creates none, so the
+token never lands in a values file:
+
+```sh
+kubectl create secret generic rda-secrets \
+  --from-file=token=./bot-token \
+  --from-file=proxy-secret=./proxy-secret \
+  --from-file=snapshot-secret=./snapshot-secret
+helm install my-bot deploy/helm/rda -f my-values.yaml
+```
+
+Every setting is described in `values.yaml`. What the chart does:
+
+- **Sharded bot.** A StatefulSet whose pod *k* runs shards
+  `k × perPod` up to `perPod` more of `shards.total`; it starts as many
+  pods as that needs. The pod gets its index from the
+  `apps.kubernetes.io/pod-index` label (Kubernetes 1.28 or later) as
+  `BOT_POD_ORDINAL`, and the chart's other settings as `BOT_*`
+  environment values your `main` reads:
+
+  ```rust,ignore
+  let number = |name: &str| -> u32 { std::env::var(name).unwrap().parse().unwrap() };
+  let shards = ShardRange::from_ordinal(
+      number("BOT_POD_ORDINAL"),
+      number("BOT_SHARDS_PER_POD"),
+      number("BOT_SHARD_TOTAL"),
+  )?;
+  let listen: std::net::SocketAddr = std::env::var("BOT_HEALTH_LISTEN")?.parse()?;
+  Client::builder(token) // read from RDA_TOKEN_FILE
+      .shards(shards)
+      .health_server(listen)
+      .metrics_public()
+      // BOT_REDIS_URL or BOT_REDIS_URL_FILE: the store; BOT_REST_PROXY_URL
+      // and BOT_REST_PROXY_SECRET_FILE: the REST proxy, when enabled
+  ```
+
+  The startup probe allows 15 minutes for identify pacing, the liveness
+  probe (`/healthz`) stays green through a Discord outage, and the
+  readiness probe is `/readyz`. Pods get 45 seconds after `SIGTERM` for
+  the [graceful shutdown](#graceful-shutdown), and a
+  PodDisruptionBudget lets one pod go at a time. Pods start in order
+  (`OrderedReady`); with identify pacing shared through Redis,
+  `Parallel` is fine too.
+- **Gateway proxy and workers.** `gatewayProxy.enabled` runs the proxies
+  as a StatefulSet, ranged by pod index the same way (`--ordinal`,
+  `--shards-per-proxy`), with the snapshot endpoint on its management
+  port behind the snapshot secret. `workers.enabled` runs the workers as
+  a Deployment (optionally autoscaled on CPU); they get
+  `BOT_SNAPSHOT_URLS`, a comma-separated list of every proxy's address
+  for `RedisSource::snapshots`, and `BOT_SNAPSHOT_SECRET_FILE`, next to
+  `BOT_REDIS_URL`, `BOT_REDIS_PREFIX` and `BOT_PARTITIONS`. Both need
+  `redis.url` (or `redis.urlFromSecret` for a URL with a password).
+- **REST proxy.** One pod, replaced with `Recreate` so two rate limiters
+  never run at once. Bot and worker pods get its address as
+  `BOT_REST_PROXY_URL`.
+- **Locked down.** Containers run as the distroless `nonroot` user with
+  a read-only root file system and no capabilities; secrets are files
+  under `/run/secrets/rda`, never environment values.
+  `networkPolicy.enabled` keeps the health, metrics and snapshot ports
+  inside the release, and `serviceMonitor.enabled` adds Prometheus
+  Operator ServiceMonitors.
+
 ## Current limits
 
 Plan around these limits:
@@ -866,11 +971,6 @@ Plan around these limits:
   a [gateway proxy](#several-processes-the-gateway-proxy-and-workers)
   with workers. The cache of a process holds only the servers of its
   shards or partitions. Without a REST proxy, each process has its own
-  and identify pacing through a Redis or Postgres store, and REST rate limits through the
-  [REST proxy](#several-processes-the-rest-proxy). There is no gateway
-  proxy or event broker yet: each process connects its own shards and
-  handles their events, and the cache of a process holds only the
-  servers of its shards. Without a REST proxy, each process has its own
   rate limiter, so give each a share of the global limit
   (`HttpBuilder::global_limit`).
 - **Interactions over HTTP are basic.** The `http-mode` feature receives

@@ -10,7 +10,9 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono};
 use rda_gateway::pipeline::watermark::SeqToken;
 use rda_gateway::source::command::CommandSink;
-use rda_gateway::source::{Deliveries, Delivery, EventEnvelope, EventSource, SourceError, codec};
+use rda_gateway::source::{
+    Deliveries, Delivery, EventEnvelope, EventSource, PartitionHooks, SourceError, codec,
+};
 use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::{Lease, LeaseStore, StoreError, StoreErrorKind};
 use redis::aio::ConnectionManager;
@@ -18,7 +20,7 @@ use redis::{Script, Value};
 use tokio::sync::mpsc;
 
 use super::command::{Owned, RedisCommands};
-use super::{FIELD, RedisBroker};
+use super::{EntryId, FIELD, RedisBroker};
 use crate::{corrupt, millis, reply, script, unavailable};
 
 /// `KEYS[1]` members; `ARGV[2]` this consumer, `ARGV[3]` TTL in ms. Marks
@@ -157,6 +159,8 @@ pub struct RedisConsumer {
     block: Duration,
     clock: Option<Arc<dyn Clock>>,
     stats: Arc<ConsumerStats>,
+    /// Told when partitions are taken and given up.
+    hooks: Option<Arc<dyn PartitionHooks>>,
     /// The partitions held now, for the command sink's reply routing.
     owned: Owned,
     /// Acknowledgement round trips still to fail, to test the recovery.
@@ -180,6 +184,7 @@ impl RedisConsumer {
             block: Duration::from_millis(500),
             clock: None,
             stats: Arc::default(),
+            hooks: None,
             owned: Owned::default(),
             #[cfg(test)]
             fail_acks: Arc::default(),
@@ -238,6 +243,16 @@ impl RedisConsumer {
     #[must_use]
     pub fn poll(mut self, block: Duration) -> Self {
         self.block = block.clamp(Duration::from_millis(10), Duration::from_secs(5));
+        self
+    }
+
+    /// Calls `hooks` when the consumer takes a partition (and waits for it
+    /// before reading the partition) and when it gives one up. A worker's
+    /// client uses them to load the partition's guilds into its cache from
+    /// the gateway process's snapshot, and to drop them again.
+    #[must_use]
+    pub fn hooks(mut self, hooks: Arc<dyn PartitionHooks>) -> Self {
+        self.hooks = Some(hooks);
         self
     }
 
@@ -320,6 +335,9 @@ struct Held {
     renewed: Mono,
     /// Whether the partition is fenced now (counted once per fencing).
     fenced: bool,
+    /// Whether the hooks were told about the partition (always, without
+    /// hooks): only then is it read.
+    warm: bool,
     /// Set when the partition belongs to another consumer now: no more
     /// reads; released once its events are handled, or at this time.
     leaving: Option<Mono>,
@@ -574,6 +592,7 @@ impl Run {
                 && (in_flight == 0 || now >= deadline)
             {
                 self.held().remove(&partition);
+                self.released(partition);
                 store.release(&lease).await?;
                 continue;
             }
@@ -591,6 +610,7 @@ impl Run {
                 Err(error) if error.kind() == StoreErrorKind::Conflict => {
                     tracing::warn!(partition, "lost a broker partition's lease; stopping there");
                     self.held().remove(&partition);
+                    self.released(partition);
                 }
                 Err(error) => return Err(error),
             }
@@ -613,6 +633,7 @@ impl Run {
                         recheck: false,
                         renewed: self.clock.mono(),
                         fenced: false,
+                        warm: self.config.hooks.is_none(),
                         leaving: None,
                     },
                 );
@@ -620,6 +641,49 @@ impl Run {
         }
         self.publish_owned();
         Ok(())
+    }
+
+    /// Tells the hooks that `partition` is no longer read.
+    fn released(&self, partition: u32) {
+        if let Some(hooks) = &self.config.hooks {
+            hooks.released(partition, self.config.broker.partitions);
+        }
+    }
+
+    /// Runs the hooks of the partitions taken since the last read, side by
+    /// side, and marks them readable; whether there were any.
+    async fn warm_up(&self, now: Mono) -> bool {
+        let Some(hooks) = &self.config.hooks else {
+            return false;
+        };
+        let cold: Vec<u32> = self
+            .held()
+            .iter()
+            .filter(|(_, held)| !held.warm && self.live(held, now))
+            .map(|(&partition, _)| partition)
+            .collect();
+        if cold.is_empty() {
+            return false;
+        }
+        let partitions = self.config.broker.partitions;
+        let mut warming = tokio::task::JoinSet::new();
+        for &partition in &cold {
+            warming.spawn(hooks.acquired(partition, partitions));
+        }
+        while warming.join_next().await.is_some() {}
+        let mut held = self.held();
+        for partition in cold {
+            if let Some(held) = held.get_mut(&partition) {
+                held.warm = true;
+            }
+        }
+        true
+    }
+
+    /// Whether `held` may be read now: [live](Self::live), and the hooks
+    /// were told about it.
+    fn readable(&self, held: &Held, now: Mono) -> bool {
+        held.warm && self.live(held, now)
     }
 
     /// Whether `held` may be read: not being given up, and its lease
@@ -702,10 +766,15 @@ impl Run {
             }
             held.fenced = fenced;
         }
+        // A partition taken over is read only once the consumer's state
+        // (its cache) has caught up with it.
+        if self.warm_up(now).await {
+            return Ok(Some(Vec::new()));
+        }
         let unclaimed = self
             .held()
             .iter()
-            .find(|(_, held)| (!held.claimed || held.recheck) && self.live(held, now))
+            .find(|(_, held)| (!held.claimed || held.recheck) && self.readable(held, now))
             .map(|(&partition, held)| (partition, held.claimed));
         if let Some((partition, claimed)) = unclaimed {
             // First what other consumers left; later, after a failed
@@ -731,7 +800,7 @@ impl Run {
         let partitions: Vec<u32> = self
             .held()
             .iter()
-            .filter(|(_, held)| self.live(held, now))
+            .filter(|(_, held)| self.readable(held, now))
             .map(|(&partition, _)| partition)
             .collect();
         if partitions.is_empty() {
@@ -983,7 +1052,10 @@ impl Run {
                 Arc::clone(&self.recent),
             );
             let acks = self.acks.clone();
-            let token = SeqToken::external(envelope.session_epoch, envelope.seq, move || {
+            // The entry ID orders the guild's events for the cache: a
+            // snapshot from the publisher records the same IDs.
+            let order = EntryId::parse(&id);
+            let mut token = SeqToken::external(envelope.session_epoch, envelope.seq, move || {
                 let seen = in_flight.handled();
                 let _ = acks.send(Ack {
                     partition,
@@ -991,6 +1063,9 @@ impl Run {
                     seen,
                 });
             });
+            if let Some(order) = order {
+                token = token.ordered_at(order.millis, order.seq);
+            }
             self.config.stats.delivered.fetch_add(1, Ordering::Relaxed);
             if let Err(delivery) = deliveries.send(Delivery::new(envelope, token)).await {
                 delivery.leave_unfinished();
