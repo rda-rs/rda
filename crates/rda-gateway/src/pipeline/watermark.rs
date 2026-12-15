@@ -80,7 +80,8 @@ impl std::fmt::Debug for Ring {
 /// Completes one sequence number when dropped.
 ///
 /// A shard issues its tokens from its [`Watermark`]. An external
-/// [event source](crate::source) issues its own with
+/// event source (the `source` module, feature `unstable-event-source`)
+/// issues its own with
 /// [`external`](Self::external): dropping one of those runs the source's
 /// acknowledgement (for a broker: acknowledging the message), so the same
 /// rule holds for both. The event is done when its token is dropped, and

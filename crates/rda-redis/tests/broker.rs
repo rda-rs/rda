@@ -3,7 +3,7 @@
 //! (for example `redis://127.0.0.1:6379/15`) and pass trivially otherwise.
 //! Every test writes under its own prefix and deletes its keys at the end.
 
-#![cfg(feature = "broker")]
+#![cfg(feature = "unstable-broker")]
 // Unique key prefixes across runs come from the system time.
 #![allow(clippy::disallowed_methods)]
 

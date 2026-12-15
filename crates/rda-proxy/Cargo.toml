@@ -23,7 +23,7 @@ rda-http = { workspace = true }
 rda-model = { workspace = true }
 rda-kafka = { workspace = true }
 rda-nats = { workspace = true }
-rda-redis = { workspace = true, features = ["ratelimit", "broker", "projection"] }
+rda-redis = { workspace = true, features = ["ratelimit", "unstable-broker", "projection"] }
 rda-rt = { workspace = true, features = ["crypto"] }
 rda-store = { workspace = true }
 bytes = { workspace = true }
@@ -38,7 +38,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["std", "fmt", "ansi", "env-filter", "registry"] }
 
 [dev-dependencies]
-rda = { path = "../rda", features = ["broker", "test-util"] }
+rda = { path = "../rda", features = ["unstable-broker", "test-util"] }
 redis = { workspace = true }
 rda-rt = { path = "../rda-rt", features = ["crypto", "test-util"] }
 rda-test = { path = "../rda-test" }

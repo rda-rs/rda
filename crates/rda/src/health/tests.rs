@@ -121,6 +121,50 @@ async fn a_reconnect_degrades_and_readiness_fails_after_the_grace_period() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_used_up_reconnect_budget_shows_until_the_pause_ends() {
+    let (monitor, clock) = monitor();
+    monitor.begin();
+    monitor.set_shards(0..2, false);
+    monitor.ready(0, []);
+    monitor.ready(1, []);
+    monitor.disconnected(0, true);
+    monitor.budget_exhausted(0, Duration::from_secs(30 * 60));
+    let health = monitor.snapshot();
+    assert_eq!(
+        health.state(),
+        &HealthState::Degraded(
+            DegradedReasons::SHARDS_NOT_READY | DegradedReasons::RECONNECT_BUDGET_EXHAUSTED
+        )
+    );
+    assert_eq!(
+        health.shards(),
+        &[ShardReadiness::BackingOff, ShardReadiness::Ready]
+    );
+    assert_eq!(health.shards()[0].to_string(), "backing_off");
+    assert!(health.liveness().passes(), "the shard did not stop");
+    assert_eq!(
+        health.state().to_string(),
+        "degraded (shards_not_ready, reconnect_budget_exhausted)"
+    );
+
+    clock.advance(Duration::from_secs(30 * 60 - 1)).await;
+    assert_eq!(monitor.snapshot().shards()[0], ShardReadiness::BackingOff);
+    clock.advance(Duration::from_secs(1)).await;
+    let health = monitor.snapshot();
+    assert_eq!(
+        health.shards()[0],
+        ShardReadiness::Resuming,
+        "connecting again after the pause"
+    );
+    assert_eq!(
+        health.state(),
+        &HealthState::Degraded(DegradedReasons::SHARDS_NOT_READY)
+    );
+    monitor.ready(0, []);
+    assert_eq!(monitor.snapshot().state(), &HealthState::Ready);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_new_session_after_a_reconnect_loads_its_guilds_again() {
     let (monitor, _) = monitor();
     monitor.begin();
@@ -204,6 +248,12 @@ fn states_and_reasons_have_names() {
         "degraded (shards_not_ready)"
     );
     assert_eq!(DegradedReasons::empty().to_string(), "none");
+    assert_eq!(
+        DegradedReasons::all().names().last(),
+        Some("reconnect_budget_exhausted")
+    );
+    assert_eq!(DegradedReasons::all().names().count(), 9);
+    assert_eq!(ShardReadiness::BackingOff.name(), "backing_off");
     assert_eq!(
         ShardReadiness::Loading { pending_guilds: 3 }.to_string(),
         "loading (3 guilds pending)"

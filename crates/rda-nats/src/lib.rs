@@ -23,8 +23,16 @@
 //! ```
 //!
 //! Most bots do not use this crate directly: a worker takes
-//! `rda::broker::Broker::nats(..)` (feature `nats` of `rda`) and the
+//! `rda::broker::Broker::nats(..)` (feature `unstable-nats` of `rda`) and the
 //! gateway process runs `rda-proxy gateway --broker nats://...`.
+//!
+//! # Stability
+//!
+//! This crate is unstable: it builds on the unstable event source API of
+//! `rda-gateway` (feature `unstable-event-source`) and is outside the
+//! semver promise until it is stabilized. Any release, a minor one
+//! included, may change it; pin an exact version (`=x.y.z`) if you depend
+//! on it directly.
 //!
 //! # Layout in JetStream
 //!

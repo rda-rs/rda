@@ -31,7 +31,7 @@
 
 pub mod codec;
 pub mod command;
-#[cfg(feature = "conformance")]
+#[cfg(feature = "unstable-conformance")]
 pub mod conformance;
 pub mod control;
 pub mod log;

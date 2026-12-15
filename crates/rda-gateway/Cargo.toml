@@ -24,8 +24,8 @@ http = ["dep:rda-http"]
 # pipeline. Unstable: may change in a minor release.
 unstable-event-source = ["rda-rt/crypto", "tokio/rt"]
 # The conformance suite every broker backend runs from its tests
-# (`rda_gateway::source::conformance`).
-conformance = ["unstable-event-source"]
+# (`rda_gateway::source::conformance`). Unstable like the API it tests.
+unstable-conformance = ["unstable-event-source"]
 
 [dependencies]
 bytes = { workspace = true }

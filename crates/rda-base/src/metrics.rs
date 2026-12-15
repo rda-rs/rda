@@ -211,7 +211,8 @@ metrics! {
     // Gateway.
     /// The state of each shard: `1` for the series whose `state` label is
     /// the shard's current state, `0` for the others. The states are
-    /// `connecting`, `loading`, `ready`, `resuming` and `disconnected`.
+    /// `connecting`, `loading`, `ready`, `resuming`, `backing_off` and
+    /// `disconnected`.
     GATEWAY_SHARD_STATUS = "gateway_shard_status", Gauge, ["shard", "state"];
     /// The time between a heartbeat and Discord's acknowledgement.
     GATEWAY_LATENCY_SECONDS = "gateway_latency_seconds", Histogram, ["shard"];
@@ -220,6 +221,10 @@ metrics! {
     GATEWAY_RECONNECTS_TOTAL = "gateway_reconnects_total", Counter, ["shard", "code", "kind"];
     /// Connections closed because Discord stopped acknowledging heartbeats.
     GATEWAY_ZOMBIE_TOTAL = "gateway_zombie_total", Counter, ["shard"];
+    /// Times a shard used its reconnect budget up: the same failure kept
+    /// repeating, so the shard stays offline for 30 minutes before it
+    /// starts over with a new session. Worth an alert.
+    GATEWAY_RECONNECT_BUDGET_EXHAUSTED_TOTAL = "gateway_reconnect_budget_exhausted_total", Counter, ["shard"];
     /// Session starts (identifies) left in the current window.
     GATEWAY_SESSION_STARTS_REMAINING = "gateway_session_starts_remaining", Gauge, [];
     /// How long a shard waited in the identify queue.

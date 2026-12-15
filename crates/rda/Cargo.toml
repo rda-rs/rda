@@ -79,14 +79,16 @@ tokio-postgres-07 = ["postgres", "rda-postgres/tokio-postgres-07"]
 # `cache`, a worker loads the guilds of a partition it takes over from the
 # gateway proxy's snapshot endpoint.
 unstable-event-source = ["gateway", "rda-gateway/unstable-event-source", "rda-cache?/snapshot", "dep:bytes", "dep:http"]
+# The broker features expose the event source API, so they are unstable
+# too: they may change in a minor release.
 # Workers fed by the Redis broker of `rda-proxy gateway` (`rda::broker`).
-broker = ["unstable-event-source", "redis", "rda-redis/broker"]
+unstable-broker = ["unstable-event-source", "redis", "rda-redis/unstable-broker"]
 # Workers fed by the NATS JetStream broker of `rda-proxy gateway`
 # (`rda::broker::Broker::nats`, `rda::nats`).
-nats = ["unstable-event-source", "dep:rda-nats"]
+unstable-nats = ["unstable-event-source", "dep:rda-nats"]
 # Workers fed by the Kafka broker of `rda-proxy gateway`
 # (`rda::broker::Broker::kafka`, `rda::kafka`).
-kafka = ["unstable-event-source", "dep:rda-kafka"]
+unstable-kafka = ["unstable-event-source", "dep:rda-kafka"]
 # Record a running bot's gateway dispatches and REST exchanges, redacted,
 # to a file (`rda::record`, `ClientBuilder::record`), for replay in tests.
 record = ["gateway", "dep:serde_json", "dep:bytes", "dep:http"]

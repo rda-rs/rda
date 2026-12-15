@@ -50,7 +50,7 @@ impl Broker {
     ///
     /// Nothing connects until the client runs; while NATS cannot be
     /// reached, the worker keeps retrying and receives no events.
-    #[cfg(feature = "nats")]
+    #[cfg(feature = "unstable-nats")]
     pub fn nats(url: &str, store: &Store) -> LogSource {
         Self::nats_with(rda_nats::NatsLog::builder(url), store)
     }
@@ -58,7 +58,7 @@ impl Broker {
     /// The NATS JetStream broker with the settings of `log` (stream and
     /// subject prefixes, credentials file), coordinated through `store`;
     /// see [`nats`](Self::nats).
-    #[cfg(feature = "nats")]
+    #[cfg(feature = "unstable-nats")]
     pub fn nats_with(log: rda_nats::NatsLogBuilder, store: &Store) -> LogSource {
         LogSource::new(
             Arc::new(move || {
@@ -82,7 +82,7 @@ impl Broker {
     ///
     /// Nothing connects until the client runs; while Kafka cannot be
     /// reached, the worker keeps retrying and receives no events.
-    #[cfg(feature = "kafka")]
+    #[cfg(feature = "unstable-kafka")]
     pub fn kafka<I, S>(bootstrap: I, store: &Store) -> LogSource
     where
         I: IntoIterator<Item = S>,
@@ -94,7 +94,7 @@ impl Broker {
     /// The Kafka broker with the settings of `log` (topic prefix, Kafka
     /// partitions, SASL), coordinated through `store`; see
     /// [`kafka`](Self::kafka).
-    #[cfg(feature = "kafka")]
+    #[cfg(feature = "unstable-kafka")]
     pub fn kafka_with(log: rda_kafka::KafkaLogBuilder, store: &Store) -> LogSource {
         LogSource::new(
             Arc::new(move || {
@@ -110,7 +110,7 @@ impl Broker {
 }
 
 /// A worker's source on a log broker; see [`Broker::nats`],
-/// `Broker::kafka` (feature `kafka`) and [`Broker::log`].
+/// `Broker::kafka` (feature `unstable-kafka`) and [`Broker::log`].
 #[derive(Clone)]
 #[must_use = "a source does nothing until it is given to `ClientBuilder::source`"]
 pub struct LogSource {

@@ -54,6 +54,16 @@ pub enum Lifecycle {
         /// Whether the shard will reconnect.
         will_reconnect: bool,
     },
+    /// The same failure kept repeating until the shard's reconnect budget
+    /// ran out: the shard stays offline for `retry_after` (30 minutes),
+    /// then starts over with a new session. Follows the
+    /// [`Disconnected`](Self::Disconnected) of the connection that used the
+    /// budget up. The shard does not stop; its next `READY` shows that it
+    /// recovered. See [`governor`](crate::shard::governor).
+    ReconnectBudgetExhausted {
+        /// How long the shard stays offline.
+        retry_after: std::time::Duration,
+    },
     /// Processing an event panicked twice, so it was not dispatched; this
     /// notice takes its place and its sequence number. See
     /// [`quarantine`](crate::pipeline::quarantine).

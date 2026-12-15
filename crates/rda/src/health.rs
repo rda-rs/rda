@@ -17,7 +17,10 @@
 //!   received its guilds.
 //! - [`Degraded`](HealthState::Degraded): the client was ready, but
 //!   something is missing now, listed in [`DegradedReasons`]; for example a
-//!   shard is reconnecting. It returns to `Ready` by itself.
+//!   shard is reconnecting, or pausing for half an hour after the same
+//!   failure kept repeating
+//!   ([`RECONNECT_BUDGET_EXHAUSTED`](DegradedReasons::RECONNECT_BUDGET_EXHAUSTED)).
+//!   It returns to `Ready` by itself.
 //! - [`Draining`](HealthState::Draining): shutdown began; running handlers
 //!   get time to finish.
 //! - [`Stopped`](HealthState::Stopped): the client stopped normally.
@@ -118,9 +121,17 @@ impl DegradedReasons {
     /// A proxy the bot uses cannot be reached. Reserved: not reported by
     /// this version yet.
     pub const PROXY_UNAVAILABLE: Self = Self(1 << 7);
+    /// At least one shard used its reconnect budget up: the same
+    /// connection failure kept repeating, so the shard stays offline for
+    /// 30 minutes before it starts over with a new session (its readiness
+    /// is [`BackingOff`](ShardReadiness::BackingOff)). Reported until the
+    /// pause ends. The cause is outside the bot, usually the network
+    /// between the bot and Discord or a Discord outage; the error log of
+    /// the shard names the last failure.
+    pub const RECONNECT_BUDGET_EXHAUSTED: Self = Self(1 << 8);
 
     /// Every reason with its name, in bit order.
-    const NAMES: [(Self, &'static str); 8] = [
+    const NAMES: [(Self, &'static str); 9] = [
         (Self::SHARDS_NOT_READY, "shards_not_ready"),
         (Self::TLS, "tls"),
         (Self::SNAPSHOT_STALE, "snapshot_stale"),
@@ -129,12 +140,16 @@ impl DegradedReasons {
         (Self::GATEWAY_ONLY, "gateway_only"),
         (Self::MEMORY_PRESSURE, "memory_pressure"),
         (Self::PROXY_UNAVAILABLE, "proxy_unavailable"),
+        (
+            Self::RECONNECT_BUDGET_EXHAUSTED,
+            "reconnect_budget_exhausted",
+        ),
     ];
 
     /// Every reason, including the reserved ones: the full set of values
     /// of the `mode` label.
     pub const fn all() -> Self {
-        Self(0xff)
+        Self(0x1ff)
     }
 
     /// No reasons.
@@ -264,13 +279,18 @@ pub enum ShardReadiness {
     /// The connection dropped and the shard is reconnecting: resuming the
     /// session when Discord allows, otherwise starting a new one.
     Resuming,
+    /// The same connection failure kept repeating until the shard used its
+    /// reconnect budget up: it stays offline for 30 minutes, then starts
+    /// over with a new session (and is [`Resuming`](Self::Resuming) again).
+    /// See [`DegradedReasons::RECONNECT_BUDGET_EXHAUSTED`].
+    BackingOff,
     /// The shard stopped and will not reconnect.
     Disconnected,
 }
 
 impl ShardReadiness {
-    /// The snake_case name: `connecting`, `loading`, `ready`, `resuming`
-    /// or `disconnected`. These are also the values of the `state` label
+    /// The snake_case name: `connecting`, `loading`, `ready`, `resuming`,
+    /// `backing_off` or `disconnected`. These are also the values of the `state` label
     /// of the [`GATEWAY_SHARD_STATUS`](crate::metrics::GATEWAY_SHARD_STATUS)
     /// metric.
     pub fn name(self) -> &'static str {
@@ -279,6 +299,7 @@ impl ShardReadiness {
             Self::Loading { .. } => "loading",
             Self::Ready => "ready",
             Self::Resuming => "resuming",
+            Self::BackingOff => "backing_off",
             Self::Disconnected => "disconnected",
         }
     }
@@ -404,6 +425,8 @@ enum Stage {
     Loading,
     Ready,
     Resuming,
+    /// Offline after the reconnect budget ran out, until the given time.
+    BackingOff(Mono),
     Disconnected,
 }
 
@@ -435,6 +458,12 @@ impl Slot {
 
     /// Finishes loading when every guild arrived or the wait ran out.
     fn settle(&mut self, now: Mono) {
+        if let Stage::BackingOff(until) = self.stage
+            && now >= until
+        {
+            // The pause is over: the shard is connecting again.
+            self.stage = Stage::Resuming;
+        }
         if self.stage == Stage::Loading
             && (self.pending.is_empty()
                 || now.saturating_duration_since(self.last_guild) >= GUILD_WAIT)
@@ -464,6 +493,7 @@ impl Slot {
             },
             Stage::Ready => ShardReadiness::Ready,
             Stage::Resuming => ShardReadiness::Resuming,
+            Stage::BackingOff(_) => ShardReadiness::BackingOff,
             Stage::Disconnected => ShardReadiness::Disconnected,
         }
     }
@@ -675,6 +705,14 @@ impl HealthMonitor {
         });
     }
 
+    /// The reconnect budget of `shard` ran out: it stays offline for
+    /// `retry_after`.
+    pub(crate) fn budget_exhausted(&self, shard: u32, retry_after: Duration) {
+        self.shard(shard, |slot, _, now| {
+            slot.leave(Stage::BackingOff(now.saturating_add(retry_after)), now);
+        });
+    }
+
     /// The client cannot continue: `Fatal`, for good.
     pub(crate) fn fatal(&self, reason: String) {
         self.lock().phase = Phase::Fatal(reason);
@@ -734,6 +772,9 @@ impl HealthMonitor {
             Payload::Lifecycle(Lifecycle::Disconnected { will_reconnect, .. }) => {
                 self.disconnected(shard, *will_reconnect);
             }
+            Payload::Lifecycle(Lifecycle::ReconnectBudgetExhausted { retry_after }) => {
+                self.budget_exhausted(shard, *retry_after);
+            }
             _ => {}
         }
     }
@@ -755,6 +796,13 @@ impl HealthMonitor {
                 let mut reasons = DegradedReasons::empty();
                 if monitor.shards.iter().any(|slot| slot.stage != Stage::Ready) {
                     reasons |= DegradedReasons::SHARDS_NOT_READY;
+                }
+                if monitor
+                    .shards
+                    .iter()
+                    .any(|slot| matches!(slot.stage, Stage::BackingOff(_)))
+                {
+                    reasons |= DegradedReasons::RECONNECT_BUDGET_EXHAUSTED;
                 }
                 if self.read_only.load(std::sync::atomic::Ordering::Relaxed) {
                     reasons |= DegradedReasons::READ_ONLY;

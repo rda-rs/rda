@@ -658,7 +658,11 @@ RDA_TOKEN_FILE=/run/secrets/bot-token rda-proxy gateway \
 ```
 
 A worker is an ordinary client with an event source instead of shards
-(feature `broker` of `rda`):
+(feature `unstable-broker` of `rda`). The worker API and the broker
+features (`unstable-broker`, `unstable-nats`, `unstable-kafka`) and the
+`rda-nats` and `rda-kafka` crates are unstable: they are outside the
+semver promise and may change in a minor release until they are
+stabilized, so pin an exact version when you use them.
 
 ```rust,ignore
 use rda::broker::Broker;
@@ -817,7 +821,7 @@ after three failed deliveries, signed envelopes and gateway commands.
 
 | | Redis Streams | NATS JetStream | Kafka |
 |---|---|---|---|
-| Worker | `Broker::redis(url)` (feature `broker`) | `Broker::nats(url, &store)` (feature `nats`) | `Broker::kafka(brokers, &store)` (feature `kafka`) |
+| Worker | `Broker::redis(url)` (feature `unstable-broker`) | `Broker::nats(url, &store)` (feature `unstable-nats`) | `Broker::kafka(brokers, &store)` (feature `unstable-kafka`) |
 | Proxy | `--redis` only | `--broker nats://...` (or `--broker-file`), plus `--redis` | `--broker kafka://host:9092,...` (or `--broker-file`), plus `--redis` |
 | Events stored in | one Redis stream per partition | three JetStream streams (`RDA_EVENTS`, `RDA_QUARANTINE`, `RDA_COMMANDS`) | three topics (`rda.events`, `rda.quarantine`, `rda.commands`) |
 | Republished events | dropped by the workers' dedup records | dropped by JetStream (`Nats-Msg-Id`, 2-minute window) | stored twice, dropped by the workers' recent-event window |
@@ -939,6 +943,18 @@ shows the count; alert well before it reaches the reserve.
 Temporary problems (network errors, Discord restarting a gateway
 connection, rate limits) are handled inside the client: it reconnects and
 resumes the session, and it waits out rate limits before sending.
+
+A shard whose connection keeps failing the same way (five times in ten
+minutes, or three times for a close code RDA does not know) does not
+stop the bot either. It uses its *reconnect budget* up: it logs an error
+naming the last failure, counts
+`rda_gateway_reconnect_budget_exhausted_total{shard}`, reports the shard
+as `backing_off` with the degraded mode `reconnect_budget_exhausted` in
+the [health](#the-bots-metrics-endpoint), stays offline for 30 minutes,
+and then starts over with a new session. Every new session still waits
+for the identify queue and the [session starts](#session-starts), so
+the loop never spends them quickly. Look at the network between the bot
+and Discord (proxies, firewalls, DNS) and at Discord's status page.
 
 ### REST outages and circuit breakers
 
@@ -1064,7 +1080,7 @@ What the bot exports, and where each value comes from:
 |---|---|---|
 | Shards | `rda_gateway_shard_status{shard,state}` | from the client's health on each scrape |
 | | `rda_gateway_latency_seconds{shard}` | on each acknowledged heartbeat |
-| | `rda_gateway_reconnects_total{shard,code,kind}`, `rda_gateway_zombie_total{shard}` | when a connection ends |
+| | `rda_gateway_reconnects_total{shard,code,kind}`, `rda_gateway_zombie_total{shard}`, `rda_gateway_reconnect_budget_exhausted_total{shard}` | when a connection ends |
 | | `rda_gateway_events_total{event}` | per dispatch Discord sends |
 | | `rda_gateway_session_starts_remaining` | from `GET /gateway/bot`, then on every IDENTIFY and refresh |
 | Process | `rda_build_info{version,features}`, `rda_fatal_state{reason}`, `rda_degraded_mode{mode}`, `rda_clock_skew_seconds` | at start-up, on a fatal stop, on each scrape |
@@ -1130,7 +1146,8 @@ above (a workspace test keeps them to names RDA reports):
 - `deploy/prometheus/rda-rules.yaml`: basic alerts as a
   `PrometheusRule` (session starts running low, a shard not ready for
   five minutes, half of the invalid request limit used, Cloudflare bans,
-  slow interaction acknowledgements, a fatal state, new dead jobs).
+  slow interaction acknowledgements, a shard that used its reconnect
+  budget up, a fatal state, new dead jobs).
 
 ### Container image
 

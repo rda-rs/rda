@@ -17,6 +17,11 @@ pub enum CloseAction {
 }
 
 /// Why a shard stopped for good.
+///
+/// Only problems a retry cannot fix stop a shard. A failure that merely
+/// keeps repeating (the network, Discord, a close code RDA does not know)
+/// makes the shard pause for half an hour instead; see
+/// [`Plan::budget_exhausted`](super::governor::Plan::budget_exhausted).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum FatalReason {
@@ -32,8 +37,6 @@ pub enum FatalReason {
     InvalidIntents,
     /// 4014: a privileged intent is not enabled for the application.
     DisallowedIntents,
-    /// The same failure repeated until the reconnect budget ran out.
-    ReconnectBudgetExhausted,
     /// Only the reserve of the daily session start limit is left, and a
     /// multi-shard identify would use it; the limit resets in `reset_after`.
     SessionStartsExhausted {
@@ -59,9 +62,6 @@ impl FatalReason {
             Self::InvalidIntents => "the intents value is invalid; check the configured intents",
             Self::DisallowedIntents => {
                 "a privileged intent is not enabled; enable it in the Developer Portal under Bot > Privileged Gateway Intents, or stop requesting it"
-            }
-            Self::ReconnectBudgetExhausted => {
-                "the connection kept failing for the same reason; see the earlier errors"
             }
             Self::SessionStartsExhausted { .. } => {
                 "the daily session start limit is down to its reserve, and identifying several shards now could use it up (running out makes Discord end every session and reset the bot token); wait until it resets, or allow a mass identify explicitly"
@@ -93,7 +93,7 @@ impl fmt::Display for FatalReason {
 ///
 /// Returns `None` for a code this version of RDA does not know: the
 /// reconnect governor then decides, trying a resume first and an identify
-/// next, never retrying forever.
+/// next, then pausing for half an hour; never retrying in a tight loop.
 // discord: discord-api-docs developers/topics/opcodes-and-status-codes.mdx,
 // "Gateway Close Event Codes" (4000-4005, 4007-4014 and which allow
 // reconnecting).

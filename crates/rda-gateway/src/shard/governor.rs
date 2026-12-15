@@ -1,17 +1,30 @@
-//! The reconnect governor: how long to wait before reconnecting, and when to
-//! stop resuming, stop identifying, or stop altogether.
+//! The reconnect governor: how long to wait before reconnecting, when to
+//! stop resuming and identify instead, and when to pause.
 //!
 //! Reconnecting spends scarce resources: every new session uses one of the
 //! bot's daily session starts, and failing requests count toward Discord's
 //! invalid request limit. The governor makes sure no failure loop spends them
 //! without bound.
+//!
+//! # Escalation
+//!
+//! The same failure three times within ten minutes stops resuming: the
+//! next attempts identify. Five times (or three times for a close code RDA
+//! does not know) uses the *reconnect budget* up: the shard stays offline
+//! for [`BUDGET_EXHAUSTED_BACKOFF`] (30 minutes), then starts over with a
+//! new session and a fresh window ([`Plan::budget_exhausted`]). The shard
+//! never stops for good because of a repeating failure; only close codes
+//! that no retry can fix (an invalid token, disallowed intents, ...) do
+//! that. Every IDENTIFY still waits for the identify queue and takes a
+//! start from the session start gate (when the shard has one), so not even
+//! the 30-minute cycle can spend the daily session starts quickly.
 
 use std::collections::VecDeque;
 use std::time::Duration;
 
 use rda_base::time::Mono;
 
-use super::close::{self, CloseAction, FatalReason};
+use super::close::{self, CloseAction};
 
 /// The first backoff step; it doubles per consecutive failure.
 const BASE_BACKOFF: Duration = Duration::from_secs(1);
@@ -23,6 +36,9 @@ const STABLE_AFTER: Duration = Duration::from_secs(60);
 const REPEAT_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// The least wait after a TLS failure or a Cloudflare ban.
 const LONG_BACKOFF: Duration = Duration::from_secs(5 * 60);
+/// How long a shard stays offline once the same failure used its reconnect
+/// budget up, before it starts over with a new session.
+pub const BUDGET_EXHAUSTED_BACKOFF: Duration = Duration::from_secs(30 * 60);
 
 /// Why a connection ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -75,6 +91,25 @@ pub struct Plan {
     pub action: CloseAction,
     /// How long to wait before reconnecting.
     pub delay: Duration,
+    /// Whether this failure used the reconnect budget up: the same failure
+    /// kept repeating. The action is then
+    /// [`Identify`](CloseAction::Identify), the delay
+    /// [`BUDGET_EXHAUSTED_BACKOFF`], and the governor has forgotten the
+    /// failures, so the attempts after the wait escalate from the start.
+    /// The shard task raises an alert (an error log, the
+    /// `rda_gateway_reconnect_budget_exhausted_total` metric and a
+    /// [`ShardEvent::ReconnectBudgetExhausted`](super::task::ShardEvent::ReconnectBudgetExhausted)).
+    pub budget_exhausted: bool,
+}
+
+impl Plan {
+    const fn new(action: CloseAction, delay: Duration) -> Self {
+        Self {
+            action,
+            delay,
+            budget_exhausted: false,
+        }
+    }
 }
 
 /// The reconnect governor of one shard.
@@ -102,6 +137,11 @@ impl Governor {
     /// Decides what follows `failure` at `now`. `has_session` says whether
     /// a session to resume exists; `jitter` in `[0, 1)` randomizes the wait
     /// (pass a random value).
+    ///
+    /// The action is [`Fatal`](CloseAction::Fatal) only for a close code no
+    /// retry can fix (see [`close::action_for`]). A failure that keeps
+    /// repeating ends in a long pause instead (see
+    /// [`Plan::budget_exhausted`]).
     pub fn on_failure(
         &mut self,
         failure: Failure,
@@ -135,21 +175,16 @@ impl Governor {
             failure,
             Failure::Reconnect | Failure::Backpressure | Failure::ClockJumped
         ) {
-            return Plan {
-                action: resume_or_identify,
-                delay: Duration::ZERO,
-            };
+            return Plan::new(resume_or_identify, Duration::ZERO);
         }
         // A reconnect the bot asked for is not a failure either.
         if let Failure::Requested { resume } = failure {
-            return Plan {
-                action: if resume {
-                    resume_or_identify
-                } else {
-                    CloseAction::Identify
-                },
-                delay: Duration::ZERO,
+            let action = if resume {
+                resume_or_identify
+            } else {
+                CloseAction::Identify
             };
+            return Plan::new(action, Duration::ZERO);
         }
 
         // A connection that could not be established while a session
@@ -161,10 +196,7 @@ impl Governor {
         // half a minute would end the bot. Keep backing off instead.
         if failure == Failure::Connect && has_session {
             self.consecutive = self.consecutive.saturating_add(1);
-            return Plan {
-                action: CloseAction::Resume,
-                delay: self.backoff(jitter),
-            };
+            return Plan::new(CloseAction::Resume, self.backoff(jitter));
         }
 
         self.recent
@@ -176,16 +208,14 @@ impl Governor {
         let base = match failure {
             Failure::Closed(code) => match close::action_for(code, has_session) {
                 Some(action) => action,
-                // An unknown code: resume once, identify once, then stop.
+                // An unknown code: resume once, identify once, then pause.
                 None => {
-                    return self.plan(
-                        match repeats {
-                            1 => resume_or_identify,
-                            2 => CloseAction::Identify,
-                            _ => CloseAction::Fatal(FatalReason::ReconnectBudgetExhausted),
-                        },
-                        jitter,
-                    );
+                    let delay = self.backoff(jitter);
+                    return match repeats {
+                        1 => Plan::new(resume_or_identify, delay),
+                        2 => Plan::new(CloseAction::Identify, delay),
+                        _ => self.exhausted(),
+                    };
                 }
             },
             Failure::InvalidSession { resumable: true } => resume_or_identify,
@@ -193,11 +223,11 @@ impl Governor {
                 // discord: discord-api-docs developers/events/gateway.mdx,
                 // "Invalid Session": wait a random 1-5 seconds, then identify.
                 let delay = Duration::from_secs(1) + Duration::from_secs(4).mul_f64(jitter);
-                return Self::escalated(CloseAction::Identify, repeats, delay);
+                return self.escalated(CloseAction::Identify, repeats, delay);
             }
             Failure::Tls | Failure::CloudflareBan => {
                 let delay = self.backoff(jitter).max(LONG_BACKOFF);
-                return Self::escalated(resume_or_identify, repeats, delay);
+                return self.escalated(resume_or_identify, repeats, delay);
             }
             Failure::Connect
             | Failure::Zombie
@@ -208,40 +238,33 @@ impl Governor {
             | Failure::Requested { .. } => resume_or_identify,
         };
         if let CloseAction::Fatal(_) = base {
-            return Plan {
-                action: base,
-                delay: Duration::ZERO,
-            };
+            return Plan::new(base, Duration::ZERO);
         }
-        Self::escalated(base, repeats, self.backoff(jitter))
+        let delay = self.backoff(jitter);
+        self.escalated(base, repeats, delay)
     }
 
     /// Applies escalation for the `repeats`-th occurrence of one failure in
-    /// the window: twice as given, then identify, then stop.
-    fn escalated(base: CloseAction, repeats: usize, delay: Duration) -> Plan {
-        let action = match repeats {
-            0..=2 => base,
-            3 | 4 => CloseAction::Identify,
-            _ => CloseAction::Fatal(FatalReason::ReconnectBudgetExhausted),
-        };
-        Plan {
-            action,
-            delay: if matches!(action, CloseAction::Fatal(_)) {
-                Duration::ZERO
-            } else {
-                delay
-            },
+    /// the window: twice as given, then identify, then pause.
+    fn escalated(&mut self, base: CloseAction, repeats: usize, delay: Duration) -> Plan {
+        match repeats {
+            0..=2 => Plan::new(base, delay),
+            3 | 4 => Plan::new(CloseAction::Identify, delay),
+            _ => self.exhausted(),
         }
     }
 
-    fn plan(&self, action: CloseAction, jitter: f64) -> Plan {
+    /// The reconnect budget ran out: forget the failures, so the attempts
+    /// after the pause escalate from the start, and identify after
+    /// [`BUDGET_EXHAUSTED_BACKOFF`] (whatever session there was is not
+    /// worth keeping after half an hour of failures).
+    fn exhausted(&mut self) -> Plan {
+        self.consecutive = 0;
+        self.recent.clear();
         Plan {
-            action,
-            delay: if matches!(action, CloseAction::Fatal(_)) {
-                Duration::ZERO
-            } else {
-                self.backoff(jitter)
-            },
+            action: CloseAction::Identify,
+            delay: BUDGET_EXHAUSTED_BACKOFF,
+            budget_exhausted: true,
         }
     }
 
@@ -256,6 +279,7 @@ impl Governor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shard::close::FatalReason;
 
     fn at(secs: u64) -> Mono {
         Mono::from_nanos(secs * 1_000_000_000)
@@ -278,26 +302,67 @@ mod tests {
         assert_eq!(plan.delay, Duration::from_secs(1));
     }
 
+    /// The action of each plan, and whether it used the budget up.
+    fn outcome(plan: Plan) -> (CloseAction, bool) {
+        (plan.action, plan.budget_exhausted)
+    }
+
     #[test]
-    fn repeated_failures_escalate_from_resume_to_identify_to_fatal() {
+    fn repeated_failures_escalate_from_resume_to_identify_to_a_long_pause() {
         let mut governor = Governor::new();
-        let actions: Vec<_> = (0..5)
-            .map(|i| {
-                governor
-                    .on_failure(Failure::Zombie, true, at(i * 10), 0.0)
-                    .action
-            })
+        let plans: Vec<_> = (0..5)
+            .map(|i| governor.on_failure(Failure::Zombie, true, at(i * 10), 0.0))
             .collect();
         assert_eq!(
-            actions,
+            plans.iter().copied().map(outcome).collect::<Vec<_>>(),
             [
-                CloseAction::Resume,
-                CloseAction::Resume,
-                CloseAction::Identify,
-                CloseAction::Identify,
-                CloseAction::Fatal(FatalReason::ReconnectBudgetExhausted),
+                (CloseAction::Resume, false),
+                (CloseAction::Resume, false),
+                (CloseAction::Identify, false),
+                (CloseAction::Identify, false),
+                (CloseAction::Identify, true),
             ]
         );
+        assert_eq!(plans[4].delay, BUDGET_EXHAUSTED_BACKOFF);
+        assert_eq!(BUDGET_EXHAUSTED_BACKOFF, Duration::from_secs(30 * 60));
+    }
+
+    #[test]
+    fn after_the_pause_escalation_starts_over() {
+        let mut governor = Governor::new();
+        let mut now = 0;
+        for _ in 0..4 {
+            governor.on_failure(Failure::Zombie, true, at(now), 0.0);
+            now += 10;
+        }
+        let pause = governor.on_failure(Failure::Zombie, true, at(now), 0.0);
+        assert!(pause.budget_exhausted);
+        // The shard waited and identified; the new session fails again.
+        // The window is fresh: the next attempts resume first, and the
+        // budget runs out only after five more failures, never in a tight
+        // loop.
+        now += pause.delay.as_secs();
+        let plans: Vec<_> = (0..5)
+            .map(|i| governor.on_failure(Failure::Zombie, true, at(now + i * 10), 0.0))
+            .collect();
+        assert_eq!(
+            plans.iter().copied().map(outcome).collect::<Vec<_>>(),
+            [
+                (CloseAction::Resume, false),
+                (CloseAction::Resume, false),
+                (CloseAction::Identify, false),
+                (CloseAction::Identify, false),
+                (CloseAction::Identify, true),
+            ]
+        );
+        // A first failure after the pause backs off from the first step.
+        let mut fresh = Governor::new();
+        for i in 0..5 {
+            fresh.on_failure(Failure::Decompress, false, at(i), 1.0);
+        }
+        let first = fresh.on_failure(Failure::Decompress, false, at(1900), 1.0);
+        assert_eq!(first.delay, BASE_BACKOFF);
+        assert!(!first.budget_exhausted);
     }
 
     #[test]
@@ -317,12 +382,16 @@ mod tests {
         // Without a session the retry is an IDENTIFY, which spends a
         // session start: that still escalates.
         let mut fresh = Governor::new();
-        let actions: Vec<_> = (0..5)
-            .map(|i| fresh.on_failure(Failure::Connect, false, at(i), 0.0).action)
+        let plans: Vec<_> = (0..5)
+            .map(|i| fresh.on_failure(Failure::Connect, false, at(i), 0.0))
             .collect();
-        assert_eq!(
-            actions.last(),
-            Some(&CloseAction::Fatal(FatalReason::ReconnectBudgetExhausted))
+        let last = plans.last().unwrap();
+        assert!(last.budget_exhausted);
+        assert_eq!(last.action, CloseAction::Identify);
+        assert!(
+            plans
+                .iter()
+                .all(|plan| !matches!(plan.action, CloseAction::Fatal(_)))
         );
     }
 
@@ -336,23 +405,40 @@ mod tests {
     }
 
     #[test]
-    fn unknown_codes_are_retried_twice_at_most() {
+    fn unknown_codes_are_retried_twice_before_the_long_pause() {
         let mut governor = Governor::new();
-        let actions: Vec<_> = (0..3)
-            .map(|i| {
-                governor
-                    .on_failure(Failure::Closed(Some(4999)), true, at(i), 0.0)
-                    .action
-            })
+        let plans: Vec<_> = (0..3)
+            .map(|i| governor.on_failure(Failure::Closed(Some(4999)), true, at(i), 0.0))
             .collect();
         assert_eq!(
-            actions,
+            plans.iter().copied().map(outcome).collect::<Vec<_>>(),
             [
-                CloseAction::Resume,
-                CloseAction::Identify,
-                CloseAction::Fatal(FatalReason::ReconnectBudgetExhausted)
+                (CloseAction::Resume, false),
+                (CloseAction::Identify, false),
+                (CloseAction::Identify, true)
             ]
         );
+        assert_eq!(plans[2].delay, BUDGET_EXHAUSTED_BACKOFF);
+    }
+
+    #[test]
+    fn codes_no_retry_can_fix_still_stop_the_shard() {
+        for (code, reason) in [
+            (4004, FatalReason::TokenInvalid),
+            (4010, FatalReason::InvalidShard),
+            (4011, FatalReason::ShardingRequired),
+            (4012, FatalReason::InvalidApiVersion),
+            (4013, FatalReason::InvalidIntents),
+            (4014, FatalReason::DisallowedIntents),
+        ] {
+            let mut governor = Governor::new();
+            let plan = governor.on_failure(Failure::Closed(Some(code)), true, at(0), 0.5);
+            assert_eq!(
+                (plan.action, plan.delay, plan.budget_exhausted),
+                (CloseAction::Fatal(reason), Duration::ZERO, false),
+                "{code}"
+            );
+        }
     }
 
     #[test]
@@ -374,13 +460,7 @@ mod tests {
             (CloseAction::Resume, Duration::ZERO)
         );
         let reconnect = governor.on_failure(Failure::Reconnect, true, at(2), 0.9);
-        assert_eq!(
-            reconnect,
-            Plan {
-                action: CloseAction::Resume,
-                delay: Duration::ZERO
-            }
-        );
+        assert_eq!(reconnect, Plan::new(CloseAction::Resume, Duration::ZERO));
         for _ in 0..6 {
             let requested =
                 governor.on_failure(Failure::Requested { resume: true }, true, at(3), 0.9);

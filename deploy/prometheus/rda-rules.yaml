@@ -51,6 +51,12 @@ spec:
             severity: high
           annotations:
             summary: 1% of interactions take more than 2 s to acknowledge.
+        - alert: RdaReconnectBudgetExhausted
+          expr: increase(rda_gateway_reconnect_budget_exhausted_total[30m]) > 0
+          labels:
+            severity: high
+          annotations:
+            summary: Shard {{ $labels.shard }} kept failing to connect and pauses for 30 minutes before it starts over.
         - alert: RdaFatalState
           expr: max by (reason) (rda_fatal_state) > 0
           labels:

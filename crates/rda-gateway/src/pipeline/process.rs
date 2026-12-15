@@ -577,6 +577,16 @@ fn envelope(
             #[cfg(feature = "cache")]
             old: None,
         },
+        ShardEvent::ReconnectBudgetExhausted { retry_after } => Envelope {
+            shard,
+            seq: None,
+            received_at: clock.mono(),
+            payload: Payload::Lifecycle(Lifecycle::ReconnectBudgetExhausted { retry_after }),
+            seq_token: None,
+            charge: None,
+            #[cfg(feature = "cache")]
+            old: None,
+        },
     }
 }
 

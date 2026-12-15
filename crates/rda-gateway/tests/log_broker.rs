@@ -1,7 +1,7 @@
 //! The log broker on the in-process `MemoryLog` and `Memory` store,
 //! through the shared broker conformance suite.
 
-#![cfg(feature = "conformance")]
+#![cfg(feature = "unstable-conformance")]
 
 use std::sync::Arc;
 
