@@ -575,8 +575,7 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
 ///
 /// An internal [`Error`] when the path is shorter: the registered command
 /// does not match the code.
-#[doc(hidden)]
-pub fn subcommand_at(interaction: &Interaction, depth: usize) -> Result<String> {
+pub(crate) fn subcommand_at(interaction: &Interaction, depth: usize) -> Result<String> {
     Options::of(interaction)
         .subcommand()
         .get(depth)
@@ -587,8 +586,7 @@ pub fn subcommand_at(interaction: &Interaction, depth: usize) -> Result<String> 
 }
 
 /// The error for a subcommand the group does not know.
-#[doc(hidden)]
-pub fn unknown_subcommand(name: &str) -> Error {
+pub(crate) fn unknown_subcommand(name: &str) -> Error {
     Error::internal(format!(
         "unknown subcommand `{name}`; is the registered command out of date?"
     ))
@@ -695,8 +693,7 @@ pub trait Args: Sized {
 /// How the `#[command]` macro treats a parameter: as one option
 /// ([`SlashOption`]) or as a flattened group ([`Args`]). The compiler picks
 /// the one impl that applies, which the macro cannot do from tokens.
-#[doc(hidden)]
-pub mod param {
+pub(crate) mod param {
     use rda_base::rt::MaybeSend;
 
     use super::super::ctx::{Ctx, Extract};

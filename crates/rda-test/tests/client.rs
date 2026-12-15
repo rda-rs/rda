@@ -89,11 +89,10 @@ async fn a_client_syncs_connects_answers_and_shuts_down() {
     let running = tokio::spawn({
         let client = client.clone();
         async move {
-            client
-                .serve(http, tracker, async {
-                    let _ = stopped.await;
-                })
-                .await
+            rda::__private::serve_client(&client, http, tracker, async {
+                let _ = stopped.await;
+            })
+            .await
         }
     });
 
@@ -231,11 +230,10 @@ async fn event_handlers_get_gateway_events_but_not_own_messages() {
     let running = tokio::spawn({
         let client = client.clone();
         async move {
-            client
-                .serve(http, tracker, async {
-                    let _ = stopped.await;
-                })
-                .await
+            rda::__private::serve_client(&client, http, tracker, async {
+                let _ = stopped.await;
+            })
+            .await
         }
     });
     let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
@@ -321,11 +319,10 @@ async fn connected(
     let running = tokio::spawn({
         let client = client.clone();
         async move {
-            client
-                .serve(http, tracker, async {
-                    let _ = stopped.await;
-                })
-                .await
+            rda::__private::serve_client(&client, http, tracker, async {
+                let _ = stopped.await;
+            })
+            .await
         }
     });
     let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
@@ -1274,9 +1271,12 @@ async fn removing_most_commands_needs_the_mass_delete_opt_in() {
             )
             .unwrap();
         // Startup stops after the sync either way: the gateway URL is not mocked.
-        let result = timeout(LIMIT, client.serve(http, tracker, std::future::pending()))
-            .await
-            .unwrap();
+        let result = timeout(
+            LIMIT,
+            rda::__private::serve_client(&client, http, tracker, std::future::pending()),
+        )
+        .await
+        .unwrap();
         assert!(result.is_err());
         let overwritten = discord.calls_to(Method::Put, GUILD_COMMANDS).len();
         assert_eq!(overwritten, usize::from(allow), "allow = {allow}");
@@ -1313,9 +1313,12 @@ async fn a_client_without_commands_leaves_registered_ones_alone_unless_told() {
             .unwrap();
         // Startup stops after the sync step either way: the gateway URL is
         // not mocked.
-        let result = timeout(LIMIT, client.serve(http, tracker, std::future::pending()))
-            .await
-            .unwrap();
+        let result = timeout(
+            LIMIT,
+            rda::__private::serve_client(&client, http, tracker, std::future::pending()),
+        )
+        .await
+        .unwrap();
         let error = result.unwrap_err().to_string();
         assert!(!error.contains("syncing the commands"), "{error}");
         let fetched = discord.calls_to(Method::Get, GUILD_COMMANDS).len();

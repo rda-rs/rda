@@ -75,11 +75,10 @@ async fn start(client: &Client) -> Running {
     let task = tokio::spawn({
         let client = client.clone();
         async move {
-            client
-                .serve(http, tracker, async {
-                    let _ = stopped.await;
-                })
-                .await
+            rda::__private::serve_client(&client, http, tracker, async {
+                let _ = stopped.await;
+            })
+            .await
         }
     });
     Running {

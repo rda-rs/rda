@@ -369,8 +369,7 @@ pub trait JobHandler: Send + Sync + 'static {
 
 /// The error of [`JobHandler::migrate`] for a payload `version` that job
 /// `name` cannot read.
-#[doc(hidden)]
-pub fn unsupported_version(name: &str, version: u32) -> Error {
+pub(crate) fn unsupported_version(name: &str, version: u32) -> Error {
     Error::internal(format!(
         "job `{name}` cannot read a payload saved as version {version}; \
          read it in `JobHandler::migrate` (`migrate_from` in `#[job]`)"

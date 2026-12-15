@@ -92,11 +92,10 @@ async fn start(client: Client, total: u32, max_concurrency: u32) -> Process {
     let task = tokio::spawn({
         let client = client.clone();
         async move {
-            client
-                .serve(http, tracker, async {
-                    let _ = stopped.await;
-                })
-                .await
+            rda::__private::serve_client(&client, http, tracker, async {
+                let _ = stopped.await;
+            })
+            .await
         }
     });
     Process {

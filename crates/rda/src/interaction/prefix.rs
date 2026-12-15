@@ -70,8 +70,7 @@
 mod dispatch;
 #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
 mod overwrites;
-#[doc(hidden)]
-pub mod param;
+pub(crate) mod param;
 
 use std::fmt;
 use std::sync::Arc;

@@ -117,7 +117,7 @@ pub fn prefix_finish(args: &Args<'_>) -> Result {
 
 /// The user error for text that does not parse: the reader's English
 /// explanation, which names the argument and what was expected.
-pub fn arg_error(error: ArgError) -> Error {
+pub(crate) fn arg_error(error: ArgError) -> Error {
     let text = error.to_string();
     let mut chars = text.chars();
     let text = match chars.next() {

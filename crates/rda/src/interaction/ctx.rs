@@ -767,8 +767,7 @@ impl Ctx {
 
     /// [`acquire`](Self::acquire) for the limit a command declared with
     /// the `concurrency` key; `id` names the command.
-    #[doc(hidden)]
-    pub async fn command_concurrency(
+    pub(crate) async fn command_concurrency(
         &self,
         id: std::any::TypeId,
         make: impl FnOnce() -> super::concurrency::Concurrency,
@@ -782,8 +781,7 @@ impl Ctx {
 
     /// [`check_cooldown`](Self::check_cooldown) for the cooldown a command
     /// declared with the `cooldown` key; `id` names the command.
-    #[doc(hidden)]
-    pub async fn command_cooldown(
+    pub(crate) async fn command_cooldown(
         &self,
         id: std::any::TypeId,
         make: impl FnOnce() -> super::cooldown::Cooldown,
@@ -1198,8 +1196,7 @@ impl Entry for Interaction {
 /// # Errors
 ///
 /// [`Error::needs_interaction`] for a prefix command.
-#[doc(hidden)]
-pub fn require_interaction(ctx: &Ctx) -> Result<&Interaction> {
+pub(crate) fn require_interaction(ctx: &Ctx) -> Result<&Interaction> {
     ctx.interaction().ok_or_else(Error::needs_interaction)
 }
 
@@ -1208,8 +1205,7 @@ pub fn require_interaction(ctx: &Ctx) -> Result<&Interaction> {
 /// # Errors
 ///
 /// [`Error::needs_interaction`] for a prefix command.
-#[doc(hidden)]
-pub fn take_interaction(ctx: Ctx) -> Result<Interaction> {
+pub(crate) fn take_interaction(ctx: Ctx) -> Result<Interaction> {
     ctx.into_interaction()
         .map_err(|_| Error::needs_interaction())
 }

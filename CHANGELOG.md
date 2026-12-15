@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Request::new`, `Request::query`, `Request::json` and `Request::body`
+  are documented public API, for calling an endpoint RDA has no method
+  for yet with the same rate limiting, retries and middleware; so is the
+  `rda_http::paginate::Walk` trait of the paged lists.
 - `rda_model::color::Color`: an RGB color (`Color::BLURPLE`,
   `Color::from_rgb(88, 101, 242)`, `Color::new(0x5865F2)`) for embeds,
   containers and roles, shown as `#RRGGBB`.
@@ -2624,6 +2628,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Hooks of generated code are no longer reachable from the public
+  modules: `rda::interaction::command::{subcommand_at,
+  unknown_subcommand, param}`, `component::{split_custom_id,
+  parse_segment}`, `ctx::{require_interaction, take_interaction}`,
+  `modal::{submitted_text, required_text, optional_text}`,
+  `prefix::param`, `autocomplete::withhold_suggestions`,
+  `jobs::unsupported_version`, `error::{UserError, UserErrorFromText,
+  UserErrorFromMessage}`, `Ctx::{command_cooldown,
+  command_concurrency}`, `Client::serve` and
+  `rda_http::request::{parse_json, join, segment}`. The macros reach
+  them through `__private`, which is not covered by semver.
 - Hand-written builders take typed values instead of raw ones:
   `Container::accent_color` and the embed builder's `RichEmbed::color`
   take `impl Into<Color>` (a `Color` constant or a `u32` such as

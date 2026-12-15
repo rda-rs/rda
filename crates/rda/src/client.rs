@@ -1984,8 +1984,7 @@ impl Client {
     /// pool (frames are parsed on the processing tasks), for tests that
     /// need to own the tracker. Public code uses
     /// [`run_with_http`](Self::run_with_http).
-    #[doc(hidden)]
-    pub async fn serve(
+    pub(crate) async fn serve(
         &self,
         http: Http,
         tracker: TaskTracker,

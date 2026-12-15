@@ -132,11 +132,10 @@ async fn a_reload_delivers_changed_sections_and_keeps_the_token_and_shards() {
     let running = tokio::spawn({
         let client = client.clone();
         async move {
-            client
-                .serve(http, tracker, async {
-                    let _ = stopped.await;
-                })
-                .await
+            rda::__private::serve_client(&client, http, tracker, async {
+                let _ = stopped.await;
+            })
+            .await
         }
     });
     let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();

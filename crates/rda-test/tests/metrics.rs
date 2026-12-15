@@ -150,11 +150,10 @@ async fn metrics_show_what_the_bot_did() {
     let running = tokio::spawn({
         let client = client.clone();
         async move {
-            client
-                .serve(http, tracker, async {
-                    let _ = stopped.await;
-                })
-                .await
+            rda::__private::serve_client(&client, http, tracker, async {
+                let _ = stopped.await;
+            })
+            .await
         }
     });
 

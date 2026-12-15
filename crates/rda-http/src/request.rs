@@ -56,8 +56,7 @@ impl<T: FromResponse> FromResponse for Response<T> {
 /// # Errors
 ///
 /// Returns [`HttpError::Json`] with the raw body when it does not match `T`.
-#[doc(hidden)]
-pub fn parse_json<T: rda_model::json::FromJson>(
+pub(crate) fn parse_json<T: rda_model::json::FromJson>(
     route: &Route,
     response: RawResponse,
 ) -> Result<T, HttpError> {
@@ -70,8 +69,7 @@ pub fn parse_json<T: rda_model::json::FromJson>(
 
 /// Joins path pieces into a request path, used by generated endpoint methods
 /// (generated code avoids macros so it stays stable under rustfmt).
-#[doc(hidden)]
-pub fn join(pieces: &[&dyn fmt::Display]) -> String {
+pub(crate) fn join(pieces: &[&dyn fmt::Display]) -> String {
     let mut path = String::new();
     for piece in pieces {
         let _ = write!(path, "{piece}");
@@ -105,8 +103,36 @@ pub struct Request<'a, T> {
 }
 
 impl<'a, T> Request<'a, T> {
-    /// A request on `route`, used by generated endpoint methods.
-    #[doc(hidden)]
+    /// A request on `route` with no query, body or options, answered as
+    /// `T`.
+    ///
+    /// Every endpoint method of [`Http`] builds its request this way. Use
+    /// it for an endpoint RDA has no method for yet: name the route with
+    /// [`Route::new`] (the template is the path with `{parameters}`, which
+    /// keeps the rate-limit bucket right), add the query and body with
+    /// [`query`](Self::query), [`json`](Self::json) or [`body`](Self::body),
+    /// and await it. The request goes through the same rate limiter,
+    /// retries and middleware as the built-in ones.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(http: rda_http::client::Http) -> Result<(), rda_http::error::HttpError> {
+    /// use rda_http::request::Request;
+    /// use rda_http::route::{Major, Method, Route, RouteKind};
+    /// use rda_http::client::RawResponse;
+    ///
+    /// let route = Route::new(
+    ///     Method::Get,
+    ///     "/channels/{channel_id}/pins",
+    ///     Major::Channel(80351110224678912),
+    ///     RouteKind::Standard,
+    ///     "/channels/80351110224678912/pins".to_owned(),
+    /// );
+    /// let pins: RawResponse = Request::new(&http, route).query("limit", 10).await?;
+    /// # let _ = pins;
+    /// # Ok(()) }
+    /// ```
     pub fn new(http: &'a Http, route: Route) -> Self {
         Self {
             http,
@@ -155,8 +181,9 @@ impl<'a, T> Request<'a, T> {
         self
     }
 
-    /// Appends a query parameter, used by generated endpoint methods.
-    #[doc(hidden)]
+    /// Appends the query parameter `name=value`, percent-encoding both.
+    /// Call it again for more parameters; a repeated name is sent as many
+    /// times as it is added.
     pub fn query(mut self, name: &str, value: impl fmt::Display) -> Self {
         self.query
             .push(if self.query.is_empty() { '?' } else { '&' });
@@ -183,17 +210,20 @@ impl<'a, T> Request<'a, T> {
         self
     }
 
-    /// Sets the body, used by generated endpoint methods.
-    #[doc(hidden)]
+    /// Sets the request body as it is, replacing an earlier one: use it
+    /// for bodies that are not JSON. For JSON use [`json`](Self::json).
     pub fn body(mut self, body: Body) -> Self {
         self.body = Some(body);
         self
     }
 
-    /// Serializes `body` as the JSON body, used by generated endpoint methods.
+    /// Serializes `body` as the JSON body (`application/json`), replacing
+    /// an earlier one.
+    ///
+    /// # Errors
+    ///
     /// A body that fails to serialize makes the request fail with
-    /// [`HttpError::InvalidBody`] without sending it.
-    #[doc(hidden)]
+    /// [`HttpError::InvalidBody`] when awaited, without sending it.
     pub fn json(mut self, body: &impl serde_core::Serialize) -> Self {
         match serde_json::to_vec(body) {
             Ok(bytes) => self.body = Some(Body::json(bytes)),
@@ -413,8 +443,7 @@ pub(crate) fn encode(out: &mut String, text: &str) {
 ///
 /// `.` and `..` are encoded too, so a value can never step out of its place in
 /// the path.
-#[doc(hidden)]
-pub fn segment(text: &str) -> String {
+pub(crate) fn segment(text: &str) -> String {
     if text == "." || text == ".." {
         return text.replace('.', "%2E");
     }

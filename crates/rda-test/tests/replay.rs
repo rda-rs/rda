@@ -133,7 +133,7 @@ async fn record(dir: &Path, keep_content: bool) -> Recording {
     let stop = rda_rt::tokio::Cancellation::new();
     let mut running = tokio::spawn({
         let (client, stop) = (client.clone(), stop.clone());
-        async move { client.serve(http, tracker, stop.cancelled()).await }
+        async move { rda::__private::serve_client(&client, http, tracker, stop.cancelled()).await }
     });
     let mut connection = tokio::select! {
         accepted = timeout(LIMIT, gateway.accept()) => accepted.unwrap().unwrap(),

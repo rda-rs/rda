@@ -256,8 +256,7 @@ pub async fn suggest(
 /// # Errors
 ///
 /// As for [`Responder::autocomplete`].
-#[doc(hidden)]
-pub async fn withhold_suggestions(
+pub(crate) async fn withhold_suggestions(
     interaction: &Interaction,
     error: crate::Error,
 ) -> Result<(), ResponseError> {

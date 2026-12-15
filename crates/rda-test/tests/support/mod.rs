@@ -160,11 +160,10 @@ pub(crate) async fn start(client: &Client, gateway: FakeGateway) -> Running {
     let running = tokio::spawn({
         let client = client.clone();
         async move {
-            client
-                .serve(http, tracker, async {
-                    let _ = stopped.await;
-                })
-                .await
+            rda::__private::serve_client(&client, http, tracker, async {
+                let _ = stopped.await;
+            })
+            .await
         }
     });
     let connection = timeout(LIMIT, accept(&gateway))

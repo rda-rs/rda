@@ -185,8 +185,7 @@ pub trait Component: MaybeSend + MaybeSync + 'static {
 /// # Errors
 ///
 /// An internal [`Error`] when the ID does not have the template's shape.
-#[doc(hidden)]
-pub fn split_custom_id<'a>(custom_id: &'a str, literals: &[&str]) -> Result<Vec<&'a str>> {
+pub(crate) fn split_custom_id<'a>(custom_id: &'a str, literals: &[&str]) -> Result<Vec<&'a str>> {
     let mismatch = || {
         Error::internal(format!(
             "custom ID `{custom_id}` does not match the component template"
@@ -216,8 +215,7 @@ pub fn split_custom_id<'a>(custom_id: &'a str, literals: &[&str]) -> Result<Vec<
 /// # Errors
 ///
 /// An internal [`Error`] when the text is not a `T`.
-#[doc(hidden)]
-pub fn parse_segment<T: IdSegment>(text: &str, name: &str) -> Result<T> {
+pub(crate) fn parse_segment<T: IdSegment>(text: &str, name: &str) -> Result<T> {
     T::parse(text).ok_or_else(|| {
         Error::internal(format!(
             "custom ID placeholder `{name}` has an unexpected value `{text}`"

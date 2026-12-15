@@ -167,10 +167,10 @@ async fn a_dry_run_bot_runs_on_the_real_gateway_without_changing_anything() {
 
     // A REST client that is not a dry run is refused.
     let (live, _) = http(&discord, None);
-    let error = client
-        .serve(live, TaskTracker::new(), std::future::pending())
-        .await
-        .unwrap_err();
+    let error =
+        rda::__private::serve_client(&client, live, TaskTracker::new(), std::future::pending())
+            .await
+            .unwrap_err();
     assert!(
         error.to_string().contains("disagree on the dry run"),
         "{error}"
@@ -181,9 +181,7 @@ async fn a_dry_run_bot_runs_on_the_real_gateway_without_changing_anything() {
     let mut running = tokio::spawn({
         let (client, stop) = (client.clone(), stop.clone());
         async move {
-            client
-                .serve(http, TaskTracker::new(), stop.cancelled())
-                .await
+            rda::__private::serve_client(&client, http, TaskTracker::new(), stop.cancelled()).await
         }
     });
     let mut connection = tokio::select! {

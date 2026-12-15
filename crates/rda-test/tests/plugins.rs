@@ -286,11 +286,10 @@ async fn answers_in(client: Client, names: &[&str], guild: Option<u64>) -> Vec<S
     let running = tokio::spawn({
         let client = client.clone();
         async move {
-            client
-                .serve(http, tracker, async {
-                    let _ = stopped.await;
-                })
-                .await
+            rda::__private::serve_client(&client, http, tracker, async {
+                let _ = stopped.await;
+            })
+            .await
         }
     });
     let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();

@@ -79,11 +79,10 @@ async fn serve(client: Client, stop: oneshot::Receiver<()>) -> rda::Result {
             Arc::new(TestClock::new(Wall::from_unix_millis(0))),
         )
         .unwrap();
-    client
-        .serve(http, tracker, async {
-            let _ = stop.await;
-        })
-        .await
+    rda::__private::serve_client(&client, http, tracker, async {
+        let _ = stop.await;
+    })
+    .await
 }
 
 /// A consumer named `name`; partition `p` goes to the `p mod 2`-th of the

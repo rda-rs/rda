@@ -664,43 +664,51 @@ macro_rules! bail {
     }};
 }
 
-/// Picks [`Error::user_t`] for a typed message and [`Error::user`] for
-/// anything else in `bail!(expr)`, by method resolution order: the
-/// message impl is on `&UserError`, so it is found first.
-#[doc(hidden)]
-pub struct UserError<T>(core::cell::Cell<Option<T>>);
+/// The value conversion behind `bail!`, reached by the macro through
+/// `__private` only.
+#[cfg(feature = "framework")]
+pub(crate) mod bail {
+    use super::Error;
 
-impl<T> UserError<T> {
-    #[doc(hidden)]
-    pub fn new(value: T) -> Self {
-        Self(core::cell::Cell::new(Some(value)))
+    /// Picks `Error::user_t` for a typed message and `Error::user` for
+    /// anything else in `bail!(expr)`, by method resolution order: the
+    /// message impl is on `&UserError`, so it is found first.
+    pub struct UserError<T>(core::cell::Cell<Option<T>>);
+
+    impl<T> UserError<T> {
+        /// Wraps the value given to `bail!`.
+        pub fn new(value: T) -> Self {
+            Self(core::cell::Cell::new(Some(value)))
+        }
+
+        fn take(&self) -> T {
+            self.0.take().expect("a `bail!` value is converted once")
+        }
     }
 
-    fn take(&self) -> T {
-        self.0.take().expect("a `bail!` value is converted once")
+    /// The text conversion of `bail!`.
+    pub trait UserErrorFromText {
+        /// The user error for the text.
+        fn to_user_error(&self) -> Error;
     }
-}
 
-#[doc(hidden)]
-pub trait UserErrorFromText {
-    fn to_user_error(&self) -> Error;
-}
-
-impl<T: Into<String>> UserErrorFromText for UserError<T> {
-    fn to_user_error(&self) -> Error {
-        Error::user(self.take())
+    impl<T: Into<String>> UserErrorFromText for UserError<T> {
+        fn to_user_error(&self) -> Error {
+            Error::user(self.take())
+        }
     }
-}
 
-#[doc(hidden)]
-pub trait UserErrorFromMessage {
-    fn to_user_error(&self) -> Error;
-}
+    /// The typed message conversion of `bail!`.
+    pub trait UserErrorFromMessage {
+        /// The user error for the message.
+        fn to_user_error(&self) -> Error;
+    }
 
-#[cfg(feature = "i18n")]
-impl<M: crate::i18n::Message> UserErrorFromMessage for &UserError<M> {
-    fn to_user_error(&self) -> Error {
-        Error::user_t(self.take())
+    #[cfg(feature = "i18n")]
+    impl<M: crate::i18n::Message> UserErrorFromMessage for &UserError<M> {
+        fn to_user_error(&self) -> Error {
+            Error::user_t(self.take())
+        }
     }
 }
 

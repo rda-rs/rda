@@ -876,7 +876,7 @@ pub mod __private {
     #[cfg(feature = "test-util")]
     pub use tokio;
 
-    pub use crate::error::{UserError, UserErrorFromMessage, UserErrorFromText};
+    pub use crate::error::bail::{UserError, UserErrorFromMessage, UserErrorFromText};
 
     pub use crate::interaction::command::{Defer, RequiredPermissions, ResponseSettings};
     pub use crate::interaction::concurrency::Concurrency;
@@ -892,20 +892,15 @@ pub mod __private {
     pub use crate::flow::{Flow, FlowBuilder, FlowDef, FlowExtract, IntoFlow};
     pub use crate::interaction::Interaction;
     pub use crate::interaction::autocomplete::{
-        AutocompleteCtx, IntoSuggestions, Suggestion, suggest, withhold_suggestions,
+        AutocompleteCtx, IntoSuggestions, Suggestion, suggest,
     };
     pub use crate::interaction::command::param::Param;
     pub use crate::interaction::command::{
         Args, Command, Focused, OptionError, Options, SlashOption,
     };
-    pub use crate::interaction::command::{subcommand_at, unknown_subcommand};
-    pub use crate::interaction::component::{
-        Component, ComponentId, IdSegment, parse_segment, split_custom_id,
-    };
-    pub use crate::interaction::ctx::{
-        Ctx, Entry, Extract, HybridExtract, require_interaction, take_interaction,
-    };
-    pub use crate::interaction::modal::{Modal, optional_text, required_text};
+    pub use crate::interaction::component::{Component, ComponentId, IdSegment};
+    pub use crate::interaction::ctx::{Ctx, Entry, Extract, HybridExtract};
+    pub use crate::interaction::modal::Modal;
     pub use crate::interaction::prefix::PrefixSpec;
     pub use crate::interaction::prefix::param::{
         PrefixParam, PrefixRest, check_bounds, prefix_args, prefix_finish, prefix_text,
@@ -913,9 +908,7 @@ pub mod __private {
     pub use crate::interaction::resolved::FileTypes;
     pub use crate::interaction::scope::Scope;
     #[cfg(feature = "gateway")]
-    pub use crate::jobs::{
-        Backoff, Job, JobCtx, JobHandler, JobOptions, JobPriority, Misfire, unsupported_version,
-    };
+    pub use crate::jobs::{Backoff, Job, JobCtx, JobHandler, JobOptions, JobPriority, Misfire};
     pub use crate::middleware::command as command_middleware;
     #[cfg(feature = "gateway")]
     pub use crate::tasks::{Overlap, TaskCtx, TaskHandler, TaskMisfire, TaskOptions, TaskScope};
@@ -949,6 +942,133 @@ pub mod __private {
     }
     pub use crate::{Error, Result};
     pub use rda_http::builders::modal::{Label, Modal as ModalForm, TextInput};
+
+    // Hooks of generated code and of rda-test. They forward to
+    // crate-private functions, so the public modules do not carry them.
+
+    /// The name of the subcommand at `depth` of a command interaction.
+    ///
+    /// # Errors
+    ///
+    /// When the interaction has no subcommand there.
+    pub fn subcommand_at(interaction: &Interaction, depth: usize) -> Result<String> {
+        crate::interaction::command::subcommand_at(interaction, depth)
+    }
+
+    /// The error for a subcommand the code does not know.
+    pub fn unknown_subcommand(name: &str) -> Error {
+        crate::interaction::command::unknown_subcommand(name)
+    }
+
+    /// Splits a component's custom ID into its segments around `literals`.
+    ///
+    /// # Errors
+    ///
+    /// When the custom ID does not match the literals.
+    pub fn split_custom_id<'a>(custom_id: &'a str, literals: &[&str]) -> Result<Vec<&'a str>> {
+        crate::interaction::component::split_custom_id(custom_id, literals)
+    }
+
+    /// Reads segment `name` of a custom ID.
+    ///
+    /// # Errors
+    ///
+    /// When the segment does not parse.
+    pub fn parse_segment<T: IdSegment>(text: &str, name: &str) -> Result<T> {
+        crate::interaction::component::parse_segment(text, name)
+    }
+
+    /// The interaction `ctx` answers.
+    ///
+    /// # Errors
+    ///
+    /// For a prefix command.
+    pub fn require_interaction(ctx: &Ctx) -> Result<&Interaction> {
+        crate::interaction::ctx::require_interaction(ctx)
+    }
+
+    /// The interaction `ctx` answers, taken out of it.
+    ///
+    /// # Errors
+    ///
+    /// For a prefix command.
+    pub fn take_interaction(ctx: Ctx) -> Result<Interaction> {
+        crate::interaction::ctx::take_interaction(ctx)
+    }
+
+    /// The text of a required modal field.
+    ///
+    /// # Errors
+    ///
+    /// When the field is missing.
+    pub fn required_text(submission: &Interaction, custom_id: &str) -> Result<String> {
+        crate::interaction::modal::required_text(submission, custom_id)
+    }
+
+    /// The text of an optional modal field.
+    pub fn optional_text(submission: &Interaction, custom_id: &str) -> Option<String> {
+        crate::interaction::modal::optional_text(submission, custom_id)
+    }
+
+    /// Answers an autocomplete request with no suggestions after `error`.
+    ///
+    /// # Errors
+    ///
+    /// When the answer cannot be sent.
+    pub async fn withhold_suggestions(
+        interaction: &Interaction,
+        error: Error,
+    ) -> core::result::Result<(), crate::interaction::ResponseError> {
+        crate::interaction::autocomplete::withhold_suggestions(interaction, error).await
+    }
+
+    /// Records a use against the cooldown command `id` declared.
+    ///
+    /// # Errors
+    ///
+    /// A user error while the cooldown runs.
+    pub async fn command_cooldown(
+        ctx: &Ctx,
+        id: core::any::TypeId,
+        make: impl FnOnce() -> Cooldown,
+    ) -> Result {
+        ctx.command_cooldown(id, make).await
+    }
+
+    /// Takes a slot of the concurrency limit command `id` declared.
+    ///
+    /// # Errors
+    ///
+    /// A user error when the limit is reached.
+    pub async fn command_concurrency(
+        ctx: &Ctx,
+        id: core::any::TypeId,
+        make: impl FnOnce() -> Concurrency,
+    ) -> Result<crate::interaction::concurrency::ConcurrencyPermit> {
+        ctx.command_concurrency(id, make).await
+    }
+
+    /// The error for a job payload saved in an unknown version.
+    #[cfg(feature = "gateway")]
+    pub fn unsupported_version(name: &str, version: u32) -> Error {
+        crate::jobs::unsupported_version(name, version)
+    }
+
+    /// Runs `client` with `http` and `tracker` until `signal`, without the
+    /// parse pool, for rda-test's replays.
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::run_with_http`](crate::client::Client::run_with_http).
+    #[cfg(feature = "gateway")]
+    pub async fn serve_client(
+        client: &crate::client::Client,
+        http: rda_http::client::Http,
+        tracker: rda_rt::tokio::TaskTracker,
+        signal: impl core::future::Future<Output = ()>,
+    ) -> Result {
+        client.serve(http, tracker, signal).await
+    }
     pub use rda_model::json::from_slice as json_from_slice;
 }
 #[cfg(not(any(feature = "cache", feature = "framework")))]

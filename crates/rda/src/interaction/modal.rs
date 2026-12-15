@@ -87,8 +87,7 @@ fn submitted<'a>(submission: &'a Interaction, custom_id: &str) -> Option<&'a Mod
 
 /// The text submitted for the input `custom_id` (a text input's text, a
 /// radio group's choice), if the submission has it.
-#[doc(hidden)]
-pub fn submitted_text<'a>(submission: &'a Interaction, custom_id: &str) -> Option<&'a str> {
+pub(crate) fn submitted_text<'a>(submission: &'a Interaction, custom_id: &str) -> Option<&'a str> {
     submitted(submission, custom_id)?.text()
 }
 
@@ -105,8 +104,7 @@ fn submitted_values<'a>(submission: &'a Interaction, custom_id: &str) -> Vec<&'a
 /// # Errors
 ///
 /// An internal [`Error`] when the submission does not have it.
-#[doc(hidden)]
-pub fn required_text(submission: &Interaction, custom_id: &str) -> Result<String> {
+pub(crate) fn required_text(submission: &Interaction, custom_id: &str) -> Result<String> {
     submitted_text(submission, custom_id)
         .map(str::to_owned)
         .ok_or_else(|| {
@@ -117,8 +115,7 @@ pub fn required_text(submission: &Interaction, custom_id: &str) -> Result<String
 }
 
 /// Reads an optional text field: `None` when missing or left empty.
-#[doc(hidden)]
-pub fn optional_text(submission: &Interaction, custom_id: &str) -> Option<String> {
+pub(crate) fn optional_text(submission: &Interaction, custom_id: &str) -> Option<String> {
     submitted_text(submission, custom_id)
         .filter(|text| !text.is_empty())
         .map(str::to_owned)

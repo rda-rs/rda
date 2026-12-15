@@ -240,7 +240,7 @@ impl TopLevel {
         let checks = self.checks.iter().map(Check::tokens);
         let cooldown = self.cooldown.as_ref().map(|expr| {
             quote! {
-                __ctx.command_cooldown(::core::any::TypeId::of::<Self>(), || {
+                #private::command_cooldown(&__ctx, ::core::any::TypeId::of::<Self>(), || {
                     #[allow(unused_imports)]
                     use #private::{hours, ms, mins, secs};
                     #private::Cooldown::#expr
@@ -250,11 +250,12 @@ impl TopLevel {
         });
         let concurrency = self.concurrency.as_ref().map(|expr| {
             quote! {
-                let __concurrency_permit = __ctx
-                    .command_concurrency(::core::any::TypeId::of::<Self>(), || {
-                        #private::Concurrency::#expr
-                    })
-                    .await?;
+                let __concurrency_permit = #private::command_concurrency(
+                    &__ctx,
+                    ::core::any::TypeId::of::<Self>(),
+                    || #private::Concurrency::#expr,
+                )
+                .await?;
             }
         });
         quote!(#( #checks?; )* #cooldown #concurrency)

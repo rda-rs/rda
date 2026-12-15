@@ -133,12 +133,17 @@ macro_rules! pager_methods {
     };
 }
 
-/// What a pager here walks and how its items are keyed.
-#[doc(hidden)]
+/// What one of the paged lists here yields and how its items are sorted.
+///
+/// Implemented by [`GuildMembers`], [`GuildBans`], [`ChannelMessages`],
+/// [`ArchivedThreads`] and [`Entitlements`]; their `next` and `collect`
+/// return `Self::Item`. The key keeps the walk going from the last item
+/// seen, so items that arrive or go away meanwhile neither repeat nor
+/// stop it.
 pub trait Walk {
-    /// The item type.
+    /// The item the list yields, such as a guild member.
     type Item;
-    /// The key the list is sorted by.
+    /// The key the list is sorted by: the ID a page continues after.
     fn key(item: &Self::Item) -> Key;
 }
 

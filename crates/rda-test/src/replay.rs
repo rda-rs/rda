@@ -139,7 +139,7 @@ impl Replay {
         let stop = Cancellation::new();
         let running = tokio::spawn({
             let (client, stop) = (client.clone(), stop.clone());
-            async move { client.serve(http, tracker, stop.cancelled()).await }
+            async move { rda::__private::serve_client(&client, http, tracker, stop.cancelled()).await }
         });
         let deliveries = take(&deliveries, &running).await;
 

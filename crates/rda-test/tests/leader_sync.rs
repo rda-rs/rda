@@ -122,11 +122,10 @@ async fn start(client: Client) -> Process {
     let task = tokio::spawn({
         let client = client.clone();
         async move {
-            client
-                .serve(http, tracker, async {
-                    let _ = stopped.await;
-                })
-                .await
+            rda::__private::serve_client(&client, http, tracker, async {
+                let _ = stopped.await;
+            })
+            .await
         }
     });
     let connection = timeout(LIMIT, gateway.accept())
