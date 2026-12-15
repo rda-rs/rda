@@ -431,7 +431,16 @@ mod tests {
 
     /// Two processes' cooldowns on one store share a burst of two uses per
     /// ten seconds by the store's clock.
-    async fn shares_uses(kv: &dyn Kv, name: &str, advance: impl AsyncFn(Duration)) {
+    ///
+    /// `slack` is how much real time the first three checks may take: zero
+    /// on a paused clock, more on a real server, whose round trips count
+    /// against the wait that is left.
+    async fn shares_uses(
+        kv: &dyn Kv,
+        name: &str,
+        slack: Duration,
+        advance: impl AsyncFn(Duration),
+    ) {
         let one = Cooldown::per_user(Duration::from_secs(10)).uses(2).shared();
         let two = Cooldown::per_user(Duration::from_secs(10)).uses(2).shared();
         assert_eq!(one.cooldown_store(), CooldownStore::Shared);
@@ -441,7 +450,7 @@ mod tests {
         assert_eq!(two.check_shared(kv, name, key).await.unwrap(), Ok(()));
         let left = two.check_shared(kv, name, key).await.unwrap().unwrap_err();
         assert!(
-            left > Duration::from_secs(4) && left <= Duration::from_secs(5),
+            left > Duration::from_secs(4).saturating_sub(slack) && left <= Duration::from_secs(5),
             "one use per 5 s after the burst: {left:?}"
         );
         assert_eq!(one.check_shared(kv, name, other).await.unwrap(), Ok(()));
@@ -460,7 +469,10 @@ mod tests {
 
         let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
         let store = rda_store::Memory::new(std::sync::Arc::new(clock.clone()));
-        shares_uses(&store, "dice", async |by| clock.advance(by).await).await;
+        shares_uses(&store, "dice", Duration::ZERO, async |by| {
+            clock.advance(by).await
+        })
+        .await;
         assert_eq!(
             store_key("dice", CooldownKey::Global),
             "rda:cooldown:dice:all"
@@ -481,7 +493,7 @@ mod tests {
             .unwrap();
         let name = format!("test-{}", std::process::id());
         let clock = rda_rt::tokio::RealClock::new();
-        shares_uses(&store, &name, async |by| {
+        shares_uses(&store, &name, Duration::from_secs(3), async |by| {
             rda_base::time::Clock::sleep(&clock, by).await;
         })
         .await;
@@ -501,7 +513,7 @@ mod tests {
             .unwrap();
         let name = format!("test-{}", std::process::id());
         let clock = rda_rt::tokio::RealClock::new();
-        shares_uses(&store, &name, async |by| {
+        shares_uses(&store, &name, Duration::from_secs(3), async |by| {
             rda_base::time::Clock::sleep(&clock, by).await;
         })
         .await;
