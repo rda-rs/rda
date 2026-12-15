@@ -256,6 +256,42 @@ Things to know:
   (`Persistence::max_snapshot_age`). Keep the store file private, like
   your token.
 
+## Resharding
+
+When a bot grows into more guilds than its shard count allows, Discord
+closes a shard with close code 4011 (sharding required). With automatic
+sharding (no shard range), the client reshards on its own, without
+downtime:
+
+1. It reads the shard count Discord now recommends (`GET /gateway/bot`;
+   at least one more than before, and a multiple of `shard_multiple`
+   when set) and starts a new generation of shards with it, next to the
+   running ones.
+2. While both generations run, every event reaches the bot twice. Each
+   dispatch is handled once, from whichever generation delivered it
+   first (recognized by its event name and payload). The guilds of the
+   closed shard receive nothing until the new generation is connected.
+3. Once every new shard received `READY`, the client cuts over:
+   commands, voice, health and shard-affine jobs move to the new shards,
+   and the old shards close. What they had already received is still
+   handled.
+4. For 30 seconds after the cut-over, late copies from the new
+   generation of events the old one delivered are dropped.
+
+Around the cut-over, events of one guild may arrive from both
+generations, so one can overtake an earlier one by the lag between the
+connections. The new shards identify at the pace of the identify queue,
+so a large bot takes a while to cut over; the log shows the start
+(`Discord requires more shards`) and the cut-over.
+
+With a shard range (shards split across processes) or persisted
+sessions, 4011 stays fatal: `run` returns an error, and the processes
+must be restarted with the new shard count (as with the gateway proxy,
+whose shard ranges are fixed). `ClientBuilder::auto_reshard(false)`
+makes it fatal always. The broker partitions of a split deployment do
+not depend on the shard count, so workers are not affected by a
+reshard of the gateway proxy.
+
 ## Choosing a store
 
 The store holds what must outlive a handler call: [jobs](jobs.md), task

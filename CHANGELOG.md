@@ -55,6 +55,14 @@ All crates in the workspace share one version and one changelog.
   settings are now `url`, `urlFromSecret` and `secrets.brokerUrlKey`.
   The conformance suite runs against a cluster when
   `RDA_TEST_KAFKA_BROKERS` is set.
+- Live resharding: when Discord closes a shard with 4011 (sharding
+  required), a client with automatic sharding starts a new generation of
+  shards with the recommended count next to the running one, cuts over
+  once every new shard is connected and closes the old shards, with no
+  event lost or handled twice across the overlap. Commands, voice,
+  health and shard-affine jobs follow the new shard count.
+  `ClientBuilder::auto_reshard(false)` keeps 4011 fatal; with a shard
+  range or persisted sessions it stays fatal.
 - Gateway building blocks for live resharding: `rda_gateway::shard::overlap::Overlap`
   (admits each dispatch once while two generations run, a
   `FrameFilter`), `ShardOptions::filter`, `ShardOptions::epoch_base` (a

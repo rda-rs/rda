@@ -606,6 +606,25 @@ impl HealthMonitor {
         monitor.wait_for_guilds = wait_for_guilds;
     }
 
+    /// A new generation of shards replaced the old one: its shards are
+    /// `shards`, each already connected (the cut-over waits for every
+    /// `READY`), so they start ready; their guilds keep arriving as
+    /// `GUILD_CREATE`s the old shards had delivered before.
+    pub(crate) fn reshard(&self, shards: std::ops::Range<u32>) {
+        let now = self.clock.mono();
+        let mut monitor = self.lock();
+        monitor.first = shards.start;
+        monitor.shards = shards
+            .map(|_| {
+                let mut slot = Slot::new(now);
+                slot.stage = Stage::Ready;
+                slot.ever_ready = true;
+                slot
+            })
+            .collect();
+        monitor.settle(now);
+    }
+
     /// The client is a worker: it runs no shards and serves as soon as it
     /// runs.
     pub(crate) fn worker(&self) {
@@ -826,13 +845,26 @@ impl PresenceTraffic {
 pub(crate) struct Observed {
     pub(crate) monitor: Arc<HealthMonitor>,
     pub(crate) inner: Arc<dyn Dispatch>,
+    /// The generation of shards the events come from and the one the
+    /// monitor follows; `None` for events of an external source. While a
+    /// new generation prepares, and after an old one was replaced, its
+    /// events are not observed.
+    pub(crate) generation: Option<(u64, Arc<std::sync::atomic::AtomicU64>)>,
 }
 
 impl Dispatch for Observed {
     fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
         // An event offered again after an overflow is observed again; every
         // update is idempotent, and nothing comes between the two offers.
-        self.monitor.observe(&envelope);
+        let followed = self
+            .generation
+            .as_ref()
+            .is_none_or(|(generation, current)| {
+                current.load(std::sync::atomic::Ordering::Acquire) == *generation
+            });
+        if followed {
+            self.monitor.observe(&envelope);
+        }
         self.inner.try_dispatch(envelope)
     }
 
