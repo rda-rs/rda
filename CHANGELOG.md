@@ -44,6 +44,20 @@ All crates in the workspace share one version and one changelog.
   used-up session start limit) now ends `Client::run` with an error whose
   `culprit` is `Config` (`Infra` for the session start limit, retryable
   after its reset) instead of a plain internal error.
+- Context traits in `rda::context`, in the prelude, for helpers written
+  once for several kinds of handlers: `Context` (every context: `Ctx`,
+  `ComponentCtx`, `ModalCtx`, `AutocompleteCtx`, `ErrorCtx`, `EventCtx`,
+  `TaskCtx`, `JobCtx`, `Flow`) with `http()` and `state::<T>()`;
+  `InteractionContext` (`Ctx`, `ComponentCtx`, `ModalCtx`) with
+  `user_id`, `guild_id`, `channel_id`, `locale`, `reply`, `followup` and
+  `defer`; and `CanOpenModal` (`Ctx`, `ComponentCtx`) with `modal` and
+  `show_modal`. The traits are sealed. `Context::http` returns a
+  `Result`, since a hand-started task runner or job worker may have no
+  REST client; the inherent `http()` of the other contexts still returns
+  the client directly.
+- `ComponentCtx`, `ModalCtx`, `AutocompleteCtx` and `ErrorCtx` gain
+  inherent `http()`, and `ComponentCtx`, `ModalCtx` and `ErrorCtx`
+  inherent `state::<T>()`.
 - `GuildState<T>` (`rda::interaction::ctx`, in the prelude): a handler
   parameter giving the in-memory value of type `T` for the guild the
   command is used in, made with `T::default()` on first use and shared by

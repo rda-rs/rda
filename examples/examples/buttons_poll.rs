@@ -58,6 +58,14 @@ async fn poll(
         .expect("poll votes lock")
         .insert(number, (0, 0));
     ctx.reply(poll_message(number, &question, (0, 0))).await?;
+    note(&ctx, "Your poll is up; the buttons count the votes.").await
+}
+
+/// Sends a short note only the user sees. It takes any context that
+/// answers a user (`Ctx`, `ComponentCtx`, `ModalCtx`): with the context
+/// traits from the prelude, one helper serves several kinds of handlers.
+async fn note(ctx: &impl InteractionContext, text: &str) -> Result {
+    ctx.followup(text).ephemeral().await?;
     Ok(())
 }
 
@@ -94,7 +102,7 @@ async fn vote(ctx: ComponentCtx, State(polls): State<Polls>, number: u64, yes: b
     // `update` edits the message the button is on, instead of sending a
     // new one.
     ctx.update(poll_message(number, &question, counts)).await?;
-    Ok(())
+    note(&ctx, "Your vote is counted.").await
 }
 
 /// The colour menu: a string select where one or two options can be

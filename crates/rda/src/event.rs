@@ -1163,7 +1163,9 @@ impl EventCtx {
     /// # Errors
     ///
     /// An internal error when no value of type `T` was provided.
-    pub fn state<T: Send + Sync + 'static>(&self) -> Result<State<T>> {
+    pub fn state<T: rda_base::rt::MaybeSend + rda_base::rt::MaybeSync + 'static>(
+        &self,
+    ) -> Result<State<T>> {
         self.states.get()
     }
 }

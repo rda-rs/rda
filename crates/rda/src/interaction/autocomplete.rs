@@ -117,6 +117,12 @@ impl AutocompleteCtx {
         self.ctx.channel_id()
     }
 
+    /// The REST client, for Discord calls the context has no helper for
+    /// (see [`Ctx::http`]).
+    pub fn http(&self) -> &rda_http::client::Http {
+        self.ctx.http()
+    }
+
     /// A shared value (see [`Ctx::state`]).
     ///
     /// # Errors

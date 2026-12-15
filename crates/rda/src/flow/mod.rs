@@ -358,7 +358,9 @@ impl Flow {
     /// # Errors
     ///
     /// An internal [`Error`] when no value of type `T` was provided.
-    pub fn state<T: Send + Sync + 'static>(&self) -> Result<State<T>> {
+    pub fn state<T: rda_base::rt::MaybeSend + rda_base::rt::MaybeSync + 'static>(
+        &self,
+    ) -> Result<State<T>> {
         self.turn.interaction.state()
     }
 

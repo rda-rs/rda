@@ -253,6 +253,23 @@ impl ModalCtx {
         ReplyBuilder::ctx(&self.ctx, ReplyKind::Update, reply.into())
     }
 
+    /// The REST client, for Discord calls the context has no helper for
+    /// (see [`Ctx::http`]).
+    pub fn http(&self) -> &rda_http::client::Http {
+        self.ctx.http()
+    }
+
+    /// A shared value (see [`Ctx::state`]).
+    ///
+    /// # Errors
+    ///
+    /// As for [`Ctx::state`].
+    pub fn state<T: rda_base::rt::MaybeSend + rda_base::rt::MaybeSync + 'static>(
+        &self,
+    ) -> Result<super::ctx::State<T>> {
+        self.ctx.state()
+    }
+
     /// The plain context.
     pub fn into_ctx(self) -> Ctx {
         self.ctx

@@ -319,6 +319,31 @@ async fn poll(ctx: Ctx, GuildState(stats): GuildState<Stats>) -> Result {
 Handlers can also take `Arc<Cache>` (the in-memory cache) and `Http` (the
 REST client) the same way.
 
+## Helpers for any context
+
+Each handler kind has its own context type (`Ctx`, `ComponentCtx`,
+`ModalCtx`, `EventCtx`, `TaskCtx`, ...). To write a helper once for
+several of them, take one of the context traits from the prelude:
+
+- `Context`, on every context: `http()` and `state::<T>()`. `http()`
+  returns a `Result` here, because a task or job runner started by hand
+  may have no REST client; the contexts' own `http()` methods return the
+  client directly where they always have one.
+- `InteractionContext`, on `Ctx`, `ComponentCtx` and `ModalCtx`:
+  `user_id()`, `guild_id()`, `channel_id()`, `locale()`, `reply(..)`,
+  `followup(..)` and `defer()`.
+- `CanOpenModal`, on `Ctx` and `ComponentCtx`: `modal::<M>()` and
+  `show_modal(..)`. A modal submission cannot answer with another modal.
+
+```rust
+/// Answers from a command, a button or a modal alike.
+async fn greet(ctx: &impl InteractionContext) -> Result {
+    let db = ctx.state::<Db>()?;
+    ctx.reply(db.greeting(ctx.user_id()).await?).ephemeral().await?;
+    Ok(())
+}
+```
+
 ## Groups and subcommands
 
 A group is a unit struct with `#[group]` that lists its subcommands. Only

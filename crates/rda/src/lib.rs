@@ -112,6 +112,8 @@ pub mod capabilities;
 pub mod client;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod config;
+#[cfg(feature = "framework")]
+pub mod context;
 #[cfg(any(
     feature = "http-mode",
     all(feature = "webhook-events", not(target_arch = "wasm32"))
@@ -212,6 +214,7 @@ pub mod prelude {
     pub use crate::client::{Client, ClientBuilder};
     #[cfg(feature = "gateway")]
     pub use crate::config::GuildConfig;
+    pub use crate::context::{CanOpenModal, Context, InteractionContext};
     #[cfg(feature = "gateway")]
     pub use crate::event::*;
     pub use crate::ext::{

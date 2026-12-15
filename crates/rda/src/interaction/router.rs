@@ -108,6 +108,8 @@ pub(crate) enum ErrorSource {
     Interaction {
         core: InteractionCore,
         responder: Responder,
+        /// The router's shared values.
+        states: States,
     },
     /// A prefix command's message, answered through its context.
     #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
@@ -166,6 +168,27 @@ impl ErrorCtx {
         match &self.source {
             ErrorSource::Interaction { core, .. } => core.name.as_deref(),
             ErrorSource::Message(ctx) => ctx.command_name(),
+        }
+    }
+
+    /// The REST client, for Discord calls the context has no helper for.
+    pub fn http(&self) -> &rda_http::client::Http {
+        match &self.source {
+            ErrorSource::Interaction { responder, .. } => responder.http(),
+            ErrorSource::Message(ctx) => ctx.http(),
+        }
+    }
+
+    /// The shared value of type `T`, as a handler's `State<T>`: for an
+    /// error handler that reports to a service of the bot's own.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when no value of type `T` was provided.
+    pub fn state<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<super::ctx::State<T>> {
+        match &self.source {
+            ErrorSource::Interaction { states, .. } => states.get(),
+            ErrorSource::Message(ctx) => ctx.state(),
         }
     }
 
@@ -966,6 +989,7 @@ impl InteractionHandler for Router {
                 return;
             }
             let core = interaction.core.clone();
+            let states = interaction.states.clone();
             let deadline = interaction.deadline.clone();
             let call = CatchUnwind(invoke(Arc::clone(&route), interaction, &chains));
             let started = clock.mono();
@@ -1009,6 +1033,7 @@ impl InteractionHandler for Router {
                     let source = ErrorSource::Interaction {
                         core: core.clone(),
                         responder: responder.clone(),
+                        states,
                     };
                     let unhandled =
                         run_error_handlers(&error_handlers, error, &source, &translator).await;
