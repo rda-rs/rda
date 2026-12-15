@@ -26,6 +26,13 @@ gateway = [
     "dep:tracing",
     "dep:serde_json",
 ]
+# Replay recordings of production bots (`rda_test::replay`).
+replay = [
+    "gateway",
+    "rda/record",
+    "rda/unstable-event-source",
+    "rda-gateway/unstable-event-source",
+]
 
 [dependencies]
 rda = { workspace = true, features = ["test-util"] }

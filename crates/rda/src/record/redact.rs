@@ -80,16 +80,19 @@ impl Redactor {
     }
 
     /// A redactor that applies only the rules that do not depend on the
-    /// recording (secrets, content placeholders, contact details, CDN
-    /// signatures) and leaves IDs and user names alone.
+    /// recording (secrets, content placeholders unless `keep_content`,
+    /// contact details, CDN signatures) and leaves IDs and user names
+    /// alone.
     ///
-    /// Applying it to an already redacted payload changes nothing, so a
-    /// replay uses it to compare the requests a bot makes now with the
-    /// redacted requests in a recording.
-    pub fn stable() -> Self {
+    /// Applying it to a payload redacted with the same `keep_content`
+    /// changes nothing, so a replay uses it to compare the requests a bot
+    /// makes now with the redacted requests in a recording. Without
+    /// `keep_content`, texts compare by their placeholders: a change of
+    /// wording that keeps the length and the punctuation does not show.
+    pub fn stable(keep_content: bool) -> Self {
         Self {
             remap: false,
-            ..Self::new(false)
+            ..Self::new(keep_content)
         }
     }
 
@@ -451,12 +454,12 @@ mod tests {
             "token": "abc",
         });
         let mut once = original.clone();
-        Redactor::stable().redact(&mut once);
+        Redactor::stable(false).redact(&mut once);
         assert_eq!(once["id"], "1043456789012345678");
         assert_eq!(once["content"], "xxxx! 00");
         assert_eq!(once["author"]["username"], "user_3");
         let mut twice = once.clone();
-        Redactor::stable().redact(&mut twice);
+        Redactor::stable(false).redact(&mut twice);
         assert_eq!(once, twice);
     }
 }
