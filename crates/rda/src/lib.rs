@@ -307,6 +307,28 @@ pub use rda_kafka as kafka;
 #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
 pub use rda_postgres as postgres;
 
+/// The REST client (the `rda-http` crate): [`Http`](rda_http::client::Http)
+/// and its every-endpoint view [`Http::api`](rda_http::client::Http::api),
+/// the request builder, routes and errors.
+///
+/// Bots get their client from the context (`ctx.http()`); for using the
+/// REST API on its own, from a script or a web backend,
+/// [`Http::new`](rda_http::client::Http::new) is enough:
+///
+/// ```no_run
+/// # async fn run() -> rda::Result {
+/// use rda::http::api::MessageCreateRequest;
+/// use rda::prelude::*;
+///
+/// let http = Http::new(Token::from_env()?);
+/// let channel = ChannelId::new(80351110224678912).unwrap();
+/// http.api()
+///     .create_message(channel, MessageCreateRequest::new().content("Deploy finished"))
+///     .await?;
+/// # Ok(()) }
+/// ```
+pub use rda_http as http;
+
 /// Message, component, embed and modal builders (from `rda-http`).
 pub use rda_http::builders;
 

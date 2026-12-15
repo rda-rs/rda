@@ -485,3 +485,24 @@ async fn retries_of_all_requests_together_are_capped() {
     }
     assert_eq!(script.seen.lock().unwrap().len(), 30 + 50);
 }
+
+#[tokio::test]
+async fn build_default_runs_on_the_current_runtime() {
+    let script = Script::new([response(200, &[], r#"{"id": 7}"#)]);
+    let http = Http::builder(Token::new("abc.def").unwrap())
+        .base_url("https://discord.test/api/v10")
+        .transport(script.clone())
+        .build_default()
+        .unwrap();
+    http.request(&route(Method::Get, RouteKind::Standard), None, secs(1))
+        .await
+        .unwrap();
+    assert_eq!(script.seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn new_needs_only_a_token() {
+    let http = Http::new(Token::new("abc.def").unwrap());
+    assert_eq!(http.invalid_requests(), 0);
+    assert!(http.dry_run().is_none());
+}

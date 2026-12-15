@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Http::new(token)`: a REST client with the default settings on the
+  current tokio runtime (on wasm32 with the `fetch` feature, the
+  JavaScript event loop), for using the REST API without a bot. It panics
+  outside a tokio runtime; `HttpBuilder::build_default` is the same after
+  changing settings and returns the error instead. `rda::http` re-exports
+  the `rda-http` crate.
 - `ReplyHandle::wait_for_click` and `ReplyHandle::clicks`: wait for the
   next click on a sent answer, or collect its clicks, with the filters and
   limits of `Ctx::wait_for_component` and `Ctx::collect_components`

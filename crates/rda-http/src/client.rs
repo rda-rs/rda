@@ -586,6 +586,58 @@ impl HttpBuilder {
         let inner = Arc::new(inner);
         Ok((Http(inner), task))
     }
+
+    /// Creates the client on the default runtime and clock of the target:
+    /// tokio and the system clock on native targets, the JavaScript event
+    /// loop and clock on `wasm32` (with the `fetch` feature).
+    ///
+    /// [`build`](Self::build) without choosing a runtime: the rate limiter
+    /// runs as a detached task that stops once the client and all of its
+    /// clones are dropped. [`Http::new`] is the same for a client without
+    /// further settings.
+    ///
+    /// # Errors
+    ///
+    /// As for [`build`](Self::build): the default transport cannot be
+    /// created (TLS initialization) or the user agent suffix is not a
+    /// valid header value.
+    ///
+    /// # Panics
+    ///
+    /// On native targets, when called outside a tokio runtime: the rate
+    /// limiter task is spawned on the current one.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::client::Http;
+    /// use rda_model::secret::Token;
+    ///
+    /// let http = Http::builder(Token::from_env()?)
+    ///     .user_agent_suffix("deploy-script/1.0")
+    ///     .build_default()?;
+    /// let me = http.api().get_my_user().await?;
+    /// # let _ = me; Ok(()) }
+    /// ```
+    #[cfg(any(not(target_arch = "wasm32"), feature = "fetch"))]
+    #[cfg_attr(docsrs, doc(cfg(any(not(target_arch = "wasm32"), feature = "fetch"))))]
+    pub fn build_default(self) -> Result<Http, TransportError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let (runtime, clock): (_, Arc<dyn Clock>) = (
+            rda_rt::tokio::TokioRuntime::default(),
+            Arc::new(rda_rt::tokio::RealClock::new()),
+        );
+        #[cfg(target_arch = "wasm32")]
+        let (runtime, clock): (_, Arc<dyn Clock>) = (
+            rda_rt::wasm::WasmRuntime,
+            Arc::new(rda_rt::wasm::WasmClock::new()),
+        );
+        // The limiter's task ends by itself once every handle to the
+        // client is gone, so its handle can be dropped.
+        let (http, _limiter) = self.build(&runtime, clock)?;
+        Ok(http)
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -878,6 +930,56 @@ impl Http {
     /// A handle that does not keep the client alive; see [`WeakHttp`].
     pub fn downgrade(&self) -> WeakHttp {
         WeakHttp(Arc::downgrade(&self.0))
+    }
+
+    /// A client authorized with the bot `token`, with the default settings,
+    /// on the default runtime and clock: the one-line way to use the REST
+    /// API from a script, a CI job or a web backend.
+    ///
+    /// Use [`builder`](Self::builder) to change a setting (base URL, REST
+    /// proxy, metrics, dry run) or to run the rate limiter on a runtime of
+    /// your own; [`HttpBuilder::build_default`] is the same as this
+    /// function but returns the error instead of panicking.
+    ///
+    /// The client's rate limiter runs as a background task on the current
+    /// tokio runtime (on `wasm32`, the JavaScript event loop) until the
+    /// client and all of its clones are dropped. A bot client
+    /// (`rda::Client`) makes its own `Http`; this one is for using the REST
+    /// API on its own.
+    ///
+    /// # Panics
+    ///
+    /// On native targets, when called outside a tokio runtime. Also when
+    /// the HTTP transport cannot be created, which only happens when the
+    /// TLS backend fails to initialize (for example no usable root
+    /// certificates).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::api::MessageCreateRequest;
+    /// use rda_http::client::Http;
+    /// use rda_model::id::ChannelId;
+    /// use rda_model::secret::Token;
+    ///
+    /// let http = Http::new(Token::from_env()?);
+    /// let channel = ChannelId::new(80351110224678912).unwrap();
+    /// http.api()
+    ///     .create_message(channel, MessageCreateRequest::new().content("Deploy finished"))
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    #[cfg(any(not(target_arch = "wasm32"), feature = "fetch"))]
+    #[cfg_attr(docsrs, doc(cfg(any(not(target_arch = "wasm32"), feature = "fetch"))))]
+    pub fn new(token: Token) -> Self {
+        match Self::builder(token).build_default() {
+            Ok(http) => http,
+            Err(error) => panic!(
+                "the REST client could not be created ({error}); use \
+                 `Http::builder(token).build_default()` to handle the error"
+            ),
+        }
     }
 
     /// Starts building a client authorized with the bot `token`.

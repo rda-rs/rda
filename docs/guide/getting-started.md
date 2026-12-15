@@ -167,6 +167,32 @@ globally. See [Deploying](deploying.md#command-sync).
 RDA is for bot accounts. Automating a user account with its token
 ("self-bot") is against Discord's terms and not supported.
 
+## Using the REST API without a bot
+
+Scripts, CI jobs and web backends often only need to call Discord's REST
+API, without connecting to the gateway. `Http::new` makes a REST client
+from the token alone; it has the same rate limiter, retries and errors as
+the client a bot uses:
+
+```rust
+use rda::http::api::MessageCreateRequest;
+use rda::prelude::*;
+
+#[tokio::main]
+async fn main() -> Result {
+    let http = Http::new(Token::from_env()?);
+    let channel = ChannelId::new(80351110224678912).unwrap();
+    http.api()
+        .create_message(channel, MessageCreateRequest::new().content("Deploy finished"))
+        .await?;
+    Ok(())
+}
+```
+
+`Http::new` must run inside a tokio runtime. To change a setting first
+(a REST proxy, a dry run, metrics), start with `Http::builder(token)` and
+finish with `.build_default()?`.
+
 ## Next
 
 - [Commands](commands.md): options, choices, groups and more.
