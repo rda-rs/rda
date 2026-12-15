@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The guide's "Stability and support" page (`docs/guide/stability.md`):
+  what the 1.0 semver promise covers and what it leaves out (`unstable-*`
+  features, `rda-nats`, `rda-kafka`, `rda-test`, hidden items), how
+  Discord's additions and removals are released, the MSRV policy and which
+  releases receive fixes.
 - `Http::new(token)`: a REST client with the default settings on the
   current tokio runtime (on wasm32 with the `fetch` feature, the
   JavaScript event loop), for using the REST API without a bot. It panics

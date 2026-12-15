@@ -83,7 +83,9 @@ Feature flags of the `rda` crate:
 | `test-util` | no | Test helpers (never in production builds) |
 
 Details, including build requirements and the features of the lower-level
-crates: [docs/guide/compatibility.md](docs/guide/compatibility.md).
+crates: [docs/guide/compatibility.md](docs/guide/compatibility.md). What the
+semver promise covers, how Discord's deprecations reach you and which
+releases receive fixes: [docs/guide/stability.md](docs/guide/stability.md).
 
 ## Security
 

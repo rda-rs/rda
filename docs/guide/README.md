@@ -62,6 +62,9 @@ Reference:
 
 - [Compatibility](compatibility.md): supported Rust versions, platforms,
   Discord API version and feature flags.
+- [Stability and support](stability.md): what the semver promise covers,
+  unstable features, Discord deprecations, the MSRV policy and supported
+  releases.
 
 ## Examples
 

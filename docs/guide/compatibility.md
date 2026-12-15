@@ -80,3 +80,7 @@ crates), and the `rda-nats` and `rda-kafka` crates, are outside this
 promise: they may change in any release, including a patch or minor one
 after 1.0, until they are stabilized under a name without the prefix. A
 stable feature never exposes an unstable API.
+
+[Stability and support](stability.md) has the full promise: what 1.0
+covers and what it does not, how Discord's changes and deprecations are
+handled, the MSRV policy and which releases receive fixes.

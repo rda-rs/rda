@@ -58,6 +58,10 @@ and build with the minimum supported Rust version (`cargo +1.95 build --workspac
   `Clock` abstraction. It does not use `unsafe`.
 - **New dependencies** need a maintainer's approval. Explain why in the pull request.
 - **Public API changes** are discussed in an issue first.
+  [Stability and support](../docs/guide/stability.md) says what counts as
+  a breaking change; a change to a covered item needs a deprecation with a
+  replacement first, and anything new that may still change goes behind an
+  `unstable-*` feature.
 
 ## Scope
 

@@ -12,6 +12,10 @@ version to get them.
 | Older releases | No |
 | Unreleased `main` branch | Best effort |
 
+From 1.0 on, the latest two minor releases receive security fixes, and the
+last 1.x minor keeps receiving them for six months after 2.0; see
+[Stability and support](../docs/guide/stability.md#supported-releases).
+
 ## Reporting a vulnerability
 
 Please **do not** report security problems in public issues, pull
