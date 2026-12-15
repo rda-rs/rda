@@ -330,6 +330,13 @@ the `jobs_*` metrics of `rda::metrics` (`JOBS_DUE`,
 A completed job is removed from the store at once, so it does not show
 up in a listing; the counters keep track of how many completed.
 
+From a terminal, [`rda jobs`](cli.md#rda-jobs-background-jobs) does the
+same without writing code: `rda jobs stats`, `rda jobs ls`, `rda jobs
+dead`, `rda jobs inspect <ID>`, `rda jobs retry <ID>`, `rda jobs cancel
+<ID>`, `rda jobs purge --older-than 7d` and `rda jobs progress` for bulk
+jobs. It runs the bot's own binary, which answers through the `Jobs`
+given to its client builder and exits without connecting.
+
 ## Shutting down
 
 When the bot shuts down, the worker stops taking new jobs and tells the

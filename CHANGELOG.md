@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda jobs`: manage a bot's background jobs from the command line.
+  `stats` (counts per queue and the oldest due job's wait), `ls`, `dead`,
+  `progress` (bulk jobs), `inspect <ID>`, `retry <ID>` / `retry --all`,
+  `cancel <ID>`, `delete <ID>` and `purge --older-than <AGE>`, with
+  `--json` output. The tool runs the bot's own binary (built, or given
+  with `--exec`) with `RDA_JOBS_REQUEST` and `RDA_JOBS_RESPONSE` set;
+  `Client::run` then answers through the client's `Jobs` and its store
+  (memory, local, Redis or Postgres) and returns without connecting.
+
 - REST: per-request rate limit statistics. `Response::rate_limit()` and
   `RawResponse::rate_limit()` return a `RateLimitStats` with how long the
   request waited for the rate limiter, how many 429s the client absorbed

@@ -3,7 +3,8 @@
 The `rda-cli` crate builds a binary named `rda` with tools for working on
 a bot: creating a project, a fast edit-and-restart loop, syncing and
 checking commands, permission values and invite links, linked role
-metadata, test entitlements and translation checks.
+metadata, test entitlements, translation checks and managing the bot's
+background jobs.
 
 > `rda-cli` is not on crates.io yet. Until it is, install it from a
 > checkout of the repository:
@@ -239,6 +240,54 @@ it asks for exactly the permissions the bot's commands declare with
 the bot like `rda commands` does. A command's `default_permissions` is
 not added: it says which members can see the command, not what the bot
 needs. `--permissions` asks for more, and `--guild` preselects a server.
+
+## `rda jobs`: background jobs
+
+```sh
+rda jobs stats
+rda jobs ls --name remind --state due
+rda jobs dead
+rda jobs inspect 1042
+rda jobs retry 1042
+rda jobs retry --all --name remind
+rda jobs cancel 1043
+rda jobs delete 1044
+rda jobs purge --older-than 7d
+rda jobs progress
+```
+
+Manages the bot's [background jobs](jobs.md) in the store they live in:
+`stats` counts the scheduled, due, running and dead jobs of each queue
+and shows how long the oldest due job has waited; `ls` and `dead` list
+jobs (filter with `--queue`, `--name` and, for `ls`, `--state`; page with
+`--limit` and `--after`); `progress` shows how far bulk jobs have got;
+`inspect` shows one job with its payload, checkpoint and errors. `retry`
+puts a dead job back on its queue (`--all` every dead job, of `--name`
+if given), `cancel` removes a waiting job, `delete` removes a dead job
+and `purge` deletes the dead jobs older than an age (`90s`, `30m`, `12h`,
+`7d`). `--json` prints the answer as JSON for scripts.
+
+The store's address, its key prefix or schema, the bot's queues and the
+saved job format are all defined in the bot's code, so the tool does not
+open the store itself. Like `rda commands`, it builds the bot and runs it
+with `RDA_JOBS_REQUEST` set: the bot's client answers through its own
+`Jobs` and exits without connecting to Discord. The bot's code before
+`run` must therefore work from where you run the tool: the store must be
+reachable, and a local store file must not be held by a running bot
+(stop it first; Redis and Postgres stores can be managed while the bot
+runs). `--exec <PATH>` runs an already built binary instead, for example
+the deployed one on a machine that can reach the production store:
+
+```sh
+rda jobs dead --exec ./target/release/my-bot
+```
+
+When jobs are [shard-affine](jobs.md#running-a-job-where-its-shard-runs),
+pass the bot's shard count with `--shards <N>` so the shard queues are
+included; the tool cannot ask a bot that does not connect.
+
+Exit codes: `0` on success, `1` when the job was not found (or not
+changed) or the bot reported an error, `2` for usage or setup errors.
 
 ## `rda i18n check`: translation files
 

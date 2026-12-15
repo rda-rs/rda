@@ -27,6 +27,8 @@
 //!   connection metadata records from a file (see [`linked_roles`]).
 //! - `rda entitlements test`: creates and deletes test entitlements (see
 //!   [`entitlements`]).
+//! - `rda jobs`: lists, inspects, retries, cancels and purges the bot's
+//!   durable jobs through the bot's own binary (see [`jobs`]).
 
 mod args;
 mod commands;
@@ -35,6 +37,7 @@ mod dev;
 mod entitlements;
 mod i18n;
 mod invite;
+mod jobs;
 mod linked_roles;
 mod new;
 mod perms;
@@ -74,6 +77,7 @@ Commands:
   i18n check [DIR]   Check Fluent translation files (DIR defaults to locales)
   linked-roles sync  Register the linked role metadata records from a file
   entitlements test  Create or delete a test entitlement
+  jobs <COMMAND>     List, inspect, retry, cancel and purge the bot's jobs
   help               Show this help
 
 Options:
@@ -118,6 +122,7 @@ fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         Some("i18n") => i18n::run(&args[1..], streams),
         Some("linked-roles") => linked_roles::run(&args[1..], streams),
         Some("entitlements") => entitlements::run(&args[1..], streams),
+        Some("jobs") => jobs::run(&args[1..], streams),
         Some("help" | "-h" | "--help") => {
             let _ = writeln!(streams.out, "{USAGE}");
             EXIT_OK

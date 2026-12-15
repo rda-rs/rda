@@ -9,7 +9,7 @@
 //! manifest or a `commands.lock` file can be given instead (`--from`),
 //! for CI jobs that should not build the bot again.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -32,8 +32,9 @@ const STOP_ON_STDIN_EOF: &str = "RDA_STOP_ON_STDIN_EOF";
 /// The manifest format this tool reads.
 const FORMAT: u64 = 1;
 
-/// How long the bot may take to write its manifest.
-const EXPORT_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long the bot may take to write its manifest (or answer another
+/// tooling request).
+pub(crate) const EXPORT_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The commands of a bot.
 #[derive(Clone, Debug, PartialEq)]
@@ -121,11 +122,41 @@ pub(crate) fn export(target: &Target, vars: &[(String, String)]) -> Result<Manif
         .join(format!("{}.commands.json", executable.name));
     let _ = std::fs::remove_file(&path);
 
-    let mut command = Command::new(&executable.path);
-    command
-        .env(EXPORT_COMMANDS, &path)
-        .env(STOP_ON_STDIN_EOF, "1")
-        .stdin(Stdio::null());
+    let finished = run_hooked(
+        &executable.path,
+        &[(EXPORT_COMMANDS, path.as_os_str())],
+        vars,
+    )?;
+    let result = match std::fs::read_to_string(&path) {
+        Ok(text) => parse(&text).map_err(|error| format!("the bot's command manifest: {error}")),
+        Err(_) => Err(not_exported(&executable.name, !finished)),
+    };
+    let _ = std::fs::remove_file(&path);
+    result
+}
+
+/// Runs the bot at `executable` with the tooling variables `hooks` set
+/// (and `vars`, the `.env` variables, where the environment does not set
+/// them), and waits up to a minute for it to exit. Returns whether it
+/// exited; a bot still running then is stopped.
+///
+/// [`STOP_ON_STDIN_EOF`] is set too, with standard input closed, so a bot
+/// built with an RDA version that does not know a hook stops at once
+/// instead of running.
+///
+/// # Errors
+///
+/// A message when the bot cannot be started.
+pub(crate) fn run_hooked(
+    executable: &Path,
+    hooks: &[(&str, &OsStr)],
+    vars: &[(String, String)],
+) -> Result<bool, String> {
+    let mut command = Command::new(executable);
+    command.env(STOP_ON_STDIN_EOF, "1").stdin(Stdio::null());
+    for (name, value) in hooks {
+        command.env(name, value);
+    }
     for (name, value) in vars {
         if std::env::var_os(name).is_none() {
             command.env(name, value);
@@ -133,26 +164,17 @@ pub(crate) fn export(target: &Target, vars: &[(String, String)]) -> Result<Manif
     }
     let mut child = command
         .spawn()
-        .map_err(|error| format!("cannot run {}: {error}", executable.path.display()))?;
+        .map_err(|error| format!("cannot run {}: {error}", executable.display()))?;
     let checks = EXPORT_TIMEOUT.as_millis() / 100;
-    let mut finished = None;
     for _ in 0..checks {
-        if let Ok(Some(status)) = child.try_wait() {
-            finished = Some(status);
-            break;
+        if let Ok(Some(_)) = child.try_wait() {
+            return Ok(true);
         }
         crate::dev::pause(Duration::from_millis(100));
     }
-    if finished.is_none() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    let result = match std::fs::read_to_string(&path) {
-        Ok(text) => parse(&text).map_err(|error| format!("the bot's command manifest: {error}")),
-        Err(_) => Err(not_exported(&executable.name, finished.is_none())),
-    };
-    let _ = std::fs::remove_file(&path);
-    result
+    let _ = child.kill();
+    let _ = child.wait();
+    Ok(false)
 }
 
 /// Explains a bot run that wrote no manifest.
