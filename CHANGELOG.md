@@ -37,7 +37,7 @@ All crates in the workspace share one version and one changelog.
   generation of shards or a recovery after an outage use the reserve of
   the daily session start limit.
 - Broker conformance suite: `rda_gateway::source::conformance` (feature
-  `conformance`) drives a broker backend's publisher and consumer through
+  `unstable-conformance`) drives a broker backend's publisher and consumer through
   the event source contract (partition sharing and order, repeats, crash
   redelivery, quarantine, envelope MACs, worker commands and reply
   partitions, partition hooks and cache positions). The Redis broker's
@@ -58,7 +58,7 @@ All crates in the workspace share one version and one changelog.
   within the duplicate window. The conformance suite runs against a NATS
   server when `RDA_TEST_NATS_URL` is set.
 - Workers on NATS JetStream: `rda::broker::Broker::nats(url, &store)` and
-  `Broker::nats_with(NatsLog::builder(..), &store)` (feature `nats`,
+  `Broker::nats_with(NatsLog::builder(..), &store)` (feature `unstable-nats`,
   `rda::nats`), and `Broker::log(log, &store)` for a `PartitionLog` of
   your own; all return a `LogSource` with the same settings as the Redis
   source (group, partitions, keys, lease TTL, snapshots). The broker
@@ -74,7 +74,7 @@ All crates in the workspace share one version and one changelog.
   `PartitionLog` on three Kafka topics through the pure-Rust `rskafka`
   client (no librdkafka, no C toolchain), with SASL PLAIN/SCRAM.
   Workers use `rda::broker::Broker::kafka(brokers, &store)` or
-  `Broker::kafka_with(KafkaLog::builder(..), &store)` (feature `kafka`,
+  `Broker::kafka_with(KafkaLog::builder(..), &store)` (feature `unstable-kafka`,
   `rda::kafka`); `rda-proxy gateway --broker kafka://host:port,...`
   publishes to it, with `--kafka-prefix` and `--kafka-sasl`. The Helm
   chart's `gatewayProxy.broker.kind` accepts `kafka`; its NATS URL
@@ -290,7 +290,7 @@ All crates in the workspace share one version and one changelog.
   only once Redis stored it; on a graceful stop it saves the sessions,
   and the next start resumes them. Clients built with
   `ClientBuilder::source(Broker::redis(url).group(..))` (feature
-  `broker`) are workers: they run handlers, commands and components on
+  `unstable-broker`) are workers: they run handlers, commands and components on
   those events instead of connecting shards, and acknowledge an event
   only after its handlers finished. The workers of a consumer group
   split the partitions (by guild, 256 by default) through leases, take
@@ -2628,6 +2628,22 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** the features that expose the event source API carry the
+  `unstable-` prefix, like `unstable-event-source` itself, and the
+  `rda-nats` and `rda-kafka` crates are documented as unstable: all of
+  them may change in a minor release until they are stabilized.
+
+  | Crate | Old feature | New feature |
+  |---|---|---|
+  | `rda` | `broker` | `unstable-broker` |
+  | `rda` | `nats` | `unstable-nats` |
+  | `rda` | `kafka` | `unstable-kafka` |
+  | `rda-redis` | `broker` | `unstable-broker` |
+  | `rda-gateway` | `conformance` | `unstable-conformance` |
+
+  `rda-test`'s `replay` keeps its name: it uses the event source only
+  internally, and none of its types appear in `rda_test::replay`.
+
 - `rda-voice`, `rda-cli` and `rda-proxy` are released with the other
   crates, with the same version, licenses and docs.rs metadata.
 - Switches that are off by default and only ever turned on take no
@@ -2731,7 +2747,7 @@ All crates in the workspace share one version and one changelog.
   proxy's per-partition guild lists do that. `rda-proxy gateway` resumes
   a saved session only together with the cache snapshot saved with it,
   so the first start after the upgrade identifies.
-- The `broker` feature of `rda` enables the cache's snapshot support.
+- The `unstable-broker` feature of `rda` enables the cache's snapshot support.
 - The `queue` label of the job metrics is the job queue's name
   (`default`) instead of the store queue (`rda:jobs`); the gauges are
   reported per queue.

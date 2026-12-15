@@ -54,6 +54,8 @@ Fields Discord adds later do not break parsing.
 | `webhook-events` | no | `rda::webhook_events`: receive webhook events (app authorizations, entitlements and more) over HTTP. |
 | `lavalink` | no | `rda::lavalink` and `ClientBuilder::lavalink`: play music through Lavalink v4 servers (implies `gateway`). See [Music with Lavalink](music.md). |
 | `record` | no | `rda::record` and `ClientBuilder::record`: write a redacted recording of the bot's gateway dispatches and REST calls, for replay with the `replay` feature of `rda-test`. See [Recording, replay and dry runs](debugging.md). |
+| `unstable-event-source` | no | `ClientBuilder::source`: events from an external source instead of the client's own shards (workers of a split deployment). Unstable: may change in a minor release. |
+| `unstable-broker`, `unstable-nats`, `unstable-kafka` | no | `rda::broker`: workers fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`. Unstable like `unstable-event-source`. See [Deploying](deploying.md#several-processes-the-gateway-proxy-and-workers). |
 | `test-util` | no | Test helpers such as a controllable clock. Never enable it in production builds. |
 
 Features are additive: enabling one never removes or changes anything
@@ -72,3 +74,9 @@ contain breaking changes, and only the latest release gets fixes; see
 [SECURITY.md](../../.github/SECURITY.md). The crates of one release are published
 together and pin each other's exact versions, so always upgrade them
 together (depending only on `rda` does this for you).
+
+Features whose names start with `unstable-` (on `rda` and the lower-level
+crates), and the `rda-nats` and `rda-kafka` crates, are outside this
+promise: they may change in any release, including a patch or minor one
+after 1.0, until they are stabilized under a name without the prefix. A
+stable feature never exposes an unstable API.

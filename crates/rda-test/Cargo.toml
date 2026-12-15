@@ -26,7 +26,9 @@ gateway = [
     "dep:tracing",
     "dep:serde_json",
 ]
-# Replay recordings of production bots (`rda_test::replay`).
+# Replay recordings of production bots (`rda_test::replay`). It drives the
+# client through the unstable event source internally, but no type of that
+# API appears in `rda_test::replay`, so the feature keeps a stable name.
 replay = [
     "gateway",
     "rda/record",

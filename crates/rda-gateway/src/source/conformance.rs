@@ -1,5 +1,5 @@
 //! The shared conformance suite every broker backend must pass (feature
-//! `conformance`).
+//! `unstable-conformance`).
 //!
 //! A broker backend has two halves: a publisher that the gateway process
 //! writes envelopes and reads commands with, and a consumer, an

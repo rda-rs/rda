@@ -62,7 +62,7 @@
 //! | `memstats` | Estimated cache memory per resource |
 //! | `record` | Recording a running bot's traffic for replay in tests |
 //! | `unstable-event-source` | Events from an external source (workers of a split deployment); may change in a minor release |
-//! | `broker`, `nats`, `kafka` | Workers fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway` |
+//! | `unstable-broker`, `unstable-nats`, `unstable-kafka` | Workers fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`; may change in a minor release |
 //! | `test-util` | Test helpers (never in production builds) |
 //!
 #![cfg_attr(feature = "gateway", doc = "[`Client`]: client::Client")]
@@ -275,15 +275,15 @@ pub use rda_lavalink as lavalink;
 #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
 pub use rda_redis as redis;
 
-/// The NATS JetStream event broker (feature `nats`; the `rda-nats`
-/// crate). Most workers only need
+/// The NATS JetStream event broker (feature `unstable-nats`; the
+/// `rda-nats` crate; unstable, may change in a minor release). Most workers only need
 /// [`Broker::nats`](crate::broker::Broker::nats).
-#[cfg(all(feature = "nats", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "unstable-nats", not(target_arch = "wasm32")))]
 pub use rda_nats as nats;
 
-/// The Apache Kafka event broker (feature `kafka`; the `rda-kafka`
-/// crate). Most workers only need `Broker::kafka`.
-#[cfg(all(feature = "kafka", not(target_arch = "wasm32")))]
+/// The Apache Kafka event broker (feature `unstable-kafka`; the
+/// `rda-kafka` crate; unstable, may change in a minor release). Most workers only need `Broker::kafka`.
+#[cfg(all(feature = "unstable-kafka", not(target_arch = "wasm32")))]
 pub use rda_kafka as kafka;
 
 /// Postgres backends (feature `postgres`): the store of bots that keep

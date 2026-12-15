@@ -1,6 +1,6 @@
 [package]
 name = "rda-kafka"
-description = "Apache Kafka event broker for RDA: gateway processes publish, workers consume."
+description = "Apache Kafka event broker for RDA (unstable): gateway processes publish, workers consume."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,7 +21,7 @@ rskafka = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-rda-gateway = { path = "../rda-gateway", default-features = false, features = ["conformance"] }
+rda-gateway = { path = "../rda-gateway", default-features = false, features = ["unstable-conformance"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time"] }
 
 [lints]

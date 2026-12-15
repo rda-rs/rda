@@ -1,6 +1,6 @@
 [package]
 name = "rda-nats"
-description = "NATS JetStream event broker for RDA: gateway processes publish, workers consume."
+description = "NATS JetStream event broker for RDA (unstable): gateway processes publish, workers consume."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -22,7 +22,7 @@ rda-store = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-rda-gateway = { path = "../rda-gateway", default-features = false, features = ["conformance"] }
+rda-gateway = { path = "../rda-gateway", default-features = false, features = ["unstable-conformance"] }
 rda-rt = { path = "../rda-rt" }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time"] }
 

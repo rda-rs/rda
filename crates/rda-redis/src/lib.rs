@@ -17,8 +17,9 @@
 //! `projection`) keeps a read-only copy of guilds, channels, roles and
 //! members for processes that do not receive the gateway events, and
 //! serves it to their resolver chain as an `ExternalStore`.
-//! [`broker`] (feature `broker`) carries gateway events from gateway
-//! processes to workers over Redis Streams.
+//! [`broker`] (feature `unstable-broker`) carries gateway events from gateway
+//! processes to workers over Redis Streams; it builds on the unstable event
+//! source API of `rda-gateway` and may change in a minor release.
 //!
 //! ```no_run
 //! # async fn demo() -> Result<(), rda_store::StoreError> {
@@ -70,7 +71,7 @@
 //! to the keys `~rda:*` and to the channel `&rda:queues`.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
-#[cfg(feature = "broker")]
+#[cfg(feature = "unstable-broker")]
 pub mod broker;
 #[cfg(feature = "ratelimit")]
 mod buckets;
@@ -101,7 +102,7 @@ use rda_store::StoreError;
 use redis::Value;
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 
-#[cfg(not(feature = "broker"))]
+#[cfg(not(feature = "unstable-broker"))]
 use rda_rt as _;
 // Selects the aws-lc-rs crypto provider for the TLS of redis' connections.
 #[cfg(feature = "tls")]
@@ -179,7 +180,7 @@ impl RedisStore {
     /// A connection of its own (not shared with the store's other calls),
     /// for blocking reads, whose replies may take up to
     /// `response_timeout`. It reconnects by itself like the shared one.
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "unstable-broker")]
     async fn dedicated(&self, response_timeout: Duration) -> Result<ConnectionManager, StoreError> {
         let config = ConnectionManagerConfig::new()
             .set_connection_timeout(Some(Duration::from_secs(5)))

@@ -56,7 +56,7 @@ impl ClientBuilder {
     /// gateway processes identify. [`shards`](Self::shards) cannot be
     /// combined with a source. Each run takes a fresh clone of `source`.
     ///
-    /// With the feature `broker`, [`Broker::redis`](crate::broker::Broker::redis)
+    /// With the feature `unstable-broker`, [`Broker::redis`](crate::broker::Broker::redis)
     /// is the source of the Redis broker:
     ///
     /// ```no_run
