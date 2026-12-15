@@ -1,0 +1,21 @@
+[package]
+name = "rda-example-workers"
+description = "An RDA bot on Cloudflare Workers (example, not published)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# A Worker is a WebAssembly module: build it with `worker-build` (see
+# wrangler.toml). On other targets the crate is empty.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+rda = { workspace = true, features = ["worker-09"] }
+rda-rt = { workspace = true, features = ["crypto"] }
+worker = { workspace = true }
+
+[lints]
+workspace = true

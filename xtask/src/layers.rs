@@ -111,6 +111,7 @@ pub(crate) const INTERNAL: &[&str] = &[
     "rda-codegen",
     "xtask",
     "rda-examples",
+    "rda-example-workers",
     "rda-bench",
     "rda-contract-bot",
 ];

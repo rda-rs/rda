@@ -1,0 +1,20 @@
+# Cloudflare Workers configuration of the example bot.
+#
+#   cargo install worker-build
+#   npx wrangler secret put DISCORD_TOKEN        # the bot token
+#   npx wrangler deploy
+#
+# Then set https://<worker>.<account>.workers.dev/ as the Interactions
+# Endpoint URL on the app's General Information page, and register the
+# commands with Discord (HTTP mode does not sync them).
+name = "rda-example-bot"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-12-01"
+
+[build]
+command = "worker-build --release"
+
+[vars]
+# The app's public key from the Developer Portal (not a secret). The bot
+# token is never written here: it is the `DISCORD_TOKEN` secret.
+DISCORD_PUBLIC_KEY = "replace-with-the-public-key"

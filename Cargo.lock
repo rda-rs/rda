@@ -2834,6 +2834,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rda-example-workers"
+version = "0.1.0"
+dependencies = [
+ "rda",
+ "rda-rt",
+ "worker",
+]
+
+[[package]]
 name = "rda-examples"
 version = "0.1.0"
 dependencies = [

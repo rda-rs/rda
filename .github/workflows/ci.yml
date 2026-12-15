@@ -134,6 +134,12 @@ jobs:
       - run: >-
           cargo +stable clippy --target wasm32-unknown-unknown
           -p rda --no-default-features --features http-mode -- -D warnings
+      - run: >-
+          cargo +stable clippy --target wasm32-unknown-unknown
+          -p rda --no-default-features --features worker-09 -- -D warnings
+      # The Cloudflare Workers example links as a wasm module.
+      - run: cargo +stable clippy --target wasm32-unknown-unknown -p rda-example-workers -- -D warnings
+      - run: cargo +stable build --target wasm32-unknown-unknown -p rda-example-workers
 
   examples:
     name: Examples and benchmarks
