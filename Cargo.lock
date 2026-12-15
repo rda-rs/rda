@@ -2695,9 +2695,11 @@ dependencies = [
 name = "rda"
 version = "0.1.0"
 dependencies = [
+ "async-lock",
  "aws-lc-rs",
  "bytes",
  "croner",
+ "event-listener",
  "fluent-bundle",
  "http",
  "jiff",

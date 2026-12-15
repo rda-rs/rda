@@ -132,6 +132,7 @@ use crate::interaction::{
 use crate::server::{Endpoint, Request, Response, Routes};
 pub use crate::setup::{BuildError, IntoCommands, IntoComponents};
 use crate::setup::{check_commands, check_prefixes};
+use crate::sync::{Either, first, oneshot};
 use rda_model::interaction::InteractionType;
 
 /// How long after a request arrived its HTTP response may wait for the
@@ -827,16 +828,16 @@ impl Interactions {
 /// the HTTP response carrying whichever came first.
 async fn initial_response(
     responder: Responder,
-    mut receiver: tokio::sync::oneshot::Receiver<InitialResponse>,
+    mut receiver: oneshot::Receiver<InitialResponse>,
     clock: Arc<dyn Clock>,
     deadline: Mono,
     autocomplete: bool,
 ) -> Response {
-    let first = tokio::select! {
-        initial = &mut receiver => initial.ok(),
-        () = clock.sleep_until(deadline) => None,
+    let answered = match first(&mut receiver, clock.sleep_until(deadline)).await {
+        Either::Left(initial) => initial.ok(),
+        Either::Right(()) => None,
     };
-    let initial = match first {
+    let initial = match answered {
         Some(initial) => Some(initial),
         None if !receiver.is_terminated() => {
             // Defers through the responder, so its state knows; a no-op if

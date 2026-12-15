@@ -72,6 +72,10 @@ openmls_rust_crypto = "0.5.1"
 opus2 = { version = "0.4.0", default-features = false, features = ["backend-libopus", "bundled", "static"] }
 # Test-only: rda-voice checks that its audio hot path does not allocate.
 allocation-counter = "0.8.1"
+# Runtime-neutral async locks and notifications of rda's framework, which
+# also runs on wasm32 without tokio. Kept out of the public API.
+async-lock = "3.5.0"
+event-listener = "5.4.2"
 arc-swap = { version = "1.9.5", default-features = false }
 papaya = { version = "0.2.5", default-features = false }
 hashbrown = { version = "0.17.2", default-features = false, features = ["default-hasher", "inline-more"] }

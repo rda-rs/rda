@@ -20,8 +20,8 @@ use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::sync::{OwnedSemaphorePermit, Semaphore};
 use rda_model::id::{ChannelId, GuildId, UserId};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::cooldown::{CooldownKey, Scope};
 
@@ -120,9 +120,9 @@ impl Concurrency {
             )
         };
         let permit = if self.queue {
-            Arc::clone(&semaphore).acquire_owned().await.ok()?
+            semaphore.acquire_arc().await
         } else {
-            Arc::clone(&semaphore).try_acquire_owned().ok()?
+            semaphore.try_acquire_arc()?
         };
         Some(ConcurrencyPermit {
             permit: Some(permit),

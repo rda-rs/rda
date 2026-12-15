@@ -11,6 +11,7 @@ use rda_store::Expect;
 
 use super::events::{EntitlementChange, EntitlementEvents, EntitlementSource};
 use crate::error::Result;
+use crate::sync::{Either, first};
 
 /// How often reconciliation runs unless
 /// [`EntitlementEvents::reconcile_every`] says otherwise: hourly.
@@ -275,9 +276,8 @@ impl EntitlementEvents {
                 }
             };
             let sleep = self.store().clock().sleep(wait);
-            tokio::select! {
-                () = &mut stop => return,
-                () = sleep => {}
+            if let Either::Left(()) = first(&mut stop, sleep).await {
+                return;
             }
         }
     }

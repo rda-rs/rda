@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
+use crate::sync::{Either, Semaphore, TaskTracker, first, oneshot};
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono};
 #[cfg(feature = "gateway")]
@@ -25,8 +26,6 @@ use rda_model::monetization::Entitlement;
 use rda_model::raw::RawValue;
 #[cfg(feature = "gateway")]
 use rda_rt::tokio::Cancellation;
-use rda_rt::tokio::TaskTracker;
-use tokio::sync::Semaphore;
 #[cfg(feature = "gateway")]
 use tokio::sync::mpsc;
 use tracing::Instrument as _;
@@ -61,7 +60,7 @@ const ERROR_GRACE: Duration = Duration::from_secs(10);
 /// initial response arrives on.
 pub(crate) type HttpBodyHandle = (
     Responder,
-    tokio::sync::oneshot::Receiver<super::responder::InitialResponse>,
+    oneshot::Receiver<super::responder::InitialResponse>,
 );
 
 /// When an interaction's handler must be done, for handlers that stop
@@ -687,8 +686,8 @@ impl InteractionWorker {
         let cancel = inner.tracker.cancellation().clone();
         drop(inner.tracker.spawn(async move {
             let inner = task;
-            let Some(Ok(_permit)) = cancel
-                .run_until_cancelled(Arc::clone(&inner.permits).acquire_owned())
+            let Some(_permit) = cancel
+                .run_until_cancelled(inner.permits.acquire_arc())
                 .await
             else {
                 return;
@@ -720,15 +719,15 @@ impl InteractionWorker {
                 _ => inner.handler.handle(interaction),
             };
             let handler = CatchUnwind(Box::pin(work.instrument(span)));
-            let (failed, timed_out) = tokio::select! {
-                result = handler => {
+            let (failed, timed_out) = match first(handler, inner.clock.sleep_until(cutoff)).await {
+                Either::Left(result) => {
                     let panicked = result.is_err();
                     if panicked {
                         inner.panics.fetch_add(1, Ordering::Relaxed);
                     }
                     (panicked, false)
                 }
-                () = inner.clock.sleep_until(cutoff) => (true, true),
+                Either::Right(()) => (true, true),
             };
             if timed_out || handler_deadline.is_some_and(|deadline| deadline.is_expired()) {
                 inner.timeouts.fetch_add(1, Ordering::Relaxed);

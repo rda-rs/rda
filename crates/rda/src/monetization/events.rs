@@ -4,7 +4,6 @@
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-#[cfg(feature = "cache")]
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -18,6 +17,7 @@ use rda_store::{Expect, StoreError};
 use crate::error::{Error, Result};
 use crate::ext::AsHttp;
 use crate::store::Store;
+use crate::sync::{Either, Event, first};
 
 /// How long a delivery whose handlers are running holds back the same
 /// change from other sources. A claim older than this is taken to be left
@@ -181,8 +181,11 @@ pub struct EntitlementEvents {
 
 /// What every clone shares.
 pub(super) struct Shared {
-    /// The REST client; a channel, so deliveries can wait for it.
-    http: tokio::sync::watch::Sender<Option<Http>>,
+    /// The REST client, once attached.
+    http: Mutex<Option<Http>>,
+    /// Notified when the REST client is attached, so deliveries can wait
+    /// for it.
+    attached: Event,
     duplicates: AtomicU64,
     pub(super) reconciled: AtomicU64,
     /// The client's cache, repaired with the changes the gateway missed.
@@ -193,7 +196,8 @@ pub(super) struct Shared {
 impl Default for Shared {
     fn default() -> Self {
         Self {
-            http: tokio::sync::watch::Sender::new(None),
+            http: Mutex::default(),
+            attached: Event::new(),
             duplicates: AtomicU64::default(),
             reconciled: AtomicU64::default(),
             #[cfg(feature = "cache")]
@@ -246,7 +250,12 @@ impl EntitlementEvents {
 
     /// Sets the REST client for every clone.
     pub(crate) fn attach(&self, http: Http) {
-        self.shared.http.send_replace(Some(http));
+        *self
+            .shared
+            .http
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(http);
+        self.shared.attached.notify(usize::MAX);
     }
 
     /// The store the stream keeps its state in.
@@ -285,20 +294,32 @@ impl EntitlementEvents {
 
     /// The REST client given with [`http`](Self::http) or by the client.
     pub(super) fn attached_http(&self) -> Result<Http> {
-        self.shared.http.borrow().clone().ok_or_else(no_rest_client)
+        self.shared
+            .http
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .ok_or_else(no_rest_client)
     }
 
     /// [`attached_http`](Self::attached_http), waiting up to
     /// [`REST_CLIENT_WAIT`] for it.
     async fn wait_for_http(&self) -> Result<Http> {
-        let mut attached = self.shared.http.subscribe();
         let timeout = self.store.clock().sleep(REST_CLIENT_WAIT);
-        tokio::select! {
-            http = attached.wait_for(Option::is_some) => {
-                // The sender lives in `self`, so the wait ends with a value.
-                http.ok().and_then(|http| http.clone()).ok_or_else(no_rest_client)
+        let attached = async {
+            loop {
+                // Listening before the check: an attach in between still
+                // wakes the listener.
+                let listener = self.shared.attached.listen();
+                if let Ok(http) = self.attached_http() {
+                    return http;
+                }
+                listener.await;
             }
-            () = timeout => Err(no_rest_client()),
+        };
+        match first(attached, timeout).await {
+            Either::Left(http) => Ok(http),
+            Either::Right(()) => Err(no_rest_client()),
         }
     }
 

@@ -83,6 +83,8 @@ mod setup;
 #[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub mod skew;
 pub mod store;
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
+mod sync;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod tasks;
 #[cfg(feature = "telemetry")]

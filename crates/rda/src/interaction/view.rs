@@ -61,12 +61,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use crate::sync::TaskTracker;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono};
 use rda_http::builders::Reply;
 use rda_http::builders::component::{Button, Component, Select};
 use rda_model::id::UserId;
-use rda_rt::tokio::TaskTracker;
 
 use super::Interaction;
 use super::ctx::States;
@@ -184,7 +184,7 @@ impl Ui {
 
 /// An open View.
 struct Slot {
-    view: tokio::sync::Mutex<Box<dyn View>>,
+    view: crate::sync::Mutex<Box<dyn View>>,
     owner: Option<UserId>,
     /// The shared values of the handler that opened the View, for its
     /// actions; `None` when opened outside a handler.
@@ -263,7 +263,7 @@ impl Views {
         let reply = render(&view, id);
         let deadline = self.inner.clock.mono().saturating_add(self.inner.timeout);
         let slot = Arc::new(Slot {
-            view: tokio::sync::Mutex::new(Box::new(view)),
+            view: crate::sync::Mutex::new(Box::new(view)),
             owner,
             states,
             deadline: AtomicU64::new(deadline.as_nanos()),

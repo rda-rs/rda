@@ -21,7 +21,7 @@ memstats = ["cache", "rda-cache/memstats"]
 gateway = ["dep:rda-gateway", "dep:tokio", "framework"]
 # The command and component framework (`rda::interaction`, middleware,
 # plugins): the part shared by gateway bots and HTTP-mode bots.
-framework = ["dep:tokio"]
+framework = ["dep:tokio", "dep:async-lock", "dep:event-listener"]
 # zlib-stream gateway compression (pure Rust); needs `gateway` to matter.
 compress-zlib = ["rda-gateway?/compress-zlib"]
 # zstd-stream gateway compression (compiles the C zstd library).
@@ -78,6 +78,9 @@ test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]
 rda-base = { workspace = true }
+# The framework's locks and notifications (`framework`), on every target.
+async-lock = { workspace = true, optional = true }
+event-listener = { workspace = true, optional = true }
 # The snapshot requests of broker workers (`broker`), through rda-http's
 # transport, whose interface uses these types.
 bytes = { workspace = true, optional = true }

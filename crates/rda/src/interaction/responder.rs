@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::sync::{Mutex, OwnedMutexGuard, TaskTracker, oneshot};
 use rda_base::time::{Clock, Mono};
 use rda_http::api::{
     ApplicationCommandAutocompleteCallbackRequest, CreateMessageInteractionCallbackRequest,
@@ -19,8 +20,6 @@ use rda_http::interaction::InteractionResponse;
 use rda_model::id::{ApplicationId, InteractionId, MessageId};
 use rda_model::interaction::{InteractionCallbackResource, InteractionCallbackType};
 use rda_model::message::Message;
-use rda_rt::tokio::TaskTracker;
-use tokio::sync::{Mutex, OwnedMutexGuard, oneshot};
 
 use crate::middleware::{Chain, OutgoingKind, point};
 
@@ -886,7 +885,7 @@ impl Responder {
 
     /// Locks the state, failing if the interaction expired.
     async fn lock(&self) -> Result<OwnedMutexGuard<ResponseState>, ResponseError> {
-        let state = Arc::clone(&self.inner.state).lock_owned().await;
+        let state = self.inner.state.lock_arc().await;
         if *state == ResponseState::Expired {
             return Err(ResponseError::Expired);
         }
