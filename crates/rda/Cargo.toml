@@ -32,8 +32,9 @@ i18n = ["dep:fluent-bundle"]
 telemetry = ["dep:tracing-subscriber"]
 # Receive interactions over HTTP (`rda::http_mode`): an Interactions
 # Endpoint URL server with signature checks, routed like gateway ones.
-# Builds without the gateway; add `gateway` for a bot that runs both.
-http-mode = ["framework", "rda-rt/crypto"]
+# Builds without the gateway; add `gateway` for a bot that runs both. On
+# wasm32 it selects rda-http's `fetch` transport.
+http-mode = ["framework", "rda-rt/crypto", "rda-http/fetch"]
 # Discord's webhook events (`rda::webhook_events`), received over HTTP.
 webhook-events = ["dep:tokio", "rda-rt/crypto"]
 # Persistent Views (`rda::interaction::persistent`): Views whose state
@@ -99,6 +100,10 @@ serde_json = { workspace = true, optional = true }
 tracing = { workspace = true }
 toml = { workspace = true, optional = true, features = ["std", "parse", "serde"] }
 tracing-subscriber = { workspace = true, optional = true, features = ["std", "fmt", "ansi", "env-filter", "json", "registry"] }
+
+# tokio does not build its networking for wasm32; there the JavaScript
+# runtime drives futures.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "signal", "sync"] }
 
 [dev-dependencies]

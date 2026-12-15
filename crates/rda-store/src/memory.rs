@@ -59,6 +59,9 @@ struct Inner {
 
 impl Memory {
     /// An empty store that measures expiry with `clock`.
+    // On wasm32 the clock need not be `Send`: everything runs on the one
+    // JavaScript thread.
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
     pub fn new(clock: Arc<dyn Clock>) -> Self {
         Self(Arc::new(Inner {
             clock,

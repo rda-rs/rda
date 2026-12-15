@@ -25,10 +25,6 @@ use rda_gateway as _;
 use rda_macros as _;
 use rda_rt as _;
 use rda_store as _;
-#[cfg(all(feature = "webhook-events", target_arch = "wasm32"))]
-use tokio as _;
-#[cfg(all(feature = "framework", target_arch = "wasm32"))]
-use tokio as _;
 
 #[cfg(all(
     any(feature = "persistent-views", feature = "flows"),

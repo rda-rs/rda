@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_http::transport::FetchTransport` (feature `fetch` of `rda-http`,
+  enabled by `rda`'s `http-mode`): the default transport on `wasm32`,
+  sending requests through the JavaScript runtime's global `fetch`
+  (Cloudflare Workers, Deno, Node.js) without following redirects, with
+  the configured timeout (`AbortSignal.timeout`) and body limit. `rda`
+  with `default-features = false, features = ["http-mode"]` now builds
+  for `wasm32-unknown-unknown` without tokio.
+
 - `rda_rt::crypto` builds on `wasm32`: interaction signatures are
   verified with `ed25519-dalek`'s strict check and custom IDs signed with
   the pure-Rust `hmac` and `sha2` crates there, with the same results as
