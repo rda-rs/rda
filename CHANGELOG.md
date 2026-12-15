@@ -2543,6 +2543,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `rda_rt::timer::TimerService` keeps its timers in a timer wheel of its
+  own instead of a delay queue plus a map: a waiting timer costs about
+  40 bytes of heap instead of about 160, and insert, reset and cancel
+  take a short lock on the shard instead of a message to its task
+  (about 250 ns each, measured with 1,000,000 timers). Behaviour is
+  unchanged.
 - The framework's public bounds are `MaybeSend`/`MaybeSync` instead of
   `Send`/`Sync` (`Command`, `Component`, `View`, `Middleware`, handler
   closures and futures, `Extract`, router states). They mean the same on

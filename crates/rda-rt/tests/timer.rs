@@ -141,3 +141,35 @@ async fn wall_timers_follow_clock_jumps() {
     fixture.advance(Duration::from_secs(55)).await;
     assert_eq!(fixture.fired(), ["wall", "later"]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_callback_may_use_the_service_and_shutdown_discards_timers() {
+    let fixture = fixture();
+    // A callback that inserts the next timer (a repeating timer) must not
+    // deadlock the shard.
+    let chained = Arc::new(Mutex::new(None));
+    let timers = fixture.timers.clone();
+    let slot = Arc::clone(&chained);
+    let next = fixture.after(Duration::from_secs(2));
+    let record = fixture.record("second");
+    let _first = fixture
+        .timers
+        .insert(fixture.after(Duration::from_secs(1)), move || {
+            *slot.lock().unwrap() = Some(timers.insert(next, record));
+        });
+    fixture.advance(Duration::from_millis(2500)).await;
+    assert_eq!(fixture.fired(), ["second"]);
+
+    let _pending = fixture.timers.insert(
+        fixture.after(Duration::from_secs(1)),
+        fixture.record("discarded"),
+    );
+    fixture._tracker.cancellation().cancel();
+    tokio::task::yield_now().await;
+    let _late = fixture.timers.insert(
+        fixture.after(Duration::ZERO),
+        fixture.record("after shutdown"),
+    );
+    fixture.advance(Duration::from_secs(2)).await;
+    assert_eq!(fixture.fired(), ["second"]);
+}
