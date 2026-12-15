@@ -271,8 +271,9 @@ fn is_base64url(part: &str) -> bool {
 
 fn is_token(word: &str) -> bool {
     let parts: Vec<&str> = word.split('.').collect();
-    // discord: discord-api-docs reference.mdx ("Authentication"): a bot
-    // token is three base64url parts; the first encodes the bot's ID.
+    // discord: discord-api-docs developers/reference.mdx ("Authentication"):
+    // the example bot token is three dot separated base64url parts of 24, 6
+    // and 27 characters; the bounds leave room for longer IDs and parts.
     parts.len() == 3
         && parts[0].len() >= 18
         && parts[1].len() >= 5
@@ -314,8 +315,9 @@ fn is_phone(word: &str) -> bool {
 /// The CDN link `text` without its signature query, or `None` when `text`
 /// is not a signed CDN link.
 fn strip_cdn_signature(text: &str) -> Option<String> {
-    // discord: discord-api-docs reference.mdx ("Signed Attachment CDN
-    // URLs"): the `ex`, `is` and `hm` parameters sign attachment links.
+    // discord: discord-api-docs developers/reference.mdx ("Signed
+    // Attachment CDN URLs"): the `ex`, `is` and `hm` parameters sign
+    // attachment links; the example ends with an empty parameter.
     let is_cdn = [
         "https://cdn.discordapp.com/",
         "https://media.discordapp.net/",
@@ -330,7 +332,7 @@ fn strip_cdn_signature(text: &str) -> Option<String> {
         .split('&')
         .filter(|pair| {
             let name = pair.split_once('=').map_or(*pair, |(name, _)| name);
-            !matches!(name, "ex" | "is" | "hm")
+            !pair.is_empty() && !matches!(name, "ex" | "is" | "hm")
         })
         .collect();
     let url = if kept.is_empty() {
@@ -434,6 +436,7 @@ mod tests {
             "email": "someone@example.com",
             "topic": "from 192.168.1.20:8080 today",
             "url": "https://cdn.discordapp.com/attachments/1/2/a.png?ex=1&is=2&hm=3&size=64",
+            "proxy_url": "https://media.discordapp.net/attachments/1/2/a.png?ex=65d903de&is=65c68ede&hm=24&",
             "other": "https://example.com/?ex=1",
         }));
         assert_eq!(value["email"], REDACTED);
@@ -443,6 +446,10 @@ mod tests {
             "https://cdn.discordapp.com/attachments/1/2/a.png?size=64"
         );
         assert_eq!(value["other"], "https://example.com/?ex=1");
+        assert_eq!(
+            value["proxy_url"],
+            "https://media.discordapp.net/attachments/1/2/a.png"
+        );
     }
 
     #[test]
