@@ -58,7 +58,11 @@ impl Transport for Limited {
         self.arrivals.lock().unwrap().push(now);
         let global_ok = {
             let mut window = self.global_window.lock().unwrap();
-            if window.1 == 0 || now >= window.0 + Duration::from_secs(1) {
+            // The proxies time the window from when they take a slot; a
+            // request can reach this server up to the scheduling delay
+            // later, so the window closes early by `GLOBAL_JITTER` (the
+            // arrival checks below allow the same).
+            if window.1 == 0 || now >= window.0 + (Duration::from_secs(1) - GLOBAL_JITTER) {
                 *window = (now, 0);
             }
             window.1 += 1;
@@ -215,6 +219,10 @@ fn clustered(
     Arc::new(proxy.with_cluster(store, unavailable))
 }
 
+/// How much later than the proxy's window a request may reach the test
+/// server and still count in the next one.
+const GLOBAL_JITTER: Duration = Duration::from_millis(200);
+
 const FALLBACK: Unavailable = Unavailable::Local { per_second: 25 };
 
 /// Sends `count` requests to `path`s from `make(index)`, alternating
@@ -286,7 +294,7 @@ async fn the_global_limit_and_global_429s_are_shared() {
     let arrivals = discord.arrivals();
     for pair in arrivals.windows(3) {
         assert!(
-            pair[2] - pair[0] >= Duration::from_millis(800),
+            pair[2] - pair[0] >= Duration::from_secs(1) - GLOBAL_JITTER,
             "at most two requests per second across both proxies: {arrivals:?}"
         );
     }
