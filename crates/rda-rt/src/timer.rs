@@ -233,18 +233,19 @@ impl Shard {
         self.wheel.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The tick `at` falls in, rounded up.
+    /// The tick `at` fires at.
     fn tick(&self, at: Deadline) -> u64 {
+        let now = self.clock.mono();
         let mono = match at {
             Deadline::Mono(at) => at,
             Deadline::Wall(at) => {
                 let remaining = at
                     .checked_duration_since(self.clock.wall())
                     .unwrap_or_default();
-                self.clock.mono().saturating_add(remaining)
+                now.saturating_add(remaining)
             }
         };
-        mono.as_nanos().div_ceil(TICK_NANOS)
+        tick(mono, now)
     }
 
     /// Wakes the task if `tick` is earlier than what it waits for. Call
@@ -336,6 +337,17 @@ impl Shard {
         };
         // Dropped outside the lock: a callback's drop may use the service.
         drop(callbacks);
+    }
+}
+
+/// The tick a timer due at `deadline` fires at when inserted at `now`:
+/// the deadline rounded up to the next tick, or the current tick (due at
+/// once) when the deadline has passed.
+fn tick(deadline: Mono, now: Mono) -> u64 {
+    if deadline <= now {
+        now.as_nanos() / TICK_NANOS
+    } else {
+        deadline.as_nanos().div_ceil(TICK_NANOS)
     }
 }
 
@@ -521,11 +533,14 @@ mod tests {
     }
 
     #[test]
-    fn deadlines_round_up_to_the_next_tick() {
-        assert_eq!(0_u64.div_ceil(TICK_NANOS), 0);
-        assert_eq!(1_u64.div_ceil(TICK_NANOS), 1);
-        assert_eq!(TICK_NANOS.div_ceil(TICK_NANOS), 1);
-        assert_eq!((TICK_NANOS + 1).div_ceil(TICK_NANOS), 2);
+    fn deadlines_round_up_to_the_next_tick_and_past_ones_are_due_now() {
+        let at = Mono::from_nanos;
+        assert_eq!(tick(at(1), at(0)), 1);
+        assert_eq!(tick(at(TICK_NANOS), at(0)), 1);
+        assert_eq!(tick(at(TICK_NANOS + 1), at(0)), 2);
+        // Due at once: the current tick, which the shard fires now.
+        assert_eq!(tick(at(TICK_NANOS + 1), at(TICK_NANOS + 1)), 1);
+        assert_eq!(tick(at(5), at(3 * TICK_NANOS + 7)), 3);
         assert_eq!(RESOLUTION.as_nanos(), u128::from(TICK_NANOS));
     }
 

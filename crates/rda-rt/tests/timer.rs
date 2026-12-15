@@ -173,3 +173,16 @@ async fn a_callback_may_use_the_service_and_shutdown_discards_timers() {
     fixture.advance(Duration::from_secs(2)).await;
     assert_eq!(fixture.fired(), ["second"]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_deadline_that_passed_fires_without_waiting_for_a_tick() {
+    let fixture = fixture();
+    fixture.clock.advance(Duration::from_millis(130)).await;
+    let _past = fixture
+        .timers
+        .insert(fixture.after(Duration::ZERO), fixture.record("now"));
+    for _ in 0..4 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(fixture.fired(), ["now"], "no time passed");
+}
