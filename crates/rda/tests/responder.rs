@@ -76,7 +76,10 @@ async fn the_first_reply_is_the_initial_response_and_later_ones_follow_up() {
     let responder = responder(&discord, InteractionKind::Command, false);
 
     let first = responder.reply("one".into()).await.unwrap();
-    assert!(first.is_some(), "the initial response returns its message");
+    assert!(
+        first.cached_message().is_some(),
+        "the initial response returns its message"
+    );
     responder.reply("two".into()).await.unwrap();
     assert_eq!(
         responder.state().await,
@@ -210,4 +213,127 @@ async fn an_ambiguous_failure_is_sent_once_more_and_concurrent_calls_send_one_in
 
 fn responder_for(discord: &MockDiscord) -> Responder {
     responder(discord, InteractionKind::Command, false)
+}
+
+const WEBHOOK_MESSAGE: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}";
+const CHANNEL_MESSAGE: &str = "/channels/{channel_id}/messages/{message_id}";
+
+#[tokio::test(start_paused = true)]
+async fn a_reply_handle_edits_and_deletes_the_original_response() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Post, CALLBACK, created(MESSAGE));
+    discord.respond(Method::Patch, ORIGINAL, MockResponse::json(200, MESSAGE));
+    discord.respond(Method::Delete, ORIGINAL, MockResponse::no_content());
+    let responder = responder_for(&discord);
+
+    let handle = responder.reply("one".into()).await.unwrap();
+    assert!(handle.is_interaction());
+    assert_eq!(handle.message_id(), MessageId::new(5));
+    assert_eq!(handle.message().await.unwrap().id.get(), 5);
+    assert!(
+        discord.calls_to(Method::Get, ORIGINAL).is_empty(),
+        "the callback returned the message, so nothing is fetched"
+    );
+    handle.edit("two").await.unwrap();
+    assert!(bodies(&discord, Method::Patch, ORIGINAL)[0].contains(r#""content":"two""#));
+    handle.delete().await.unwrap();
+    assert_eq!(discord.calls_to(Method::Delete, ORIGINAL).len(), 1);
+    assert!(handle.cached_message().is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_followup_handle_reaches_its_message_by_id_and_an_unknown_original_is_fetched() {
+    let discord = MockDiscord::new();
+    // A callback without a body: the message is not known.
+    discord.respond(Method::Post, CALLBACK, MockResponse::no_content());
+    discord.respond(Method::Get, ORIGINAL, MockResponse::json(200, MESSAGE));
+    discord.respond(Method::Post, FOLLOWUP, MockResponse::json(200, MESSAGE));
+    discord.respond(
+        Method::Patch,
+        WEBHOOK_MESSAGE,
+        MockResponse::json(200, MESSAGE),
+    );
+    discord.respond(Method::Delete, WEBHOOK_MESSAGE, MockResponse::no_content());
+    let responder = responder_for(&discord);
+
+    let first = responder.reply("one".into()).await.unwrap();
+    assert_eq!(first.message_id(), None);
+    assert_eq!(first.message().await.unwrap().id.get(), 5);
+    assert_eq!(first.message().await.unwrap().id.get(), 5);
+    assert_eq!(
+        discord.calls_to(Method::Get, ORIGINAL).len(),
+        1,
+        "fetched once, then kept"
+    );
+
+    let second = first.followup("two").ephemeral().await.unwrap();
+    assert!(second.is_ephemeral());
+    assert!(bodies(&discord, Method::Post, FOLLOWUP)[0].contains(r#""flags":64"#));
+    second.edit("three").await.unwrap();
+    second.delete().await.unwrap();
+    let edits = discord.calls_to(Method::Patch, WEBHOOK_MESSAGE);
+    assert!(edits[0].path_and_query.ends_with("/messages/5"));
+    assert_eq!(discord.calls_to(Method::Delete, WEBHOOK_MESSAGE).len(), 1);
+    assert!(discord.calls_to(Method::Patch, ORIGINAL).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_component_update_handle_edits_the_components_message() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    discord.respond_always(Method::Patch, ORIGINAL, MockResponse::json(200, MESSAGE));
+    let component = responder(&discord, InteractionKind::Component, true);
+    let handle = component.update("voted".into()).await.unwrap();
+    handle.edit("closed").await.unwrap();
+    assert_eq!(bodies(&discord, Method::Post, CALLBACK).len(), 1);
+    assert!(bodies(&discord, Method::Patch, ORIGINAL)[0].contains("closed"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_the_token_expired_a_public_reply_uses_the_bot_token_and_an_ephemeral_one_fails() {
+    let clock = RealClock::new();
+
+    let discord = MockDiscord::new();
+    discord.respond(Method::Post, CALLBACK, created(MESSAGE));
+    discord.respond(
+        Method::Patch,
+        CHANNEL_MESSAGE,
+        MockResponse::json(200, MESSAGE),
+    );
+    discord.respond(Method::Delete, CHANNEL_MESSAGE, MockResponse::no_content());
+    let public = responder_for(&discord).reply("x".into()).await.unwrap();
+    clock.sleep(Duration::from_secs(15 * 60)).await;
+    public.edit("later").await.unwrap();
+    public.delete().await.unwrap();
+    let edits = discord.calls_to(Method::Patch, CHANNEL_MESSAGE);
+    assert!(edits[0].path_and_query.ends_with("/channels/10/messages/5"));
+    assert_eq!(discord.calls_to(Method::Delete, CHANNEL_MESSAGE).len(), 1);
+    assert!(discord.calls_to(Method::Patch, ORIGINAL).is_empty());
+
+    let discord = MockDiscord::new();
+    discord.respond(Method::Post, CALLBACK, created(MESSAGE));
+    let ephemeral = responder_for(&discord)
+        .reply(Reply::new().content("x").ephemeral())
+        .await
+        .unwrap();
+    assert!(ephemeral.is_ephemeral());
+    clock.sleep(Duration::from_secs(15 * 60)).await;
+    let error = ephemeral.edit("later").await.unwrap_err();
+    assert!(
+        matches!(error.kind(), rda::ErrorKind::InteractionExpired),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("15 minutes"), "{error}");
+    assert!(ephemeral.delete().await.is_err());
+    assert!(ephemeral.fetch().await.is_err());
+    assert_eq!(discord.calls().len(), 1, "nothing is sent after expiry");
+
+    // A public reply whose message was never returned cannot be reached
+    // either.
+    let discord = MockDiscord::new();
+    discord.respond(Method::Post, CALLBACK, MockResponse::no_content());
+    let unknown = responder_for(&discord).reply("x".into()).await.unwrap();
+    clock.sleep(Duration::from_secs(15 * 60)).await;
+    let error = unknown.delete().await.unwrap_err();
+    assert!(matches!(error.kind(), rda::ErrorKind::InteractionExpired));
 }

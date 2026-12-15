@@ -20,6 +20,7 @@ use support::{LIMIT, Running, connected, slash};
 use tokio::time::timeout;
 
 const MESSAGES: &str = "/channels/{channel_id}/messages";
+const MESSAGE: &str = "/channels/{channel_id}/messages/{message_id}";
 const FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
 const GUILD: u64 = 197_038_439_483_310_086;
 const TEXT: u64 = 41_771_983_423_143_937;
@@ -121,6 +122,16 @@ async fn notes(ctx: Ctx) -> Result {
     Ok(())
 }
 
+/// Counts down, then cleans up
+#[command(prefix)]
+async fn tick(ctx: Ctx) -> Result {
+    let handle = ctx.reply("3").await?;
+    let message = handle.message().await?;
+    handle.edit(format!("2 after {}", message.id)).await?;
+    handle.delete().await?;
+    Ok(())
+}
+
 fn client(config: PrefixConfig) -> Client {
     builder(config).build().unwrap()
 }
@@ -129,7 +140,7 @@ fn client(config: PrefixConfig) -> Client {
 fn builder(config: PrefixConfig) -> ClientBuilder {
     Client::builder(Token::new("test.token").unwrap())
         .commands((
-            roll, echo, secret, slow, form, source, ask, purge, shutdown, server, notes,
+            roll, echo, secret, slow, form, source, ask, purge, shutdown, server, notes, tick,
         ))
         .state(7_u32)
         .prefix(config)
@@ -238,6 +249,41 @@ async fn slash_and_prefix_uses_run_the_same_handler() {
     running.interaction(&slash(50, 40, "roll")).await;
     let callbacks = running.callbacks(1).await;
     assert!(callbacks[0].contains("interaction: d6"), "{}", callbacks[0]);
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn a_prefix_reply_is_edited_and_deleted_through_its_handle() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    let edited = MockResponse::json(200, message(900, &user(1), "edited", ""));
+    running
+        .discord
+        .respond_always(Method::Patch, MESSAGE, edited);
+    running
+        .discord
+        .respond_always(Method::Delete, MESSAGE, MockResponse::no_content());
+    send(&mut running, 100, 40, "!tick", "").await;
+    let clock = RealClock::new();
+    timeout(LIMIT, async {
+        while running.discord.calls_to(Method::Delete, MESSAGE).is_empty() {
+            clock.sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the reply is deleted");
+    assert_eq!(posted(&running, 1).await[0]["content"], "3");
+    let edits = running.discord.calls_to(Method::Patch, MESSAGE);
+    assert_eq!(edits.len(), 1);
+    let edit: serde_json::Value = serde_json::from_slice(&edits[0].body).unwrap();
+    assert_eq!(
+        edit["content"], "2 after 900",
+        "the handle knows the sent message without fetching it"
+    );
+    let channel = format!("/channels/{TEXT}/messages/900");
+    assert!(edits[0].path_and_query.ends_with(&channel));
+    let deleted = running.discord.calls_to(Method::Delete, MESSAGE);
+    assert!(deleted[0].path_and_query.ends_with(&channel));
+    assert!(running.discord.calls_to(Method::Get, MESSAGE).is_empty());
     running.stop_within(LIMIT).await;
 }
 

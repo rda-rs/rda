@@ -2628,6 +2628,35 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** the answers of a handler return an awaited builder and a
+  handle to the sent message. `Ctx::reply`, `Ctx::followup`,
+  `ComponentCtx::update`, `ModalCtx::update` and `ErrorCtx::reply` now
+  return `rda::interaction::ReplyBuilder`: chain `.ephemeral()`,
+  `.embed(..)`, `.component(..)`, `.file(..)`, `.mentions(..)` and the
+  other `Reply` options on it, then `.await` it. A `Reply` value is still
+  accepted, so `ctx.reply(Reply::new().content("x").ephemeral())` keeps
+  working next to `ctx.reply("x").ephemeral()`. Awaiting gives a
+  `rda::interaction::ReplyHandle` instead of `Option<Message>` (and
+  instead of `()` for `ErrorCtx::reply`), the same for slash commands,
+  components, modals and prefix commands: `handle.edit(..)`,
+  `handle.delete()`, `handle.message()` (the message, fetched when
+  Discord did not return it), `handle.fetch()` and `handle.followup(..)`.
+  It knows the 15 minute limit of the interaction token: afterwards a
+  public reply is changed with the bot token, and an ephemeral one fails
+  with the new `ResponseError::TokenExpired`. `Responder::reply`,
+  `Responder::followup` and `Responder::update` return a `ReplyHandle`
+  too, as do `Ctx::reply_view` and `Ctx::reply_persistent_view`.
+  Migration: code that only awaited an answer does not change; replace
+  `ctx.reply(..).await?.ok_or_else(..)?` (or a match on the `Option`)
+  with `ctx.reply(..).await?.message().await?`, and edit or delete
+  through the handle instead of the `Message`.
+- `rda-test`: `TestBot` answers the requests a `ReplyHandle` makes
+  (fetching, editing and deleting the original response and followups by
+  ID) and records them; `TestOutcome::edits` and `TestOutcome::deleted`
+  inspect them.
+- `ReplyHandle::message` lets `Ctx::reply_persistent_view` schedule the
+  expiry of a View sent as the body of an HTTP-mode response, which was
+  skipped before because the message was unknown.
 - **Breaking:** the endpoint methods of `rda_http::client::Http` (one per
   Discord REST operation, generated or hand-written) moved to the new
   `rda_http::client::Api` view returned by `Http::api()`. Add `.api()`

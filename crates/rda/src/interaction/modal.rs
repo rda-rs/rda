@@ -49,11 +49,11 @@ use rda_http::builders::Reply;
 use rda_http::builders::modal::Modal as Form;
 use rda_model::id::AttachmentId;
 use rda_model::interaction::{ModalComponent, ModalSubmitData, Parsed};
-use rda_model::message::Message;
 
 use super::Interaction;
 use super::component::ComponentId;
 use super::ctx::{Ctx, Entry};
+use super::reply::{ReplyBuilder, ReplyKind};
 use crate::error::{Error, Result};
 
 /// A typed modal form; derive it with `#[derive(rda::Modal)]`.
@@ -236,11 +236,15 @@ impl ModalCtx {
     /// Edits the message of the component that opened the modal, as the
     /// answer to the submission. Only for modals opened from a component.
     ///
+    /// Chain more options on the returned [`ReplyBuilder`] and `.await` it
+    /// to send; the result is a [`ReplyHandle`](super::ReplyHandle) to the
+    /// changed message.
+    ///
     /// # Errors
     ///
-    /// As for [`Responder::update`](super::Responder::update).
-    pub async fn update(&self, reply: impl Into<Reply>) -> Result<Option<Message>> {
-        Ok(self.interaction.responder.update(reply.into()).await?)
+    /// At the `.await`: as for [`Responder::update`](super::Responder::update).
+    pub fn update(&self, reply: impl Into<Reply>) -> ReplyBuilder<'_> {
+        ReplyBuilder::responder(&self.interaction.responder, ReplyKind::Update, reply.into())
     }
 
     /// The plain context.

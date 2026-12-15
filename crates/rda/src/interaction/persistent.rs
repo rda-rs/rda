@@ -123,6 +123,7 @@ use rda_store::Expect;
 
 use super::Interaction;
 use super::ctx::{Ctx, States};
+use super::reply::ReplyHandle;
 use super::router::Router;
 use super::view::Ui;
 use crate::base64url::{decode, encode};
@@ -802,22 +803,29 @@ impl Ctx {
 
     /// Answers with a persistent View owned by the invoking user. Its
     /// components keep working after a restart, until they expire.
+    /// Returns the handle of the sent message, as [`reply`](Self::reply)
+    /// does.
     ///
     /// # Errors
     ///
     /// As for [`open_persistent_view`](Self::open_persistent_view) and
     /// [`reply`](Self::reply).
-    pub async fn reply_persistent_view<T: PersistentView>(
-        &self,
-        view: T,
-    ) -> Result<Option<Message>> {
+    pub async fn reply_persistent_view<T: PersistentView>(&self, view: T) -> Result<ReplyHandle> {
         let views = self.persistent_views()?;
         let reply = views.render(&view, Some(self.user_id())).await?;
         let sent = self.reply(reply).await?;
-        if let Some(message) = &sent {
-            views
-                .expire_later(&view, message.channel_id, message.id)
-                .await;
+        // The expiry job needs the message; an answer in an HTTP response
+        // body does not return it, so it is fetched then.
+        match sent.message().await {
+            Ok(message) => {
+                views
+                    .expire_later(&view, message.channel_id, message.id)
+                    .await;
+            }
+            Err(error) => tracing::debug!(
+                %error,
+                "the persistent View's message could not be read; its expiry is not scheduled"
+            ),
         }
         Ok(sent)
     }

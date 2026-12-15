@@ -358,7 +358,8 @@ pub enum OutgoingKind {
     )]
     ChannelMessage,
     /// An edit of a message the bot sent:
-    /// [`MessageExt::edit`](crate::ext::MessageExt::edit).
+    /// [`MessageExt::edit`](crate::ext::MessageExt::edit) or
+    /// [`ReplyHandle::edit`](crate::interaction::ReplyHandle::edit).
     MessageEdit,
 }
 

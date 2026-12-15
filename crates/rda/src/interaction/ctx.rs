@@ -40,6 +40,7 @@ use rda_model::user::Locale;
 
 use super::Interaction;
 use super::command::Options;
+use super::reply::{ReplyBuilder, ReplyHandle, ReplyKind};
 use crate::error::{Error, Result};
 use crate::sync::SharedAny;
 
@@ -573,9 +574,11 @@ impl Ctx {
     /// async fn roll(ctx: Ctx) -> Result {
     ///     let again = Component::row([Button::primary("Again", "roll-again")]);
     ///     let sent = ctx
-    ///         .reply(Reply::new().content("You rolled a 4.").component(again))
+    ///         .reply("You rolled a 4.")
+    ///         .component(again)
     ///         .await?
-    ///         .ok_or_else(|| Error::internal("Discord returned no message"))?;
+    ///         .message()
+    ///         .await?;
     ///     // Only the user who ran the command; others' clicks go on to
     ///     // the handlers.
     ///     if let Some(click) = ctx
@@ -584,7 +587,7 @@ impl Ctx {
     ///         .timeout(secs(30))
     ///         .await?
     ///     {
-    ///         click.update(Reply::new().content("You rolled a 2.")).await?;
+    ///         click.update("You rolled a 2.").await?;
     ///     }
     ///     Ok(())
     /// }
@@ -625,8 +628,7 @@ impl Ctx {
     /// #[command]
     /// async fn clicker(ctx: Ctx) -> Result {
     ///     let button = Component::row([Button::primary("Click", "clicker-click")]);
-    ///     ctx.reply(Reply::new().content("Clicks: 0").component(button))
-    ///         .await?;
+    ///     ctx.reply("Clicks: 0").component(button).await?;
     ///     let mut clicks = ctx
     ///         .collect_components("clicker-click")
     ///         .timeout(mins(1))
@@ -635,8 +637,7 @@ impl Ctx {
     ///     let mut count = 0;
     ///     while let Some(click) = clicks.next().await {
     ///         count += 1;
-    ///         click.update(Reply::new().content(format!("Clicks: {count}")))
-    ///             .await?;
+    ///         click.update(format!("Clicks: {count}")).await?;
     ///     }
     ///     Ok(())
     /// }
@@ -697,11 +698,13 @@ impl Ctx {
     /// Opens `view` as with [`open_view`](Self::open_view) and answers
     /// with its first render. Clicks on its components run the View's
     /// actions, one at a time, and update the message to the new render.
+    /// Returns the handle of the sent message, as [`reply`](Self::reply)
+    /// does.
     ///
     /// # Errors
     ///
     /// As for [`views`](Self::views) and [`reply`](Self::reply).
-    pub async fn reply_view(&self, view: impl super::view::View) -> Result<Option<Message>> {
+    pub async fn reply_view(&self, view: impl super::view::View) -> Result<ReplyHandle> {
         let reply = self.open_view(view)?;
         self.reply(reply).await
     }
@@ -804,45 +807,58 @@ impl Ctx {
     }
 
     /// Answers the command, whatever its state: the first answer, the
-    /// deferred placeholder, or a followup message once answered. Returns
-    /// the message when Discord sends it back.
+    /// deferred placeholder, or a followup message once answered.
+    ///
+    /// `reply` is text (`&str`, `String`) or a whole [`Reply`]; chain more
+    /// options on the returned [`ReplyBuilder`] (`.ephemeral()`,
+    /// `.embed(..)`, `.component(..)`, ...) and `.await` it to send. The
+    /// result is a [`ReplyHandle`] to the sent message, the same for every
+    /// kind of answer, to [`edit`](ReplyHandle::edit),
+    /// [`delete`](ReplyHandle::delete) or [`fetch`](ReplyHandle::message)
+    /// it later.
     ///
     /// For a prefix command it sends a message replying to the invoking
     /// one (without pinging its author), every time. An ephemeral answer
     /// (`.ephemeral()`, or a command with the `ephemeral` key) follows
     /// [`PrefixConfig::ephemeral`](super::prefix::PrefixConfig::ephemeral).
     ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Rolls a die
+    /// #[command]
+    /// async fn roll(ctx: Ctx) -> Result {
+    ///     let handle = ctx.reply("Rolling...").ephemeral().await?;
+    ///     handle.edit("You rolled a 4.").await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
     /// # Errors
     ///
-    /// As for [`Responder::reply`](super::Responder::reply); for a prefix
-    /// command, as for [`ChannelIdExt::send`](crate::ext::ChannelIdExt::send),
-    /// and [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
+    /// At the `.await`: as for [`Responder::reply`](super::Responder::reply);
+    /// for a prefix command, as for
+    /// [`ChannelIdExt::send`](crate::ext::ChannelIdExt::send), and
+    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
     /// for an ephemeral answer under
     /// [`EphemeralFallback::Error`](super::prefix::EphemeralFallback::Error).
-    pub async fn reply(&self, reply: impl Into<Reply>) -> Result<Option<Message>> {
-        match &self.source {
-            Source::Interaction(interaction) => {
-                Ok(interaction.responder.reply(reply.into()).await?)
-            }
-            Source::Message(source) => source.send(self, reply.into(), true).await.map(Some),
-        }
+    pub fn reply(&self, reply: impl Into<Reply>) -> ReplyBuilder<'_> {
+        ReplyBuilder::ctx(self, ReplyKind::Reply, reply.into())
     }
 
-    /// Sends an additional message after the first answer. For a prefix
-    /// command, a message in the invoking message's channel that is not a
-    /// reply.
+    /// Sends an additional message after the first answer; awaited, a
+    /// [`ReplyHandle`] to it. For a prefix command, a message in the
+    /// invoking message's channel that is not a reply.
     ///
     /// # Errors
     ///
-    /// As for [`Responder::followup`](super::Responder::followup), or for
-    /// a prefix command as for [`reply`](Self::reply).
-    pub async fn followup(&self, reply: impl Into<Reply>) -> Result<Option<Message>> {
-        match &self.source {
-            Source::Interaction(interaction) => {
-                Ok(interaction.responder.followup(reply.into()).await?)
-            }
-            Source::Message(source) => source.send(self, reply.into(), false).await.map(Some),
-        }
+    /// At the `.await`: as for
+    /// [`Responder::followup`](super::Responder::followup), or for a
+    /// prefix command as for [`reply`](Self::reply).
+    pub fn followup(&self, reply: impl Into<Reply>) -> ReplyBuilder<'_> {
+        ReplyBuilder::ctx(self, ReplyKind::Followup, reply.into())
     }
 
     /// Shows "thinking…" before long work; the next [`reply`](Self::reply)
