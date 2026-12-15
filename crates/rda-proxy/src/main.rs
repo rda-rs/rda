@@ -15,9 +15,11 @@
 //! resumes its sessions after a restart.
 //!
 //! Exit codes: 0 after a clean shutdown, 1 when serving failed, 2 for a
-//! usage error, 78 for a configuration error (a wrong setting, an
-//! unreadable secret, or a non-loopback address without a proxy secret),
-//! so an orchestrator can tell a crash from a setup that will never work.
+//! usage error, 75 when `rda-proxy gateway` cannot start its shards before
+//! the daily session start limit resets (start it again later), 78 for a
+//! configuration error (a wrong setting, an unreadable secret, or a
+//! non-loopback address without a proxy secret), so an orchestrator can
+//! tell a crash from a setup that will never work.
 
 mod cluster;
 mod config;
@@ -46,6 +48,9 @@ use rda_redis::{RedisSharedCounters, RedisStore};
 const EXIT_FAILED: u8 = 1;
 /// The command line was wrong.
 const EXIT_USAGE: u8 = 2;
+/// `EX_TEMPFAIL` (sysexits.h): starting again later will work, such as
+/// after the daily session start limit resets.
+const EXIT_TEMPFAIL: u8 = 75;
 /// A setting is wrong; restarting will not help.
 const EXIT_CONFIG: u8 = 78;
 
@@ -140,7 +145,10 @@ fn gateway_usage() -> String {
         ));
     }
     text.push_str(
-        "\nLogs go to standard error; set RUST_LOG (default `info`) to change the level.",
+        "\nLogs go to standard error; set RUST_LOG (default `info`) to change the level.\n\n\
+         Exit codes: 0 after a clean shutdown, 1 when it failed, 2 for a wrong command line,\n\
+         75 when the daily session start limit does not allow the shards to start before it\n\
+         resets (start again later), 78 for a wrong setting.",
     );
     text
 }
@@ -233,6 +241,10 @@ fn gateway(args: &[String]) -> u8 {
             gateway::Stopped::Failed(message) => {
                 tracing::error!("{message}");
                 EXIT_FAILED
+            }
+            gateway::Stopped::RetryLater(message) => {
+                tracing::error!("{message}");
+                EXIT_TEMPFAIL
             }
         }
     })

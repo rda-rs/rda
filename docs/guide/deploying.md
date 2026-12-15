@@ -796,6 +796,11 @@ How it works:
       .external(Arc::new(RedisCacheProjection::new(store)));
   let channel = resolver.channel(channel_id).await?;
   ```
+- **Session starts.** The proxy counts the daily
+  [session starts](#session-starts) of its shards like a bot does and
+  exits with code 75 instead of digging into the reserve with many
+  identifies at once (`--allow-mass-identify on` allows it). Resumed
+  sessions take no start.
 - **Health and metrics.** The proxy serves `/healthz`, `/readyz` and
   `/metrics` on `--metrics-listen` (default `127.0.0.1:9091`).
   `/healthz` answers as long as the process runs; `/readyz` once every
@@ -809,7 +814,10 @@ voice from that worker (it is the one that receives the guild's
 interactions and commands anyway). Interactions work as usual; REST goes to
 Discord or the [REST proxy](#several-processes-the-rest-proxy). Redis
 Cluster is not supported by the broker yet. `rda-proxy gateway --help`
-lists every option; each has an `RDA_PROXY_*` variable.
+lists every option; each has an `RDA_PROXY_*` variable. It exits with 0
+after a clean shutdown, 1 when it failed, 2 for a wrong command line, 75
+when the session start limit does not allow its shards to start before
+it resets, and 78 for a wrong setting.
 
 ### Choosing a broker
 
@@ -935,6 +943,20 @@ moment: each counts only its own starts until it reads the limit again,
 so they can see the full count at once. A reserve of 0 lets every start
 be used, like `allow_mass_identify()`. The size stays when the client
 [reshards](#resharding).
+
+A bot whose `#[rda::main]` returns this error exits with code 75
+(`EX_TEMPFAIL`), not 78: the setup is fine and a start after the reset
+works. An orchestrator that restarts at once only meets the same error
+again; let it back off, or alert on the exit code.
+
+`rda-proxy gateway` counts the starts of its shards the same way (from
+its own `GET /gateway/bot`; not with `--gateway-url`, which skips that
+request), refuses to start a shard range whose identifies would use the
+reserve, and stops when a shard does. It then exits with code 75. Its
+`--allow-mass-identify on` (`RDA_PROXY_ALLOW_MASS_IDENTIFY`) and
+`--session-start-reserve <N>` (`RDA_PROXY_SESSION_START_RESERVE`) do what
+the two builder methods do, and its `/metrics` shows
+`rda_gateway_session_starts_remaining`.
 
 ## Errors at start-up
 
@@ -1242,6 +1264,11 @@ Every setting is described in `values.yaml`. What the chart does:
   `BOT_REST_PROXY_URL`.
 - **Cache projection.** `gatewayProxy.projection.enabled` turns on
   `--project-cache` with `membersPerGuild` and `ttlSeconds`.
+- **Session starts.** `gatewayProxy.allowMassIdentify` and
+  `gatewayProxy.sessionStartReserve` set `--allow-mass-identify` and
+  `--session-start-reserve`. A proxy refused by the session start limit
+  exits with code 75 and Kubernetes restarts it with its usual backoff,
+  which keeps trying until the limit resets.
 - **Locked down.** Containers run as the distroless `nonroot` user with
   a read-only root file system and no capabilities; secrets are files
   under `/run/secrets/rda`, never environment values.

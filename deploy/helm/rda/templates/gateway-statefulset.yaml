@@ -72,6 +72,14 @@ spec:
               value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.snapshotSecretKey) | quote }}
             - name: RDA_PROXY_SHUTDOWN_GRACE
               value: {{ int .Values.gatewayProxy.shutdownGrace | quote }}
+            {{- if .Values.gatewayProxy.allowMassIdentify }}
+            - name: RDA_PROXY_ALLOW_MASS_IDENTIFY
+              value: "on"
+            {{- end }}
+            {{- if ne (toString .Values.gatewayProxy.sessionStartReserve) "" }}
+            - name: RDA_PROXY_SESSION_START_RESERVE
+              value: {{ int .Values.gatewayProxy.sessionStartReserve | quote }}
+            {{- end }}
             {{- if .Values.gatewayProxy.projection.enabled }}
             - name: RDA_PROXY_PROJECT_CACHE
               value: "on"

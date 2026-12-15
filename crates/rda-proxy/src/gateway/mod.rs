@@ -31,6 +31,7 @@ mod commands;
 pub(crate) mod config;
 pub(crate) mod health;
 mod publish;
+mod starts;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -46,10 +47,11 @@ use rda_gateway::persist::{DEFAULT_MAX_SESSION_AGE, SessionPark, StoredSession, 
 use rda_gateway::shard::command::BotPresence;
 use rda_gateway::shard::control;
 use rda_gateway::shard::session::{SessionConfig, ShardId};
-use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
+use rda_gateway::shard::task::{self, ShardOptions};
 use rda_gateway::source::log::{LogBroker, PartitionLog};
 use rda_http::client::Http;
 use rda_kafka::{KafkaLog, SaslMechanism};
+use rda_model::gateway::GatewayBotSessionStartLimit;
 use rda_nats::NatsLog;
 use rda_redis::broker::RedisBroker;
 use rda_redis::{RedisCacheProjection, RedisIdentifyQueue, RedisStore};
@@ -80,6 +82,9 @@ pub(crate) enum Stopped {
     Config(String),
     /// Something failed that a restart may fix.
     Failed(String),
+    /// The daily session start limit does not allow the shards to start
+    /// now; starting again after it resets will work.
+    RetryLater(String),
 }
 
 /// Runs the gateway proxy until `signal` completes or a shard stops for
@@ -117,7 +122,7 @@ pub(crate) async fn run(
         Ok(broker) => broker,
         Err(stopped) => return stopped,
     };
-    let (url, shards, max_concurrency) = match gateway(&config, &clock).await {
+    let (url, shards, max_concurrency, limit) = match gateway(&config, &clock).await {
         Ok(found) => found,
         Err(stopped) => return stopped,
     };
@@ -153,6 +158,29 @@ pub(crate) async fn run(
         let stored = resumable(&sessions, &snapshots, &cache, shard, &config, &*clock).await;
         held.push((shard, lease, stored, SessionPark::new()));
     }
+    // Without GET /gateway/bot (`--gateway-url`) there is no limit to count.
+    let session_starts = limit.map(|(http, limit)| {
+        Arc::new(starts::gate(
+            &limit,
+            http,
+            Arc::clone(&clock),
+            shards.total,
+            &config,
+            stats.shard_metrics.clone(),
+        ))
+    });
+    if let Some(gate) = &session_starts {
+        // Resumed sessions take no start.
+        let identifying = held
+            .iter()
+            .filter(|(_, _, stored, _)| stored.is_none())
+            .count();
+        let identifying = u32::try_from(identifying).unwrap_or(u32::MAX);
+        if let Err(stopped) = starts::check_startup(gate, identifying) {
+            release(&sessions, held).await;
+            return stopped;
+        }
+    }
     let identify = Arc::new(RedisIdentifyQueue::new(
         store.clone(),
         Arc::clone(&clock),
@@ -172,6 +200,7 @@ pub(crate) async fn run(
         let (handle, control) = control::channel();
         options.control = Some(control);
         options.metrics = Some(stats.shard_metrics.clone());
+        options.session_starts = session_starts.clone();
         handles.insert(shard.number, handle);
         stats.add_shard(shard.number);
         let session_id = stored.as_ref().map(|stored| stored.session_id.clone());
@@ -205,6 +234,10 @@ pub(crate) async fn run(
         ));
     }
     drop(exits);
+    if let Some(gate) = session_starts {
+        let stop = cancel.clone();
+        let _ = shard_tasks.spawn(async move { gate.run_refresh(stop.cancelled()).await });
+    }
     let _ = shard_tasks.spawn(forward_commands(
         broker.clone(),
         shards,
@@ -218,12 +251,7 @@ pub(crate) async fn run(
     let leases: Vec<Lease> = held.iter().map(|(_, lease, ..)| lease.clone()).collect();
     let stopped = tokio::select! {
         () = &mut signal => Stopped::Clean,
-        exit = exited.recv() => match exit {
-            Some(ShardExit::Fatal(reason)) => {
-                Stopped::Config(format!("a shard stopped for good: {reason}"))
-            }
-            _ => Stopped::Failed("a shard stopped unexpectedly".to_owned()),
-        },
+        exit = exited.recv() => starts::stopped_by(exit),
         () = renew(&sessions, leases, &*clock) => {
             Stopped::Failed("lost a shard's session lease to another process".to_owned())
         }
@@ -327,14 +355,18 @@ fn log_broker(
     broker
 }
 
-/// The gateway URL, the shard range and `max_concurrency`: from the
-/// settings with `--gateway-url`, else from `GET /gateway/bot`.
+/// The REST client and the session start limit it read.
+type Limit = (Http, GatewayBotSessionStartLimit);
+
+/// The gateway URL, the shard range, `max_concurrency` and the session
+/// start limit: from the settings with `--gateway-url` (no limit then),
+/// else from `GET /gateway/bot`.
 async fn gateway(
     config: &GatewayConfig,
     clock: &Arc<dyn Clock>,
-) -> Result<(String, Shards, u16), Stopped> {
+) -> Result<(String, Shards, u16, Option<Limit>), Stopped> {
     if let (Some(url), Some(shards)) = (&config.gateway_url, config.shards) {
-        return Ok((url.clone(), shards, config.max_concurrency));
+        return Ok((url.clone(), shards, config.max_concurrency, None));
     }
     let runtime = TokioRuntime::new(TaskTracker::new());
     let (http, _limiter) = Http::builder(config.token.clone())
@@ -356,7 +388,12 @@ async fn gateway(
     });
     let max_concurrency =
         u16::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(u16::MAX);
-    Ok((gateway.url.to_string(), shards, max_concurrency))
+    Ok((
+        gateway.url.to_string(),
+        shards,
+        max_concurrency,
+        Some((http, gateway.session_start_limit)),
+    ))
 }
 
 /// The presence a worker last set for shard `number`, for the shard to

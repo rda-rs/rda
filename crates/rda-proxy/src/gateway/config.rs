@@ -115,12 +115,22 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--gateway-url",
         "RDA_PROXY_GATEWAY_URL",
-        "Gateway URL to connect to instead of the one from GET /gateway/bot; needs --shards",
+        "Gateway URL to connect to instead of the one from GET /gateway/bot; needs --shards, and session starts are not counted",
     ),
     (
         "--max-concurrency",
         "RDA_PROXY_MAX_CONCURRENCY",
         "Identify concurrency with --gateway-url [default: 1]",
+    ),
+    (
+        "--allow-mass-identify",
+        "RDA_PROXY_ALLOW_MASS_IDENTIFY",
+        "`on` lets the shards identify at once even below the session start reserve [default: off]",
+    ),
+    (
+        "--session-start-reserve",
+        "RDA_PROXY_SESSION_START_RESERVE",
+        "Daily session starts kept for single shards [default: max(5, 2% of the shard total)]",
     ),
     (
         "--shutdown-grace",
@@ -272,6 +282,11 @@ pub(crate) struct GatewayConfig {
     pub(crate) snapshot_secret: Option<ProxySecret>,
     /// The cache projection, when it is on.
     pub(crate) projection: Option<Projection>,
+    /// Whether the shards may identify at once below the session start
+    /// reserve.
+    pub(crate) allow_mass_identify: bool,
+    /// The session start reserve, when set instead of the default.
+    pub(crate) session_start_reserve: Option<u32>,
 }
 
 impl GatewayConfig {
@@ -294,6 +309,8 @@ impl fmt::Debug for GatewayConfig {
             .field("signed", &self.keys.is_some())
             .field("gateway_url", &self.gateway_url)
             .field("snapshot_secret", &self.snapshot_secret.is_some())
+            .field("allow_mass_identify", &self.allow_mass_identify)
+            .field("session_start_reserve", &self.session_start_reserve)
             .finish_non_exhaustive()
     }
 }
@@ -503,8 +520,38 @@ impl GatewayConfig {
                 "`{source}` only applies to the cache projection; set `--project-cache on`"
             )));
         }
+        let allow_mass_identify = match value("--allow-mass-identify") {
+            Some((_, text)) if text == "on" => true,
+            Some((_, text)) if text == "off" => false,
+            Some((source, _)) => {
+                return Err(ConfigError::Invalid(format!(
+                    "`{source}` must be `on` or `off`"
+                )));
+            }
+            None => false,
+        };
+        let session_start_reserve = number("--session-start-reserve")?
+            .map(|reserve| {
+                u32::try_from(reserve).map_err(|_| {
+                    ConfigError::Invalid("`--session-start-reserve` is too large".to_owned())
+                })
+            })
+            .transpose()?;
+        if (allow_mass_identify || session_start_reserve.is_some()) && gateway_url.is_some() {
+            let source = if allow_mass_identify {
+                "--allow-mass-identify"
+            } else {
+                "--session-start-reserve"
+            };
+            return Err(ConfigError::Invalid(format!(
+                "`{source}` does not apply with `--gateway-url`: session starts are counted only \
+                 from GET /gateway/bot"
+            )));
+        }
         Ok(Self {
             projection,
+            allow_mass_identify,
+            session_start_reserve,
             token: token_from_env(sources)?,
             intents,
             shards,
@@ -947,5 +994,39 @@ mod tests {
             load(&["--listen", "x"], BASE),
             Err(ConfigError::Usage(_))
         ));
+    }
+
+    #[test]
+    fn session_start_options() {
+        let config = load(&[], BASE).unwrap();
+        assert!(!config.allow_mass_identify);
+        assert_eq!(config.session_start_reserve, None);
+        let mut env = BASE.to_vec();
+        env.push(("RDA_PROXY_ALLOW_MASS_IDENTIFY", "on"));
+        let config = load(&["--session-start-reserve", "40"], &env).unwrap();
+        assert!(config.allow_mass_identify);
+        assert_eq!(config.session_start_reserve, Some(40));
+        let config = load(&["--allow-mass-identify", "off"], &env).unwrap();
+        assert!(
+            !config.allow_mass_identify,
+            "the flag wins over the variable"
+        );
+
+        let invalid = |args: &[&str]| match load(args, BASE) {
+            Err(ConfigError::Invalid(message)) => message,
+            other => panic!("expected an invalid setting, got {other:?}"),
+        };
+        assert!(invalid(&["--allow-mass-identify", "yes"]).contains("`on` or `off`"));
+        assert!(invalid(&["--session-start-reserve", "-1"]).contains("whole number"));
+        assert!(invalid(&["--session-start-reserve", "5000000000"]).contains("too large"));
+        let pinned = [
+            "--gateway-url",
+            "wss://gateway.example",
+            "--shards",
+            "0..1/1",
+            "--allow-mass-identify",
+            "on",
+        ];
+        assert!(invalid(&pinned).contains("GET /gateway/bot"));
     }
 }

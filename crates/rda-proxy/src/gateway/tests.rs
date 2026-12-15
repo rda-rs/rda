@@ -73,6 +73,8 @@ pub(crate) fn config(url: &str, prefix: &str, gateway: &FakeGateway) -> GatewayC
         metrics_listen: std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
         snapshot_secret: None,
         projection: None,
+        allow_mass_identify: false,
+        session_start_reserve: None,
     }
 }
 

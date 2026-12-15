@@ -251,6 +251,16 @@ gatewayProxy:
     membersPerGuild: 0
     # -- Seconds a guild stays in the projection after its last event.
     ttlSeconds: 86400
+  # -- Let the shards identify all at once even when that uses the
+  # reserve of the daily session start limit. Without it a proxy whose
+  # shards would dig into the reserve exits with code 75 and is restarted
+  # with backoff; turn it on only when the limit will last, such as right
+  # after it reset.
+  allowMassIdentify: false
+  # -- Daily session starts kept for single shards that reconnect. Empty:
+  # max(5, 2% of `shards.total`). Raise it when many proxies may start at
+  # the same moment, since each counts only its own starts.
+  sessionStartReserve: ""
   # -- Seconds to publish the last events on shutdown. With the shards'
   # 10 s close and the session save it must fit the grace period.
   shutdownGrace: 20

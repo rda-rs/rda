@@ -224,6 +224,17 @@ All crates in the workspace share one version and one changelog.
   session starts for single shards than `max(5, 2% of the shard count)`,
   for example a larger one for several processes that may start at the
   same moment. Resharding keeps the value.
+- `rda-proxy gateway` counts the daily session starts of its shards: one
+  count for its range, read from `GET /gateway/bot` and refreshed like a
+  bot's, a start-up check that refuses a range whose identifies would use
+  the reserve, and `rda_gateway_session_starts_remaining` on `/metrics`.
+  A refused start-up or a shard stopped by the limit exits with code 75
+  (`EX_TEMPFAIL`, start again after the reset) instead of 78. New options
+  `--allow-mass-identify on` (`RDA_PROXY_ALLOW_MASS_IDENTIFY`) and
+  `--session-start-reserve <N>` (`RDA_PROXY_SESSION_START_RESERVE`), and
+  the Helm values `gatewayProxy.allowMassIdentify` and
+  `gatewayProxy.sessionStartReserve`. With `--gateway-url` no starts are
+  counted.
 - Broker conformance suite: `rda_gateway::source::conformance` (feature
   `unstable-conformance`) drives a broker backend's publisher and consumer through
   the event source contract (partition sharing and order, repeats, crash
