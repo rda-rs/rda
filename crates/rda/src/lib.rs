@@ -889,10 +889,7 @@ pub use rda_macros::Args;
 /// | 70 (`EX_SOFTWARE`) | any other error |
 ///
 /// Logging is not set up: call
-#[cfg_attr(
-    feature = "telemetry",
-    doc = "[`telemetry::init`](crate::telemetry::init)"
-)]
+#[cfg_attr(feature = "telemetry", doc = "[`telemetry::init`]")]
 #[cfg_attr(not(feature = "telemetry"), doc = "`rda::telemetry::init()`")]
 /// (feature `telemetry`) first in `main`, or install a `tracing`
 /// subscriber of your own.
