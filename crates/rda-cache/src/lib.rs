@@ -24,6 +24,10 @@
 //! [`Cache::stats`] counts what is held per resource. With the `memstats`
 //! feature, `CacheStats::bytes_by_resource` estimates the memory of each.
 //!
+//! Where the full models cost too much, a [`CacheModel`] keeps a slim
+//! representation of your own instead, for example only the ID and roles
+//! of every member ([`CachePolicy::member_model`]).
+//!
 //! # Reading and writing
 //!
 //! Reads never block on writes: a guild's structure is an immutable version
@@ -59,6 +63,7 @@ mod member;
 #[cfg(feature = "memstats")]
 mod memstats;
 mod message;
+mod model;
 mod policy;
 mod preflight;
 mod resource;
@@ -88,6 +93,7 @@ pub use self::message::{
     CachedAttachment, CachedMessage, CachedPoll, CachedReaction, Lru, MessagePolicy,
     PollAnswerCount,
 };
+pub use self::model::{CacheModel, ModelSource, ModelStats};
 pub use self::policy::{CachePolicy, MemberPolicy};
 pub use self::resource::{CacheResource, Sweep};
 pub use self::sweep::{CacheStats, Sweeper};

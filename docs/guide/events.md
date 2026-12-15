@@ -325,5 +325,43 @@ Client::builder(Token::from_env()?).cache(policy)
 `memstats` feature, `cache.stats().bytes_by_resource()` estimates the
 memory of each resource, which tells you what is worth turning off.
 
+### Slim models
+
+A full member costs a few hundred bytes with its user. When a bot needs
+only a few fields of every member, for example the roles to check a
+level system, keep a model of your own instead with
+`.member_model::<M>(selection)`. The cache builds it from each member
+event and drops it when the member leaves; the full member and its user
+are not kept:
+
+```rust
+use rda::cache::{CacheModel, CachePolicy, CachedMember, MemberPolicy};
+
+struct SlimMember {
+    roles: Box<[RoleId]>,
+}
+
+impl CacheModel<CachedMember> for SlimMember {
+    fn from_full(member: &CachedMember) -> Self {
+        Self { roles: member.roles.clone() }
+    }
+
+    // Counted by `cache.model_stats()` with the `memstats` feature.
+    fn heap_bytes(&self) -> usize {
+        size_of_val(&*self.roles)
+    }
+}
+
+// The bot's own full member (for its permissions), a slim model for all.
+let policy = CachePolicy::default().member_model::<SlimMember>(MemberPolicy::all());
+```
+
+Read it with `ctx.member_model::<SlimMember>()` in a command (the user
+who used it), `ctx.member_model::<SlimMember>(guild, user)` in an event
+handler, or `cache.guild(guild)?.member_model::<SlimMember>(user)`.
+Keeping every member still needs the Server Members intent. Cache
+snapshots cannot hold your types, so a cache with models refuses to
+restore one and starts from a fresh session instead.
+
 See the [`welcome_events`](../../examples/examples/welcome_events.rs)
 example for a complete bot.

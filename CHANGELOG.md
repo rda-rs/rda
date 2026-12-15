@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Custom cache models: `CachePolicy::member_model::<M>(selection)` keeps
+  a slim representation of the members a `MemberPolicy` selects, built
+  with `CacheModel::from_full` from each member event, without the full
+  member or its user. Read them with `GuildCache::member_model`,
+  `Cache::member_model`, `Ctx::member_model` and `EventCtx::member_model`;
+  `Cache::model_stats` counts them and, with `memstats`, estimates their
+  memory. A cache with models refuses to restore snapshots
+  (`SnapshotError::CustomModels`).
+
 - Gateway proxy and workers: `rda-proxy gateway` runs a range of shards
   and publishes their events to Redis Streams, completing each event
   only once Redis stored it; on a graceful stop it saves the sessions,

@@ -22,6 +22,7 @@ use rda_model::voice::VoiceState;
 use crate::command::GuildRefresh;
 use crate::guild::{CachedChannel, GuildCache, GuildCacheState, GuildStructure, Threads};
 use crate::member::{CachedMember, CachedThreadMember};
+use crate::model::{ModelMap, ModelValue};
 use crate::policy::MemberFacts;
 use crate::user::{self, UserEntry};
 use crate::{Cache, CacheEvent, EventPosition, OldValue};
@@ -213,7 +214,7 @@ impl Cache {
                 let admitted = self.admit(&member.user, owner, in_voice, |user| {
                     CachedMember::from_add(member, user)
                 });
-                self.store_member(cache, member.user.id, admitted);
+                self.store(cache, member.user.id, admitted);
             }),
             DispatchEvent::GuildMemberUpdate(update) => self.with_guild(update.guild_id, |cache| {
                 let owner = cache.structure().owner_id();
@@ -222,7 +223,7 @@ impl Cache {
                 let admitted = self.admit(&update.user, owner, in_voice, |user| {
                     CachedMember::from_update(update, old.as_deref(), user)
                 });
-                self.store_member(cache, update.user.id, admitted);
+                self.store(cache, update.user.id, admitted);
             }),
             DispatchEvent::GuildMemberRemove(member) => self.with_guild(member.guild_id, |cache| {
                 self.member_left(cache, member.user.id);
@@ -239,8 +240,12 @@ impl Cache {
                     let admitted = self.admit(&member.user, owner, in_voice, |user| {
                         CachedMember::from_member(member, user)
                     });
-                    if admitted.is_some() {
-                        self.store_member(cache, member.user.id, admitted);
+                    // A chunk only adds: members it does not select stay.
+                    if let Some(values) = admitted.models {
+                        self.store_models(cache, member.user.id, values, false);
+                    }
+                    if admitted.member.is_some() {
+                        self.store_member(cache, member.user.id, admitted.member);
                     }
                 }
             }),
@@ -755,14 +760,25 @@ impl Cache {
                     .filter(|state| state.channel_id.is_some())
                     .map(|state| state.user_id)
                     .collect();
+                let member_models = &self.policy.member_models;
+                let mut models = ModelMap::for_models(member_models);
                 let members = guild
                     .members
                     .iter()
                     .filter_map(|member| {
                         let voice = in_voice.contains(&member.user.id);
-                        self.admit(&member.user, Some(guild.owner_id), voice, |user| {
-                            CachedMember::from_member(member, user)
-                        })
+                        let admitted =
+                            self.admit(&member.user, Some(guild.owner_id), voice, |user| {
+                                CachedMember::from_member(member, user)
+                            });
+                        for ((map, model), value) in models
+                            .iter_mut()
+                            .zip(member_models)
+                            .zip(admitted.models.into_iter().flatten())
+                        {
+                            map.set(model, member.user.id, value);
+                        }
+                        admitted.member
                     })
                     .map(|member| (member.user_id, Arc::new(member)))
                     .collect();
@@ -791,6 +807,7 @@ impl Cache {
                 for member in old.values() {
                     user::release(&self.users, &member.user);
                 }
+                *cache.models.write() = models;
                 cache.set_state(GuildCacheState::Ready);
             }
             GuildCreate::Unavailable(guild) => {
@@ -813,33 +830,93 @@ impl Cache {
     }
 
     /// The member `build` makes, if the member policy keeps it, holding a
-    /// reference to its user in the global map.
+    /// reference to its user in the global map; and the member's custom
+    /// models.
     fn admit(
         &self,
         user: &User,
         owner: Option<UserId>,
         in_voice: bool,
         build: impl FnOnce(Arc<UserEntry>) -> CachedMember,
-    ) -> Option<CachedMember> {
+    ) -> Admitted {
         let policy = &self.policy.members;
+        let models = &self.policy.member_models;
         let facts = MemberFacts {
             owner,
             current_user: self.current_user_id(),
             in_voice,
         };
-        if policy.needs_member() {
-            // The filter is user code: it runs on a detached copy, outside
-            // every lock.
+        if policy.needs_member() || !models.is_empty() {
+            // Filters and model conversions are user code: they run on a
+            // detached copy, outside every lock. Models never take a
+            // reference to the global user.
             let mut member = build(UserEntry::detached(user));
-            if !policy.keeps(&member, facts) {
-                return None;
+            let values = (!models.is_empty()).then(|| {
+                models
+                    .iter()
+                    .map(|model| model.admit(&member, facts))
+                    .collect()
+            });
+            let member = policy.keeps(&member, facts).then(|| {
+                member.user = user::acquire(&self.users, user);
+                member
+            });
+            Admitted {
+                member,
+                models: values,
             }
-            member.user = user::acquire(&self.users, user);
-            Some(member)
-        } else if policy.keeps_id(user.id, facts) {
-            Some(build(user::acquire(&self.users, user)))
         } else {
-            None
+            Admitted {
+                member: policy
+                    .keeps_id(user.id, facts)
+                    .then(|| build(user::acquire(&self.users, user))),
+                models: None,
+            }
+        }
+    }
+
+    /// Stores what [`admit`](Self::admit) decided for member `user_id`:
+    /// members and models it does not select are removed.
+    fn store(&self, cache: &GuildCache, user_id: UserId, admitted: Admitted) {
+        self.store_member(cache, user_id, admitted.member);
+        if let Some(values) = admitted.models {
+            self.store_models(cache, user_id, values, true);
+        }
+    }
+
+    /// Stores the custom models of member `user_id`, one value per
+    /// registered model; a `None` removes that model when `remove` is set
+    /// and leaves it otherwise.
+    fn store_models(
+        &self,
+        cache: &GuildCache,
+        user_id: UserId,
+        values: Vec<Option<ModelValue>>,
+        remove: bool,
+    ) {
+        let models = &self.policy.member_models;
+        let mut maps = cache.models.write();
+        if maps.is_empty() {
+            if values.iter().all(Option::is_none) {
+                return;
+            }
+            *maps = ModelMap::for_models(models);
+        }
+        for ((map, model), value) in maps.iter_mut().zip(models).zip(values) {
+            if value.is_some() || remove {
+                map.set(model, user_id, value);
+            }
+        }
+    }
+
+    /// Removes every custom model of member `user_id`.
+    fn remove_models(&self, cache: &GuildCache, user_id: UserId) {
+        let models = &self.policy.member_models;
+        if models.is_empty() {
+            return;
+        }
+        for (map, model) in cache.models.write().iter_mut().zip(models) {
+            map.set(model, user_id, None);
         }
     }
 
@@ -861,17 +938,29 @@ impl Cache {
             let admitted = self.admit(&member.user, owner, in_voice, |user| {
                 CachedMember::from_member(member, user)
             });
-            self.store_member(cache, state.user_id, admitted);
-        } else if let Some(cached) = cache.member(state.user_id) {
-            // No member data: judge the cached member again (it may have
-            // been kept only for being in voice).
-            let facts = MemberFacts {
-                owner,
-                current_user: self.current_user_id(),
-                in_voice,
-            };
-            if !self.policy.members.keeps(&cached, facts) {
-                self.store_member(cache, state.user_id, None);
+            self.store(cache, state.user_id, admitted);
+            return;
+        }
+        // No member data: judge the cached member again (it may have been
+        // kept only for being in voice).
+        let facts = MemberFacts {
+            owner,
+            current_user: self.current_user_id(),
+            in_voice,
+        };
+        if let Some(cached) = cache.member(state.user_id)
+            && !self.policy.members.keeps(&cached, facts)
+        {
+            self.store_member(cache, state.user_id, None);
+        }
+        // Models keep no full member to judge: only what the facts tell.
+        let models = &self.policy.member_models;
+        if !models.is_empty() {
+            for (map, model) in cache.models.write().iter_mut().zip(models) {
+                if map.contains(state.user_id) && !model.select.keeps_by_facts(state.user_id, facts)
+                {
+                    map.set(model, state.user_id, None);
+                }
             }
         }
     }
@@ -932,7 +1021,7 @@ impl Cache {
             let admitted = self.admit(&member.user, owner, in_voice, |user| {
                 CachedMember::from_member(&member, user)
             });
-            self.store_member(cache, member.user.id, admitted);
+            self.store(cache, member.user.id, admitted);
         }
         cache.set_state(GuildCacheState::Ready);
     }
@@ -944,6 +1033,7 @@ impl Cache {
     /// `GUILD_CREATE`.
     fn member_left(&self, cache: &GuildCache, user_id: UserId) {
         self.store_member(cache, user_id, None);
+        self.remove_models(cache, user_id);
         cache.presences.write().remove(&user_id);
         let mut threads = cache.threads.write();
         for members in threads.members.values_mut() {
@@ -962,6 +1052,7 @@ impl Cache {
         for member in members.values() {
             user::release(&self.users, &member.user);
         }
+        cache.models.write().clear();
     }
 
     fn with_guild(&self, id: GuildId, change: impl FnOnce(&GuildCache)) {
@@ -1166,4 +1257,13 @@ pub(crate) fn scheduled_event_ids(
 // shard_id = (guild_id >> 22) % num_shards
 fn shard_of(guild: GuildId, total: i64) -> i64 {
     i64::try_from((guild.get() >> 22) % total.unsigned_abs()).unwrap_or(-1)
+}
+
+/// What [`Cache::admit`] decided for one member event.
+struct Admitted {
+    /// The full member to store, if the member policy keeps it.
+    member: Option<CachedMember>,
+    /// One value per custom model (`None`: not selected); `None` when no
+    /// model is registered.
+    models: Option<Vec<Option<ModelValue>>>,
 }

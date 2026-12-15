@@ -369,6 +369,23 @@ impl Ctx {
             .ok_or_else(|| Error::user_text(super::messages::GUILD_ONLY, GUILD_ONLY))
     }
 
+    /// The cached custom model `M` of the user who used the command, in
+    /// the guild it was used in: a slim member representation registered
+    /// with [`CachePolicy::member_model`](rda_cache::CachePolicy::member_model).
+    /// `None` outside a guild, with the cache off, when `M` was never
+    /// registered, or when its member policy did not select the user.
+    ///
+    /// Lower-level equivalent: take `Arc<Cache>` as a parameter and call
+    /// [`Cache::member_model`](rda_cache::Cache::member_model).
+    #[cfg(feature = "cache")]
+    pub fn member_model<M: rda_cache::CacheModel<rda_cache::CachedMember>>(
+        &self,
+    ) -> Option<Arc<M>> {
+        cache_from(self.states())
+            .ok()?
+            .member_model::<M>(self.guild()?, self.user_id)
+    }
+
     /// The guild, if the command was used in one.
     fn guild(&self) -> Option<GuildId> {
         match &self.source {

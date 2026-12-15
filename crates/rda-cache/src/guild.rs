@@ -496,6 +496,9 @@ pub struct GuildCache {
     pub(crate) bans: RwLock<hashbrown::HashMap<UserId, Arc<User>>>,
     /// Invites by code, if the policy keeps them.
     pub(crate) invites: RwLock<hashbrown::HashMap<Str, Arc<InviteCreate>>>,
+    /// Custom member models, one map per registered model; empty until
+    /// the first model is stored.
+    pub(crate) models: RwLock<Vec<crate::model::ModelMap>>,
 }
 
 impl GuildCache {
@@ -512,6 +515,7 @@ impl GuildCache {
             presences: RwLock::default(),
             bans: RwLock::default(),
             invites: RwLock::default(),
+            models: RwLock::default(),
         }
     }
 
@@ -601,6 +605,46 @@ impl GuildCache {
     /// cached; see [`Cache::current_member`](crate::Cache::current_member).
     pub fn member(&self, user: UserId) -> Option<Arc<CachedMember>> {
         self.members.read().get(&user).cloned()
+    }
+
+    /// The custom model `M` of member `user`, if the cache keeps one:
+    /// `M` was registered with
+    /// [`CachePolicy::member_model`](crate::CachePolicy::member_model) and
+    /// its member policy selected the member. `None` for a model type that
+    /// was never registered.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::{Cache, CacheModel, CachePolicy, CachedMember, MemberPolicy};
+    /// use rda_model::gateway::{DispatchEvent, EventKind};
+    /// use rda_model::id::{GuildId, UserId};
+    ///
+    /// struct Nick(Option<String>);
+    ///
+    /// impl CacheModel<CachedMember> for Nick {
+    ///     fn from_full(member: &CachedMember) -> Self {
+    ///         Self(member.nick.as_deref().map(str::to_owned))
+    ///     }
+    /// }
+    ///
+    /// let cache = Cache::with_policy(
+    ///     CachePolicy::default().member_model::<Nick>(MemberPolicy::all()),
+    /// );
+    /// let mut data = br#"{"id":"1","unavailable":true}"#.to_vec();
+    /// cache.apply(&DispatchEvent::from_json(EventKind::GuildCreate, &mut data).unwrap());
+    /// let guild = cache.guild(GuildId::new(1).unwrap()).unwrap();
+    /// assert!(guild.member_model::<Nick>(UserId::new(2).unwrap()).is_none());
+    /// ```
+    pub fn member_model<M: crate::CacheModel<CachedMember>>(&self, user: UserId) -> Option<Arc<M>> {
+        crate::model::find(&self.models.read(), user)
+    }
+
+    /// Every cached model `M` of the guild's members, copied out (in no
+    /// particular order). Empty for a model type that was never
+    /// registered.
+    pub fn member_models<M: crate::CacheModel<CachedMember>>(&self) -> Vec<Arc<M>> {
+        crate::model::all(&self.models.read())
     }
 
     /// The voice state of `user`, if it is in a voice channel and its state

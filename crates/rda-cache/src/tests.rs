@@ -2025,3 +2025,5 @@ fn old_values_stay_two_words() {
     // behind an `Arc` to keep it this small.
     assert!(size_of::<Option<OldValue>>() <= 2 * size_of::<usize>());
 }
+
+mod models;

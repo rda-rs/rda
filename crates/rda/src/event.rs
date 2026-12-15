@@ -914,6 +914,25 @@ impl EventCtx {
         self.shard
     }
 
+    /// The cached custom model `M` of member `user` in guild `guild`: a
+    /// slim member representation registered with
+    /// [`CachePolicy::member_model`](rda_cache::CachePolicy::member_model).
+    /// `None` with the cache off, when `M` was never registered, or when
+    /// its member policy did not select the member.
+    ///
+    /// Lower-level equivalent: take `Arc<Cache>` as a parameter and call
+    /// [`Cache::member_model`](rda_cache::Cache::member_model).
+    #[cfg(feature = "cache")]
+    pub fn member_model<M: rda_cache::CacheModel<rda_cache::CachedMember>>(
+        &self,
+        guild: rda_model::id::GuildId,
+        user: rda_model::id::UserId,
+    ) -> Option<Arc<M>> {
+        crate::interaction::ctx::cache_from(&self.states)
+            .ok()?
+            .member_model::<M>(guild, user)
+    }
+
     /// Waits for the first event of type `E` that `filter` accepts, for
     /// at most [`DEFAULT_WAIT`] or the [`timeout`](WaitFor::timeout) you
     /// set; `.await` gives `None` when the time runs out.
@@ -1915,5 +1934,54 @@ mod tests {
         let event = MessageDeleteBulk::from_dispatch(&bulk).unwrap();
         assert!(event.old.is_empty());
         assert_eq!(event.ids.len(), 2);
+    }
+
+    #[cfg(feature = "cache")]
+    #[tokio::test]
+    async fn the_event_context_reads_member_models() {
+        use rda_cache::{Cache, CacheModel, CachePolicy, CachedMember, MemberPolicy};
+        use rda_model::id::{GuildId, UserId};
+
+        struct MemberId(UserId);
+        impl CacheModel<CachedMember> for MemberId {
+            fn from_full(member: &CachedMember) -> Self {
+                Self(member.user_id)
+            }
+        }
+
+        let cache = Cache::with_policy(
+            CachePolicy::default().member_model::<MemberId>(MemberPolicy::all()),
+        );
+        let dispatch = |kind, json: &str| {
+            DispatchEvent::from_json(kind, &mut json.as_bytes().to_vec()).unwrap()
+        };
+        cache.apply(&dispatch(
+            EventKind::GuildCreate,
+            r#"{"id":"1","unavailable":true}"#,
+        ));
+        cache.apply(&dispatch(
+            EventKind::GuildMemberAdd,
+            r#"{"guild_id":"1","roles":[],"user":{"id":"5","username":"u","discriminator":"0","global_name":null,"avatar":null},"nick":null,"avatar":null,"premium_since":null,"joined_at":"2026-01-02T03:04:05.678+00:00","pending":false,"deaf":false,"mute":false,"flags":0}"#,
+        ));
+        let mut states = States::default();
+        states.insert(Arc::new(cache));
+        let runtime = rda_rt::tokio::TokioRuntime::new(rda_rt::tokio::TaskTracker::new());
+        let clock = rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(0));
+        let (http, _limiter) = Http::builder(rda_model::secret::Token::new("token").unwrap())
+            .build(&runtime, Arc::new(clock))
+            .unwrap();
+        let ctx = EventCtx {
+            http,
+            states,
+            shard: 0,
+            outgoing: Chain::default(),
+        };
+        let (guild, user) = (GuildId::new(1).unwrap(), UserId::new(5).unwrap());
+        let model = ctx.member_model::<MemberId>(guild, user).unwrap();
+        assert_eq!(model.0, user);
+        assert!(
+            ctx.member_model::<MemberId>(guild, UserId::new(6).unwrap())
+                .is_none()
+        );
     }
 }

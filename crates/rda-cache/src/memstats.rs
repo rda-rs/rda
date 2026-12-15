@@ -174,6 +174,26 @@ impl CacheStats {
     }
 }
 
+impl crate::ModelStats {
+    /// The estimated memory of one stored model besides what it owns on
+    /// the heap: the model, the `Arc` that shares it and its share of the
+    /// guild's model map (at the average fill of ~65%).
+    pub const fn entry_bytes(&self) -> u64 {
+        slot(size_of::<UserId>() + size_of::<Arc<dyn std::any::Any + Send + Sync>>())
+            + ARC_HEADER
+            + self.entry_size as u64
+    }
+
+    /// The estimated memory of the held models in bytes: their count times
+    /// [`entry_bytes`](Self::entry_bytes), plus the sum of their
+    /// [`heap_bytes`](crate::CacheModel::heap_bytes). Unlike the full
+    /// resources' estimate, the heap part is what the models report, not
+    /// an average.
+    pub const fn bytes(&self) -> u64 {
+        self.entries as u64 * self.entry_bytes() + self.heap_bytes
+    }
+}
+
 impl Cache {
     /// The estimated memory of each resource, in bytes: shorthand for
     /// [`stats`](Self::stats)`().`[`bytes_by_resource`](CacheStats::bytes_by_resource)`()`.

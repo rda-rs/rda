@@ -9,6 +9,7 @@ use rda_model::user::User;
 
 use crate::member::CachedMember;
 use crate::message::MessagePolicy;
+use crate::model::{CacheModel, MemberModel};
 use crate::resource::{CacheResource, Sweep};
 
 /// Which guild members the cache keeps. The default is [`own`](Self::own).
@@ -177,6 +178,24 @@ impl MemberPolicy {
         self.evaluate(user, None, facts)
     }
 
+    /// Whether to keep member `user` when its data is not at hand, as far
+    /// as the facts tell: a filter is assumed to keep it (it judged the
+    /// member when its data last came).
+    pub(crate) fn keeps_by_facts(&self, user: UserId, facts: MemberFacts) -> bool {
+        fn keeps(rule: &Rule, user: UserId, facts: MemberFacts) -> bool {
+            match rule {
+                Rule::Own => facts.current_user == Some(user),
+                Rule::Voice => facts.in_voice,
+                Rule::Owner => facts.owner == Some(user),
+                Rule::All | Rule::Filter(_) => true,
+                Rule::None => false,
+                Rule::Or(a, b) => keeps(a, user, facts) || keeps(b, user, facts),
+                Rule::And(a, b) => keeps(a, user, facts) && keeps(b, user, facts),
+            }
+        }
+        keeps(&self.0, user, facts)
+    }
+
     /// Whether to keep `member`.
     pub(crate) fn keeps(&self, member: &CachedMember, facts: MemberFacts) -> bool {
         self.evaluate(member.user_id, Some(member), facts)
@@ -330,6 +349,9 @@ pub struct CachePolicy {
     /// The sweeper settings [`sweep`](Self::sweep) changed, last one per
     /// resource wins.
     pub(crate) sweeps: Vec<(CacheResource, Sweep)>,
+    /// The custom member models [`member_model`](Self::member_model)
+    /// registered, one per type.
+    pub(crate) member_models: Vec<MemberModel>,
 }
 
 impl Default for CachePolicy {
@@ -352,6 +374,7 @@ impl Default for CachePolicy {
             sticker_sweep: None,
             ban_sweep: None,
             sweeps: Vec::new(),
+            member_models: Vec::new(),
         }
     }
 }
@@ -498,7 +521,14 @@ impl CachePolicy {
     pub fn required_intents(&self) -> Intents {
         let enabled = [
             (CacheResource::ThreadMembers, self.thread_members),
-            (CacheResource::Members, self.members.needs_member_events()),
+            (
+                CacheResource::Members,
+                self.members.needs_member_events()
+                    || self
+                        .member_models
+                        .iter()
+                        .any(|model| model.select.needs_member_events()),
+            ),
             (CacheResource::SoundboardSounds, self.soundboard_sounds),
             (CacheResource::AutoModerationRules, self.automod_rules),
             (CacheResource::Integrations, self.integrations),
@@ -530,6 +560,58 @@ impl CachePolicy {
     pub fn members(mut self, policy: MemberPolicy) -> Self {
         self.voice_states |= policy.uses_voice();
         self.members = policy;
+        self
+    }
+
+    /// Keeps the custom model `M` of the guild members `select` selects,
+    /// next to the full members [`members`](Self::members) selects. Read
+    /// them with [`GuildCache::member_model`](crate::GuildCache::member_model).
+    ///
+    /// The two selections are independent: the usual setup keeps the full
+    /// member only for the bot (the default, needed for its permissions)
+    /// and the slim model for every member (`MemberPolicy::all()`), which
+    /// needs the privileged `GUILD_MEMBERS` intent like full members do
+    /// ([`required_intents`](Self::required_intents) includes it). A
+    /// selection with [`MemberPolicy::voice`] turns on voice state caching,
+    /// which it needs.
+    ///
+    /// Each model type is registered once; registering `M` again replaces
+    /// its selection. See [`CacheModel`] for how models are built and what
+    /// they cost, and why a cache with models does not restore snapshots.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::{CacheModel, CachePolicy, CachedMember, MemberPolicy};
+    /// use rda_model::gateway::Intents;
+    /// use rda_model::id::UserId;
+    ///
+    /// struct MemberId(UserId);
+    ///
+    /// impl CacheModel<CachedMember> for MemberId {
+    ///     fn from_full(member: &CachedMember) -> Self {
+    ///         Self(member.user_id)
+    ///     }
+    /// }
+    ///
+    /// let policy = CachePolicy::default().member_model::<MemberId>(MemberPolicy::all());
+    /// assert!(policy.required_intents().contains(Intents::GUILD_MEMBERS));
+    /// ```
+    #[must_use]
+    pub fn member_model<M: CacheModel<crate::CachedMember>>(
+        mut self,
+        select: MemberPolicy,
+    ) -> Self {
+        self.voice_states |= select.uses_voice();
+        let model = MemberModel::new::<M>(select);
+        match self
+            .member_models
+            .iter_mut()
+            .find(|each| each.type_id == model.type_id)
+        {
+            Some(each) => *each = model,
+            None => self.member_models.push(model),
+        }
         self
     }
 

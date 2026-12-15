@@ -22,6 +22,9 @@
 //! Left out: presences and messages (personal data that is not needed to
 //! resume and goes stale fast), bans, invites, thread members, DM
 //! channels, entitlements and subscriptions. They refill from live events.
+//! Custom models ([`CacheModel`](crate::CacheModel)) are user types the
+//! cache cannot serialize: a cache that keeps them refuses to restore a
+//! snapshot ([`SnapshotError::CustomModels`]).
 //!
 //! # Format
 //!
@@ -89,6 +92,12 @@ pub enum SnapshotError {
     Checksum,
     /// The snapshot could not be decoded.
     Corrupt(String),
+    /// The cache keeps custom member models
+    /// ([`CachePolicy::member_model`](crate::CachePolicy::member_model)),
+    /// which snapshots do not contain. Restoring would leave the models
+    /// empty, and a resumed session never refills them; start a fresh
+    /// session instead, whose `GUILD_CREATE`s fill them.
+    CustomModels,
 }
 
 impl std::fmt::Display for SnapshotError {
@@ -109,6 +118,10 @@ impl std::fmt::Display for SnapshotError {
             ),
             Self::Checksum => f.write_str("the cache snapshot is damaged (checksum mismatch)"),
             Self::Corrupt(what) => write!(f, "the cache snapshot is corrupt: {what}"),
+            Self::CustomModels => f.write_str(
+                "the cache keeps custom member models, which snapshots do not contain; \
+                 start a fresh gateway session instead of restoring the snapshot",
+            ),
         }
     }
 }
@@ -238,13 +251,15 @@ impl Cache {
     /// # Errors
     ///
     /// [`SnapshotError`] when the snapshot is damaged, has an unknown format
-    /// or belongs to another shard. The cache is unchanged then.
+    /// or belongs to another shard, and [`SnapshotError::CustomModels`] when
+    /// the cache keeps custom models. The cache is unchanged then.
     pub fn restore(
         &self,
         bytes: &[u8],
         shard: u32,
         total: u32,
     ) -> Result<RestoreReport, SnapshotError> {
+        self.check_models()?;
         let body = format::open(bytes, format::SCOPE_SHARD, shard, total)?;
         let decoded = decode(&body)?;
         self.shard_total.store(
@@ -265,17 +280,28 @@ impl Cache {
     /// # Errors
     ///
     /// [`SnapshotError`] when the snapshot is damaged, has an unknown format,
-    /// is a shard snapshot or belongs to another partition. The cache is
-    /// unchanged then.
+    /// is a shard snapshot or belongs to another partition, and
+    /// [`SnapshotError::CustomModels`] when the cache keeps custom models.
+    /// The cache is unchanged then.
     pub fn restore_partition(
         &self,
         bytes: &[u8],
         partition: u32,
         partitions: u32,
     ) -> Result<RestoreReport, SnapshotError> {
+        self.check_models()?;
         let body = format::open(bytes, format::SCOPE_PARTITION, partition, partitions)?;
         let decoded = decode(&body)?;
         Ok(self.load(decoded))
+    }
+
+    /// Refuses a restore into a cache with custom models.
+    fn check_models(&self) -> Result<(), SnapshotError> {
+        if self.policy.member_models.is_empty() {
+            Ok(())
+        } else {
+            Err(SnapshotError::CustomModels)
+        }
     }
 
     /// Removes every cached guild that `remove` selects, with its members,
