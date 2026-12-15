@@ -293,13 +293,13 @@ impl SessionStartGate {
         self
     }
 
-    /// Lets a mass identify use the reserve (`true`), down to the last
+    /// Lets a mass identify use the reserve, down to the last
     /// start. Only for an operator who knows the limit will last, such as
     /// right after it reset; running out makes Discord end every session
     /// and reset the bot token. Off by default.
     #[must_use]
-    pub fn allow_mass_identify(mut self, allow: bool) -> Self {
-        self.allow_mass_identify = allow;
+    pub fn allow_mass_identify(mut self) -> Self {
+        self.allow_mass_identify = true;
         self
     }
 
@@ -692,8 +692,7 @@ mod tests {
         assert_eq!(gate.remaining(), 2);
 
         let shared: Arc<dyn Clock> = Arc::new(clock.clone());
-        let allowed =
-            Arc::new(SessionStartGate::new(&limit(3), shared, 10).allow_mass_identify(true));
+        let allowed = Arc::new(SessionStartGate::new(&limit(3), shared, 10).allow_mass_identify());
         let (_a, _b) = (allowed.waiting(), allowed.waiting());
         for shard in 0..3 {
             allowed.take(shard).unwrap();

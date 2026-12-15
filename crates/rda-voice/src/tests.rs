@@ -505,7 +505,7 @@ mod receiving {
         setup_with(
             Voice::builder()
                 .join_timeout(Duration::from_secs(5))
-                .receive(true),
+                .receive(),
             true,
         )
         .await
@@ -615,7 +615,7 @@ mod receiving {
             .await
             .unwrap_err();
         assert_eq!(error, RecordError::ReceiveDisabled);
-        assert!(error.to_string().contains("receive(true)"));
+        assert!(error.to_string().contains("receive()"));
 
         let Setup { fake, voice, .. } = receiving().await;
         let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();

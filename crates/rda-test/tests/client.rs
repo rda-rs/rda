@@ -440,8 +440,11 @@ async fn preflight_reaches_handler_contexts_only_when_on() {
 
     for on in [false, true] {
         let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<bool>();
-        let client = Client::builder(Token::new("test.token").unwrap())
-            .preflight(on)
+        let mut builder = Client::builder(Token::new("test.token").unwrap());
+        if on {
+            builder = builder.preflight();
+        }
+        let client = builder
             .on(move |_message: MessageCreate, ctx: EventCtx| {
                 let seen = seen.clone();
                 async move {

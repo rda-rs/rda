@@ -194,10 +194,10 @@ leaves the channel.
 
 Receiving is off by default: the bot joins deafened and Discord sends it
 no audio. Turn on the `receive` feature and build the manager with
-`receive(true)`:
+`receive()`:
 
 ```rust
-let voice = Arc::new(Voice::builder().receive(true).build());
+let voice = Arc::new(Voice::builder().receive().build());
 ```
 
 The bot then joins undeafened. Calls report `CallEvent::SpeakingStart`

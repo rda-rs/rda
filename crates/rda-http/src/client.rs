@@ -436,8 +436,8 @@ impl HttpBuilder {
     /// message fails with a
     /// [`ValidationError`](crate::builders::ValidationError) and nothing is
     /// sent, so a test suite or CI run catches it.
-    pub fn strict_accessibility(mut self, strict: bool) -> Self {
-        self.strict_accessibility = strict;
+    pub fn strict_accessibility(mut self) -> Self {
+        self.strict_accessibility = true;
         self
     }
 

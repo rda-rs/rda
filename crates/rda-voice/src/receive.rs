@@ -276,7 +276,7 @@ impl fmt::Display for RecordError {
         match self {
             Self::ReceiveDisabled => f.write_str(
                 "the voice manager does not receive audio; build it with \
-                 `Voice::builder().receive(true)`",
+                 `Voice::builder().receive()`",
             ),
             Self::Announce(error) => write!(
                 f,

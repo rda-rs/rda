@@ -22,9 +22,11 @@ const MESSAGES: &str = "/channels/{channel_id}/messages";
 
 fn client(discord: &MockDiscord, strict: bool) -> Http {
     let runtime = TokioRuntime::new(TaskTracker::new());
-    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
-        .transport(discord.transport())
-        .strict_accessibility(strict)
+    let mut builder = Http::builder(Token::new("abc.def").unwrap()).transport(discord.transport());
+    if strict {
+        builder = builder.strict_accessibility();
+    }
+    let (http, _task) = builder
         .build(
             &runtime,
             Arc::new(TestClock::new(Wall::from_unix_millis(0))),

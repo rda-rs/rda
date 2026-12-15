@@ -34,7 +34,7 @@ use crate::rest::Rest;
 /// use rda_lavalink::node::NodeConfig;
 ///
 /// let node = NodeConfig::new("main", "localhost:2333", "youshallnotpass");
-/// let remote = NodeConfig::new("eu", "lavalink.example.com:443", "secret").secure(true);
+/// let remote = NodeConfig::new("eu", "lavalink.example.com:443", "secret").secure();
 /// assert_eq!(remote.name(), "eu");
 /// ```
 #[derive(Clone)]
@@ -83,8 +83,8 @@ impl NodeConfig {
 
     /// Uses HTTPS and WSS (for a node behind a TLS proxy).
     #[must_use]
-    pub fn secure(mut self, secure: bool) -> Self {
-        self.secure = secure;
+    pub fn secure(mut self) -> Self {
+        self.secure = true;
         self
     }
 
@@ -511,10 +511,7 @@ mod tests {
     fn urls_follow_the_scheme() {
         let plain = NodeConfig::new("a", "localhost:2333", "p");
         assert_eq!(plain.websocket_url(), "ws://localhost:2333/v4/websocket");
-        assert_eq!(
-            plain.clone().secure(true).rest_base(),
-            "https://localhost:2333"
-        );
+        assert_eq!(plain.clone().secure().rest_base(), "https://localhost:2333");
         assert!(
             !format!("{plain:?}").contains("\"p\""),
             "the password is not shown"

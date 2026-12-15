@@ -2628,6 +2628,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Switches that are off by default and only ever turned on take no
+  argument, like `ClientBuilder::strict_accessibility()` and
+  `ClientBuilder::allow_mass_identify()` already did:
+  `ClientBuilder::preflight()`, `HttpBuilder::strict_accessibility()`,
+  `SessionStartGate::allow_mass_identify()`, `NodeConfig::secure()`
+  (rda-lavalink) and `VoiceBuilder::receive()` (rda-voice). Settings that
+  are on by default, or mirror a Discord field, keep their `bool`.
 - Hooks of generated code are no longer reachable from the public
   modules: `rda::interaction::command::{subcommand_at,
   unknown_subcommand, param}`, `component::{split_custom_id,

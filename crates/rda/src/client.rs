@@ -306,8 +306,7 @@ impl ClientBuilder {
         self
     }
 
-    /// Turns the permission preflight on (`true`) or off (`false`, the
-    /// default).
+    /// Turns the permission preflight on (it is off by default).
     ///
     /// With it on, the mutating helpers of [`ext`](crate::ext) called
     /// through a handler context (`channel.send(&ctx, ..)`,
@@ -325,8 +324,8 @@ impl ClientBuilder {
     /// called with the bare [`Http`] client never
     /// check.
     #[cfg(feature = "cache")]
-    pub fn preflight(mut self, on: bool) -> Self {
-        self.preflight = on;
+    pub fn preflight(mut self) -> Self {
+        self.preflight = true;
         self
     }
 
@@ -1887,9 +1886,10 @@ impl Client {
         let inner = &self.inner;
         let tracker = TaskTracker::new();
         let runtime = TokioRuntime::new(tracker.clone());
-        #[cfg_attr(not(feature = "record"), allow(unused_mut))]
-        let mut builder =
-            Http::builder(inner.token.clone()).strict_accessibility(inner.strict_accessibility);
+        let mut builder = Http::builder(inner.token.clone());
+        if inner.strict_accessibility {
+            builder = builder.strict_accessibility();
+        }
         if let Some(dry_run) = inner.dry_run {
             builder = builder.dry_run(dry_run);
         }
@@ -2236,10 +2236,12 @@ impl Client {
             None => {
                 let (range, total, max_concurrency, gateway_url, limit) =
                     self.shard_plan(&http).await?;
-                let starts = SessionStartGate::new(&limit, Arc::clone(&inner.clock), total)
+                let mut starts = SessionStartGate::new(&limit, Arc::clone(&inner.clock), total)
                     .rest(Arc::new(gateway_rest::ClientRest(http.clone())))
-                    .metrics(inner.metrics.registry.clone())
-                    .allow_mass_identify(inner.allow_mass_identify);
+                    .metrics(inner.metrics.registry.clone());
+                if inner.allow_mass_identify {
+                    starts = starts.allow_mass_identify();
+                }
                 (
                     range,
                     total,

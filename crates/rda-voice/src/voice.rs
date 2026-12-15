@@ -124,17 +124,17 @@ impl VoiceBuilder {
         self
     }
 
-    /// Whether calls receive the other members' audio. Default `false`:
-    /// the bot joins deafened and Discord sends it no audio.
+    /// Lets calls receive the other members' audio. Off by default: the
+    /// bot joins deafened and Discord sends it no audio.
     ///
-    /// With `true` the bot joins undeafened, calls report who speaks
+    /// With it on the bot joins undeafened, calls report who speaks
     /// ([`CallEvent::SpeakingStart`](crate::CallEvent::SpeakingStart)),
     /// and a [`Recording`](crate::receive::Recording) with the members'
     /// consent can take their audio.
     #[cfg(feature = "receive")]
     #[must_use]
-    pub fn receive(mut self, receive: bool) -> Self {
-        self.receive = receive;
+    pub fn receive(mut self) -> Self {
+        self.receive = true;
         self
     }
 
