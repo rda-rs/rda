@@ -314,6 +314,15 @@ impl Ctx {
         }
     }
 
+    /// The tracker for tasks this use spawns: the interaction's worker's,
+    /// or for a prefix command the one the client gave the router.
+    pub(crate) fn tracker(&self) -> crate::sync::TaskTracker {
+        match &self.source {
+            Source::Interaction(interaction) => interaction.responder.tracker().clone(),
+            Source::Message(source) => super::background::tracker_or_new(&source.states),
+        }
+    }
+
     /// The client's outgoing middleware; `None` when there are none.
     pub(crate) fn outgoing_chain(
         &self,

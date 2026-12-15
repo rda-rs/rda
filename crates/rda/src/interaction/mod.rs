@@ -7,6 +7,7 @@
 //! whether the interaction was deferred.
 
 pub mod autocomplete;
+pub(crate) mod background;
 pub mod builder;
 #[cfg(feature = "gateway")]
 pub mod collect;
@@ -15,7 +16,7 @@ pub mod component;
 pub mod concurrency;
 pub mod cooldown;
 pub mod ctx;
-mod guild_state;
+pub(crate) mod guild_state;
 pub mod mention;
 pub use crate::messages;
 pub mod modal;

@@ -1,19 +1,27 @@
-//! Ready-made commands most bots want: [`help`] and [`ping`].
+//! Ready-made commands most bots want: [`help`] and [`ping`] for
+//! everyone, and [`register`] and [`servers`] for the bot's owners.
 //!
-//! They are ordinary commands built with
-//! [`CommandBuilder`];
+//! They are ordinary commands ([`help`] and [`ping`] are built with
+//! [`CommandBuilder`], the owners' commands are [`BuiltinCommand`]s);
 //! nothing is registered unless you add them:
 //!
 //! ```no_run
 //! # async fn run() -> rda::Result {
+//! use rda::builtins::{help, ping, register, servers};
 //! use rda::prelude::*;
 //!
 //! Client::builder(Token::from_env()?)
-//!     .commands((rda::builtins::help(), rda::builtins::ping()))
+//!     .commands((help(), ping(), register(), servers()))
 //!     .run()
 //!     .await?;
 //! # Ok(()) }
 //! ```
+//!
+//! [`register`] and [`servers`] are slash commands that Discord shows to
+//! server administrators only and that the framework allows to the bot's
+//! owners only. With [prefixes](crate::interaction::prefix) set up they
+//! are prefix commands as well (`!register guild`), so an owner can sync
+//! the slash commands before any exist.
 //!
 //! Their answers are in English, or German for users with the `de`
 //! locale. With [`ClientBuilder::locales`] (feature `i18n`) your
@@ -31,10 +39,21 @@
 //! | `rda-ping-gateway` | `$milliseconds` | Gateway heartbeat: 42 ms |
 //! | `rda-ping-gateway-unknown` | | Gateway heartbeat: not measured yet |
 //! | `rda-ping-rest` | `$milliseconds` | REST round trip: 120 ms |
+//! | `rda-register-global` | `$commands`, `$created`, `$updated`, `$deleted` | Synced 12 commands globally: 1 created, 2 updated, 0 deleted. |
+//! | `rda-register-guild` | `$commands`, `$created`, `$updated`, `$deleted` | Synced 12 commands to this server: 1 created, 2 updated, 0 deleted. |
+//! | `rda-register-unchanged` | `$commands` | The 12 commands are up to date; nothing changed. |
+//! | `rda-register-cleared` | | Removed this server's commands. |
+//! | `rda-register-failed` | `$error` (text) | The sync failed: refusing to remove 5 of 12 registered commands; … |
+//! | `rda-register-usage` | | Use `register`, `register guild` or `register clear-guild`. |
+//! | `rda-servers-count` | `$count` | I am in 1234 servers. |
+//! | `rda-servers-about` | `$count` | I am in about 1234 servers. |
+//! | `rda-servers-first` | `$count` | The largest of the first 1000 servers: |
+//! | `rda-servers-members` | `$count` | 5000 members |
+//! | `rda-servers-more` | `$count` | and 1224 more |
 //!
 //! The commands' own names and descriptions carry German translations;
-//! `cmd-help-*` and `cmd-ping-*` keys in your files add other languages
-//! like for your own commands.
+//! `cmd-help-*`, `cmd-ping-*`, `cmd-register-*` and `cmd-servers-*` keys
+//! in your files add other languages like for your own commands.
 //!
 #![cfg_attr(
     all(feature = "i18n", feature = "gateway", not(target_arch = "wasm32")),
@@ -56,6 +75,14 @@ use crate::interaction::ctx::Ctx;
 use crate::interaction::mention::CommandIds;
 use crate::interaction::router::Catalog;
 use crate::messages::{Text, Translator, Value};
+
+mod owner;
+
+pub use self::owner::{BuiltinCommand, register, servers};
+pub(crate) use self::owner::{
+    REGISTER_CLEARED, REGISTER_FAILED, REGISTER_GLOBAL, REGISTER_GUILD, REGISTER_UNCHANGED,
+    REGISTER_USAGE, SERVERS_ABOUT, SERVERS_COUNT, SERVERS_FIRST, SERVERS_MEMBERS, SERVERS_MORE,
+};
 
 /// The most lines on one page of the command list.
 const PAGE_LINES: usize = 20;

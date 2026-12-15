@@ -220,6 +220,16 @@ impl JobCtx {
         self.inner.states.get()
     }
 
+    /// The shared values the run was given.
+    pub(crate) fn states(&self) -> &States {
+        &self.inner.states
+    }
+
+    /// The signal that stops the run.
+    pub(crate) fn stop(&self) -> &Cancellation {
+        &self.inner.stop
+    }
+
     /// Saves `progress`, so a later attempt of this job can continue
     /// from it with [`saved`](Self::saved) instead of starting over. Its
     /// JSON form may be at most [`MAX_PAYLOAD`](super::MAX_PAYLOAD)

@@ -89,6 +89,16 @@ All crates in the workspace share one version and one changelog.
   shows the gateway heartbeat latency and the REST round trip. Their
   texts ship in English and German and can be replaced through Fluent
   files with `rda-help-*` and `rda-ping-*` keys.
+- `rda::builtins::register()` and `rda::builtins::servers()`: ready-made
+  commands for the bot's owners (`owners_only`), as slash commands shown
+  to server administrators and, with prefixes set up, as prefix commands
+  (`BuiltinCommand`). `register` syncs the registered commands globally,
+  to the current server (`register guild`) or removes the server's
+  commands (`register clear-guild`), and answers with the created,
+  updated and deleted counts. `servers` answers with the number of
+  servers and the ten largest by member count, within Discord's message
+  length. Their texts ship in English and German (`rda-register-*`,
+  `rda-servers-*` keys).
 - `ShardHandle::latency` in `rda-gateway`: the shard's last measured
   heartbeat latency.
 - `ReplyHandle::wait_for_click` and `ReplyHandle::clicks`: wait for the
@@ -139,11 +149,23 @@ All crates in the workspace share one version and one changelog.
 - `ComponentCtx`, `ModalCtx`, `AutocompleteCtx` and `ErrorCtx` gain
   inherent `http()`, and `ComponentCtx`, `ModalCtx` and `ErrorCtx`
   inherent `state::<T>()`.
+- Every context (and the `Context` trait) gains `spawn(task)`, which
+  starts a background task tracked by the client (or the HTTP-mode
+  endpoint) so shutdown waits for it, and `cancelled()`, a future that
+  completes when the bot begins to shut down. With `i18n`, every context
+  has `t(message)`: the user's language where there is a user, the
+  default locale for events, tasks and jobs. `spawn` returns the task's
+  handle; on `TaskCtx`, `JobCtx` and the trait it returns a `Result`,
+  since a task runner or job worker started by hand has no tracker.
 - `GuildState<T>` (`rda::interaction::ctx`, in the prelude): a handler
   parameter giving the in-memory value of type `T` for the guild the
   command is used in, made with `T::default()` on first use and shared by
   every later use there. Outside a guild it is the user error "This only
   works in a server."; `Option<GuildState<T>>` is `None` there instead.
+  A gateway bot drops every value of a guild when it leaves the guild
+  (`GUILD_DELETE` without `unavailable`); a guild that is only
+  unavailable during an outage keeps them. In HTTP mode the values stay
+  for the life of the process.
 - `ClientBuilder::jobs` and the new `App::jobs` take `#[job]` functions
   directly, alone or in a tuple (`.jobs((remind, cleanup))`), as well as
   a `Jobs` registry (`IntoJobs`). Job functions are saved in the bot's

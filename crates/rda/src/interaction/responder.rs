@@ -348,6 +348,11 @@ impl Responder {
         &self.inner.http
     }
 
+    /// The tracker its tasks run in: the worker's.
+    pub(crate) fn tracker(&self) -> &TaskTracker {
+        &self.inner.tracker
+    }
+
     /// A responder for `target`, sending with `http`. Initial responses run
     /// in tasks of `tracker`.
     pub fn new(

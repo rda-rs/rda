@@ -177,6 +177,16 @@ impl TaskCtx {
     ) -> Result<State<T>> {
         self.inner.states.get()
     }
+
+    /// The shared values the run was given.
+    pub(crate) fn states(&self) -> &States {
+        &self.inner.states
+    }
+
+    /// The signal that stops the run.
+    pub(crate) fn stop(&self) -> &Cancellation {
+        &self.inner.stop
+    }
 }
 
 impl fmt::Debug for TaskCtx {

@@ -2206,6 +2206,16 @@ impl Client {
             f64::from(u8::from(self.inner.dry_run.is_some())),
         );
         self.start_background_tasks(&tracker);
+        // Tasks spawned from prefix commands, event handlers, tasks and
+        // jobs belong to this run and stop with it.
+        if let Ok(background) = self
+            .inner
+            .router
+            .states()
+            .get::<crate::interaction::background::Background>()
+        {
+            background.attach(tracker.clone());
+        }
         let registry: Arc<dyn rda_base::metrics::MetricsSink> = self.inner.metrics.registry.clone();
         http.attach_metrics(registry);
         self.inner.metrics.start(&http);
@@ -2532,6 +2542,22 @@ impl Client {
                     tracker: inner.clock_skew.clone(),
                     inner: inner_dispatch,
                 })
+            },
+        );
+        // A guild the bot left loses its `GuildState` values.
+        let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> = executor.map(
+            |inner_dispatch| -> Arc<dyn rda_gateway::dispatch::Dispatch> {
+                match inner
+                    .router
+                    .states()
+                    .get::<crate::interaction::guild_state::GuildValues>()
+                {
+                    Ok(values) => Arc::new(crate::interaction::guild_state::GuildStateEviction {
+                        values,
+                        inner: inner_dispatch,
+                    }),
+                    Err(_) => inner_dispatch,
+                }
             },
         );
         // The voice backend gets the bot's voice events before the lanes,

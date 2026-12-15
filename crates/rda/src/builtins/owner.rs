@@ -1,0 +1,580 @@
+//! The owner-only built-ins: `register` and `servers`.
+
+use std::fmt;
+
+use rda_base::rt::BoxFuture;
+use rda_http::commands::{CommandSync, SyncReport};
+use rda_model::command::{ChoiceValue, CommandKind, CommandOption, CommandSpec};
+use rda_model::id::ApplicationId;
+use rda_model::permissions::Permissions;
+
+use super::{text, translator};
+use crate::error::Result;
+use crate::interaction::IncomingInteraction;
+use crate::interaction::builder::{BuiltCommand, CommandBuilder};
+use crate::interaction::command::{Command, Defer, RequiredPermissions, ResponseSettings};
+use crate::interaction::ctx::Ctx;
+use crate::interaction::mention::CommandIds;
+use crate::interaction::prefix::{PrefixSpec, prefix_arguments};
+use crate::interaction::router::Catalog;
+use crate::interaction::scope::Scope;
+use crate::messages::{Text, Translator, Value};
+
+/// The key of the summary of a global sync.
+pub(crate) const REGISTER_GLOBAL: &str = "rda-register-global";
+/// The key of the summary of a sync to the current server.
+pub(crate) const REGISTER_GUILD: &str = "rda-register-guild";
+/// The key of the answer when nothing had to change.
+pub(crate) const REGISTER_UNCHANGED: &str = "rda-register-unchanged";
+/// The key of the answer after the server's commands were removed.
+pub(crate) const REGISTER_CLEARED: &str = "rda-register-cleared";
+/// The key of the answer when the sync failed.
+pub(crate) const REGISTER_FAILED: &str = "rda-register-failed";
+/// The key of the answer to an argument `register` does not know.
+pub(crate) const REGISTER_USAGE: &str = "rda-register-usage";
+/// The key of the number of servers.
+pub(crate) const SERVERS_COUNT: &str = "rda-servers-count";
+/// The key of the approximate number of servers.
+pub(crate) const SERVERS_ABOUT: &str = "rda-servers-about";
+/// The key of a server's member count.
+pub(crate) const SERVERS_MEMBERS: &str = "rda-servers-members";
+/// The key of the line for the servers not listed.
+pub(crate) const SERVERS_MORE: &str = "rda-servers-more";
+/// The key of the heading when only some servers were read.
+pub(crate) const SERVERS_FIRST: &str = "rda-servers-first";
+
+/// The most characters of an answer.
+// discord: developers/resources/message.mdx, "Create Message": message
+// contents are "up to 2000 characters".
+const MESSAGE_CHARS: usize = 2000;
+/// The most servers `servers` lists by name.
+const LISTED: usize = 10;
+/// The most servers one page of `GET /users/@me/guilds` holds.
+// discord: developers/resources/user.mdx, "Get Current User Guilds":
+// `limit` is 1-200.
+const PAGE: u64 = 200;
+/// The most pages `servers` reads, so a very large bot does not spend
+/// hundreds of requests on one answer.
+const PAGES: usize = 5;
+
+/// A ready-made command that is a slash command and, when the client has
+/// [prefixes](crate::interaction::prefix) set up, a prefix command of the
+/// same name: [`register`] and [`servers`]. Register it like any command.
+///
+/// The prefix form exists so an owner can reach the command before the
+/// slash command is registered, or in a server where Discord hides it.
+#[derive(Clone)]
+pub struct BuiltinCommand {
+    command: BuiltCommand,
+    prefix: PrefixSpec,
+    run: fn(Ctx) -> BoxFuture<'static, Result>,
+}
+
+impl BuiltinCommand {
+    /// The command from `spec`, run by `run` for slash and prefix uses
+    /// alike, allowed to the owners only.
+    fn owners_only(spec: CommandSpec, run: fn(Ctx) -> BoxFuture<'static, Result>) -> Self {
+        let prefix = PrefixSpec::new(spec.name());
+        // Only the owners may run it, so Discord shows the slash command
+        // to server administrators only; the prefix form needs no
+        // permission, since the owners need not be administrators.
+        let spec = spec.default_member_permissions(Permissions::empty());
+        let command = CommandBuilder::from_spec(spec)
+            .owners_only()
+            .defer(Defer::Ephemeral)
+            .handler(move |ctx: Ctx| run(ctx));
+        Self {
+            command,
+            prefix,
+            run,
+        }
+    }
+}
+
+impl fmt::Debug for BuiltinCommand {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BuiltinCommand")
+            .field("command", &self.command)
+            .field("prefix", &self.prefix)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Command for BuiltinCommand {
+    fn spec(&self) -> CommandSpec {
+        self.command.spec()
+    }
+
+    fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
+        self.command.call(interaction)
+    }
+
+    fn autocomplete(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
+        self.command.autocomplete(interaction)
+    }
+
+    fn settings(&self) -> ResponseSettings {
+        self.command.settings()
+    }
+
+    fn permissions(&self) -> RequiredPermissions {
+        self.command.permissions()
+    }
+
+    fn scope(&self) -> Scope {
+        self.command.scope()
+    }
+
+    fn prefix(&self) -> Option<PrefixSpec> {
+        Some(self.prefix.clone())
+    }
+
+    fn call_prefix(&self, ctx: Ctx) -> BoxFuture<'static, Result> {
+        (self.run)(ctx)
+    }
+}
+
+/// What `register` does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    /// Syncs the global commands.
+    Global,
+    /// Syncs the commands to the current server.
+    Guild,
+    /// Removes the current server's commands.
+    ClearGuild,
+}
+
+impl Target {
+    /// The target named `argument` (`None` for no argument).
+    fn parse(argument: Option<&str>) -> Option<Self> {
+        match argument.map(str::trim).unwrap_or_default() {
+            "" | "global" => Some(Self::Global),
+            "guild" => Some(Self::Guild),
+            "clear-guild" => Some(Self::ClearGuild),
+            _ => None,
+        }
+    }
+}
+
+/// The `register` command, for the bot's owners: syncs the bot's
+/// application commands with Discord on demand.
+///
+/// - `register` (or `/register` without options) syncs the commands
+///   globally, like the client does at start-up.
+/// - `register guild` (`/register target:guild`) syncs them to the
+///   current server, where changes show at once; for testing.
+/// - `register clear-guild` (`/register target:clear-guild`) removes every
+///   command registered in the current server, for example the copies a
+///   `register guild` left behind.
+///
+/// The answer sums up the sync: how many commands were created, updated
+/// and deleted, or that nothing had to change. The commands synced are the
+/// ones registered with the client (or router), plugins' included, as
+/// [`/help`](super::help) lists them; an entry point command goes only
+/// into a global sync, since Discord refuses it in a server. A sync that
+/// would remove more than 20% of the registered commands (and more than
+/// three) is refused, as at start-up; the answer then says so.
+///
+/// Only the bot's owners may use it: the members of the application's
+/// team, or its owner (read from Discord when the client starts), or the
+/// users given to [`ClientBuilder::owners`]. Anyone else gets the
+/// framework's refusal, "Only the bot's owners can use this." Discord
+/// shows the slash command to server administrators only; the prefix form
+/// (`!register guild`, with prefixes set up) works for the owners
+/// anywhere, also before the slash command exists.
+///
+/// The answer to the slash command is ephemeral; the answer to the prefix
+/// command is an ordinary reply.
+///
+#[cfg_attr(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    doc = "[`ClientBuilder::owners`]: crate::client::ClientBuilder::owners"
+)]
+#[cfg_attr(
+    not(all(feature = "gateway", not(target_arch = "wasm32"))),
+    doc = "[`ClientBuilder::owners`]: crate#feature-flags"
+)]
+pub fn register() -> BuiltinCommand {
+    let spec = CommandSpec::slash("register", "Syncs the bot's commands with Discord")
+        .description_localization("de", "Gleicht die Befehle des Bots mit Discord ab")
+        .option(
+            CommandOption::string("target", "Where to sync the commands (default: global)")
+                .description_localization(
+                    "de",
+                    "Wohin die Befehle übertragen werden (Standard: global)",
+                )
+                .choice("global", ChoiceValue::String("global".to_owned()))
+                .choice("guild", ChoiceValue::String("guild".to_owned()))
+                .choice("clear-guild", ChoiceValue::String("clear-guild".to_owned())),
+        );
+    BuiltinCommand::owners_only(spec, |ctx| Box::pin(run_register(ctx)))
+}
+
+async fn run_register(ctx: Ctx) -> Result {
+    let translator = translator(&ctx);
+    let argument: Option<String> = match prefix_arguments(&ctx) {
+        Some(arguments) => Some(arguments.to_owned()),
+        None => ctx.option("target")?,
+    };
+    let Some(target) = Target::parse(argument.as_deref()) else {
+        return answer(
+            &ctx,
+            translator.show_key(
+                REGISTER_USAGE,
+                "Use `register`, `register guild` or `register clear-guild`.",
+            ),
+        )
+        .await;
+    };
+    let guild = match target {
+        Target::Global => None,
+        Target::Guild | Target::ClearGuild => Some(ctx.guild_id()?),
+    };
+    let application = application_id(&ctx).await?;
+    let http = ctx.http();
+    let message = match (target, guild) {
+        (Target::ClearGuild, Some(guild)) => {
+            match http.clear_commands(application, Some(guild)).await {
+                Ok(()) => translator.show_key(REGISTER_CLEARED, "Removed this server's commands."),
+                Err(error) => failed(&translator, &error),
+            }
+        }
+        (_, guild) => {
+            let mut specs = ctx
+                .states()
+                .get::<Catalog>()
+                .map(|catalog| catalog.specs())
+                .unwrap_or_default();
+            let sync = match guild {
+                Some(guild) => {
+                    // discord: developers/interactions/application-commands.mdx,
+                    // "Entry Point Commands": an entry point command can only
+                    // be a global command.
+                    specs.retain(|spec| spec.kind() != CommandKind::EntryPoint);
+                    CommandSync::guild(guild)
+                }
+                None => CommandSync::global(),
+            };
+            match http.sync_commands(application, &sync, &specs).await {
+                Ok(report) => {
+                    if guild.is_none()
+                        && let Ok(ids) = ctx.states().get::<CommandIds>()
+                    {
+                        ids.replace(&report.commands);
+                    }
+                    summary(&translator, &report, specs.len(), guild.is_some())
+                }
+                Err(error) => failed(&translator, &error),
+            }
+        }
+    };
+    answer(&ctx, message).await
+}
+
+/// The bot's application ID: the interaction's, else read from Discord.
+async fn application_id(ctx: &Ctx) -> Result<ApplicationId> {
+    if let Some(interaction) = ctx.interaction() {
+        return Ok(interaction.core.application_id);
+    }
+    Ok(ctx.http().api().get_my_application().await?.id)
+}
+
+/// Answers ephemerally to an interaction, with a reply to a message.
+async fn answer(ctx: &Ctx, message: String) -> Result {
+    let reply = ctx.reply(message);
+    if ctx.interaction().is_some() {
+        reply.ephemeral().await?;
+    } else {
+        reply.await?;
+    }
+    Ok(())
+}
+
+fn count(number: usize) -> u64 {
+    u64::try_from(number).unwrap_or(u64::MAX)
+}
+
+/// The answer after a sync of `commands` commands.
+fn summary(translator: &Translator, report: &SyncReport, commands: usize, guild: bool) -> String {
+    if !report.changed {
+        return translator.show(
+            &text(REGISTER_UNCHANGED, &[("commands", count(commands))]),
+            || format!("The {commands} commands are up to date; nothing changed."),
+        );
+    }
+    let (created, updated, deleted) = (
+        report.created.len(),
+        report.updated.len(),
+        report.deleted.len(),
+    );
+    let numbers = [
+        ("commands", count(commands)),
+        ("created", count(created)),
+        ("updated", count(updated)),
+        ("deleted", count(deleted)),
+    ];
+    let (key, place) = if guild {
+        (REGISTER_GUILD, "to this server")
+    } else {
+        (REGISTER_GLOBAL, "globally")
+    };
+    translator.show(&text(key, &numbers), || {
+        format!(
+            "Synced {commands} commands {place}: {created} created, {updated} updated, \
+             {deleted} deleted."
+        )
+    })
+}
+
+/// The answer after a failed sync.
+fn failed(translator: &Translator, error: &dyn std::error::Error) -> String {
+    let error = error.to_string();
+    let shown = Text {
+        key: REGISTER_FAILED,
+        args: vec![("error", Value::Text(error.clone()))],
+    };
+    translator.show(&shown, || format!("The sync failed: {error}"))
+}
+
+/// The `servers` command, for the bot's owners: how many servers the bot
+/// is in, and the largest ten by member count.
+///
+/// The server names and approximate member counts are read from Discord
+/// (`GET /users/@me/guilds`, at most five pages of 200 servers), so the
+/// command works the same in a gateway bot and in HTTP mode. For a bot in
+/// more than 1,000 servers it lists the largest of the first 1,000 Discord
+/// returns, and the total comes from the cache when the client has one,
+/// otherwise from the approximate count of the application. Bots with
+/// large bot sharding, which Discord requires to read the list shard by
+/// shard, get the error Discord returns.
+///
+/// The answer stays within Discord's message length: servers that do not
+/// fit are summed up as "and N more". It is ephemeral, since it names
+/// servers; the prefix form answers as [`PrefixConfig::ephemeral`] says
+/// for ephemeral answers.
+///
+/// Only the bot's owners may use it, as for [`register`].
+///
+/// [`PrefixConfig::ephemeral`]: crate::interaction::prefix::PrefixConfig::ephemeral
+pub fn servers() -> BuiltinCommand {
+    let spec = CommandSpec::slash("servers", "Lists the servers the bot is in")
+        .description_localization("de", "Zeigt die Server, auf denen der Bot ist");
+    BuiltinCommand::owners_only(spec, |ctx| Box::pin(run_servers(ctx)))
+}
+
+/// A server the bot is in: its name and approximate member count.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Server {
+    name: String,
+    members: u64,
+}
+
+async fn run_servers(ctx: Ctx) -> Result {
+    let http = ctx.http();
+    let mut servers = Vec::new();
+    let mut after = None;
+    let mut complete = false;
+    for _ in 0..PAGES {
+        let mut request = http.api().list_my_guilds().with_counts(true).limit(PAGE);
+        if let Some(after) = after {
+            request = request.after(after);
+        }
+        let page = request.await?;
+        let full = page.len() == usize::try_from(PAGE).unwrap_or(usize::MAX);
+        after = page.iter().map(|guild| guild.id).max();
+        servers.extend(page.into_iter().map(|guild| Server {
+            name: guild.name.to_string(),
+            members: u64::try_from(guild.approximate_member_count.unwrap_or(0)).unwrap_or(0),
+        }));
+        if !full {
+            complete = true;
+            break;
+        }
+    }
+    let total = if complete {
+        Total::Exact(count(servers.len()))
+    } else {
+        known_total(&ctx).await?
+    };
+    let message = servers_message(&translator(&ctx), servers, total, complete);
+    ctx.reply(message).ephemeral().await?;
+    Ok(())
+}
+
+/// How many servers the bot is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Total {
+    Exact(u64),
+    About(u64),
+}
+
+/// The total for a bot in more servers than `servers` reads: the cache's
+/// count, else the application's approximate count.
+async fn known_total(ctx: &Ctx) -> Result<Total> {
+    #[cfg(feature = "cache")]
+    if let Ok(cache) = crate::interaction::ctx::cache_from(ctx.states()) {
+        return Ok(Total::Exact(count(cache.guild_count())));
+    }
+    let application = ctx.http().api().get_my_application().await?;
+    Ok(Total::About(
+        u64::try_from(application.approximate_guild_count).unwrap_or(0),
+    ))
+}
+
+/// The answer of `servers`: the total, then the largest servers, as many
+/// as fit, then how many more there are.
+fn servers_message(
+    translator: &Translator,
+    mut servers: Vec<Server>,
+    total: Total,
+    complete: bool,
+) -> String {
+    servers.sort_by(|a, b| b.members.cmp(&a.members).then_with(|| a.name.cmp(&b.name)));
+    let mut message = match total {
+        Total::Exact(total) => translator.show(&text(SERVERS_COUNT, &[("count", total)]), || {
+            if total == 1 {
+                "I am in 1 server.".to_owned()
+            } else {
+                format!("I am in {total} servers.")
+            }
+        }),
+        Total::About(total) => translator.show(&text(SERVERS_ABOUT, &[("count", total)]), || {
+            format!("I am in about {total} servers.")
+        }),
+    };
+    if !complete {
+        let read = count(servers.len());
+        message.push('\n');
+        message.push_str(
+            &translator.show(&text(SERVERS_FIRST, &[("count", read)]), || {
+                format!("The largest of the first {read} servers:")
+            }),
+        );
+    }
+    let total = match total {
+        Total::Exact(total) | Total::About(total) => total,
+    };
+    // Room for the last line, "and N more", in any language.
+    let budget = MESSAGE_CHARS - 100;
+    let mut shown = 0_u64;
+    for (place, server) in servers.iter().take(LISTED).enumerate() {
+        let members = translator.show(&text(SERVERS_MEMBERS, &[("count", server.members)]), || {
+            if server.members == 1 {
+                "1 member".to_owned()
+            } else {
+                format!("{} members", server.members)
+            }
+        });
+        let name: String = rda_model::format::escape_markdown(&server.name)
+            .chars()
+            .take(100)
+            .collect();
+        let line = format!("\n{}. **{name}**: {members}", place + 1);
+        if message.chars().count() + line.chars().count() > budget {
+            break;
+        }
+        message.push_str(&line);
+        shown += 1;
+    }
+    let more = total.saturating_sub(shown);
+    if more > 0 && shown > 0 {
+        message.push('\n');
+        message.push_str(
+            &translator.show(&text(SERVERS_MORE, &[("count", more)]), || {
+                format!("and {more} more")
+            }),
+        );
+    }
+    message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn server(name: &str, members: u64) -> Server {
+        Server {
+            name: name.to_owned(),
+            members,
+        }
+    }
+
+    #[test]
+    fn register_takes_global_guild_or_clear_guild() {
+        assert_eq!(Target::parse(None), Some(Target::Global));
+        assert_eq!(Target::parse(Some("  ")), Some(Target::Global));
+        assert_eq!(Target::parse(Some("global")), Some(Target::Global));
+        assert_eq!(Target::parse(Some(" guild ")), Some(Target::Guild));
+        assert_eq!(Target::parse(Some("clear-guild")), Some(Target::ClearGuild));
+        assert_eq!(Target::parse(Some("everything")), None);
+    }
+
+    #[test]
+    fn the_builtins_are_owner_only_hybrid_commands() {
+        for command in [register(), servers()] {
+            assert!(command.permissions().owners_only);
+            let prefix = command.prefix().expect("a prefix form");
+            assert_eq!(prefix.name, command.spec().name());
+            assert_eq!(prefix.default_permissions, None);
+            command.spec().validate().expect("a valid command");
+        }
+    }
+
+    #[test]
+    fn a_sync_is_summed_up() {
+        let translator = Translator::default();
+        let mut report = SyncReport::default();
+        assert_eq!(
+            summary(&translator, &report, 4, false),
+            "The 4 commands are up to date; nothing changed."
+        );
+        report.changed = true;
+        report.created = vec!["roll".to_owned()];
+        report.updated = vec!["help".to_owned(), "ping".to_owned()];
+        assert_eq!(
+            summary(&translator, &report, 4, true),
+            "Synced 4 commands to this server: 1 created, 2 updated, 0 deleted."
+        );
+        assert_eq!(
+            summary(&translator, &report, 4, false),
+            "Synced 4 commands globally: 1 created, 2 updated, 0 deleted."
+        );
+    }
+
+    #[test]
+    fn servers_are_listed_largest_first() {
+        let translator = Translator::default();
+        let servers = vec![
+            server("Small", 1),
+            server("Big *one*", 5000),
+            server("Mid", 40),
+        ];
+        assert_eq!(
+            servers_message(&translator, servers, Total::Exact(3), true),
+            "I am in 3 servers.\n1. **Big \\*one\\***: 5000 members\n2. **Mid**: 40 members\n\
+             3. **Small**: 1 member"
+        );
+    }
+
+    #[test]
+    fn the_servers_list_stays_within_a_message() {
+        let translator = Translator::default();
+        let servers: Vec<_> = (0..1000)
+            .map(|n| server(&format!("{n:0>200}"), n))
+            .collect();
+        let message = servers_message(&translator, servers, Total::Exact(1200), false);
+        assert!(message.chars().count() <= MESSAGE_CHARS, "{message}");
+        assert!(message.starts_with("I am in 1200 servers.\nThe largest of the first 1000"));
+        let listed = message.lines().filter(|line| line.contains("**")).count();
+        assert_eq!(listed, LISTED);
+        assert!(message.ends_with(&format!("and {} more", 1200 - LISTED)));
+
+        let servers: Vec<_> = (0..20).map(|n| server(&"x".repeat(500), n)).collect();
+        let message = servers_message(&translator, servers, Total::About(20), true);
+        assert!(message.chars().count() <= MESSAGE_CHARS, "{message}");
+        assert!(message.starts_with("I am in about 20 servers."));
+        let listed = message.lines().filter(|line| line.contains("**")).count();
+        assert!(message.ends_with(&format!("and {} more", 20 - listed)));
+    }
+}

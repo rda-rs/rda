@@ -8,8 +8,9 @@
 //!
 //! - [`Context`]: every context ([`Ctx`], [`ComponentCtx`], [`ModalCtx`],
 //!   [`AutocompleteCtx`], [`ErrorCtx`], and with the gateway `EventCtx`,
-//!   `TaskCtx`, `JobCtx` and `Flow`): the REST client and the shared
-//!   state.
+//!   `TaskCtx`, `JobCtx` and `Flow`): the REST client, the shared state,
+//!   background tasks that stop with the bot, and (feature `i18n`) the
+//!   bot's translations.
 //! - [`InteractionContext`]: the contexts that answer a user ([`Ctx`],
 //!   [`ComponentCtx`], [`ModalCtx`]): who used it, where, and the replies.
 //! - [`CanOpenModal`]: the contexts whose answer may be a modal ([`Ctx`],
@@ -52,6 +53,37 @@
 //! # let _ = (hello, greet_button);
 //! ```
 //!
+//! # Background tasks
+//!
+//! Every context can [`spawn`](Context::spawn) work that outlives the
+//! handler. The task belongs to the bot: when the client shuts down,
+//! [`cancelled`](Context::cancelled) completes and the shutdown waits for
+//! the task, so it can stop between two steps instead of being cut off.
+//!
+//! ```no_run
+//! use rda::prelude::*;
+//!
+//! /// Counts to a hundred, slowly
+//! #[command]
+//! async fn count(ctx: Ctx) -> Result {
+//!     ctx.reply("Counting in the background.").await?;
+//!     let stop = ctx.cancelled();
+//!     ctx.spawn(async move {
+//!         let work = async {
+//!             for _ in 0..100 {
+//!                 // .. one step of slow work ..
+//!             }
+//!         };
+//!         tokio::select! {
+//!             () = stop => {}
+//!             () = work => {}
+//!         }
+//!     });
+//!     Ok(())
+//! }
+//! # let _ = count;
+//! ```
+//!
 //! [`Ctx`]: crate::interaction::ctx::Ctx
 //! [`ComponentCtx`]: crate::interaction::component::ComponentCtx
 //! [`ModalCtx`]: crate::interaction::modal::ModalCtx
@@ -60,7 +92,7 @@
 
 use std::future::Future;
 
-use rda_base::rt::{MaybeSend, MaybeSync};
+use rda_base::rt::{MaybeSend, MaybeSync, TaskHandle};
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::id::{ChannelId, GuildId, UserId};
@@ -68,6 +100,7 @@ use rda_model::user::Locale;
 
 use crate::error::Result;
 use crate::interaction::autocomplete::AutocompleteCtx;
+use crate::interaction::background;
 use crate::interaction::component::ComponentCtx;
 use crate::interaction::ctx::{Ctx, State};
 use crate::interaction::modal::ModalCtx;
@@ -104,6 +137,40 @@ pub trait Context: sealed::Sealed + MaybeSend + MaybeSync + 'static {
     ///
     /// An internal error when no value of type `T` was provided.
     fn state<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>>;
+
+    /// Starts `task` in the background, tracked by the bot: when the
+    /// client (or the HTTP-mode endpoint) shuts down,
+    /// [`cancelled`](Self::cancelled) completes and the shutdown waits
+    /// for the task to finish; see `Ctx::spawn`.
+    ///
+    /// Most contexts always can, and their inherent `spawn` returns the
+    /// handle directly; `TaskCtx` and `JobCtx` cannot when their runner
+    /// or worker was started by hand, so the common form is a `Result`.
+    ///
+    /// # Errors
+    ///
+    /// An internal error when the context belongs to no client: only for
+    /// a task runner or job worker started by hand.
+    ///
+    /// # Panics
+    ///
+    /// On native targets, when called outside a tokio runtime; handlers
+    /// always run inside one.
+    fn spawn<F>(&self, task: F) -> Result<TaskHandle>
+    where
+        F: Future<Output = ()> + MaybeSend + 'static;
+
+    /// Completes when the bot begins to shut down: the signal for
+    /// [spawned](Self::spawn) tasks and long loops to stop. See
+    /// `Ctx::cancelled`.
+    fn cancelled(&self) -> impl Future<Output = ()> + MaybeSend + 'static + use<Self>;
+
+    /// The typed `message` from the client's translations, in the user's
+    /// language where the context has a user (an interaction), else in
+    /// the default locale; the key itself when no translation has it.
+    /// See `Ctx::t`.
+    #[cfg(feature = "i18n")]
+    fn t<M: crate::i18n::Message>(&self, message: M) -> String;
 }
 
 /// What the contexts that answer a user have: who used the command,
@@ -190,6 +257,22 @@ macro_rules! context {
             fn state<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>> {
                 <$type>::state(self)
             }
+
+            fn spawn<F>(&self, task: F) -> Result<TaskHandle>
+            where
+                F: Future<Output = ()> + MaybeSend + 'static,
+            {
+                Ok(<$type>::spawn(self, task))
+            }
+
+            fn cancelled(&self) -> impl Future<Output = ()> + MaybeSend + 'static + use<> {
+                <$type>::cancelled(self)
+            }
+
+            #[cfg(feature = "i18n")]
+            fn t<M: crate::i18n::Message>(&self, message: M) -> String {
+                <$type>::t(self, message)
+            }
         }
     };
     ($type:ty, fallible) => {
@@ -203,9 +286,232 @@ macro_rules! context {
             fn state<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>> {
                 <$type>::state(self)
             }
+
+            fn spawn<F>(&self, task: F) -> Result<TaskHandle>
+            where
+                F: Future<Output = ()> + MaybeSend + 'static,
+            {
+                <$type>::spawn(self, task)
+            }
+
+            fn cancelled(&self) -> impl Future<Output = ()> + MaybeSend + 'static + use<> {
+                <$type>::cancelled(self)
+            }
+
+            #[cfg(feature = "i18n")]
+            fn t<M: crate::i18n::Message>(&self, message: M) -> String {
+                <$type>::t(self, message)
+            }
         }
     };
 }
+
+/// Adds the inherent `spawn` and `cancelled` to a context type whose
+/// tasks go into the tracker `$tracker` computes from `$ctx`.
+macro_rules! tasks {
+    ($type:ty, |$ctx:ident| $tracker:expr) => {
+        impl $type {
+            /// Starts `task` in the background, tracked by the bot, and
+            /// returns its handle; dropping the handle leaves the task
+            /// running, [`abort`](TaskHandle::abort) stops it.
+            ///
+            /// Use it for work that outlives the handler: a slow export
+            /// after a quick "on it" answer, a follow-up message later.
+            /// Unlike a bare `tokio::spawn`, the task belongs to the bot:
+            /// when the client (or the HTTP-mode endpoint) shuts down,
+            #[doc = concat!("[`cancelled`](", stringify!($type), "::cancelled)")]
+            /// completes, and the shutdown waits for the task (up to its
+            /// time limit) before the process exits. A task that runs
+            /// longer than a moment should select on `cancelled` and stop.
+            /// Clone what the task needs (the context is cheap to clone)
+            /// and move it in.
+            ///
+            /// The task runs in the tracker of the worker that received
+            /// the interaction, or for prefix commands, events, tasks and
+            /// jobs the tracker of the running client. In HTTP mode with a
+            /// handler of your own, call `InteractionHandler::shutdown`
+            /// before the process exits so it can wait for the task.
+            ///
+            /// # Panics
+            ///
+            /// On native targets, when called outside a tokio runtime;
+            /// handlers always run inside one.
+            pub fn spawn<F>(&self, task: F) -> TaskHandle
+            where
+                F: Future<Output = ()> + MaybeSend + 'static,
+            {
+                let $ctx = self;
+                background::spawn(&$tracker, task)
+            }
+
+            /// Completes when the bot begins to shut down (the client or
+            /// the HTTP-mode endpoint stops), at once if it already
+            /// has. The future owns what it needs, so it can be moved into
+            #[doc = concat!("a [spawned](", stringify!($type), "::spawn) task")]
+            /// and raced against its work; see the
+            /// [module](crate::context#background-tasks) for an example.
+            pub fn cancelled(&self) -> impl Future<Output = ()> + MaybeSend + 'static + use<> {
+                let $ctx = self;
+                background::cancelled(&$tracker)
+            }
+        }
+    };
+}
+
+tasks!(Ctx, |ctx| ctx.tracker());
+tasks!(ComponentCtx, |ctx| Ctx::tracker(ctx));
+tasks!(ModalCtx, |ctx| Ctx::tracker(ctx));
+tasks!(AutocompleteCtx, |ctx| ctx.ctx().tracker());
+tasks!(ErrorCtx, |ctx| ctx.tracker());
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+tasks!(crate::event::EventCtx, |ctx| background::tracker_or_new(
+    ctx.states()
+));
+#[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
+tasks!(crate::flow::Flow, |ctx| ctx
+    .interaction()
+    .responder
+    .tracker()
+    .clone());
+
+/// Adds the inherent `spawn` (fallible) and `cancelled` to a context of a
+/// task runner or job worker, which may have been started by hand.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+macro_rules! run_tasks {
+    ($type:ty, $what:literal) => {
+        impl $type {
+            /// Starts `task` in the background, tracked by the client
+            /// that runs this
+            #[doc = concat!($what, ",")]
+            /// and returns its handle; dropping the handle leaves the task
+            /// running, [`abort`](TaskHandle::abort) stops it. When the
+            /// client shuts down,
+            #[doc = concat!("[`cancelled`](", stringify!($type), "::cancelled)")]
+            /// completes and the shutdown waits for the task (up to its
+            /// time limit). See [`Ctx::spawn`].
+            ///
+            /// # Errors
+            ///
+            /// An internal error when no client runs it: a runner or
+            /// worker started by hand has no tracker to put the task in.
+            ///
+            /// # Panics
+            ///
+            /// When called outside a tokio runtime.
+            pub fn spawn<F>(&self, task: F) -> Result<TaskHandle>
+            where
+                F: Future<Output = ()> + MaybeSend + 'static,
+            {
+                let tracker = background::tracker_of(self.states()).ok_or_else(|| {
+                    crate::error::Error::internal(concat!(
+                        "this ",
+                        $what,
+                        " is not run by a client, so there is no tracker for spawned                          tasks; let the client run it"
+                    ))
+                })?;
+                Ok(background::spawn(&tracker, task))
+            }
+
+            /// Completes when the client that runs this
+            #[doc = concat!($what)]
+            /// begins to shut down, at once if it already has; for a
+            /// runner or worker started by hand, when it is stopped. The
+            /// future owns what it needs, so it can be moved into a
+            /// spawned task. See [`Ctx::cancelled`].
+            pub fn cancelled(&self) -> impl Future<Output = ()> + MaybeSend + 'static + use<> {
+                let stop = match background::tracker_of(self.states()) {
+                    Some(tracker) => tracker.cancellation().clone(),
+                    None => self.stop().clone(),
+                };
+                async move { stop.cancelled().await }
+            }
+        }
+    };
+}
+
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+run_tasks!(crate::tasks::TaskCtx, "task");
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+run_tasks!(crate::jobs::JobCtx, "job");
+
+/// Adds the inherent `t` to a context type whose texts `$translator`
+/// picks from `$ctx`.
+#[cfg(feature = "i18n")]
+macro_rules! translations {
+    ($type:ty, $who:literal, |$ctx:ident| $translator:expr) => {
+        impl $type {
+            /// The typed `message` from the client's translations
+            /// ([`ClientBuilder::locales`](crate#feature-flags)),
+            #[doc = $who]
+            /// The structs come from [`i18n!`](crate::i18n!), so a
+            /// misspelled key or a missing argument does not compile.
+            /// Falls back to the default locale; returns the key itself
+            /// when no translation has it or the client has no
+            /// translations, so a gap shows up in the text.
+            pub fn t<M: crate::i18n::Message>(&self, message: M) -> String {
+                let $ctx = self;
+                $translator.show_app(&crate::messages::Text::from_message(&message))
+            }
+        }
+    };
+}
+
+/// Adds the inherent `t` to a context that derefs to a [`Ctx`]: the
+/// trait's `t` would otherwise be found before `Ctx::t`.
+#[cfg(feature = "i18n")]
+macro_rules! ctx_translations {
+    ($type:ty) => {
+        impl $type {
+            /// The typed `message` from the client's translations in the
+            /// user's language; see [`Ctx::t`].
+            pub fn t<M: crate::i18n::Message>(&self, message: M) -> String {
+                Ctx::t(self, message)
+            }
+        }
+    };
+}
+
+#[cfg(feature = "i18n")]
+ctx_translations!(ComponentCtx);
+#[cfg(feature = "i18n")]
+ctx_translations!(ModalCtx);
+#[cfg(feature = "i18n")]
+translations!(
+    AutocompleteCtx,
+    "in the language of the user who is typing.",
+    |ctx| crate::messages::Translator::new(&ctx.interaction().states, &ctx.interaction().payload)
+);
+#[cfg(feature = "i18n")]
+translations!(
+    ErrorCtx,
+    "in the language of the user the error happened to (the default \
+     locale for a prefix command).",
+    |ctx| ctx.translator()
+);
+#[cfg(all(feature = "i18n", feature = "gateway", not(target_arch = "wasm32")))]
+translations!(
+    crate::event::EventCtx,
+    "in the default locale: an event has no user language.",
+    |ctx| crate::messages::Translator::without_locale(ctx.states())
+);
+#[cfg(all(feature = "i18n", feature = "gateway", not(target_arch = "wasm32")))]
+translations!(
+    crate::tasks::TaskCtx,
+    "in the default locale: a task has no user language.",
+    |ctx| crate::messages::Translator::without_locale(ctx.states())
+);
+#[cfg(all(feature = "i18n", feature = "gateway", not(target_arch = "wasm32")))]
+translations!(
+    crate::jobs::JobCtx,
+    "in the default locale: a job has no user language.",
+    |ctx| crate::messages::Translator::without_locale(ctx.states())
+);
+#[cfg(all(feature = "i18n", feature = "flows", not(target_arch = "wasm32")))]
+translations!(
+    crate::flow::Flow,
+    "in the language of the user of the current interaction.",
+    |ctx| crate::messages::Translator::new(&ctx.interaction().states, &ctx.interaction().payload)
+);
 
 context!(Ctx, infallible);
 context!(ComponentCtx, infallible);
@@ -285,6 +591,14 @@ mod tests {
     use super::*;
 
     fn is_context<C: Context>() {}
+
+    /// Compiles only if the trait's task methods are usable generically.
+    #[allow(dead_code)]
+    fn spawns<C: Context>(ctx: &C) -> Result<()> {
+        let stop = ctx.cancelled();
+        let _handle = ctx.spawn(stop)?;
+        Ok(())
+    }
     fn opens_modals<C: CanOpenModal>() {}
 
     #[test]

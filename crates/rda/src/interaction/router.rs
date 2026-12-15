@@ -192,6 +192,21 @@ impl ErrorCtx {
         }
     }
 
+    /// The tracker for tasks the error handler spawns: the interaction's
+    /// worker's, or for a prefix command the client's.
+    pub(crate) fn tracker(&self) -> crate::sync::TaskTracker {
+        match &self.source {
+            ErrorSource::Interaction { responder, .. } => responder.tracker().clone(),
+            ErrorSource::Message(ctx) => ctx.tracker(),
+        }
+    }
+
+    /// Picks the texts for the user the error happened to.
+    #[cfg_attr(not(feature = "i18n"), allow(dead_code))]
+    pub(crate) fn translator(&self) -> &Translator {
+        &self.translator
+    }
+
     /// The interaction's responder, to answer in ways
     /// [`reply`](Self::reply) does not cover (a followup, an update);
     /// `None` for a prefix command used from a message.
@@ -507,6 +522,7 @@ impl Router {
                 states.insert(super::concurrency::CommandConcurrency::default());
                 states.insert(super::guild_state::GuildValues::default());
                 states.insert(Catalog::default());
+                states.insert(super::background::Background::default());
                 states
             },
         }
