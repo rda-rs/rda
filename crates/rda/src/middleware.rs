@@ -86,14 +86,14 @@ mod builtin;
 #[cfg(feature = "gateway")]
 pub use self::builtin::IgnoreBots;
 pub use self::builtin::{LogCommands, Timeout};
-use std::any::{Any, TypeId};
+use std::any::TypeId;
 use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use rda_base::rt::BoxFuture;
+use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_http::builders::Reply;
 
 use crate::error::Result;
@@ -103,6 +103,7 @@ use crate::interaction::autocomplete::AutocompleteCtx;
 use crate::interaction::component::ComponentCtx;
 use crate::interaction::ctx::Ctx;
 use crate::interaction::modal::ModalCtx;
+use crate::sync::{SendFnOnce, SharedAny, SharedFn2};
 
 /// The points a middleware can run at, one type each. They are only used
 /// as type parameters: [`Middleware<point::Command>`](Middleware) is a
@@ -223,7 +224,7 @@ mod sealed {
     #[allow(unreachable_pub)]
     pub trait Sealed {
         /// What every call of the point carries besides the input.
-        type Context: Copy + Send + Sync + 'static;
+        type Context: Copy + rda_base::rt::MaybeSend + rda_base::rt::MaybeSync + 'static;
     }
 
     #[cfg(feature = "gateway")]
@@ -288,11 +289,11 @@ pub enum OutgoingKind {
 
 /// A point a middleware can run at: what goes into the chain and what
 /// comes out. Implemented by the types in [`point`] only.
-pub trait Invocation: sealed::Sealed + Send + Sync + 'static {
+pub trait Invocation: sealed::Sealed + MaybeSend + MaybeSync + 'static {
     /// What each middleware and finally the handler get.
-    type Input: Send + 'static;
+    type Input: MaybeSend + 'static;
     /// What the chain gives back on success.
-    type Output: Send + 'static;
+    type Output: MaybeSend + 'static;
 }
 
 #[cfg(feature = "gateway")]
@@ -361,7 +362,7 @@ impl ScopedInvocation for point::Outgoing {}
 ///     }
 /// }
 /// ```
-pub trait Middleware<I: Invocation>: Send + Sync + 'static {
+pub trait Middleware<I: Invocation>: MaybeSend + MaybeSync + 'static {
     /// Handles one call: usually does its work and calls
     /// [`next.run(input)`](Next::run) once; returning without calling it
     /// stops the call (see the [module docs](self)).
@@ -374,23 +375,21 @@ pub trait Middleware<I: Invocation>: Send + Sync + 'static {
         &self,
         input: I::Input,
         next: Next<I>,
-    ) -> impl Future<Output = Result<I::Output>> + Send;
+    ) -> impl Future<Output = Result<I::Output>> + MaybeSend;
 }
 
 /// One step of a chain, type-erased.
 type Layer<I> = Arc<
-    dyn Fn(
+    dyn SharedFn2<
             <I as Invocation>::Input,
             Next<I>,
-        ) -> BoxFuture<'static, Result<<I as Invocation>::Output>>
-        + Send
-        + Sync,
+            BoxFuture<'static, Result<<I as Invocation>::Output>>,
+        >,
 >;
 
 /// What runs after the last middleware: the handler.
 type End<I> = Box<
-    dyn FnOnce(<I as Invocation>::Input) -> BoxFuture<'static, Result<<I as Invocation>::Output>>
-        + Send,
+    dyn SendFnOnce<<I as Invocation>::Input, BoxFuture<'static, Result<<I as Invocation>::Output>>>,
 >;
 
 /// The rest of a middleware chain: the later middleware, then the
@@ -518,7 +517,7 @@ impl<I: Invocation> Chain<I> {
     pub(crate) fn run(
         &self,
         input: I::Input,
-        end: impl FnOnce(I::Input) -> BoxFuture<'static, Result<I::Output>> + Send + 'static,
+        end: impl FnOnce(I::Input) -> BoxFuture<'static, Result<I::Output>> + MaybeSend + 'static,
     ) -> BoxFuture<'static, Result<I::Output>>
     where
         I: sealed::Sealed<Context = ()>,
@@ -532,7 +531,7 @@ impl<I: Invocation> Chain<I> {
         &self,
         context: <I as sealed::Sealed>::Context,
         input: I::Input,
-        end: impl FnOnce(I::Input) -> BoxFuture<'static, Result<I::Output>> + Send + 'static,
+        end: impl FnOnce(I::Input) -> BoxFuture<'static, Result<I::Output>> + MaybeSend + 'static,
     ) -> BoxFuture<'static, Result<I::Output>> {
         Next {
             layers: Arc::clone(&self.layers),
@@ -564,7 +563,7 @@ impl Chain<point::Outgoing> {
 
 /// Every registered middleware, by point.
 #[derive(Clone, Default)]
-pub(crate) struct Middlewares(HashMap<TypeId, Arc<dyn Any + Send + Sync>>);
+pub(crate) struct Middlewares(HashMap<TypeId, Arc<SharedAny>>);
 
 impl Middlewares {
     /// Adds `middleware` after the ones of its point registered so far.
@@ -646,8 +645,8 @@ fn from_fn<I, F>(f: F) -> FromFn<I, F> {
 #[cfg(feature = "gateway")]
 pub fn event<F, Fut>(f: F) -> FromFn<point::Event, F>
 where
-    F: Fn(AnyEvent, EventCtx, Next<point::Event>) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result> + Send + 'static,
+    F: Fn(AnyEvent, EventCtx, Next<point::Event>) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result> + MaybeSend + 'static,
 {
     from_fn(f)
 }
@@ -655,14 +654,14 @@ where
 #[cfg(feature = "gateway")]
 impl<F, Fut> Middleware<point::Event> for FromFn<point::Event, F>
 where
-    F: Fn(AnyEvent, EventCtx, Next<point::Event>) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result> + Send + 'static,
+    F: Fn(AnyEvent, EventCtx, Next<point::Event>) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result> + MaybeSend + 'static,
 {
     fn call(
         &self,
         (event, ctx): (AnyEvent, EventCtx),
         next: Next<point::Event>,
-    ) -> impl Future<Output = Result> + Send {
+    ) -> impl Future<Output = Result> + MaybeSend {
         (self.f)(event, ctx, next)
     }
 }
@@ -705,18 +704,22 @@ where
 /// ```
 pub fn command<F, Fut>(f: F) -> FromFn<point::Command, F>
 where
-    F: Fn(Ctx, Next<point::Command>) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result> + Send + 'static,
+    F: Fn(Ctx, Next<point::Command>) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result> + MaybeSend + 'static,
 {
     from_fn(f)
 }
 
 impl<F, Fut> Middleware<point::Command> for FromFn<point::Command, F>
 where
-    F: Fn(Ctx, Next<point::Command>) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result> + Send + 'static,
+    F: Fn(Ctx, Next<point::Command>) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result> + MaybeSend + 'static,
 {
-    fn call(&self, ctx: Ctx, next: Next<point::Command>) -> impl Future<Output = Result> + Send {
+    fn call(
+        &self,
+        ctx: Ctx,
+        next: Next<point::Command>,
+    ) -> impl Future<Output = Result> + MaybeSend {
         (self.f)(ctx, next)
     }
 }
@@ -740,22 +743,22 @@ where
 /// ```
 pub fn component<F, Fut>(f: F) -> FromFn<point::Component, F>
 where
-    F: Fn(ComponentCtx, Next<point::Component>) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result> + Send + 'static,
+    F: Fn(ComponentCtx, Next<point::Component>) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result> + MaybeSend + 'static,
 {
     from_fn(f)
 }
 
 impl<F, Fut> Middleware<point::Component> for FromFn<point::Component, F>
 where
-    F: Fn(ComponentCtx, Next<point::Component>) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result> + Send + 'static,
+    F: Fn(ComponentCtx, Next<point::Component>) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result> + MaybeSend + 'static,
 {
     fn call(
         &self,
         ctx: ComponentCtx,
         next: Next<point::Component>,
-    ) -> impl Future<Output = Result> + Send {
+    ) -> impl Future<Output = Result> + MaybeSend {
         (self.f)(ctx, next)
     }
 }
@@ -779,18 +782,22 @@ where
 /// ```
 pub fn modal<F, Fut>(f: F) -> FromFn<point::Modal, F>
 where
-    F: Fn(ModalCtx, Next<point::Modal>) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result> + Send + 'static,
+    F: Fn(ModalCtx, Next<point::Modal>) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result> + MaybeSend + 'static,
 {
     from_fn(f)
 }
 
 impl<F, Fut> Middleware<point::Modal> for FromFn<point::Modal, F>
 where
-    F: Fn(ModalCtx, Next<point::Modal>) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result> + Send + 'static,
+    F: Fn(ModalCtx, Next<point::Modal>) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result> + MaybeSend + 'static,
 {
-    fn call(&self, ctx: ModalCtx, next: Next<point::Modal>) -> impl Future<Output = Result> + Send {
+    fn call(
+        &self,
+        ctx: ModalCtx,
+        next: Next<point::Modal>,
+    ) -> impl Future<Output = Result> + MaybeSend {
         (self.f)(ctx, next)
     }
 }
@@ -814,22 +821,22 @@ where
 /// ```
 pub fn autocomplete<F, Fut>(f: F) -> FromFn<point::Autocomplete, F>
 where
-    F: Fn(AutocompleteCtx, Next<point::Autocomplete>) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result> + Send + 'static,
+    F: Fn(AutocompleteCtx, Next<point::Autocomplete>) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result> + MaybeSend + 'static,
 {
     from_fn(f)
 }
 
 impl<F, Fut> Middleware<point::Autocomplete> for FromFn<point::Autocomplete, F>
 where
-    F: Fn(AutocompleteCtx, Next<point::Autocomplete>) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result> + Send + 'static,
+    F: Fn(AutocompleteCtx, Next<point::Autocomplete>) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result> + MaybeSend + 'static,
 {
     fn call(
         &self,
         ctx: AutocompleteCtx,
         next: Next<point::Autocomplete>,
-    ) -> impl Future<Output = Result> + Send {
+    ) -> impl Future<Output = Result> + MaybeSend {
         (self.f)(ctx, next)
     }
 }
@@ -856,22 +863,22 @@ where
 /// (`reply`, `followup`, `update`, `send`, `edit`) fails with that error.
 pub fn outgoing<F, Fut>(f: F) -> FromFn<point::Outgoing, F>
 where
-    F: Fn(Reply, Next<point::Outgoing>) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result<Reply>> + Send + 'static,
+    F: Fn(Reply, Next<point::Outgoing>) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result<Reply>> + MaybeSend + 'static,
 {
     from_fn(f)
 }
 
 impl<F, Fut> Middleware<point::Outgoing> for FromFn<point::Outgoing, F>
 where
-    F: Fn(Reply, Next<point::Outgoing>) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result<Reply>> + Send + 'static,
+    F: Fn(Reply, Next<point::Outgoing>) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result<Reply>> + MaybeSend + 'static,
 {
     fn call(
         &self,
         reply: Reply,
         next: Next<point::Outgoing>,
-    ) -> impl Future<Output = Result<Reply>> + Send {
+    ) -> impl Future<Output = Result<Reply>> + MaybeSend {
         (self.f)(reply, next)
     }
 }
@@ -898,7 +905,9 @@ mod tests {
         })
     }
 
-    fn end(log: &Log) -> impl FnOnce(Reply) -> BoxFuture<'static, Result<Reply>> + Send + 'static {
+    fn end(
+        log: &Log,
+    ) -> impl FnOnce(Reply) -> BoxFuture<'static, Result<Reply>> + MaybeSend + 'static {
         let log = Arc::clone(log);
         move |reply| {
             Box::pin(async move {

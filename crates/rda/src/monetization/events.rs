@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use rda_base::rt::BoxFuture;
+use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_model::id::EntitlementId;
@@ -17,7 +17,7 @@ use rda_store::{Expect, StoreError};
 use crate::error::{Error, Result};
 use crate::ext::AsHttp;
 use crate::store::Store;
-use crate::sync::{Either, Event, first};
+use crate::sync::{Either, Event, SharedFn, first};
 
 /// How long a delivery whose handlers are running holds back the same
 /// change from other sources. A claim older than this is taken to be left
@@ -97,7 +97,7 @@ impl fmt::Debug for EntitlementEvent {
     }
 }
 
-type Handler = Arc<dyn Fn(EntitlementEvent) -> BoxFuture<'static, Result> + Send + Sync>;
+type Handler = Arc<dyn SharedFn<EntitlementEvent, BoxFuture<'static, Result>>>;
 
 /// The entitlement stream: merges the changes reported by the gateway,
 /// by webhook events and by reconciliation, and runs its handlers once
@@ -232,8 +232,8 @@ impl EntitlementEvents {
     /// undelivered (see the [type docs](Self)).
     pub fn on<F, Fut>(mut self, handler: F) -> Self
     where
-        F: Fn(EntitlementEvent) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result> + Send + 'static,
+        F: Fn(EntitlementEvent) -> Fut + MaybeSend + MaybeSync + 'static,
+        Fut: Future<Output = Result> + MaybeSend + 'static,
     {
         Arc::make_mut(&mut self.handlers).push(Arc::new(move |event| Box::pin(handler(event))));
         self

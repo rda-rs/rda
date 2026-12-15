@@ -23,9 +23,10 @@ use crate::interaction::router::{ErrorHandler, ErrorSource, Router, run_error_ha
 use crate::interaction::scope::Scope;
 use crate::messages::{self, Text, Translator, Value};
 use crate::middleware::{Chain, point};
+use crate::sync::SharedFn;
 use crate::unwind::CatchUnwind;
 
-type Call = Box<dyn Fn(Ctx) -> BoxFuture<'static, Result> + Send + Sync>;
+type Call = Box<dyn SharedFn<Ctx, BoxFuture<'static, Result>>>;
 
 /// A registered prefix command.
 pub(crate) struct PrefixRoute {

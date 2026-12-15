@@ -30,7 +30,7 @@ use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
-use rda_base::rt::BoxFuture;
+use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_model::command::{CommandOption, CommandSpec};
 use rda_model::permissions::Permissions;
 
@@ -50,6 +50,7 @@ use super::router::ErrorHandler;
 use super::scope::Scope;
 use crate::error::Result;
 use crate::middleware::{Middleware, point};
+use crate::sync::{SharedFn, SharedFn2};
 
 /// Builds a [`Command`] from a definition and a handler. See the
 /// [module documentation](self).
@@ -74,9 +75,8 @@ impl fmt::Debug for CommandBuilder {
     }
 }
 
-type CheckFn = Arc<dyn Fn(Ctx) -> BoxFuture<'static, Result> + Send + Sync>;
-type Completer =
-    Arc<dyn Fn(AutocompleteCtx, String) -> BoxFuture<'static, Vec<Suggestion>> + Send + Sync>;
+type CheckFn = Arc<dyn SharedFn<Ctx, BoxFuture<'static, Result>>>;
+type Completer = Arc<dyn SharedFn2<AutocompleteCtx, String, BoxFuture<'static, Vec<Suggestion>>>>;
 
 /// An option's completer, and whether the built-in checks run first.
 #[derive(Clone)]
@@ -236,8 +236,8 @@ impl CommandBuilder {
     /// the first rejection is shown to the user.
     pub fn check<F, Fut>(mut self, check: F) -> Self
     where
-        F: Fn(Ctx) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result> + Send + 'static,
+        F: Fn(Ctx) -> Fut + MaybeSend + MaybeSync + 'static,
+        Fut: Future<Output = Result> + MaybeSend + 'static,
     {
         self.guards
             .checks
@@ -264,8 +264,8 @@ impl CommandBuilder {
     /// them.
     pub fn autocomplete<F, Fut>(self, option: impl Into<String>, completer: F) -> Self
     where
-        F: Fn(AutocompleteCtx, String) -> Fut + Send + Sync + 'static,
-        Fut: Future + Send + 'static,
+        F: Fn(AutocompleteCtx, String) -> Fut + MaybeSend + MaybeSync + 'static,
+        Fut: Future + MaybeSend + 'static,
         Fut::Output: IntoSuggestions,
     {
         self.completion(option.into(), completer, true)
@@ -277,8 +277,8 @@ impl CommandBuilder {
     /// and should stay as fast as possible.
     pub fn autocomplete_unchecked<F, Fut>(self, option: impl Into<String>, completer: F) -> Self
     where
-        F: Fn(AutocompleteCtx, String) -> Fut + Send + Sync + 'static,
-        Fut: Future + Send + 'static,
+        F: Fn(AutocompleteCtx, String) -> Fut + MaybeSend + MaybeSync + 'static,
+        Fut: Future + MaybeSend + 'static,
         Fut::Output: IntoSuggestions,
     {
         self.completion(option.into(), completer, false)
@@ -286,8 +286,8 @@ impl CommandBuilder {
 
     fn completion<F, Fut>(mut self, option: String, completer: F, checked: bool) -> Self
     where
-        F: Fn(AutocompleteCtx, String) -> Fut + Send + Sync + 'static,
-        Fut: Future + Send + 'static,
+        F: Fn(AutocompleteCtx, String) -> Fut + MaybeSend + MaybeSync + 'static,
+        Fut: Future + MaybeSend + 'static,
         Fut::Output: IntoSuggestions,
     {
         let completer: Completer = Arc::new(move |ctx, typed| {
@@ -429,7 +429,7 @@ impl Command for BuiltCommand {
 /// [`ModalCtx`](super::modal::ModalCtx) for components and modals)
 /// followed by up to four [`Extract`] types. `Marker` tells the forms
 /// apart and is inferred.
-pub trait CtxHandler<Marker>: Send + Sync + 'static {
+pub trait CtxHandler<Marker>: MaybeSend + MaybeSync + 'static {
     /// Extracts the parameters and runs the handler.
     fn call(self: Arc<Self>, ctx: Ctx) -> BoxFuture<'static, Result>;
 }
@@ -438,10 +438,10 @@ macro_rules! ctx_handler {
     ($($param:ident),*) => {
         impl<F, Fut, First, $($param,)*> CtxHandler<fn(First, $($param,)*)> for F
         where
-            F: Fn(First, $($param,)*) -> Fut + Send + Sync + 'static,
-            First: Entry + Send + 'static,
-            Fut: Future<Output = Result> + Send + 'static,
-            $($param: Extract + Send + 'static,)*
+            F: Fn(First, $($param,)*) -> Fut + MaybeSend + MaybeSync + 'static,
+            First: Entry + MaybeSend + 'static,
+            Fut: Future<Output = Result> + MaybeSend + 'static,
+            $($param: Extract + MaybeSend + 'static,)*
         {
             #[allow(non_snake_case)]
             fn call(self: Arc<Self>, ctx: Ctx) -> BoxFuture<'static, Result> {
@@ -533,7 +533,7 @@ impl Component for BuiltComponent {
 }
 
 /// The handler with its marker erased.
-trait Run: Send + Sync + 'static {
+trait Run: MaybeSend + MaybeSync + 'static {
     fn run(&self, ctx: Ctx) -> BoxFuture<'static, Result>;
 }
 
@@ -628,8 +628,8 @@ impl GroupBuilder {
     /// Adds a check that runs before every subcommand's own.
     pub fn check<F, Fut>(mut self, check: F) -> Self
     where
-        F: Fn(Ctx) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result> + Send + 'static,
+        F: Fn(Ctx) -> Fut + MaybeSend + MaybeSync + 'static,
+        Fut: Future<Output = Result> + MaybeSend + 'static,
     {
         self.guards
             .checks

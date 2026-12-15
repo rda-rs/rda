@@ -111,7 +111,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use rda_base::rt::BoxFuture;
+use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
 use rda_http::client::Http;
 use rda_model::command::CommandSpec;
@@ -209,7 +209,7 @@ impl HttpBotBuilder {
 
     /// Provides a shared value to every handler, for a `State<T>`
     /// parameter; see [`Router::state`].
-    pub fn state<T: Send + Sync + 'static>(mut self, value: T) -> Self {
+    pub fn state<T: MaybeSend + MaybeSync + 'static>(mut self, value: T) -> Self {
         self.router = self.router.state(value);
         self
     }
@@ -643,7 +643,7 @@ impl InteractionHandler {
     pub fn handle(
         &self,
         request: InteractionRequest,
-    ) -> impl Future<Output = InteractionResponse> + Send + 'static {
+    ) -> impl Future<Output = InteractionResponse> + MaybeSend + 'static {
         let response = if !request.method.eq_ignore_ascii_case("POST") {
             Err(Response::text("405 Method Not Allowed", "use POST"))
         } else if request.body.len() > crate::server::MAX_BODY {

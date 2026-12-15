@@ -1,7 +1,7 @@
 //! How `#[command(prefix)]` reads its parameters from the message text.
 //! Not a public API: the macro's generated code calls these.
 
-use rda_base::rt::BoxFuture;
+use rda_base::rt::{BoxFuture, MaybeSend};
 use rda_model::utils::args::{ArgError, Args, FromArg};
 
 use crate::error::{Error, Result};
@@ -34,21 +34,21 @@ pub trait PrefixParam<M>: Sized {
     fn prefix_read<'a>(ctx: &'a Ctx, args: &mut Args<'_>) -> BoxFuture<'a, Result<Self>>;
 }
 
-impl<T: FromArg + Send + 'static> PrefixParam<ArgMarker> for T {
+impl<T: FromArg + MaybeSend + 'static> PrefixParam<ArgMarker> for T {
     fn prefix_read<'a>(_: &'a Ctx, args: &mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
         let value = args.parse::<T>().map_err(arg_error);
         Box::pin(async move { value })
     }
 }
 
-impl<T: FromArg + Send + 'static> PrefixParam<OptionalMarker> for Option<T> {
+impl<T: FromArg + MaybeSend + 'static> PrefixParam<OptionalMarker> for Option<T> {
     fn prefix_read<'a>(_: &'a Ctx, args: &mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
         let value = args.optional::<T>().map_err(arg_error);
         Box::pin(async move { value })
     }
 }
 
-impl<T: HybridExtract + Send + 'static> PrefixParam<ExtractMarker> for T {
+impl<T: HybridExtract + MaybeSend + 'static> PrefixParam<ExtractMarker> for T {
     fn prefix_read<'a>(ctx: &'a Ctx, _: &mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
         Box::pin(T::extract(ctx))
     }

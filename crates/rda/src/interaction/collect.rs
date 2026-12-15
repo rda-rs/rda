@@ -51,7 +51,7 @@ use std::future::IntoFuture;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use rda_base::rt::BoxFuture;
+use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
 use rda_gateway::waiter::{
     CapacityExceeded, EndReason, MAX_TIMEOUT, Mode, Registry, Subscription, WaitKey, WaitOptions,
@@ -64,6 +64,7 @@ use super::component::{ComponentCtx, ComponentId};
 use super::ctx::{Ctx, States};
 use super::{Interaction, InteractionCore};
 use crate::error::{Error, Result};
+use crate::sync::SharedFn;
 
 /// The default time a collector waits: five minutes.
 pub const DEFAULT_COLLECTOR_TIMEOUT: Duration = Duration::from_secs(5 * 60);
@@ -301,7 +302,7 @@ impl From<&ComponentId> for ComponentSource {
     }
 }
 
-type InteractionFilter = Arc<dyn Fn(&Interaction) -> bool + Send + Sync>;
+type InteractionFilter = Arc<dyn for<'a> SharedFn<&'a Interaction, bool>>;
 
 /// The filters a wait's builder sets after the wait was registered; the
 /// registered filter reads them on every candidate click.
@@ -392,7 +393,10 @@ macro_rules! component_filters {
         /// Takes only clicks `filter` accepts, in addition to the other
         /// filters. It runs for every click on the source while the wait
         /// is open, so keep it quick; a filter that panics ends the wait.
-        pub fn filter(self, filter: impl Fn(&Interaction) -> bool + Send + Sync + 'static) -> Self {
+        pub fn filter(
+            self,
+            filter: impl Fn(&Interaction) -> bool + MaybeSend + MaybeSync + 'static,
+        ) -> Self {
             if let Ok(pending) = &self.pending {
                 criteria(&pending.criteria).filter = Some(Arc::new(filter));
             }

@@ -76,6 +76,7 @@ pub mod param;
 use std::fmt;
 use std::sync::Arc;
 
+use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::gateway::MessageCreate;
@@ -90,6 +91,7 @@ use super::ctx::{Ctx, States};
 use crate::error::{Error, Result};
 use crate::ext::UserIdExt as _;
 use crate::middleware::{Chain, OutgoingKind, point};
+use crate::sync::SharedFn;
 
 /// The prefixes a message may start with, from
 /// [`PrefixConfig::prefix`], [`PrefixConfig::prefixes`] or a
@@ -285,7 +287,7 @@ pub enum EphemeralFallback {
 }
 
 /// The dynamic prefix function of [`PrefixConfig::dynamic`].
-type DynamicPrefixes = Arc<dyn Fn(&MessageCreate) -> Prefixes + Send + Sync>;
+type DynamicPrefixes = Arc<dyn for<'a> SharedFn<&'a MessageCreate, Prefixes>>;
 
 /// How messages invoke prefix commands: the prefixes, the bot mention and
 /// what ephemeral answers do. Set it with
@@ -377,7 +379,7 @@ impl PrefixConfig {
     #[must_use]
     pub fn dynamic(
         mut self,
-        prefixes: impl Fn(&MessageCreate) -> Prefixes + Send + Sync + 'static,
+        prefixes: impl Fn(&MessageCreate) -> Prefixes + MaybeSend + MaybeSync + 'static,
     ) -> Self {
         self.dynamic = Some(Arc::new(prefixes));
         self

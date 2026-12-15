@@ -11,6 +11,8 @@ use std::future::Future;
 use std::pin::pin;
 use std::task::Poll;
 
+use rda_base::rt::{MaybeSend, MaybeSync};
+
 pub(crate) use async_lock::{
     Mutex, MutexGuardArc as OwnedMutexGuard, Semaphore, SemaphoreGuardArc as OwnedSemaphorePermit,
 };
@@ -22,6 +24,33 @@ pub(crate) use event_listener::Event;
 pub(crate) use rda_rt::tokio::TaskTracker;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use rda_rt::wasm::TaskTracker;
+
+/// A value of any type shared between tasks: `Send + Sync` on native
+/// targets, where tasks move between threads; unbounded on wasm32.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) type SharedAny = dyn std::any::Any + Send + Sync;
+/// A value of any type shared between tasks: `Send + Sync` on native
+/// targets, where tasks move between threads; unbounded on wasm32.
+#[cfg(target_arch = "wasm32")]
+pub(crate) type SharedAny = dyn std::any::Any;
+
+/// A closure stored behind `dyn` and called from several tasks: `Send +
+/// Sync` on native targets only, like [`MaybeSend`]. As a supertrait
+/// those bounds carry over to `dyn SharedFn<..>`.
+pub(crate) trait SharedFn<A, R>: Fn(A) -> R + MaybeSend + MaybeSync {}
+
+impl<A, R, F: Fn(A) -> R + MaybeSend + MaybeSync> SharedFn<A, R> for F {}
+
+/// [`SharedFn`] for closures of two arguments.
+pub(crate) trait SharedFn2<A, B, R>: Fn(A, B) -> R + MaybeSend + MaybeSync {}
+
+impl<A, B, R, F: Fn(A, B) -> R + MaybeSend + MaybeSync> SharedFn2<A, B, R> for F {}
+
+/// A closure stored behind `dyn` and called once, maybe on another
+/// thread: `Send` on native targets only.
+pub(crate) trait SendFnOnce<A, R>: FnOnce(A) -> R + MaybeSend {}
+
+impl<A, R, F: FnOnce(A) -> R + MaybeSend> SendFnOnce<A, R> for F {}
 
 /// Which of two futures finished first; see [`first`].
 #[derive(Debug)]

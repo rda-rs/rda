@@ -23,13 +23,14 @@
 //! # }
 //! ```
 
-use std::any::{Any, TypeId, type_name};
+use std::any::{TypeId, type_name};
 use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::ops::Deref;
 use std::sync::Arc;
 
+use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_http::builders::Reply;
 use rda_model::id::{ChannelId, GenericId, GuildId, UserId};
 use rda_model::interaction::{InteractionDetails, Parsed};
@@ -40,6 +41,7 @@ use rda_model::user::Locale;
 use super::Interaction;
 use super::command::Options;
 use crate::error::{Error, Result};
+use crate::sync::SharedAny;
 
 /// The message for a guild-only operation used outside a guild.
 pub const GUILD_ONLY: &str = "This only works in a server.";
@@ -47,16 +49,16 @@ pub const GUILD_ONLY: &str = "This only works in a server.";
 /// Shared values provided with [`Router::state`](super::router::Router::state),
 /// one per type.
 #[derive(Clone, Default)]
-pub(crate) struct States(Arc<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>);
+pub(crate) struct States(Arc<HashMap<TypeId, Arc<SharedAny>>>);
 
 impl States {
     /// Adds `value`, replacing an earlier value of the same type.
-    pub(crate) fn insert<T: Send + Sync + 'static>(&mut self, value: T) {
+    pub(crate) fn insert<T: MaybeSend + MaybeSync + 'static>(&mut self, value: T) {
         Arc::make_mut(&mut self.0).insert(TypeId::of::<T>(), Arc::new(value));
     }
 
     /// The value of type `T`.
-    pub(crate) fn get<T: Send + Sync + 'static>(&self) -> Result<State<T>> {
+    pub(crate) fn get<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>> {
         let value = self.0.get(&TypeId::of::<T>()).ok_or_else(|| {
             Error::internal(format!(
                 "no state of type `{}` was provided; add it with `Router::state`",
@@ -533,7 +535,7 @@ impl Ctx {
     pub fn wait_for<E, F>(&self, filter: F) -> crate::event::WaitFor<E>
     where
         E: crate::event::Event,
-        F: Fn(&E) -> bool + Send + 'static,
+        F: Fn(&E) -> bool + MaybeSend + 'static,
     {
         crate::event::wait_for(self.states(), filter)
     }
@@ -545,7 +547,7 @@ impl Ctx {
     pub fn collect<E, F>(&self, filter: F) -> crate::event::Collect<E>
     where
         E: crate::event::Event,
-        F: Fn(&E) -> bool + Send + 'static,
+        F: Fn(&E) -> bool + MaybeSend + 'static,
     {
         crate::event::collect(self.states(), filter)
     }
@@ -793,7 +795,7 @@ impl Ctx {
     /// # Errors
     ///
     /// An internal [`Error`] when no value of type `T` was provided.
-    pub fn state<T: Send + Sync + 'static>(&self) -> Result<State<T>> {
+    pub fn state<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>> {
         self.states().get()
     }
 
@@ -982,10 +984,10 @@ pub trait Extract: Sized {
     /// # Errors
     ///
     /// Any [`Error`]; the command does not run.
-    fn extract(ctx: &Ctx) -> impl Future<Output = Result<Self>> + Send;
+    fn extract(ctx: &Ctx) -> impl Future<Output = Result<Self>> + MaybeSend;
 }
 
-impl<T: Send + Sync + 'static> Extract for State<T> {
+impl<T: MaybeSend + MaybeSync + 'static> Extract for State<T> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
         ctx.state()
     }
@@ -1148,7 +1150,7 @@ impl<E: Extract> Extract for Option<E> {
 )]
 pub trait HybridExtract: Extract {}
 
-impl<T: Send + Sync + 'static> HybridExtract for State<T> {}
+impl<T: MaybeSend + MaybeSync + 'static> HybridExtract for State<T> {}
 
 #[cfg(feature = "cache")]
 impl HybridExtract for Arc<rda_cache::Cache> {}

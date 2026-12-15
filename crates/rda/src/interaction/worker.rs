@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::sync::{Either, Semaphore, TaskTracker, first, oneshot};
-use rda_base::rt::BoxFuture;
+use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
 #[cfg(feature = "gateway")]
 use rda_gateway::shard::interaction::InteractionFrame;
@@ -235,7 +235,7 @@ impl Interaction {
     ///
     /// An internal [`Error`](crate::error::Error) when no value of type
     /// `T` was provided.
-    pub fn state<T: Send + Sync + 'static>(&self) -> crate::error::Result<State<T>> {
+    pub fn state<T: MaybeSend + MaybeSync + 'static>(&self) -> crate::error::Result<State<T>> {
         self.states.get()
     }
 }
@@ -278,7 +278,7 @@ fn read_entitlements(value: Option<&RawValue>) -> (Vec<Parsed<Entitlement>>, usi
 }
 
 /// Runs the handler for one interaction.
-pub trait InteractionHandler: Send + Sync + 'static {
+pub trait InteractionHandler: MaybeSend + MaybeSync + 'static {
     /// The work for `interaction`.
     fn handle(&self, interaction: Interaction) -> BoxFuture<'static, ()>;
 
@@ -293,8 +293,8 @@ pub trait InteractionHandler: Send + Sync + 'static {
 
 impl<F, Fut> InteractionHandler for F
 where
-    F: Fn(Interaction) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = ()> + Send + 'static,
+    F: Fn(Interaction) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = ()> + MaybeSend + 'static,
 {
     fn handle(&self, interaction: Interaction) -> BoxFuture<'static, ()> {
         Box::pin(self(interaction))

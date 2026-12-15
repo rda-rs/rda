@@ -33,7 +33,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
-use rda_base::rt::BoxFuture;
+use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::Wall;
 use rda_model::command::{CommandOption, CommandSpec, OptionKind};
 use rda_model::id::{AttachmentId, ChannelId, GenericId, Id, RoleId, SkuId, UserId};
@@ -426,7 +426,7 @@ impl RequiredPermissions {
 }
 
 /// A command: its definition and its handler.
-pub trait Command: Send + Sync + 'static {
+pub trait Command: MaybeSend + MaybeSync + 'static {
     /// The definition registered with Discord.
     fn spec(&self) -> CommandSpec;
 
@@ -689,6 +689,8 @@ pub trait Args: Sized {
 /// the one impl that applies, which the macro cannot do from tokens.
 #[doc(hidden)]
 pub mod param {
+    use rda_base::rt::MaybeSend;
+
     use super::super::ctx::{Ctx, Extract};
     use super::super::modal::Modal;
     use super::{
@@ -737,7 +739,7 @@ pub mod param {
         }
     }
 
-    impl<T: SlashOption + Send + 'static> Param<OptionMarker> for T {
+    impl<T: SlashOption + MaybeSend + 'static> Param<OptionMarker> for T {
         fn param_options(name: &str, description: &str) -> Vec<CommandOption> {
             vec![T::option(name, description)]
         }
@@ -748,7 +750,7 @@ pub mod param {
         }
     }
 
-    impl<T: Args + Send + 'static> Param<ArgsMarker> for T {
+    impl<T: Args + MaybeSend + 'static> Param<ArgsMarker> for T {
         fn param_options(_: &str, _: &str) -> Vec<CommandOption> {
             T::options()
         }
@@ -770,7 +772,7 @@ pub mod param {
         }
     }
 
-    impl<T: Modal + Send + 'static> Param<ModalMarker> for T {
+    impl<T: Modal + MaybeSend + 'static> Param<ModalMarker> for T {
         fn param_options(_: &str, _: &str) -> Vec<CommandOption> {
             Vec::new()
         }
@@ -784,7 +786,7 @@ pub mod param {
         }
     }
 
-    impl<T: Extract + Send + 'static> Param<ExtractMarker> for T {
+    impl<T: Extract + MaybeSend + 'static> Param<ExtractMarker> for T {
         fn param_options(_: &str, _: &str) -> Vec<CommandOption> {
             Vec::new()
         }

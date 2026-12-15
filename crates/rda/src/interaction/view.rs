@@ -62,7 +62,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use crate::sync::TaskTracker;
-use rda_base::rt::BoxFuture;
+use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
 use rda_http::builders::Reply;
 use rda_http::builders::component::{Button, Component, Select};
@@ -70,6 +70,7 @@ use rda_model::id::UserId;
 
 use super::Interaction;
 use super::ctx::States;
+use crate::sync::SharedFn;
 
 /// The prefix of the custom IDs of View components.
 pub const VIEW_PREFIX: &str = "v:";
@@ -82,7 +83,7 @@ const EXPIRED: &str = "This menu expired.";
 
 /// A message whose components drive a state: implement it on the state
 /// struct.
-pub trait View: Send + 'static {
+pub trait View: MaybeSend + 'static {
     /// Builds the message for the current state. Name each interactive
     /// component's action through `ui`.
     fn render(&self, ui: &mut Ui);
@@ -113,7 +114,7 @@ enum Ids {
         not(any(feature = "persistent-views", feature = "flows")),
         allow(dead_code)
     )]
-    Custom(Box<dyn Fn(&str) -> String + Send + Sync>),
+    Custom(Box<dyn for<'a> SharedFn<&'a str, String>>),
 }
 
 impl fmt::Debug for Ui {
@@ -130,7 +131,7 @@ impl Ui {
         not(any(feature = "persistent-views", feature = "flows")),
         allow(dead_code)
     )]
-    pub(crate) fn with_ids(ids: impl Fn(&str) -> String + Send + Sync + 'static) -> Self {
+    pub(crate) fn with_ids(ids: impl Fn(&str) -> String + MaybeSend + MaybeSync + 'static) -> Self {
         Self {
             ids: Ids::Custom(Box::new(ids)),
             reply: Reply::new(),

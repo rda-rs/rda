@@ -15,6 +15,7 @@
 
 use std::sync::Arc;
 
+use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_http::api::ApplicationCommandAutocompleteCallbackRequest;
 use rda_model::command::ChoiceValue;
 use rda_model::id::{ChannelId, GuildId, UserId};
@@ -121,7 +122,7 @@ impl AutocompleteCtx {
     /// # Errors
     ///
     /// As for [`Ctx::state`].
-    pub fn state<T: Send + Sync + 'static>(&self) -> Result<State<T>> {
+    pub fn state<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>> {
         self.ctx.state()
     }
 }

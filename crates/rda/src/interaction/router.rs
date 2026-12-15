@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::task::Poll;
 use std::time::Duration;
 
-use rda_base::rt::BoxFuture;
+use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono, Sleep};
 use rda_http::builders::Reply;
 use rda_model::command::CommandSpec;
@@ -44,6 +44,7 @@ use super::scope::Scope;
 use super::{Interaction, InteractionCore, InteractionHandler, Responder, ResponseState};
 use crate::error::{Error, ErrorKind, Result};
 use crate::middleware::{Chain, Invocation, Middleware, Middlewares, point};
+use crate::sync::SharedFn;
 use crate::unwind::CatchUnwind;
 
 const UNAVAILABLE: &str = "This is temporarily unavailable. Please try again later.";
@@ -55,15 +56,15 @@ const BREAKER_MAX: Duration = Duration::from_secs(15 * 60);
 
 /// A handler the [`Router`] calls. Implemented for async closures taking an
 /// [`Interaction`] and returning [`Result`].
-pub trait RouteHandler: Send + Sync + 'static {
+pub trait RouteHandler: MaybeSend + MaybeSync + 'static {
     /// Handles `interaction`.
     fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result>;
 }
 
 impl<F, Fut> RouteHandler for F
 where
-    F: Fn(Interaction) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result> + Send + 'static,
+    F: Fn(Interaction) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result> + MaybeSend + 'static,
 {
     fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
         Box::pin(self(interaction))
@@ -242,7 +243,7 @@ impl ErrorCtx {
 /// after the last one to the default presentation. Any other error, and a
 /// panic, is logged as a failure of the error handler, and the original
 /// error goes on to the next one.
-pub trait ErrorHandler: Send + Sync + 'static {
+pub trait ErrorHandler: MaybeSend + MaybeSync + 'static {
     /// Handles the error in `ctx`.
     ///
     /// # Errors
@@ -253,8 +254,8 @@ pub trait ErrorHandler: Send + Sync + 'static {
 
 impl<F, Fut> ErrorHandler for F
 where
-    F: Fn(ErrorCtx) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result> + Send + 'static,
+    F: Fn(ErrorCtx) -> Fut + MaybeSend + MaybeSync + 'static,
+    Fut: Future<Output = Result> + MaybeSend + 'static,
 {
     fn call(&self, ctx: ErrorCtx) -> BoxFuture<'static, Result> {
         Box::pin(self(ctx))
@@ -328,8 +329,8 @@ pub(crate) fn log_handler_error(handler: Option<&str>, error: &Error) {
     }
 }
 
-type SettingsFn = Box<dyn Fn(&Interaction) -> ResponseSettings + Send + Sync>;
-type ScopesFn = Arc<dyn Fn(&Interaction) -> Vec<Scope> + Send + Sync>;
+type SettingsFn = Box<dyn for<'a> SharedFn<&'a Interaction, ResponseSettings>>;
+type ScopesFn = Arc<dyn for<'a> SharedFn<&'a Interaction, Vec<Scope>>>;
 
 /// A route: a handler, the scopes it belongs to and its panic breaker.
 struct Route {
@@ -456,7 +457,7 @@ impl Router {
     /// [`Ctx::state`](super::ctx::Ctx::state). One value per type; a second
     /// value of the same type replaces the first. The value is shared, not
     /// cloned, so it does not have to be `Clone`.
-    pub fn state<T: Send + Sync + 'static>(mut self, value: T) -> Self {
+    pub fn state<T: MaybeSend + MaybeSync + 'static>(mut self, value: T) -> Self {
         self.states.insert(value);
         self
     }

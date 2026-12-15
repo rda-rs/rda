@@ -43,6 +43,7 @@ use std::sync::Arc;
 #[cfg(feature = "gateway")]
 use std::time::Duration;
 
+use rda_base::rt::MaybeSend;
 use rda_http::builders::Reply;
 use rda_http::builders::modal::Modal as Form;
 use rda_model::id::AttachmentId;
@@ -311,7 +312,7 @@ impl<M> ModalRequest<'_, M> {
 }
 
 #[cfg(feature = "gateway")]
-impl<'a, M: Modal + Send + 'a> IntoFuture for ModalRequest<'a, M> {
+impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
     type Output = Result<(M, ModalCtx)>;
     type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
 
