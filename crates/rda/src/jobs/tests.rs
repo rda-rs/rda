@@ -1039,7 +1039,17 @@ async fn a_global_limit_holds_on(one: Store, two: Store) {
         spans.windows(2).all(|w| w[1].0 >= w[0].1),
         "the runs do not overlap: {spans:?}"
     );
-    assert_eq!(b.queue_stats(queue).await.unwrap(), JobStats::default());
+    // The handler records its span before the worker marks the job done,
+    // so the last job can still count as running for a moment.
+    let mut stats = b.queue_stats(queue).await.unwrap();
+    for _ in 0..50 {
+        if stats == JobStats::default() {
+            break;
+        }
+        clock.sleep(Duration::from_millis(100)).await;
+        stats = b.queue_stats(queue).await.unwrap();
+    }
+    assert_eq!(stats, JobStats::default());
 }
 
 #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
