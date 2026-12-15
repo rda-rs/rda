@@ -21,6 +21,7 @@ use rda_model::id::{ApplicationId, InteractionId, MessageId};
 use rda_model::interaction::{InteractionCallbackResource, InteractionCallbackType};
 use rda_model::message::Message;
 
+use super::reply::ReplyHandle;
 use crate::middleware::{Chain, OutgoingKind, point};
 
 // discord: developers/interactions/receiving-and-responding.mdx, "Responding
@@ -144,6 +145,12 @@ pub enum ResponseError {
     /// The interaction expired: its first response came too late, or its
     /// token is older than 15 minutes. Nothing can be shown to the user.
     Expired,
+    /// A [`ReplyHandle`] was used after the interaction token expired (15
+    /// minutes after the interaction arrived), and its message cannot be
+    /// reached with the bot token instead: it is ephemeral, or its ID and
+    /// channel were never returned. Change a reply within 15 minutes, or
+    /// send a new message to the channel instead.
+    TokenExpired,
     /// The message breaks one of Discord's limits; nothing was sent.
     Invalid(ValidationError),
     /// The request failed.
@@ -167,6 +174,12 @@ impl fmt::Display for ResponseError {
                  answered {elapsed:?} after it arrived; open the modal first"
             ),
             Self::Expired => f.write_str("the interaction expired; nothing can be sent for it"),
+            Self::TokenExpired => f.write_str(
+                "the interaction token expired 15 minutes after the interaction arrived, and \
+                 this reply cannot be reached with the bot token (it is ephemeral, or its \
+                 message was never returned); change replies within 15 minutes, or send a new \
+                 message to the channel instead",
+            ),
             Self::Invalid(error) => write!(f, "the message is not valid: {error}"),
             Self::Http(error) => write!(f, "sending the interaction response failed: {error}"),
             Self::Shutdown => f.write_str("the client is shutting down"),
@@ -272,9 +285,10 @@ impl InteractionTarget {
 /// For an interaction received over HTTP (see
 /// [`http_mode`]) the initial response is not a REST
 /// callback: it becomes the body of the HTTP response to Discord's request,
-/// and Discord does not return the message it creates, so the first
-/// `reply` returns `Ok(None)`. Every later call works exactly as above,
-/// over REST with the interaction token.
+/// and Discord does not return the message it creates, so the
+/// [`ReplyHandle`] of the first `reply` has no message yet
+/// ([`ReplyHandle::message`] fetches it). Every later call works exactly
+/// as above, over REST with the interaction token.
 ///
 #[cfg_attr(feature = "http-mode", doc = "[`http_mode`]: crate::http_mode")]
 #[cfg_attr(not(feature = "http-mode"), doc = "[`http_mode`]: crate#feature-flags")]
@@ -431,8 +445,8 @@ impl Responder {
     }
 
     /// Answers with `reply` the way the state allows (see the
-    /// [type docs](Self)). Returns the message sent or edited, when Discord
-    /// returned it.
+    /// [type docs](Self)). Returns a [`ReplyHandle`] to the message sent or
+    /// filled in, to edit, delete or fetch it later.
     ///
     /// Files attached to `reply` ([`Reply::file`]) are sent with it in every
     /// state. When the reply fills in a deferred placeholder they become
@@ -445,7 +459,7 @@ impl Responder {
     /// interaction, [`ResponseError::Expired`] when the interaction expired,
     /// [`ResponseError::Rejected`] when an outgoing middleware stopped the
     /// message, and [`ResponseError::Http`] when a request fails.
-    pub async fn reply(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
+    pub async fn reply(&self, reply: Reply) -> Result<ReplyHandle, ResponseError> {
         if self.inner.target.kind == InteractionKind::Autocomplete {
             return Err(ResponseError::InvalidResponse(
                 "an autocomplete interaction can only be answered with choices",
@@ -458,9 +472,13 @@ impl Responder {
             .validate_for(self.http())
             .map_err(ResponseError::Invalid)?;
         let files = reply.take_files();
+        let wanted = reply.is_ephemeral();
         let mut state = self.lock().await?;
         match *state {
-            ResponseState::Pending => self.send_message(state, reply, files).await,
+            ResponseState::Pending => {
+                let message = self.send_message(state, reply, files).await?;
+                Ok(ReplyHandle::original(self.clone(), wanted, message))
+            }
             ResponseState::Autocomplete => Err(ResponseError::InvalidResponse(
                 "an autocomplete interaction can only be answered with choices",
             )),
@@ -486,7 +504,11 @@ impl Responder {
                         .await
                         .map_err(ResponseError::Http)?;
                     *state = filled;
-                    return Ok(Some(message));
+                    return Ok(ReplyHandle::original(
+                        self.clone(),
+                        ephemeral,
+                        Some(message),
+                    ));
                 }
                 // The placeholder's visibility cannot change: remove it and
                 // send the reply as a new message with its own visibility.
@@ -495,9 +517,13 @@ impl Responder {
                     .await
                     .map_err(ResponseError::Http)?;
                 *state = filled;
-                self.send_followup(reply, &files).await.map(Some)
+                let message = self.send_followup(reply, &files).await?;
+                Ok(ReplyHandle::webhook(self.clone(), wanted, message))
             }
-            _ => self.send_followup(reply, &files).await.map(Some),
+            _ => {
+                let message = self.send_followup(reply, &files).await?;
+                Ok(ReplyHandle::webhook(self.clone(), wanted, message))
+            }
         }
     }
 
@@ -510,7 +536,7 @@ impl Responder {
     /// # Errors
     ///
     /// As for [`reply`](Self::reply).
-    pub async fn followup(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
+    pub async fn followup(&self, reply: Reply) -> Result<ReplyHandle, ResponseError> {
         let mut reply = self
             .outgoing(OutgoingKind::InteractionResponse, self.with_default(reply))
             .await?;
@@ -518,22 +544,34 @@ impl Responder {
             .validate_for(self.http())
             .map_err(ResponseError::Invalid)?;
         let files = reply.take_files();
+        let wanted = reply.is_ephemeral();
         let mut state = self.lock().await?;
         match *state {
-            ResponseState::Pending => self.send_message(state, reply, files).await,
+            ResponseState::Pending => {
+                let message = self.send_message(state, reply, files).await?;
+                Ok(ReplyHandle::original(self.clone(), wanted, message))
+            }
             ResponseState::Autocomplete => Err(ResponseError::InvalidResponse(
                 "an autocomplete interaction can only be answered with choices",
             )),
-            ResponseState::Deferred { ephemeral, .. } => {
+            ResponseState::Deferred { ephemeral, filled } => {
                 let message = self.send_followup(reply, &files).await?;
                 // Only a sent followup fills the placeholder.
                 *state = ResponseState::Deferred {
                     ephemeral,
                     filled: true,
                 };
-                Ok(Some(message))
+                // discord: developers/interactions/receiving-and-responding.mdx,
+                // "Create Followup Message": right after a deferred response
+                // the followup edits the placeholder and keeps its
+                // visibility.
+                let ephemeral = if filled { wanted } else { ephemeral };
+                Ok(ReplyHandle::webhook(self.clone(), ephemeral, message))
             }
-            _ => self.send_followup(reply, &files).await.map(Some),
+            _ => {
+                let message = self.send_followup(reply, &files).await?;
+                Ok(ReplyHandle::webhook(self.clone(), wanted, message))
+            }
         }
     }
 
@@ -548,7 +586,7 @@ impl Responder {
     /// [`ResponseError::InvalidResponse`] for an interaction without a
     /// source message or after a deferred message response; otherwise as
     /// for [`reply`](Self::reply).
-    pub async fn update(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
+    pub async fn update(&self, reply: Reply) -> Result<ReplyHandle, ResponseError> {
         let mut reply = self
             .outgoing(OutgoingKind::InteractionUpdate, reply)
             .await?;
@@ -567,8 +605,10 @@ impl Responder {
                     InteractionCallbackType::UpdateMessage,
                 )
                 .data(data);
-                self.send_initial(state, body.into(), ResponseState::Updated, true, files)
-                    .await
+                let message = self
+                    .send_initial(state, body.into(), ResponseState::Updated, true, files)
+                    .await?;
+                Ok(ReplyHandle::original(self.clone(), false, message))
             }
             ResponseState::Deferred { .. } => Err(ResponseError::InvalidResponse(
                 "after a deferred message response the source message cannot be updated",
@@ -584,7 +624,7 @@ impl Responder {
                     .files(&files)
                     .await
                     .map_err(ResponseError::Http)?;
-                Ok(Some(message))
+                Ok(ReplyHandle::original(self.clone(), false, Some(message)))
             }
             _ => {
                 // `@original` is now the response; edit the source by ID.
@@ -597,7 +637,7 @@ impl Responder {
                     .files(&files)
                     .await
                     .map_err(ResponseError::Http)?;
-                Ok(Some(message))
+                Ok(ReplyHandle::webhook_id(self.clone(), source, Some(message)))
             }
         }
     }
@@ -898,6 +938,12 @@ impl Responder {
             return Err(ResponseError::Expired);
         }
         Ok(state)
+    }
+
+    /// The application and token while the token works; `None` once it
+    /// expired.
+    pub(crate) fn live_credentials(&self) -> Option<(ApplicationId, &str)> {
+        self.credentials().ok()
     }
 
     /// The application and token for a request after the initial response,

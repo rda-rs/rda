@@ -375,7 +375,7 @@ impl Turn {
         } else {
             self.interaction.responder.reply(reply).await?
         };
-        if let Some(message) = sent {
+        if let Some(message) = sent.cached_message() {
             // Best effort: only the timeout edit needs it.
             let changed = {
                 let mut state = self.lock();

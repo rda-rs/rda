@@ -64,8 +64,7 @@ async fn tag_add(
         );
         tags.insert((guild, name.clone()), text);
     }
-    ctx.reply(Reply::new().content(format!("Added `{name}`.")).ephemeral())
-        .await?;
+    ctx.reply(format!("Added `{name}`.")).ephemeral().await?;
     Ok(())
 }
 

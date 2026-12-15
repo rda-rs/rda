@@ -38,11 +38,11 @@ use std::sync::Arc;
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_http::builders::Reply;
 use rda_model::id::{Id, MessageId};
-use rda_model::message::Message;
 use rda_model::str::Str;
 
 use super::Interaction;
 use super::ctx::{Ctx, Entry, Extract};
+use super::reply::{ReplyBuilder, ReplyKind};
 use crate::error::{Error, Result};
 
 /// A component's custom ID, built by the generated `id` function.
@@ -276,11 +276,15 @@ impl ComponentCtx {
 
     /// Edits the message the component is on, as the answer to the click.
     ///
+    /// Chain more options on the returned [`ReplyBuilder`] and `.await` it
+    /// to send; the result is a [`ReplyHandle`](super::ReplyHandle) to the
+    /// changed message.
+    ///
     /// # Errors
     ///
-    /// As for [`Responder::update`](super::Responder::update).
-    pub async fn update(&self, reply: impl Into<Reply>) -> Result<Option<Message>> {
-        Ok(self.interaction.responder.update(reply.into()).await?)
+    /// At the `.await`: as for [`Responder::update`](super::Responder::update).
+    pub fn update(&self, reply: impl Into<Reply>) -> ReplyBuilder<'_> {
+        ReplyBuilder::responder(&self.interaction.responder, ReplyKind::Update, reply.into())
     }
 
     /// Acknowledges the click without a visible answer; the message can be

@@ -118,8 +118,10 @@ seconds, because Discord drops interactions not answered within three.
 Two things to keep in mind:
 
 - A modal can only be the first answer, so open it right away.
-- Discord returns no message for the HTTP response, so the first
-  `ctx.reply` returns `None` instead of the message.
+- Discord returns no message for the HTTP response, so the `ReplyHandle`
+  of the first `ctx.reply` does not know the message yet:
+  `handle.edit(..)` and `handle.delete()` work as usual, and
+  `handle.message()` fetches it with one extra request.
 
 ### Your own HTTP server
 

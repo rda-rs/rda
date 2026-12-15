@@ -21,6 +21,7 @@ pub mod modal;
 #[cfg(feature = "persistent-views")]
 pub mod persistent;
 pub mod prefix;
+pub mod reply;
 pub mod resolved;
 mod responder;
 pub mod router;
@@ -28,6 +29,7 @@ pub mod scope;
 pub mod view;
 mod worker;
 
+pub use self::reply::{ReplyBuilder, ReplyHandle};
 #[cfg(feature = "http-mode")]
 pub(crate) use self::responder::InitialResponse;
 pub use self::responder::{

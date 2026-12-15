@@ -49,6 +49,7 @@ use crate::mock::{MockCall, MockDiscord, MockResponse};
 const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
 const FOLLOWUP: &str = "/webhooks/{webhook_id}/{webhook_token}";
 const ORIGINAL: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
+const WEBHOOK_MESSAGE: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}";
 const MESSAGE: &str = r#"{"id": "900", "channel_id": "10", "author": {"id": "3", "username": "bot",
     "discriminator": "0"}, "content": "", "timestamp": "2026-01-01T00:00:00Z", "edited_timestamp": null,
     "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],
@@ -115,10 +116,18 @@ impl TestBot {
     pub fn new(routes: impl FnOnce(Router) -> Router) -> Self {
         let discord = MockDiscord::new();
         discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
-        for (method, template) in [(Method::Post, FOLLOWUP), (Method::Patch, ORIGINAL)] {
+        for (method, template) in [
+            (Method::Post, FOLLOWUP),
+            (Method::Get, ORIGINAL),
+            (Method::Patch, ORIGINAL),
+            (Method::Get, WEBHOOK_MESSAGE),
+            (Method::Patch, WEBHOOK_MESSAGE),
+        ] {
             discord.respond_always(method, template, MockResponse::json(200, MESSAGE));
         }
-        discord.respond_always(Method::Delete, ORIGINAL, MockResponse::no_content());
+        for template in [ORIGINAL, WEBHOOK_MESSAGE] {
+            discord.respond_always(Method::Delete, template, MockResponse::no_content());
+        }
         let tracker = TaskTracker::new();
         let runtime = TokioRuntime::new(tracker.clone());
         let (http, _task) = Http::builder(Token::new("test.token").expect("a valid test token"))
@@ -611,6 +620,25 @@ impl TestOutcome {
             .filter(|response| response.message().is_some())
     }
 
+    /// Whether a message answering the interaction was deleted: the
+    /// original response or a followup (for example with
+    /// [`ReplyHandle::delete`](rda::interaction::ReplyHandle::delete), or
+    /// an unfilled "thinking..." placeholder removed after the handler).
+    pub fn deleted(&self) -> bool {
+        self.responses
+            .iter()
+            .any(|response| response.method == Method::Delete)
+    }
+
+    /// The edits of messages already sent ([`Method::Patch`] requests),
+    /// in order: placeholder fills, component updates after a defer, and
+    /// [`ReplyHandle::edit`](rda::interaction::ReplyHandle::edit) calls.
+    pub fn edits(&self) -> impl Iterator<Item = &Response> {
+        self.responses
+            .iter()
+            .filter(|response| response.method == Method::Patch)
+    }
+
     /// Whether the interaction was deferred (type 5 or 6).
     pub fn deferred(&self) -> bool {
         self.responses
@@ -668,7 +696,7 @@ impl Response {
     fn from_call(call: MockCall) -> Option<Self> {
         let template = call
             .template
-            .filter(|t| [CALLBACK, FOLLOWUP, ORIGINAL].contains(t))?;
+            .filter(|t| [CALLBACK, FOLLOWUP, ORIGINAL, WEBHOOK_MESSAGE].contains(t))?;
         let boundary = call
             .headers
             .get(http::header::CONTENT_TYPE)
@@ -704,7 +732,7 @@ impl Response {
                 Some(4 | 7) => self.body.get("data"),
                 _ => None,
             },
-            _ if self.method == Method::Delete => None,
+            _ if matches!(self.method, Method::Delete | Method::Get) => None,
             _ => Some(&self.body),
         }
     }

@@ -53,10 +53,7 @@ async fn next(received: &mut mpsc::UnboundedReceiver<String>) -> String {
 /// Asks for a confirmation
 #[rda::command]
 async fn confirm(ctx: Ctx, State(report): State<Report>) -> rda::Result {
-    let sent = ctx
-        .reply("Are you sure?")
-        .await?
-        .ok_or_else(|| rda::Error::internal("no message returned"))?;
+    let sent = ctx.reply("Are you sure?").await?.message().await?;
     let wait = ctx
         .wait_for_component(&sent)
         .only_invoker()

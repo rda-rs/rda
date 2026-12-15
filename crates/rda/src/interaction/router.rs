@@ -40,6 +40,7 @@ use super::command::{Command, ResponseSettings};
 use super::component::{Component, ComponentCtx};
 use super::ctx::{Ctx, States, take_interaction};
 use super::modal::ModalCtx;
+use super::reply::{ReplyBuilder, ReplyKind};
 use super::scope::Scope;
 use super::{Interaction, InteractionCore, InteractionHandler, Responder, ResponseState};
 use crate::error::{Error, ErrorKind, Result};
@@ -180,22 +181,37 @@ impl ErrorCtx {
 
     /// Answers the use: through the interaction's responder (an initial
     /// response, a placeholder edit or a followup, whichever fits), or
-    /// for a prefix command as a reply to the invoking message.
+    /// for a prefix command as a reply to the invoking message. Chain
+    /// options on the returned [`ReplyBuilder`] (such as `.ephemeral()`)
+    /// and `.await` it; the result is a
+    /// [`ReplyHandle`](super::ReplyHandle) to the sent message, as for
+    /// [`Ctx::reply`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::interaction::router::ErrorCtx;
+    ///
+    /// async fn on_error(ctx: ErrorCtx) -> rda::Result {
+    ///     ctx.reply("That did not work, try again later.")
+    ///         .ephemeral()
+    ///         .await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = on_error;
+    /// ```
     ///
     /// # Errors
     ///
-    /// As for [`Responder::reply`] or, for a prefix command,
-    /// [`Ctx::reply`].
-    pub async fn reply(&self, reply: impl Into<Reply>) -> Result {
+    /// At the `.await`: as for [`Responder::reply`] or, for a prefix
+    /// command, [`Ctx::reply`].
+    pub fn reply(&self, reply: impl Into<Reply>) -> ReplyBuilder<'_> {
         match &self.source {
             ErrorSource::Interaction { responder, .. } => {
-                responder.reply(reply.into()).await?;
+                ReplyBuilder::responder(responder, ReplyKind::Reply, reply.into())
             }
-            ErrorSource::Message(ctx) => {
-                ctx.reply(reply).await?;
-            }
+            ErrorSource::Message(ctx) => ReplyBuilder::ctx(ctx, ReplyKind::Reply, reply.into()),
         }
-        Ok(())
     }
 
     /// Answers with the default presentation ([`present_error`]; for a

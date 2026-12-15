@@ -76,7 +76,9 @@ pub enum ErrorKind {
     },
     /// The bot cannot see the resource (Discord error 50001).
     MissingAccess,
-    /// The interaction expired; nothing can be sent for it.
+    /// The interaction expired: nothing can be sent for it, or a
+    /// [`ReplyHandle`](crate::interaction::ReplyHandle) was used after its
+    /// token expired and its message cannot be reached otherwise.
     InteractionExpired,
     /// An interaction handler ran longer than its time limit and was
     /// cancelled. An internal error: the user sees the generic message
@@ -559,7 +561,9 @@ fn classify(error: &(dyn StdError + 'static)) -> ErrorKind {
         }
         if let Some(error) = error.downcast_ref::<ResponseError>() {
             return match error {
-                ResponseError::Expired => ErrorKind::InteractionExpired,
+                ResponseError::Expired | ResponseError::TokenExpired => {
+                    ErrorKind::InteractionExpired
+                }
                 ResponseError::ModalTooLate { elapsed } => {
                     ErrorKind::ModalTooLate { elapsed: *elapsed }
                 }
