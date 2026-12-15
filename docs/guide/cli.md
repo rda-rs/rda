@@ -103,8 +103,10 @@ the timeout and cannot resume. The bot runs from a copy of the binary
 while the bot runs.
 
 Options: `--bin` and `--package` pick the binary in a project with
-several, `--release` builds with optimizations, and arguments after `--`
-go to the bot.
+several, `--release` builds with optimizations, `--dry-run` runs the bot
+as a [dry run](debugging.md#dry-runs) (it sets `RDA_MODE=dry-run`, and
+refuses to start if the environment or `.env` sets another mode), and
+arguments after `--` go to the bot.
 
 ## `rda commands`: diff and sync
 

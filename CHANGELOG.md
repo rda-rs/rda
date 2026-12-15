@@ -10,6 +10,27 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Recording and replay: `ClientBuilder::record(Recorder::start(..))`
+  (feature `record`) writes a bot's gateway dispatches and REST
+  exchanges to a versioned JSON Lines file. Everything is redacted
+  before it is written: request headers and the token are never
+  recorded, paths are reduced to route templates, IDs are remapped with
+  a key that is never stored, user names and message content are
+  replaced, contact details and CDN signatures are removed. Files are
+  created private, have a size limit and expire after a retention
+  period. `rda_test::replay::Replay` (feature `replay`) feeds a
+  recording to a bot under test on a fake clock at the recorded times
+  and reports how its REST calls differ from the recorded ones.
+  Shards accept a `FrameTap` that sees every dispatch frame.
+
+- Dry runs: `ClientBuilder::dry_run(DryRun::new())`, `mode = "dry-run"`
+  in `rda.toml`, `RDA_MODE=dry-run`, `--mode dry-run` or
+  `rda dev --dry-run` run a bot against the real gateway while every
+  REST call that would change something fails with `HttpError::DryRun`
+  instead of being sent (interaction responses are still sent unless
+  blocked). The mode must be unambiguous, the client warns at start-up,
+  health reports `read_only` and `rda_dry_run` is 1.
+
 - Gateway proxy and workers: `rda-proxy gateway` runs a range of shards
   and publishes their events to Redis Streams, completing each event
   only once Redis stored it; on a graceful stop it saves the sessions,

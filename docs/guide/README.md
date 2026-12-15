@@ -50,6 +50,10 @@ can run.
     delay, cron with time zones), singletons and cluster-wide tasks.
 16. [Voice without Lavalink](voice.md): join voice channels and play
     Opus audio with `rda-voice`, and what it does not support yet.
+17. [Recording, replay and dry runs](debugging.md): record a production
+    bot's traffic (redacted), replay an incident in a test with a fake
+    clock, and run a new version against real traffic without sending
+    changes.
 
 Reference:
 
