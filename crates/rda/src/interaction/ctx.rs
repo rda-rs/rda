@@ -1046,6 +1046,15 @@ pub(crate) fn cache_from(states: &States) -> Result<Arc<rda_cache::Cache>> {
         })
 }
 
+/// The resolver chain (cache, external store, REST); the same as
+/// [`Ctx::resolve`].
+#[cfg(feature = "cache")]
+impl Extract for crate::resolve::Resolver {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        Ok(ctx.resolve())
+    }
+}
+
 /// The REST client.
 impl Extract for rda_http::client::Http {
     async fn extract(ctx: &Ctx) -> Result<Self> {
@@ -1187,6 +1196,9 @@ impl<T: MaybeSend + MaybeSync + 'static> HybridExtract for State<T> {}
 impl HybridExtract for Arc<rda_cache::Cache> {}
 
 impl HybridExtract for rda_http::client::Http {}
+
+#[cfg(feature = "cache")]
+impl HybridExtract for crate::resolve::Resolver {}
 
 impl<E: HybridExtract> HybridExtract for Option<E> {}
 

@@ -12,6 +12,31 @@
 //! own cache: most lookups are answered locally, many of the rest by the
 //! projection another process keeps, and only the remainder costs a REST
 //! request (which the client coalesces with identical ones in flight).
+//!
+//! # In handlers
+//!
+//! Every handler context has a `resolve()` method that returns a
+//! [`Resolver`] put together from what the bot has: its REST client, the
+//! client's cache (unless it was turned off) and the external store given
+//! with `external_store` on the client builder, the HTTP-mode builder or a
+//! router. Command and event handlers can also take a `Resolver`
+//! parameter.
+//!
+//! ```no_run
+//! use rda::prelude::*;
+//!
+//! /// Shows the name of a channel
+//! #[command]
+//! async fn where_is(ctx: Ctx, channel: ChannelId) -> Result {
+//!     let found = ctx.resolve().channel(channel).await?;
+//!     ctx.reply(format!("That is #{}.", found.name)).await?;
+//!     Ok(())
+//! }
+//! # let _ = where_is;
+//! ```
+//!
+//! An HTTP-mode bot (features `http-mode` and `cache`) has no gateway
+//! cache, so its resolver asks the external store and then Discord.
 
 use std::fmt;
 use std::sync::Arc;
@@ -23,9 +48,21 @@ use rda_model::guild::{Guild, GuildChannel, GuildMember, GuildRole};
 use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
 
 use crate::error::{Error, Result};
+#[cfg(feature = "framework")]
+use crate::interaction::ctx::State;
+
+/// The external store given to the client, kept among its shared values
+/// so every handler context can build a [`Resolver`] with it.
+#[cfg(feature = "framework")]
+pub(crate) struct ExternalSource(pub(crate) Arc<dyn ExternalStore>);
 
 /// Looks guild data up along the resolver chain; see the
 /// [module docs](self). Cheap to clone.
+///
+/// In a handler, get one with the context's `resolve()` (for example
+/// [`Ctx::resolve`](crate::interaction::ctx::Ctx::resolve)), which uses
+/// the client's cache and external store. Build one by hand with
+/// [`new`](Self::new) where there is no context.
 ///
 /// - The **local cache** answers first, synchronously. It is skipped for a
 ///   guild whose cache state is not ready (stale or suspect after a
@@ -122,6 +159,21 @@ impl Resolver {
     pub fn external(mut self, store: Arc<dyn ExternalStore>) -> Self {
         self.external = Some(store);
         self
+    }
+
+    /// The resolver of a handler context: `http`, plus the client's cache
+    /// and external store when the context's shared values hold them.
+    #[cfg(feature = "framework")]
+    pub(crate) fn from_context(
+        http: Http,
+        cache: Option<State<Arc<Cache>>>,
+        external: Option<State<ExternalSource>>,
+    ) -> Self {
+        Self {
+            http,
+            cache: cache.map(|cache| Arc::clone(&*cache)),
+            external: external.map(|source| Arc::clone(&source.0.0)),
+        }
     }
 
     /// The guild's metadata and roles.

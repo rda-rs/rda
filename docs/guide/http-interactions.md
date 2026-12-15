@@ -157,7 +157,10 @@ front of the built-in server.
 
 There is no gateway connection in HTTP mode, so there is no cache, no
 gateway events and no inline waiting (`ctx.modal()`, `wait_for`,
-`collect`): use routed `#[component]` and `#[modal]` handlers. Commands are
+`collect`): use routed `#[component]` and `#[modal]` handlers. `ctx.resolve()`
+(feature `cache`) looks guild data up in the store given with
+`.external_store(..)`, such as a gateway proxy's Redis projection, and
+then at Discord. Commands are
 not synced at start-up; register `bot.commands()` with Discord from a
 deploy step.
 

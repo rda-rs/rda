@@ -10,6 +10,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Every handler context has `resolve()`, which returns a
+  `rda::resolve::Resolver` built from the bot's REST client, its cache
+  and its external store: `ctx.resolve().role(guild, role).await?`
+  answers from the cache when it can and otherwise from Discord, and
+  adds fetched channels and roles to the cache. Commands and event
+  handlers can also take a `Resolver` parameter, and helpers generic
+  over contexts can call `Context::resolve`.
+  `ClientBuilder::external_store`, `HttpBotBuilder::external_store` and
+  `Router::external_store` put an `ExternalStore`, such as
+  `rda::redis::RedisCacheProjection`, between the cache and REST. HTTP-mode
+  bots get the resolver with the `cache` feature; it asks the store and
+  then Discord.
 - Every argument-less flag setter of the message, component, modal and
   command builders has a `_if(bool)` variant that sets the flag from a
   value known only at runtime, so no `if` around the builder is needed:

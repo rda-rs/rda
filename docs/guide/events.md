@@ -325,6 +325,40 @@ Client::builder(Token::from_env()?).cache(policy)
 `memstats` feature, `cache.stats().bytes_by_resource()` estimates the
 memory of each resource, which tells you what is worth turning off.
 
+### Cache first, then Discord
+
+When the cache may not have what a handler needs (a role of a guild
+that is still loading, a member the policy does not keep), ask the
+resolver: `ctx.resolve()` in every handler context, or a `Resolver`
+parameter. It answers from the cache when it can and fetches from
+Discord otherwise; a channel or role it fetched goes into the cache, so
+the next lookup is local:
+
+```rust
+/// Shows a role's name
+#[command]
+async fn role_name(ctx: Ctx, role: RoleId) -> Result {
+    let role = ctx.resolve().role(ctx.guild_id()?, role).await?;
+    ctx.reply(format!("That role is called {}.", role.name)).await?;
+    Ok(())
+}
+```
+
+`channel`, `role`, `guild` and `member` are available. A guild whose
+cache is stale or being repaired is skipped and fetched instead. Values
+fetched from Discord are as fresh as the request; for a check that must
+see the newest state, fetch it with `ctx.http()` directly.
+
+A bot that runs several processes can put a shared store between the
+cache and Discord with `.external_store(store)` on the client builder,
+such as the cache projection a gateway proxy writes to Redis (see
+[Deploying](deploying.md#several-processes-the-gateway-proxy-and-workers)).
+The resolver then asks the cache, the store, and Discord, in that order;
+a store that cannot answer counts as a miss. HTTP-mode bots have no
+gateway cache: with the `cache` feature, `ctx.resolve()` asks the
+store given with `HttpBot::builder(..).external_store(..)` and then
+Discord.
+
 ### Slim models
 
 A full member costs a few hundred bytes with its user. When a bot needs

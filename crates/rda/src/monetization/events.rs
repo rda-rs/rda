@@ -335,6 +335,7 @@ impl EntitlementEvents {
     /// Gives the stream the client's cache, which it then repairs with
     /// the changes that did not come from the gateway.
     #[cfg(feature = "cache")]
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     pub(crate) fn attach_cache(&self, cache: Arc<rda_cache::Cache>) {
         *self
             .shared
