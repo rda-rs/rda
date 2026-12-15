@@ -4,10 +4,11 @@ use std::fmt;
 use std::time::Duration;
 
 use bytes::Bytes;
+use rda_base::error::{Culprit, RetryClass};
 
 use crate::circuit::CircuitClass;
 use crate::proxy::ProxyRefusal;
-use crate::transport::TransportError;
+use crate::transport::{TransportError, TransportErrorKind};
 
 /// The error body Discord sends with most 4xx responses.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -216,6 +217,122 @@ impl HttpError {
     }
 }
 
+impl HttpError {
+    /// Whether, and when, the failed request may be sent again.
+    ///
+    /// - [`After`](RetryClass::After): a rate limit, Cloudflare block,
+    ///   open circuit or paused guild says when (`retry_after`).
+    /// - [`Backoff`](RetryClass::Backoff): the request was not sent and the
+    ///   cause is passing (no connection, the invalid request brake, a
+    ///   proxy that cannot take requests now, a `429` status).
+    /// - [`OnlyIfIdempotent`](RetryClass::OnlyIfIdempotent): Discord may
+    ///   have applied the request (a timeout, a broken exchange, a `5xx`
+    ///   status), so repeating a message send could duplicate it.
+    /// - [`Never`](RetryClass::Never): the request itself is wrong, or the
+    ///   credentials are (`4xx` statuses, an invalid body, a rejected
+    ///   token, a gone webhook, a dry run).
+    ///
+    /// The client already retries what it safely can; this is for callers
+    /// that retry on their own, such as a job queue.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use rda_base::error::{Culprit, RetryClass};
+    /// use rda_http::error::HttpError;
+    ///
+    /// let error = HttpError::CloudflareBan { retry_after: Duration::from_secs(60) };
+    /// assert_eq!(error.retry_class(), RetryClass::After(Duration::from_secs(60)));
+    /// assert_eq!(error.culprit(), Culprit::Developer);
+    /// assert_eq!(HttpError::Unauthorized.retry_class(), RetryClass::Never);
+    /// assert_eq!(HttpError::Unauthorized.culprit(), Culprit::Config);
+    /// ```
+    pub fn retry_class(&self) -> RetryClass {
+        match self {
+            Self::RateLimited { retry_after, .. }
+            | Self::CloudflareBan { retry_after }
+            | Self::CircuitOpen { retry_after, .. }
+            | Self::GuildForbidden { retry_after, .. } => RetryClass::After(*retry_after),
+            Self::InvalidRequestBrake { .. } => RetryClass::Backoff,
+            Self::Transport { source, .. } => match source.kind() {
+                TransportErrorKind::Connect => RetryClass::Backoff,
+                TransportErrorKind::Timeout | TransportErrorKind::Other => {
+                    RetryClass::OnlyIfIdempotent
+                }
+                TransportErrorKind::BodyTooLarge => RetryClass::Never,
+            },
+            Self::Proxy {
+                refusal, status, ..
+            } => match refusal {
+                ProxyRefusal::Unavailable | ProxyRefusal::RateLimited | ProxyRefusal::Brake => {
+                    RetryClass::Backoff
+                }
+                // 502: no connection to Discord was made; 504: the
+                // exchange failed or timed out, maybe after Discord got it.
+                ProxyRefusal::Upstream if *status == 502 => RetryClass::Backoff,
+                ProxyRefusal::Upstream => RetryClass::OnlyIfIdempotent,
+                ProxyRefusal::Auth | ProxyRefusal::Route => RetryClass::Never,
+            },
+            Self::Status { status: 429, .. } => RetryClass::Backoff,
+            Self::Status { status, .. } if *status >= 500 => RetryClass::OnlyIfIdempotent,
+            Self::RateLimiterUnavailable
+            | Self::Unauthorized
+            | Self::InvalidBody { .. }
+            | Self::Json { .. }
+            | Self::WebhookGone { .. }
+            | Self::MissingScope { .. }
+            | Self::Reauthorize { .. }
+            | Self::DryRun { .. }
+            | Self::Status { .. } => RetryClass::Never,
+        }
+    }
+
+    /// Who is responsible for the failure, which decides how it is
+    /// reported.
+    ///
+    /// - [`Discord`](Culprit::Discord): `5xx` statuses, an open circuit, a
+    ///   response that does not match the model.
+    /// - [`Network`](Culprit::Network): the exchange with Discord (or the
+    ///   REST proxy's with Discord) failed.
+    /// - [`Permissions`](Culprit::Permissions): `403` statuses, a paused
+    ///   guild (repeated `403`s), a missing or revoked OAuth2 scope.
+    /// - [`Config`](Culprit::Config): a rejected bot token, a gone webhook,
+    ///   a refusal by the REST proxy's setup, a dry run.
+    /// - [`Infra`](Culprit::Infra): a REST proxy that cannot take requests.
+    /// - [`Developer`](Culprit::Developer): everything else the bot's own
+    ///   requests caused: other `4xx` statuses, an invalid body, rate
+    ///   limits and the blocks too many invalid requests bring.
+    pub fn culprit(&self) -> Culprit {
+        match self {
+            Self::CircuitOpen { .. } | Self::Json { .. } => Culprit::Discord,
+            Self::Status { status, .. } if *status >= 500 => Culprit::Discord,
+            Self::Status { status: 403, .. }
+            | Self::GuildForbidden { .. }
+            | Self::MissingScope { .. }
+            | Self::Reauthorize { .. } => Culprit::Permissions,
+            Self::Status { status: 401, .. }
+            | Self::Unauthorized
+            | Self::WebhookGone { .. }
+            | Self::DryRun { .. } => Culprit::Config,
+            Self::Transport { .. } => Culprit::Network,
+            Self::Proxy { refusal, .. } => match refusal {
+                ProxyRefusal::Auth | ProxyRefusal::Route => Culprit::Config,
+                ProxyRefusal::Unavailable => Culprit::Infra,
+                ProxyRefusal::Upstream => Culprit::Network,
+                ProxyRefusal::RateLimited | ProxyRefusal::Brake => Culprit::Developer,
+            },
+            Self::RateLimited { .. }
+            | Self::CloudflareBan { .. }
+            | Self::InvalidRequestBrake { .. }
+            | Self::RateLimiterUnavailable
+            | Self::InvalidBody { .. }
+            | Self::Status { .. } => Culprit::Developer,
+        }
+    }
+}
+
 impl fmt::Display for HttpError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -354,5 +471,56 @@ mod tests {
         );
         assert_eq!(DiscordError::parse(b"<html>"), None);
         assert_eq!(DiscordError::parse(b"{}"), None);
+    }
+
+    fn status(status: u16) -> HttpError {
+        HttpError::Status {
+            route: "POST /channels/{channel_id}/messages".to_owned(),
+            status,
+            error: None,
+            body: Bytes::new(),
+        }
+    }
+
+    fn transport(kind: TransportErrorKind) -> HttpError {
+        HttpError::Transport {
+            route: "GET /gateway/bot".to_owned(),
+            source: TransportError::new(kind, None),
+        }
+    }
+
+    #[test]
+    fn statuses_are_classified_by_who_can_fix_them() {
+        assert_eq!(status(503).retry_class(), RetryClass::OnlyIfIdempotent);
+        assert_eq!(status(503).culprit(), Culprit::Discord);
+        assert_eq!(status(429).retry_class(), RetryClass::Backoff);
+        assert_eq!(status(403).retry_class(), RetryClass::Never);
+        assert_eq!(status(403).culprit(), Culprit::Permissions);
+        assert_eq!(status(401).culprit(), Culprit::Config);
+        assert_eq!(status(400).culprit(), Culprit::Developer);
+    }
+
+    #[test]
+    fn transport_failures_retry_only_when_nothing_was_applied() {
+        assert_eq!(
+            transport(TransportErrorKind::Connect).retry_class(),
+            RetryClass::Backoff
+        );
+        assert_eq!(
+            transport(TransportErrorKind::Timeout).retry_class(),
+            RetryClass::OnlyIfIdempotent
+        );
+        assert_eq!(
+            transport(TransportErrorKind::Timeout).culprit(),
+            Culprit::Network
+        );
+        let rate_limited = HttpError::RateLimited {
+            route: "GET /users/@me".to_owned(),
+            retry_after: Duration::from_secs(2),
+        };
+        assert_eq!(
+            rate_limited.retry_class(),
+            RetryClass::After(Duration::from_secs(2))
+        );
     }
 }

@@ -13,6 +13,10 @@
 //! [`Error::kind`] tells finer cases apart (missing permissions, an expired
 //! interaction, a rate limit) for code that wants to react to them.
 
+/// The two classification axes of every error (from `rda-base`): see
+/// [`Error::retry_class`] and [`Error::culprit`].
+pub use rda_base::error::{Culprit, RetryClass};
+
 use crate::messages::Value;
 use std::error::Error as StdError;
 use std::fmt;
@@ -438,6 +442,70 @@ impl Error {
         &self.inner.kind
     }
 
+    /// Whether, and when, what failed may be tried again: the
+    /// [`RetryClass`] of the REST or store error it came from, or else one
+    /// read from its [kind](Self::kind):
+    /// [`After`](RetryClass::After) for a rate limit or a cooldown,
+    /// [`Backoff`](RetryClass::Backoff) when too many waits were open, and
+    /// [`Never`](RetryClass::Never) for everything else (user errors,
+    /// missing permissions, expired interactions, invalid messages, and
+    /// errors of unknown origin).
+    ///
+    /// Use it in code that retries on its own, such as a job that decides
+    /// whether to fail at once.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use rda::Error;
+    /// use rda::error::{Culprit, RetryClass};
+    ///
+    /// let cooldown = Error::cooldown(Duration::from_secs(5));
+    /// assert_eq!(cooldown.retry_class(), RetryClass::After(Duration::from_secs(5)));
+    /// assert_eq!(cooldown.culprit(), Culprit::User);
+    /// assert_eq!(Error::internal("broken").culprit(), Culprit::Developer);
+    /// ```
+    pub fn retry_class(&self) -> RetryClass {
+        if let Some(error) = self.downcast_ref::<HttpError>() {
+            return error.retry_class();
+        }
+        if let Some(error) = self.downcast_ref::<rda_store::StoreError>() {
+            return error.retry_class();
+        }
+        match self.inner.kind {
+            ErrorKind::RateLimited { retry_after } => RetryClass::After(retry_after),
+            ErrorKind::Cooldown { remaining } => RetryClass::After(remaining),
+            ErrorKind::CapacityExceeded => RetryClass::Backoff,
+            _ => RetryClass::Never,
+        }
+    }
+
+    /// Who is responsible for the error: the [`Culprit`] of the REST or
+    /// store error it came from, or else one read from its
+    /// [kind](Self::kind): [`User`](Culprit::User) for
+    /// [user errors](Self::is_user) and a wait the user let time out,
+    /// [`Permissions`](Culprit::Permissions) for missing permissions or
+    /// access, [`Infra`](Culprit::Infra) when too many waits were open, and
+    /// [`Developer`](Culprit::Developer) for the rest (internal errors,
+    /// handler timeouts, a modal opened too late, an invalid message).
+    pub fn culprit(&self) -> Culprit {
+        if let Some(error) = self.downcast_ref::<HttpError>() {
+            return error.culprit();
+        }
+        if let Some(error) = self.downcast_ref::<rda_store::StoreError>() {
+            return error.culprit();
+        }
+        match self.inner.kind {
+            ErrorKind::MissingPermissions { .. } | ErrorKind::MissingAccess => Culprit::Permissions,
+            ErrorKind::CapacityExceeded => Culprit::Infra,
+            ErrorKind::TimedOut => Culprit::User,
+            _ if self.is_user() => Culprit::User,
+            _ => Culprit::Developer,
+        }
+    }
+
     /// The message for the user, for a user error.
     pub fn user_message(&self) -> Option<&str> {
         if self.is_user() {
@@ -730,6 +798,32 @@ macro_rules! ensure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn errors_classify_by_their_source_first_then_by_kind() {
+        let from_http = Error::from(HttpError::Unauthorized);
+        assert_eq!(from_http.retry_class(), RetryClass::Never);
+        assert_eq!(from_http.culprit(), Culprit::Config);
+        let rate_limited = Error::from(HttpError::RateLimited {
+            route: "GET /users/@me".to_owned(),
+            retry_after: Duration::from_secs(3),
+        });
+        assert_eq!(
+            rate_limited.retry_class(),
+            RetryClass::After(Duration::from_secs(3))
+        );
+        let store = Error::from(rda_store::StoreError::new(
+            rda_store::StoreErrorKind::Unavailable,
+            "connection refused",
+        ));
+        assert_eq!(store.retry_class(), RetryClass::Backoff);
+        assert_eq!(store.culprit(), Culprit::Infra);
+        let user = Error::user("Pick a smaller number.");
+        assert_eq!(user.retry_class(), RetryClass::Never);
+        assert_eq!(user.culprit(), Culprit::User);
+        let parse = Error::from("x".parse::<u32>().unwrap_err());
+        assert_eq!(parse.culprit(), Culprit::Developer);
+    }
 
     fn check(age: u32) -> Result<u32> {
         ensure!(age >= 13, "You must be at least 13, not {age}.");

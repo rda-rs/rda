@@ -24,6 +24,11 @@ All crates in the workspace share one version and one changelog.
 - `Select::string`, `Select::users`, `Select::roles`,
   `Select::mentionables` and `Select::channels` name the menu's kind;
   `Select::option` and `Select::options` add a string menu's choices.
+- `Error::retry_class` and `Error::culprit` on `rda::Error`, and
+  `HttpError::retry_class` and `HttpError::culprit`: whether a failure may
+  be retried (and when) and who is responsible for it, from the REST or
+  store error underneath or else the error's kind. `rda::error` re-exports
+  `RetryClass` and `Culprit`.
 - The alert of a used-up reconnect budget: the counter
   `rda_gateway_reconnect_budget_exhausted_total{shard}`, the shard event
   `ShardEvent::ReconnectBudgetExhausted { retry_after }` and its
