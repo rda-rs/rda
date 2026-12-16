@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use rda::cache::Cache;
-use rda::interaction::ctx::Ctx;
+use rda::interaction::ctx::{Author, Ctx, CurrentChannel, CurrentGuild};
 use rda_http::route::Method;
 use rda_model::channel::{Channel, ChannelType};
 use rda_model::gateway::{DispatchEvent, EventKind};
@@ -184,4 +184,89 @@ async fn a_dm_channel_is_fetched() {
 
     assert_eq!(content(&outcome), "dm 319674150115610528");
     assert_eq!(bot.discord().calls_to(Method::Get, GET_CHANNEL).len(), 1);
+}
+
+/// Names who, where and in which server
+#[rda::command]
+async fn where_am_i(
+    ctx: Ctx,
+    author: Author,
+    guild: CurrentGuild,
+    channel: CurrentChannel,
+    #[option(desc = "A note")] note: Option<String>,
+) -> rda::Result {
+    let channel = match &*channel {
+        Channel::Guild(channel) => channel.name.to_string(),
+        _ => "other".to_owned(),
+    };
+    ctx.reply(format!(
+        "{} {} {channel} {}",
+        author.username,
+        guild.name,
+        note.unwrap_or_default()
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Says hello to who used it, in a server or not
+#[rda::command(prefix)]
+async fn hello(ctx: Ctx, author: Author, guild: Option<CurrentGuild>) -> rda::Result {
+    let place = guild.map_or_else(|| "a DM".to_owned(), |guild| guild.name.to_string());
+    ctx.reply(format!("{} in {place}", author.username)).await?;
+    Ok(())
+}
+
+#[test]
+fn extractors_are_parameters_not_options() {
+    use rda::interaction::command::Command;
+
+    assert_eq!(where_am_i.spec().validate(), Ok(()));
+    let spec = where_am_i.spec().normalized().to_json();
+    assert!(spec.contains("\"note\""), "{spec}");
+    for name in ["author", "guild", "channel"] {
+        assert!(!spec.contains(&format!("\"{name}\"")), "{spec}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn extractors_read_the_user_guild_and_channel() {
+    let bot = TestBot::new(|router| router.state(cache()).register(where_am_i));
+
+    let outcome = bot
+        .slash("where_am_i")
+        .guild(CACHED_GUILD)
+        .channel_of_kind(TEXT, ChannelType::GuildText)
+        .option("note", "hi")
+        .send()
+        .await;
+
+    assert_eq!(content(&outcome), "tester Discord Testers general hi");
+    assert!(bot.discord().calls_to(Method::Get, GET_GUILD).is_empty());
+    assert!(bot.discord().calls_to(Method::Get, GET_CHANNEL).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_guild_extractor_in_a_dm_stops_the_command() {
+    let bot = TestBot::new(|router| router.state(cache()).register(where_am_i));
+
+    let outcome = bot
+        .slash("where_am_i")
+        .channel_of_kind(319_674_150_115_610_528, ChannelType::Dm)
+        .send()
+        .await;
+
+    assert!(content(&outcome).ends_with("This only works in a server."));
+    assert!(outcome.reply().unwrap().ephemeral());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_optional_guild_extractor_is_none_in_a_dm() {
+    let bot = TestBot::new(|router| router.state(cache()).register(hello));
+
+    let dm = bot.slash("hello").send().await;
+    let guild = bot.slash("hello").guild(CACHED_GUILD).send().await;
+
+    assert_eq!(content(&dm), "tester in a DM");
+    assert_eq!(content(&guild), "tester in Discord Testers");
 }

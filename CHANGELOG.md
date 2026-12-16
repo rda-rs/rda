@@ -23,6 +23,11 @@ All crates in the workspace share one version and one changelog.
   external store, then REST. `Ctx::channel` returns a `Channel` and
   covers server channels, threads and DMs; `Ctx::guild` answers
   "This only works in a server." outside a server.
+- The extractors `Author`, `CurrentGuild` and `CurrentChannel` (in the
+  prelude) give the invoking user, the guild and the channel as command,
+  component and modal parameters, prefix commands included.
+  `CurrentGuild` stops the command with "This only works in a server."
+  in a DM.
 - `SessionPark::park` is public, so a shard loop of one's own (or a
   test of the code that saves sessions) can park a `ParkedSession`.
 - `EntitlementEvent::is_active` tells whether an entitlement change of

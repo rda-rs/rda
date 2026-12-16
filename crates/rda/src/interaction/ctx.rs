@@ -417,7 +417,8 @@ impl Ctx {
     /// The user who used the command: the interaction's user, or the
     /// author of the message that invoked a prefix command. Discord sends
     /// it with every use, so reading it makes no request and is never
-    /// stale.
+    /// stale. Take an [`Author`] parameter to get it as a command
+    /// parameter instead.
     ///
     /// # Examples
     ///
@@ -564,7 +565,8 @@ impl Ctx {
     /// A cached guild is as current as the gateway events the bot
     /// received; a fetched one as of the request. Use it for display and
     /// lookups; for the guild's ID alone, [`guild_id`](Self::guild_id)
-    /// costs nothing.
+    /// costs nothing. Take a [`CurrentGuild`] parameter to get it as a
+    /// command parameter instead.
     ///
     /// # Examples
     ///
@@ -604,7 +606,9 @@ impl Ctx {
     /// cache does not keep, always costs a REST request. As with
     /// [`guild`](Self::guild), a cached channel is as current as the
     /// gateway events the bot received. The value is a copy; for the ID
-    /// alone, [`channel_id`](Self::channel_id) costs nothing.
+    /// alone, [`channel_id`](Self::channel_id) costs nothing. Take a
+    /// [`CurrentChannel`] parameter to get it as a command parameter
+    /// instead.
     ///
     /// # Examples
     ///
@@ -1422,6 +1426,154 @@ impl Extract for Target<Message> {
     }
 }
 
+/// The user who used the command, as a parameter: the same as
+/// [`Ctx::user`], which Discord sends with every use, so it makes no
+/// request. It derefs to the [`User`](rda_model::user::User).
+///
+/// A [`User`](rda_model::user::User) parameter is a USER option the user
+/// fills in; `Author` is always the one who used the command. It works in
+/// commands (prefix commands included: the message's author), component
+/// and modal handlers.
+///
+/// # Examples
+///
+/// ```no_run
+/// use rda::interaction::ctx::Author;
+/// use rda::prelude::*;
+///
+/// /// Says hello
+/// #[command]
+/// async fn hello(ctx: Ctx, author: Author) -> Result {
+///     ctx.reply(format!("Hello, {}!", author.username)).await?;
+///     Ok(())
+/// }
+/// # let _ = hello;
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct Author(pub rda_model::user::User);
+
+impl Deref for Author {
+    type Target = rda_model::user::User;
+
+    fn deref(&self) -> &rda_model::user::User {
+        &self.0
+    }
+}
+
+impl Author {
+    /// The user.
+    pub fn into_inner(self) -> rda_model::user::User {
+        self.0
+    }
+}
+
+impl Extract for Author {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        Ok(Self(ctx.user().clone()))
+    }
+}
+
+/// The guild the command was used in, as a parameter: the same as
+/// [`Ctx::guild`], from the client's cache when it holds the guild, else
+/// from the external store, else with a REST request. It derefs to the
+/// [`Guild`](rda_model::guild::Guild).
+///
+/// Outside a guild the command does not run: the user gets "This only
+/// works in a server.", as from [`Ctx::guild_id`]. Add `guild_only` to
+/// the command (`#[command(guild_only)]`) to hide it from DMs as well.
+/// `Option<CurrentGuild>` is `None` instead, outside a guild and when the
+/// lookup fails.
+///
+/// # Examples
+///
+/// ```no_run
+/// use rda::interaction::ctx::CurrentGuild;
+/// use rda::prelude::*;
+///
+/// /// Shows the server's name
+/// #[command(guild_only)]
+/// async fn server(ctx: Ctx, guild: CurrentGuild) -> Result {
+///     ctx.reply(format!("This is {}.", guild.name)).await?;
+///     Ok(())
+/// }
+/// # let _ = server;
+/// ```
+#[cfg(feature = "cache")]
+#[derive(Clone, Debug)]
+pub struct CurrentGuild(pub Arc<rda_model::guild::Guild>);
+
+#[cfg(feature = "cache")]
+impl Deref for CurrentGuild {
+    type Target = rda_model::guild::Guild;
+
+    fn deref(&self) -> &rda_model::guild::Guild {
+        &self.0
+    }
+}
+
+#[cfg(feature = "cache")]
+impl CurrentGuild {
+    /// The guild, shared.
+    pub fn into_inner(self) -> Arc<rda_model::guild::Guild> {
+        self.0
+    }
+}
+
+#[cfg(feature = "cache")]
+impl Extract for CurrentGuild {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        ctx.guild().await.map(Self)
+    }
+}
+
+/// The channel the command was used in, as a parameter: the same as
+/// [`Ctx::channel`] (a server channel or thread from the cache when it
+/// holds it, else from the external store or REST; a DM always from
+/// REST). It derefs to the [`Channel`](rda_model::channel::Channel).
+///
+/// # Examples
+///
+/// ```no_run
+/// use rda::interaction::ctx::CurrentChannel;
+/// use rda::prelude::*;
+///
+/// /// Tells whether this channel is a thread
+/// #[command]
+/// async fn is_thread(ctx: Ctx, channel: CurrentChannel) -> Result {
+///     let thread = matches!(*channel, Channel::Thread(_));
+///     ctx.reply(format!("Thread: {thread}")).await?;
+///     Ok(())
+/// }
+/// # let _ = is_thread;
+/// ```
+#[cfg(feature = "cache")]
+#[derive(Clone, Debug, PartialEq)]
+pub struct CurrentChannel(pub rda_model::channel::Channel);
+
+#[cfg(feature = "cache")]
+impl Deref for CurrentChannel {
+    type Target = rda_model::channel::Channel;
+
+    fn deref(&self) -> &rda_model::channel::Channel {
+        &self.0
+    }
+}
+
+#[cfg(feature = "cache")]
+impl CurrentChannel {
+    /// The channel.
+    pub fn into_inner(self) -> rda_model::channel::Channel {
+        self.0
+    }
+}
+
+#[cfg(feature = "cache")]
+impl Extract for CurrentChannel {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        ctx.channel().await.map(Self)
+    }
+}
+
 impl<E: Extract> Extract for Option<E> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
         Ok(E::extract(ctx).await.ok())
@@ -1480,6 +1632,14 @@ impl<T: MaybeSend + MaybeSync + 'static> HybridExtract for State<T> {}
 impl HybridExtract for Arc<rda_cache::Cache> {}
 
 impl HybridExtract for rda_http::client::Http {}
+
+impl HybridExtract for Author {}
+
+#[cfg(feature = "cache")]
+impl HybridExtract for CurrentGuild {}
+
+#[cfg(feature = "cache")]
+impl HybridExtract for CurrentChannel {}
 
 #[cfg(feature = "cache")]
 impl HybridExtract for crate::resolve::Resolver {}
