@@ -562,14 +562,18 @@ impl<'a, T> SendWebhookMessage<'a, T> {
 
     /// Sends the message in `thread`, a thread in the webhook's channel; an
     /// archived thread is unarchived. In a forum or media channel, give
-    /// either this or [`thread_name`](Self::thread_name).
+    /// either this or [`thread_name`](Self::thread_name), not both:
+    /// awaiting a message with both fails with
+    /// [`HttpError::InvalidBody`] without sending it.
     pub fn thread(mut self, thread: ChannelId) -> Self {
         self.thread = Some(thread);
         self
     }
 
     /// Creates a thread named `name` with the message as its first post.
-    /// Only for a webhook in a forum or media channel.
+    /// Only for a webhook in a forum or media channel, and not together
+    /// with [`thread`](Self::thread) (awaiting fails with
+    /// [`HttpError::InvalidBody`] without sending).
     pub fn thread_name(mut self, name: impl Into<Str>) -> Self {
         self.thread_name = Some(name.into());
         self
@@ -601,6 +605,14 @@ impl<'a, T> SendWebhookMessage<'a, T> {
         // `self.webhook` outlives `self`; copy it out before moving fields.
         let webhook = self.webhook;
         let route = webhook.route(Method::Post, "/webhooks/{webhook_id}/{webhook_token}", "");
+        // discord: developers/resources/webhook.mdx, "Execute Webhook": a
+        // message goes to the thread `thread_id` names, or creates the
+        // thread `thread_name` names; the two ask for different things.
+        if self.thread.is_some() && self.thread_name.is_some() {
+            let message = "the message names both an existing thread (`thread`) and a thread \
+                           to create (`thread_name`); give only one";
+            return Err(invalid_body(&route, message.to_owned()));
+        }
         let mut reply = self.reply;
         reply
             .validate()
@@ -783,6 +795,27 @@ mod tests {
             assert!(text.starts_with("invalid webhook URL: "), "{url}: {text}");
             assert!(!text.contains("abc"), "{url}: {text}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_message_for_an_existing_and_a_new_thread_is_refused() {
+        let http = Http::new(rda_model::secret::Token::new("abc.def").unwrap());
+        let webhook = WebhookHttp::with_http(
+            &http,
+            WebhookCredentials::new(WebhookId::new(5).unwrap(), "t"),
+        );
+        let thread = ChannelId::new(7).unwrap();
+        let both = webhook
+            .send("hello")
+            .thread(thread)
+            .thread_name("Release notes");
+        let Err(error) = both.request() else {
+            panic!("both thread options were accepted");
+        };
+        assert!(matches!(error, HttpError::InvalidBody { .. }), "{error}");
+        assert!(error.to_string().contains("thread_name"), "{error}");
+        assert!(webhook.send("hello").thread(thread).request().is_ok());
+        assert!(webhook.send("hello").thread_name("Notes").request().is_ok());
     }
 
     #[test]

@@ -2954,6 +2954,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `SendWebhookMessage` with both `thread` and
+  `thread_name` fails with `HttpError::InvalidBody` before sending.
 - `Route::recognize` (and so `Http::raw` and the REST proxy) classifies
   paths with a webhook token as `RouteKind::Webhook` and
   `POST /oauth2/token` and `POST /oauth2/token/revoke` as
