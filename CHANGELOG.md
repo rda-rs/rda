@@ -10,6 +10,26 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The `embed` and `embeds` methods of `rda`'s reply builders (for
+  interactions and for `MessageCreate::reply`) take an `Embed` as well
+  as a `RichEmbed`. The `/help` built-in builds its answer with `Embed`.
+  A new `embeds` example shows fields, footers, authors, colors from hex
+  text and several embeds in one message.
+- `rda_http::builders::Embed` (also `rda::builders::Embed` and in the
+  prelude) builds an embed part by part: `title`, `description`, `url`,
+  `color`, `timestamp`, `field` and `inline_field`, `footer` and
+  `author` (plain text, or `EmbedFooter` / `EmbedAuthor` with an icon
+  and link), `image` and `thumbnail`. It converts into `RichEmbed` and
+  into a `Reply`, so `ctx.reply(embed)` and `channel.send(..)` take it
+  directly; a `RichEmbed` converts into a `Reply` too.
+- `Reply::validate` checks Discord's embed limits (title, description,
+  25 fields, field name and value, footer, author, 6000 characters
+  across all embeds), naming the embed and part, such as
+  `embeds[1].fields[0].value`; `Embed::validate` checks one embed. The
+  limits are constants in `rda_http::builders::embed`.
+- `Reply::embeds` adds several embeds; `Reply::embed` takes an `Embed`
+  or a `RichEmbed`.
+- `Color::from_hex` reads a color written as `#RRGGBB` or `RRGGBB`.
 - `SessionPark::park` is public, so a shard loop of one's own (or a
   test of the code that saves sessions) can park a `ParkedSession`.
 - `EntitlementEvent::is_active` tells whether an entitlement change of
@@ -258,8 +278,6 @@ All crates in the workspace share one version and one changelog.
   be retried (and when) and who is responsible for it, from the REST or
   store error underneath or else the error's kind. `rda::error` re-exports
   `RetryClass` and `Culprit`.
-- `rda::builders::Embed`, the outgoing embed (`RichEmbed`) under its
-  short name.
 - The prelude gains `ErrorCtx`, `TaskCtx`, `JobCtx`, `Job`, `Flow`
   (feature `flows`), `GuildConfig`, `View`, `Ui`, `Embed`, `Upload`,
   `TextInput`, `Attachment`, `Channel`, `Guild`, `Emoji`, `Color` and

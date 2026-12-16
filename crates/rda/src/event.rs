@@ -708,14 +708,18 @@ impl MessageReply {
         self.with(|reply| reply.content(content))
     }
 
-    /// Adds an embed; see [`Reply::embed`].
-    pub fn embed(self, embed: rda_http::api::RichEmbed) -> Self {
+    /// Adds an embed, an [`Embed`](rda_http::builders::Embed) or a
+    /// [`RichEmbed`](rda_http::api::RichEmbed); see [`Reply::embed`].
+    pub fn embed(self, embed: impl Into<rda_http::api::RichEmbed>) -> Self {
         self.with(|reply| reply.embed(embed))
     }
 
     /// Adds every embed of `embeds`, in order; see [`Reply::embed`].
-    pub fn embeds(self, embeds: impl IntoIterator<Item = rda_http::api::RichEmbed>) -> Self {
-        self.with(|reply| embeds.into_iter().fold(reply, Reply::embed))
+    pub fn embeds<E: Into<rda_http::api::RichEmbed>>(
+        self,
+        embeds: impl IntoIterator<Item = E>,
+    ) -> Self {
+        self.with(|reply| reply.embeds(embeds))
     }
 
     /// Adds a top-level component; see [`Reply::component`].

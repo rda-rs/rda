@@ -888,6 +888,26 @@ impl Ctx {
     /// }
     /// ```
     ///
+    /// An [`Embed`](crate::builders::Embed) is a reply too:
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Shows the server's numbers
+    /// #[command]
+    /// async fn stats(ctx: Ctx) -> Result {
+    ///     ctx.reply(
+    ///         Embed::new()
+    ///             .title("Stats")
+    ///             .inline_field("Members", "42")
+    ///             .inline_field("Online", "7")
+    ///             .color(Color::BLURPLE),
+    ///     )
+    ///     .await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
     /// # Errors
     ///
     /// At the `.await`: as for [`Responder::reply`](super::Responder::reply);
