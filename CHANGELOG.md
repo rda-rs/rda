@@ -3482,6 +3482,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Slash command and option names are checked closer to Discord's
+  naming pattern, in `CommandSpec::validate` and in `#[command]` and
+  `#[group]`: titlecase letters (such as `ǅ`) are rejected like capital
+  letters, since they have a lowercase form, and the Devanagari and
+  Thai scripts are matched by their exact ranges, so the Thai currency
+  sign and unassigned code points are no longer accepted. Combining
+  marks of other scripts that Unicode counts as alphabetic (such as
+  Bengali or Tamil vowel signs) still pass the check and are rejected
+  by Discord when the commands are registered.
 - `#[command]` no longer refuses to compile a command with 25 options
   and extractors besides: the 25-option limit counted every parameter,
   extractors included, and an `Args` group as one option. It now counts

@@ -881,18 +881,49 @@ fn option_chars(option: &CommandOption) -> usize {
         + option.options.iter().map(option_chars).sum::<usize>()
 }
 
+/// Whether `c` may appear in a slash command or option name.
+///
+/// Discord's pattern is `^[-_\u02BC\p{L}\p{N}\p{sc=Deva}\p{sc=Thai}]{1,32}$`
+/// with lowercase letters wherever a letter has a lowercase form. The
+/// standard library has no General_Category lookup, so letters and
+/// numbers are approximated with [`char::is_alphanumeric`]: the
+/// Alphabetic and Numeric properties, which hold every `L*` and `N*`
+/// character but also the Other_Alphabetic marks (such as the vowel signs
+/// of Bengali or Tamil). Such a mark outside Devanagari and Thai passes
+/// here and is rejected by Discord. The case rule is checked per
+/// character: lowercasing the whole string can turn one capital letter
+/// (such as U+0130) into two code points and compare wrongly, and
+/// comparing with the lowercase form also catches titlecase letters
+/// (such as U+01C5), which are neither upper- nor lowercase.
+// discord: developers/interactions/application-commands.mdx, "Application
+// Command Naming".
+fn is_name_char(c: char) -> bool {
+    let allowed = c.is_alphanumeric()
+        || matches!(c, '-' | '_' | '\u{02BC}')
+        || is_devanagari(c)
+        || is_thai(c);
+    allowed && c.to_lowercase().eq([c])
+}
+
+/// Whether `c` is in the Devanagari script (Unicode Script property).
+fn is_devanagari(c: char) -> bool {
+    matches!(c,
+        '\u{0900}'..='\u{0950}'
+        | '\u{0955}'..='\u{0963}'
+        | '\u{0966}'..='\u{097F}'
+        | '\u{A8E0}'..='\u{A8FF}'
+        | '\u{11B00}'..='\u{11B09}')
+}
+
+/// Whether `c` is in the Thai script (Unicode Script property).
+fn is_thai(c: char) -> bool {
+    matches!(c, '\u{0E01}'..='\u{0E3A}' | '\u{0E40}'..='\u{0E5B}')
+}
+
 fn check_name(name: &Text, path: &str) -> Result<(), CommandError> {
     for text in name.localized.values().chain([&name.default]) {
         let length = text.chars().count();
-        // Discord's rule is per character: a letter that has a lowercase
-        // form must be lowercase. Lowercasing the whole string can turn one
-        // capital letter (such as U+0130) into two code points and compare
-        // wrongly.
-        let valid = text.chars().all(|c| {
-            (c.is_alphanumeric()
-                || matches!(c, '-' | '_' | '\u{02BC}' | '\u{0900}'..='\u{097F}' | '\u{0E00}'..='\u{0E7F}'))
-                && !c.is_uppercase()
-        });
+        let valid = text.chars().all(is_name_char);
         if !(1..=NAME_MAX).contains(&length) || !valid {
             return Err(CommandError::new(
                 path,
@@ -1582,6 +1613,20 @@ mod tests {
         assert_eq!(error(CommandSpec::slash("Über", "x")).path, "Über");
         assert_eq!(CommandSpec::slash("info", "x").validate(), Ok(()));
         assert_eq!(CommandSpec::slash("don\u{02BC}t", "x").validate(), Ok(()));
+        // A titlecase letter has a lowercase form, so it is not allowed.
+        assert!(CommandSpec::slash("\u{01C5}a", "x").validate().is_err());
+        assert_eq!(CommandSpec::slash("\u{01C6}a", "x").validate(), Ok(()));
+        // Devanagari and Thai marks are allowed; the Thai currency sign,
+        // of the Common script, is not.
+        assert_eq!(
+            CommandSpec::slash("\u{0928}\u{092E}\u{0938}\u{094D}\u{0924}\u{0947}", "x").validate(),
+            Ok(())
+        );
+        assert_eq!(
+            CommandSpec::slash("\u{0E2A}\u{0E27}\u{0E31}\u{0E2A}\u{0E14}\u{0E35}", "x").validate(),
+            Ok(())
+        );
+        assert!(CommandSpec::slash("\u{0E3F}", "x").validate().is_err());
         assert_eq!(CommandSpec::user("Report user").validate(), Ok(()));
         assert!(
             error(CommandSpec::slash("x", ""))

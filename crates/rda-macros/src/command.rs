@@ -1002,14 +1002,27 @@ pub(crate) fn slash_name_problem(name: &str) -> Option<&'static str> {
     if !(1..=COMMAND_NAME).contains(&length) {
         return Some("names are 1-32 characters");
     }
+    // `\p{L}` and `\p{N}` approximated by the Alphabetic and Numeric
+    // properties (std has no General_Category), plus the Devanagari and
+    // Thai scripts by their ranges.
     let allowed = |c: char| {
         c.is_alphanumeric()
-            || matches!(c, '-' | '_' | '\u{02BC}' | '\u{0900}'..='\u{097F}' | '\u{0E00}'..='\u{0E7F}')
+            || matches!(c,
+                '-' | '_' | '\u{02BC}'
+                | '\u{0900}'..='\u{0950}'
+                | '\u{0955}'..='\u{0963}'
+                | '\u{0966}'..='\u{097F}'
+                | '\u{A8E0}'..='\u{A8FF}'
+                | '\u{11B00}'..='\u{11B09}'
+                | '\u{0E01}'..='\u{0E3A}'
+                | '\u{0E40}'..='\u{0E5B}')
     };
     if !name.chars().all(allowed) {
         return Some("names contain only letters, digits, '-' and '_'");
     }
-    if name.chars().any(char::is_uppercase) {
+    // A letter with a lowercase form must be written in it; comparing
+    // with that form also catches titlecase letters.
+    if !name.chars().all(|c| c.to_lowercase().eq([c])) {
         return Some("names must be lowercase");
     }
     None
@@ -1039,6 +1052,20 @@ pub(crate) fn check_description(desc: &str, span: Span, errors: &mut Errors) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slash_names_follow_discords_pattern() {
+        assert_eq!(slash_name_problem("ban-member"), None);
+        assert_eq!(slash_name_problem("über"), None);
+        assert_eq!(
+            slash_name_problem("\u{01C5}a"),
+            Some("names must be lowercase")
+        );
+        assert_eq!(slash_name_problem("Ban"), Some("names must be lowercase"));
+        assert_eq!(slash_name_problem("\u{0928}\u{0947}"), None);
+        assert!(slash_name_problem("\u{0E3F}").is_some());
+        assert!(slash_name_problem("a b").is_some());
+    }
 
     #[test]
     fn the_option_limit_counts_only_single_options() {
