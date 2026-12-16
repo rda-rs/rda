@@ -1184,6 +1184,33 @@ fn fixture_refresh(channels: &[u64], base: Option<u64>) -> CacheCommand {
 }
 
 #[test]
+fn only_a_refresh_that_makes_the_guild_ready_is_reported() {
+    let cache = bot_cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    let mut outcomes = Vec::new();
+    // A ready guild is left alone.
+    cache
+        .submit(fixture_refresh(&[TEXT], Some(guild.version())))
+        .unwrap();
+    cache.run_commands_with(0, |done| outcomes.push(done));
+    // A refresh that only fills gaps leaves the guild suspect.
+    cache.mark_suspect(guild_id());
+    cache.submit(fixture_refresh(&[TEXT], None)).unwrap();
+    cache.run_commands_with(0, |done| outcomes.push(done));
+    assert!(outcomes.is_empty(), "{outcomes:?}");
+
+    cache
+        .submit(fixture_refresh(&[TEXT], Some(guild.version())))
+        .unwrap();
+    cache.run_commands_with(0, |done| outcomes.push(done));
+    assert_eq!(guild.state(), GuildCacheState::Ready);
+    let [CommandOutcome::GuildRefilled { guild_id: refilled }] = &outcomes[..] else {
+        panic!("one refill expected: {outcomes:?}");
+    };
+    assert_eq!(*refilled, guild_id());
+}
+
+#[test]
 fn a_refresh_never_undoes_events_applied_after_its_fetch_began() {
     let cache = bot_cache();
     let guild = cache.guild(guild_id()).unwrap();

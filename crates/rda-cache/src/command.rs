@@ -75,7 +75,9 @@ pub enum CacheCommand {
     FillIfAbsent(CacheEntity),
     /// Restores a guild from a fresh REST copy, if the guild is not
     /// [`Ready`](crate::GuildCacheState::Ready) (a ready guild's events are
-    /// newer than any REST response).
+    /// newer than any REST response). A refresh that makes the guild
+    /// `Ready` reports [`CommandOutcome::GuildRefilled`] through
+    /// [`Cache::run_commands_with`](crate::Cache::run_commands_with).
     ///
     /// If no event changed the guild since the fetch began (its
     /// [`version`](crate::GuildCache::version) still equals the refresh's
@@ -170,6 +172,17 @@ pub enum CommandOutcome {
         /// (a guild known only from `READY` has none): what a
         /// `GUILD_DELETE` would carry as its old value.
         last_known: Option<Arc<Guild>>,
+    },
+    /// A [`CacheCommand::Refresh`] replaced the guild's data with a fresh
+    /// REST copy and made it [`Ready`](crate::GuildCacheState::Ready), for
+    /// example a guild whose `GUILD_CREATE` did not parse or was too large
+    /// to receive. Whatever waits for the guild's `GUILD_CREATE` (such as
+    /// readiness after `READY`) can count the guild as arrived now. A
+    /// refresh that only filled gaps, or was skipped because the guild was
+    /// `Ready` already, reports nothing.
+    GuildRefilled {
+        /// The refreshed guild.
+        guild_id: GuildId,
     },
 }
 
@@ -314,7 +327,12 @@ pub(crate) fn execute(
         } => {
             sweeper.remove(owner, cache, now, &ids);
         }
-        CacheCommand::Refresh(refresh) => owner.refresh(cache, *refresh),
+        CacheCommand::Refresh(refresh) => {
+            let guild_id = refresh.guild.id;
+            if owner.refresh(cache, *refresh) {
+                return Some(CommandOutcome::GuildRefilled { guild_id });
+            }
+        }
         CacheCommand::RemoveGuild {
             guild_id,
             base_version,

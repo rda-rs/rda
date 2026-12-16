@@ -976,10 +976,13 @@ impl Cache {
         }
     }
 
-    /// Executes a [`CacheCommand::Refresh`](crate::CacheCommand::Refresh).
-    pub(crate) fn refresh(&self, cache: &GuildCache, refresh: GuildRefresh) {
+    /// Executes a [`CacheCommand::Refresh`](crate::CacheCommand::Refresh);
+    /// returns whether it replaced the guild's data and made it `Ready`
+    /// (rather than only filling gaps, or doing nothing for a guild that
+    /// was `Ready` already).
+    pub(crate) fn refresh(&self, cache: &GuildCache, refresh: GuildRefresh) -> bool {
         if cache.state() == GuildCacheState::Ready {
-            return;
+            return false;
         }
         // Unchanged since the fetch began: the REST copy is the newest data.
         // Otherwise events after the fetch are newer than parts of it, and
@@ -1076,6 +1079,7 @@ impl Cache {
         if current {
             cache.set_state(GuildCacheState::Ready);
         }
+        current
     }
 
     /// Guild member `user_id` left, was kicked or banned: its member,

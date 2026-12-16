@@ -28,8 +28,8 @@ use crate::proxy::{
 };
 use crate::ratelimit::{
     AcquireError, BrakeLevel, DEFAULT_GLOBAL_PER_SECOND, ForbiddenGuilds, INVALID_REQUEST_LIMIT,
-    InvalidRequests, RateLimitHeaders, RateLimitStats, RateLimiter, TooManyKind, classify_429,
-    limiter_holds_retry,
+    InvalidRequests, RateLimitHeaders, RateLimitStats, RateLimiter, SublimitKey, Sublimits,
+    TooManyKind, classify_429, limiter_holds_retry,
 };
 use crate::retry_budget::RetryBudget;
 use crate::route::{Major, Method, Route, RouteKind};
@@ -77,6 +77,8 @@ struct Guard {
     /// Until when Cloudflare blocks this IP: only interaction responses are
     /// sent before then.
     banned_until: Mono,
+    /// When the sublimits that answered 429 reset, per request shape.
+    sublimits: Sublimits,
 }
 
 /// A request body with its content type.
@@ -608,6 +610,7 @@ impl HttpBuilder {
                 forbidden: self.circuit_breakers.then(ForbiddenGuilds::default),
                 budget: RetryBudget::default(),
                 banned_until: Mono::ZERO,
+                sublimits: Sublimits::default(),
             }),
         };
         // On wasm32 the transport and clock need not be `Send`: everything
@@ -1300,9 +1303,13 @@ impl Http {
     ) -> Result<RawResponse, HttpError> {
         let inner = &*self.0;
         inner.lock().budget.request(inner.clock.mono());
+        let sublimit = SublimitKey::of(route.key(), body.as_ref().map(|body| &body.bytes[..]));
         let mut attempt = 0;
         loop {
             attempt += 1;
+            inner
+                .wait_sublimit(route, &sublimit, max_wait, stats)
+                .await?;
             let ticket = inner.pass_breakers(route)?;
             inner.admit(route, priority).await?;
             // Behind a proxy, the proxy rate limits the request.
@@ -1391,6 +1398,13 @@ impl Http {
                 stats.too_many_requests += 1;
                 if too_many.kind == TooManyKind::Sublimit {
                     stats.sublimits += 1;
+                    // Remembered, so later requests of the same shape wait
+                    // here instead of drawing more 429s.
+                    let now = inner.clock.mono();
+                    inner
+                        .lock()
+                        .sublimits
+                        .record(sublimit, now, too_many.retry_after);
                 }
                 if too_many.is_invalid_request() {
                     inner.record_invalid();
@@ -1438,15 +1452,17 @@ impl Http {
                 }
                 // discord: discord-api-docs topics/rate-limits.mdx (Exceeding A
                 // Rate Limit: rely on `Retry-After` / `retry_after` to know when
-                // to retry). A 429 the limiter does not gate (a sublimit, a
-                // global 429 on a route outside the global limit) is waited
-                // out here, within the request's `max_wait`.
+                // to retry). A 429 the limiter does not gate (a global 429 on a
+                // route outside the global limit) is waited out here, within
+                // the request's `max_wait`; a sublimit is waited out by
+                // `wait_sublimit` at the top of the loop.
+                let sublimited = too_many.kind == TooManyKind::Sublimit;
                 if attempt < MAX_ATTEMPTS
                     && (held || too_many.retry_after <= max_wait)
                     && inner.try_retry()
                 {
                     inner.metrics.retry();
-                    if !held {
+                    if !held && !sublimited {
                         inner.clock.sleep(too_many.retry_after).await;
                         stats.waited = stats.waited.saturating_add(too_many.retry_after);
                     }
@@ -1560,6 +1576,42 @@ impl Inner {
             tracing::debug!("the retry budget is spent; the failure is returned instead");
         }
         allowed
+    }
+
+    /// Waits until the sublimit remembered for `key` resets, if one is,
+    /// without sending anything.
+    ///
+    /// # Errors
+    ///
+    /// [`HttpError::RateLimited`] when the sublimit resets later than
+    /// `max_wait` from now: the request is refused at once instead of being
+    /// sent into another 429.
+    async fn wait_sublimit(
+        &self,
+        route: &Route,
+        key: &SublimitKey,
+        max_wait: Duration,
+        stats: &mut RateLimitStats,
+    ) -> Result<(), HttpError> {
+        let started = self.clock.mono();
+        loop {
+            let now = self.clock.mono();
+            let Some(remaining) = self.lock().sublimits.remaining(key, now) else {
+                return Ok(());
+            };
+            // Earlier waits of this call count toward `max_wait`, so a
+            // sublimit that keeps moving cannot hold the request longer.
+            let waited = now.saturating_duration_since(started);
+            if waited.saturating_add(remaining) > max_wait {
+                return Err(HttpError::RateLimited {
+                    route: route.to_string(),
+                    retry_after: remaining,
+                });
+            }
+            tracing::debug!(?remaining, "waiting for a sublimit to reset");
+            self.clock.sleep(remaining).await;
+            stats.waited = stats.waited.saturating_add(remaining);
+        }
     }
 
     /// Counts a 403 toward the per-guild 403 breaker.
