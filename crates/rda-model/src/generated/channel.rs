@@ -3,7 +3,7 @@
 
 use crate::str::Str;
 use crate::unknown::UnknownValue;
-/// Discord's `ChannelTypes` values.
+/// The kind of a channel: a guild text, voice or forum channel, a category, a thread, a direct message, ...
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -121,7 +121,7 @@ impl<'de> serde_core::Deserialize<'de> for ChannelType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ForumLayout` values.
+/// How the posts of a forum channel are shown by default.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -179,7 +179,7 @@ impl<'de> serde_core::Deserialize<'de> for ForumLayout {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ChannelPermissionOverwrites` values.
+/// Whether a permission overwrite applies to a role or to a member.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -231,7 +231,7 @@ impl<'de> serde_core::Deserialize<'de> for PermissionOverwriteType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `StageInstancesPrivacyLevels` values.
+/// Who can see a stage instance.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -283,7 +283,7 @@ impl<'de> serde_core::Deserialize<'de> for StageInstancePrivacyLevel {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ThreadAutoArchiveDuration` values.
+/// After how long without activity a thread archives itself.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -347,7 +347,7 @@ impl<'de> serde_core::Deserialize<'de> for ThreadAutoArchiveDuration {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ThreadSearchTagSetting` values.
+/// Whether a thread search must match all of the given forum tags or only some of them.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -399,7 +399,7 @@ impl<'de> serde_core::Deserialize<'de> for ThreadSearchTagSetting {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `ThreadSortOrder` values.
+/// How the posts of a forum or media channel are sorted by default.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -451,7 +451,7 @@ impl<'de> serde_core::Deserialize<'de> for ThreadSortOrder {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ThreadSortingMode` values.
+/// What thread search results are sorted by.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -515,7 +515,7 @@ impl<'de> serde_core::Deserialize<'de> for ThreadSortingMode {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `VideoQualityModes` values.
+/// The camera video quality of a voice channel.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -567,13 +567,13 @@ impl<'de> serde_core::Deserialize<'de> for VideoQualityMode {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ChannelFollowerResponse` object.
+/// The link created by following an announcement channel into another channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ChannelFollower {
-    /// The `channel_id` field.
+    /// The ID of the followed announcement channel.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `webhook_id` field.
+    /// The ID of the webhook created in the target channel, which posts the followed messages.
     pub webhook_id: crate::id::Id<crate::id::marker::WebhookMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -651,17 +651,17 @@ impl<'de> serde_core::Deserialize<'de> for ChannelFollower {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ChannelPermissionOverwriteResponse` object.
+/// Permissions granted and taken away for one role or member in a channel, on top of their guild permissions.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ChannelPermissionOverwrite {
-    /// The `allow` field.
+    /// The permissions the overwrite grants.
     pub allow: crate::permissions::Permissions,
-    /// The `deny` field.
+    /// The permissions the overwrite takes away.
     pub deny: crate::permissions::Permissions,
-    /// The `id` field.
+    /// The ID of the role or member the overwrite applies to, depending on [`kind`](Self::kind).
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `type` field.
+    /// Whether the overwrite applies to a role or to a member.
     pub kind: crate::channel::PermissionOverwriteType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -745,27 +745,27 @@ impl<'de> serde_core::Deserialize<'de> for ChannelPermissionOverwrite {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ChannelSelectComponentResponse` object.
+/// A select menu in a message that lets the user choose channels.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ChannelSelectComponent {
-    /// The `channel_types` field.
+    /// The kinds of channels the menu offers; `None` offers every kind.
     pub channel_types: Option<Vec<crate::channel::ChannelType>>,
-    /// The `custom_id` field.
+    /// The developer-defined ID of the select menu (1 to 100 characters), sent back with every interaction.
     pub custom_id: crate::str::Str,
-    /// The `default_values` field.
+    /// The channels selected when the menu is shown.
     pub default_values: Option<Vec<crate::channel::ChannelSelectDefaultValue>>,
-    /// The `disabled` field.
+    /// Whether the select menu is disabled; `None` means it is not.
     pub disabled: Option<bool>,
-    /// The `id` field.
+    /// The numeric identifier of the component within the message.
     pub id: i64,
-    /// The `max_values` field.
+    /// The most channels that can be chosen (1 to 25).
     pub max_values: i64,
-    /// The `min_values` field.
+    /// The fewest channels that must be chosen (0 to 25).
     pub min_values: i64,
-    /// The `placeholder` field.
+    /// The text shown while nothing is selected (at most 150 characters).
     pub placeholder: Option<crate::str::Str>,
-    /// The `type` field.
+    /// The component type; always the channel select (8).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -897,13 +897,13 @@ impl<'de> serde_core::Deserialize<'de> for ChannelSelectComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ChannelSelectDefaultValueResponse` object.
+/// A channel a channel select menu has selected when it is shown.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ChannelSelectDefaultValue {
-    /// The `id` field.
+    /// The ID of the channel selected by default.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `type` field.
+    /// The kind of value; always a channel here.
     pub kind: crate::component::SnowflakeSelectDefaultValueType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -977,51 +977,65 @@ impl<'de> serde_core::Deserialize<'de> for ChannelSelectDefaultValue {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `CreatedThreadResponse` object.
+/// A thread as Discord returns it after creating it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct CreatedThread {
-    /// The `applied_tags` field.
+    /// The IDs of the tags of the forum or media channel applied to the thread (a post).
     pub applied_tags: Option<Vec<crate::id::Id<crate::id::marker::TagMarker>>>,
-    /// The `bitrate` field.
+    /// The voice bitrate in bits per second; Discord's thread schema lists it,
+    /// but it describes voice channels, so threads normally leave it out.
     pub bitrate: Option<i64>,
-    /// The `flags` field.
+    /// The thread's channel flags as a raw bit set; `1 << 1` (`PINNED`) marks a
+    /// post pinned to the top of its forum or media channel.
     pub flags: i64,
-    /// The `guild_id` field.
+    /// The ID of the guild the thread is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the thread. A thread started from a message has the same ID as
+    /// that message.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `last_message_id` field.
+    /// The ID of the last message sent in the thread; `None` when there is none.
+    /// The message may have been deleted since, so the ID may not resolve.
     pub last_message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
-    /// The `last_pin_timestamp` field.
+    /// When a message in the thread was last pinned; `None` when none was.
     pub last_pin_timestamp: Option<crate::timestamp::Timestamp>,
-    /// The `member` field.
+    /// The bot's own thread member object, if it has joined the thread; only some
+    /// endpoints include it.
     pub member: Option<crate::channel::ThreadMember>,
-    /// The `member_count` field.
+    /// About how many users are in the thread; Discord stops counting at 50.
     pub member_count: i64,
-    /// The `message_count` field.
+    /// How many messages the thread has, without its first message and without deleted messages.
     pub message_count: i64,
-    /// The `name` field.
+    /// The name of the thread (1 to 100 characters).
     pub name: crate::str::Str,
-    /// The `owner_id` field.
+    /// The ID of the user who created the thread.
     pub owner_id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `parent_id` field.
+    /// The ID of the text, announcement, forum or media channel the thread was created in.
     pub parent_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `permissions` field.
+    /// The permissions of the user who used an interaction in the thread,
+    /// overwrites included but implicit permissions not; only set in the
+    /// resolved data of an interaction.
     pub permissions: Option<crate::permissions::Permissions>,
-    /// The `rate_limit_per_user` field.
+    /// The slowmode delay: how many seconds a user must wait between two
+    /// messages (0 to 21600). Bots and members with `BYPASS_SLOWMODE` are not
+    /// limited.
     pub rate_limit_per_user: Option<i64>,
-    /// The `rtc_region` field.
+    /// The voice region ID, `None` for automatic; Discord's thread schema lists
+    /// it, but it describes voice channels, so threads normally leave it out.
     pub rtc_region: Option<crate::str::Str>,
-    /// The `thread_metadata` field.
+    /// The thread-only state: whether it is archived or locked, and when it archives itself.
     pub thread_metadata: crate::channel::ThreadMetadata,
-    /// The `total_message_sent` field.
+    /// How many messages were ever sent in the thread. Unlike
+    /// [`message_count`](Self::message_count), it does not go down when a
+    /// message is deleted.
     pub total_message_sent: i64,
-    /// The `type` field.
+    /// The kind of thread: an announcement thread, a public thread or a private thread.
     pub kind: crate::channel::ChannelType,
-    /// The `user_limit` field.
+    /// The most users allowed in voice at once; Discord's thread schema lists
+    /// it, but it describes voice channels, so threads normally leave it out.
     pub user_limit: Option<i64>,
-    /// The `video_quality_mode` field.
+    /// The camera video quality; Discord's thread schema lists it, but it
+    /// describes voice channels, so threads normally leave it out.
     pub video_quality_mode: Option<crate::channel::VideoQualityMode>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1263,13 +1277,13 @@ impl<'de> serde_core::Deserialize<'de> for CreatedThread {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `DefaultReactionEmojiResponse` object.
+/// The emoji of the reaction button shown on the posts of a forum or media channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct DefaultReactionEmoji {
-    /// The `emoji_id` field.
+    /// The ID of a custom emoji of the guild; `None` when the default is a Unicode emoji.
     pub emoji_id: Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
-    /// The `emoji_name` field.
+    /// The Unicode emoji itself; `None` when the default is a custom emoji.
     pub emoji_name: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1346,19 +1360,19 @@ impl<'de> serde_core::Deserialize<'de> for DefaultReactionEmoji {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ForumTagResponse` object.
+/// A tag that can be applied to the posts of a forum or media channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ForumTag {
-    /// The `emoji_id` field.
+    /// The ID of the tag's custom emoji; `None` when it uses a Unicode emoji or no emoji.
     pub emoji_id: Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
-    /// The `emoji_name` field.
+    /// The tag's Unicode emoji; `None` when it uses a custom emoji or no emoji.
     pub emoji_name: Option<crate::str::Str>,
-    /// The `id` field.
+    /// The ID of the tag.
     pub id: crate::id::Id<crate::id::marker::TagMarker>,
-    /// The `moderated` field.
+    /// Whether only members with `MANAGE_THREADS` can add the tag to a post or remove it.
     pub moderated: bool,
-    /// The `name` field.
+    /// The name of the tag (0 to 20 characters).
     pub name: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1450,21 +1464,22 @@ impl<'de> serde_core::Deserialize<'de> for ForumTag {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PrivateChannelResponse` object.
+/// A direct message channel between the bot and one user.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PrivateChannel {
-    /// The `flags` field.
+    /// The channel's flags as a raw bit set.
     pub flags: i64,
-    /// The `id` field.
+    /// The ID of the channel.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `last_message_id` field.
+    /// The ID of the last message sent in the channel; `None` when there is none.
+    /// The message may have been deleted since, so the ID may not resolve.
     pub last_message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
-    /// The `last_pin_timestamp` field.
+    /// When a message in the channel was last pinned; `None` when none was.
     pub last_pin_timestamp: Option<crate::timestamp::Timestamp>,
-    /// The `recipients` field.
+    /// The other user of the direct message.
     pub recipients: Vec<crate::user::User>,
-    /// The `type` field.
+    /// The kind of channel: a direct message.
     pub kind: crate::channel::ChannelType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1570,15 +1585,15 @@ impl<'de> serde_core::Deserialize<'de> for PrivateChannel {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PrivateChannelLocation` object.
+/// The direct or group direct message an embedded activity instance runs in.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PrivateChannelLocation {
-    /// The `channel_id` field.
+    /// The ID of the direct or group direct message the activity runs in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `id` field.
+    /// The unique identifier of the location.
     pub id: crate::str::Str,
-    /// The `kind` field.
+    /// The kind of location: here a private channel, a direct or group direct message.
     pub kind: crate::application::EmbeddedActivityLocationKind,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1660,31 +1675,32 @@ impl<'de> serde_core::Deserialize<'de> for PrivateChannelLocation {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PrivateGroupChannelResponse` object.
+/// A group direct message channel between several users.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PrivateGroupChannel {
-    /// The `application_id` field.
+    /// The ID of the application that created the group, if one did.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// The `flags` field.
+    /// The channel's flags as a raw bit set.
     pub flags: i64,
-    /// The `icon` field.
+    /// The hash of the group's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
-    /// The `id` field.
+    /// The ID of the channel.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `last_message_id` field.
+    /// The ID of the last message sent in the channel; `None` when there is none.
+    /// The message may have been deleted since, so the ID may not resolve.
     pub last_message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
-    /// The `last_pin_timestamp` field.
+    /// When a message in the channel was last pinned; `None` when none was.
     pub last_pin_timestamp: Option<crate::timestamp::Timestamp>,
-    /// The `managed` field.
+    /// Whether an application manages the group through the `gdm.join` OAuth2 scope.
     pub managed: Option<bool>,
-    /// The `name` field.
+    /// The name of the group; `None` when it has none.
     pub name: Option<crate::str::Str>,
-    /// The `owner_id` field.
+    /// The ID of the user who created the group.
     pub owner_id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `recipients` field.
+    /// The users in the group direct message.
     pub recipients: Vec<crate::user::User>,
-    /// The `type` field.
+    /// The kind of channel: a group direct message.
     pub kind: crate::channel::ChannelType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1836,25 +1852,25 @@ impl<'de> serde_core::Deserialize<'de> for PrivateGroupChannel {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `StageInstanceResponse` object.
+/// A live stage: the topic and visibility of a stage channel while it is live.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct StageInstance {
-    /// The `channel_id` field.
+    /// The ID of the stage channel the instance is live in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `discoverable_disabled` field.
+    /// Whether Stage Discovery is turned off; deprecated by Discord.
     pub discoverable_disabled: bool,
-    /// The `guild_id` field.
+    /// The ID of the guild of the stage channel.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `guild_scheduled_event_id` field.
+    /// The ID of the scheduled event the stage instance belongs to; `None` when it has none.
     pub guild_scheduled_event_id: Option<
         crate::id::Id<crate::id::marker::ScheduledEventMarker>,
     >,
-    /// The `id` field.
+    /// The ID of the stage instance.
     pub id: crate::id::Id<crate::id::marker::StageInstanceMarker>,
-    /// The `privacy_level` field.
+    /// Who can see the stage instance.
     pub privacy_level: crate::channel::StageInstancePrivacyLevel,
-    /// The `topic` field.
+    /// The topic of the stage (1 to 120 characters).
     pub topic: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1976,51 +1992,65 @@ impl<'de> serde_core::Deserialize<'de> for StageInstance {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadResponse` object.
+/// A thread: a sub-channel of a text, announcement, forum or media channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Thread {
-    /// The `applied_tags` field.
+    /// The IDs of the tags of the forum or media channel applied to the thread (a post).
     pub applied_tags: Option<Vec<crate::id::Id<crate::id::marker::TagMarker>>>,
-    /// The `bitrate` field.
+    /// The voice bitrate in bits per second; Discord's thread schema lists it,
+    /// but it describes voice channels, so threads normally leave it out.
     pub bitrate: Option<i64>,
-    /// The `flags` field.
+    /// The thread's channel flags as a raw bit set; `1 << 1` (`PINNED`) marks a
+    /// post pinned to the top of its forum or media channel.
     pub flags: i64,
-    /// The `guild_id` field.
+    /// The ID of the guild the thread is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the thread. A thread started from a message has the same ID as
+    /// that message.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `last_message_id` field.
+    /// The ID of the last message sent in the thread; `None` when there is none.
+    /// The message may have been deleted since, so the ID may not resolve.
     pub last_message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
-    /// The `last_pin_timestamp` field.
+    /// When a message in the thread was last pinned; `None` when none was.
     pub last_pin_timestamp: Option<crate::timestamp::Timestamp>,
-    /// The `member` field.
+    /// The bot's own thread member object, if it has joined the thread; only some
+    /// endpoints include it.
     pub member: Option<crate::channel::ThreadMember>,
-    /// The `member_count` field.
+    /// About how many users are in the thread; Discord stops counting at 50.
     pub member_count: i64,
-    /// The `message_count` field.
+    /// How many messages the thread has, without its first message and without deleted messages.
     pub message_count: i64,
-    /// The `name` field.
+    /// The name of the thread (1 to 100 characters).
     pub name: crate::str::Str,
-    /// The `owner_id` field.
+    /// The ID of the user who created the thread.
     pub owner_id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `parent_id` field.
+    /// The ID of the text, announcement, forum or media channel the thread was created in.
     pub parent_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `permissions` field.
+    /// The permissions of the user who used an interaction in the thread,
+    /// overwrites included but implicit permissions not; only set in the
+    /// resolved data of an interaction.
     pub permissions: Option<crate::permissions::Permissions>,
-    /// The `rate_limit_per_user` field.
+    /// The slowmode delay: how many seconds a user must wait between two
+    /// messages (0 to 21600). Bots and members with `BYPASS_SLOWMODE` are not
+    /// limited.
     pub rate_limit_per_user: Option<i64>,
-    /// The `rtc_region` field.
+    /// The voice region ID, `None` for automatic; Discord's thread schema lists
+    /// it, but it describes voice channels, so threads normally leave it out.
     pub rtc_region: Option<crate::str::Str>,
-    /// The `thread_metadata` field.
+    /// The thread-only state: whether it is archived or locked, and when it archives itself.
     pub thread_metadata: crate::channel::ThreadMetadata,
-    /// The `total_message_sent` field.
+    /// How many messages were ever sent in the thread. Unlike
+    /// [`message_count`](Self::message_count), it does not go down when a
+    /// message is deleted.
     pub total_message_sent: i64,
-    /// The `type` field.
+    /// The kind of thread: an announcement thread, a public thread or a private thread.
     pub kind: crate::channel::ChannelType,
-    /// The `user_limit` field.
+    /// The most users allowed in voice at once; Discord's thread schema lists
+    /// it, but it describes voice channels, so threads normally leave it out.
     pub user_limit: Option<i64>,
-    /// The `video_quality_mode` field.
+    /// The camera video quality; Discord's thread schema lists it, but it
+    /// describes voice channels, so threads normally leave it out.
     pub video_quality_mode: Option<crate::channel::VideoQualityMode>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2251,19 +2281,20 @@ impl<'de> serde_core::Deserialize<'de> for Thread {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadMemberResponse` object.
+/// A user who has joined a thread.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadMember {
-    /// The `flags` field.
+    /// The user's settings for the thread as a raw bit set; currently used only for notifications.
     pub flags: i64,
-    /// The `id` field.
+    /// The ID of the thread.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `join_timestamp` field.
+    /// When the user last joined the thread.
     pub join_timestamp: crate::timestamp::Timestamp,
-    /// The `member` field.
+    /// The guild member data of the user; only set when it was asked for with
+    /// `with_member` when listing or fetching thread members.
     pub member: Option<crate::guild::GuildMember>,
-    /// The `user_id` field.
+    /// The ID of the user who joined the thread.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2359,21 +2390,23 @@ impl<'de> serde_core::Deserialize<'de> for ThreadMember {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadMetadataResponse` object.
+/// The state only threads have: archiving, locking and invitations.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadMetadata {
-    /// The `archive_timestamp` field.
+    /// When the thread was last archived or unarchived, which Discord uses to
+    /// judge recent activity.
     pub archive_timestamp: Option<crate::timestamp::Timestamp>,
-    /// The `archived` field.
+    /// Whether the thread is archived.
     pub archived: bool,
-    /// The `auto_archive_duration` field.
+    /// After how many minutes without activity the thread stops showing in the
+    /// channel list: 60, 1440, 4320 or 10080.
     pub auto_archive_duration: crate::channel::ThreadAutoArchiveDuration,
-    /// The `create_timestamp` field.
+    /// When the thread was created; `None` for threads created before 2022-01-09.
     pub create_timestamp: Option<crate::timestamp::Timestamp>,
-    /// The `invitable` field.
+    /// Whether members without `MANAGE_THREADS` can add others to the thread; only set for private threads.
     pub invitable: Option<bool>,
-    /// The `locked` field.
+    /// Whether the thread is locked: then only members with `MANAGE_THREADS` can unarchive it.
     pub locked: bool,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2480,19 +2513,19 @@ impl<'de> serde_core::Deserialize<'de> for ThreadMetadata {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadSearchResponse` object.
+/// One page of the threads found by a thread search.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadSearch {
-    /// The `first_messages` field.
+    /// The first message of each listed thread, when Discord includes them; `None` otherwise.
     pub first_messages: Option<Vec<crate::message::Message>>,
-    /// The `has_more` field.
+    /// Whether another request may return more threads.
     pub has_more: bool,
-    /// The `members` field.
+    /// The bot's thread member object for each listed thread it has joined.
     pub members: Vec<crate::channel::ThreadMember>,
-    /// The `threads` field.
+    /// The threads returned by this request.
     pub threads: Vec<crate::channel::Thread>,
-    /// The `total_results` field.
+    /// How many threads match the search in total, across all pages.
     pub total_results: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2588,17 +2621,17 @@ impl<'de> serde_core::Deserialize<'de> for ThreadSearch {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadsResponse` object.
+/// A list of threads, such as the active threads of a guild or one page of the archived threads of a channel, with the bot's memberships in them.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Threads {
-    /// The `first_messages` field.
+    /// The first message of each listed thread, when Discord includes them; `None` otherwise.
     pub first_messages: Option<Vec<crate::message::Message>>,
-    /// The `has_more` field.
+    /// Whether another request may return more threads.
     pub has_more: bool,
-    /// The `members` field.
+    /// The bot's thread member object for each listed thread it has joined.
     pub members: Vec<crate::channel::ThreadMember>,
-    /// The `threads` field.
+    /// The threads returned by this request.
     pub threads: Vec<crate::channel::Thread>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2686,7 +2719,7 @@ impl<'de> serde_core::Deserialize<'de> for Threads {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `TypingIndicatorResponse` object.
+/// Discord's answer to starting the typing indicator in a channel; it carries no fields.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct TypingIndicator {

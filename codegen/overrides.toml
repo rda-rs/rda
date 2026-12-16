@@ -737,6 +737,143 @@ characters); Discord always sends it today, but may not in the future."""
 "StickerPackResponse.banner_asset_id" = "The ID of the pack's banner image on Discord's CDN."
 "StickerPackCollectionResponse.sticker_packs" = "The sticker packs Discord offers."
 
+# discord: discord-api-docs developers/resources/channel.mdx, "Channel
+# Structure", "Channel Flags" and "Thread Metadata Structure";
+# developers/topics/threads.mdx.
+"{CreatedThreadResponse,ThreadResponse}.id" = """
+The ID of the thread. A thread started from a message has the same ID as
+that message."""
+"{CreatedThreadResponse,ThreadResponse}.type" = "The kind of thread: an announcement thread, a public thread or a private thread."
+"{CreatedThreadResponse,ThreadResponse}.guild_id" = "The ID of the guild the thread is in."
+"{CreatedThreadResponse,ThreadResponse}.name" = "The name of the thread (1 to 100 characters)."
+"{CreatedThreadResponse,ThreadResponse}.owner_id" = "The ID of the user who created the thread."
+"{CreatedThreadResponse,ThreadResponse}.parent_id" = "The ID of the text, announcement, forum or media channel the thread was created in."
+"{CreatedThreadResponse,ThreadResponse}.last_message_id" = """
+The ID of the last message sent in the thread; `None` when there is none.
+The message may have been deleted since, so the ID may not resolve."""
+"{CreatedThreadResponse,ThreadResponse}.last_pin_timestamp" = "When a message in the thread was last pinned; `None` when none was."
+"{CreatedThreadResponse,ThreadResponse}.flags" = """
+The thread's channel flags as a raw bit set; `1 << 1` (`PINNED`) marks a
+post pinned to the top of its forum or media channel."""
+"{CreatedThreadResponse,ThreadResponse}.rate_limit_per_user" = """
+The slowmode delay: how many seconds a user must wait between two
+messages (0 to 21600). Bots and members with `BYPASS_SLOWMODE` are not
+limited."""
+"{CreatedThreadResponse,ThreadResponse}.bitrate" = """
+The voice bitrate in bits per second; Discord's thread schema lists it,
+but it describes voice channels, so threads normally leave it out."""
+"{CreatedThreadResponse,ThreadResponse}.user_limit" = """
+The most users allowed in voice at once; Discord's thread schema lists
+it, but it describes voice channels, so threads normally leave it out."""
+"{CreatedThreadResponse,ThreadResponse}.rtc_region" = """
+The voice region ID, `None` for automatic; Discord's thread schema lists
+it, but it describes voice channels, so threads normally leave it out."""
+"{CreatedThreadResponse,ThreadResponse}.video_quality_mode" = """
+The camera video quality; Discord's thread schema lists it, but it
+describes voice channels, so threads normally leave it out."""
+"{CreatedThreadResponse,ThreadResponse}.permissions" = """
+The permissions of the user who used an interaction in the thread,
+overwrites included but implicit permissions not; only set in the
+resolved data of an interaction."""
+"{CreatedThreadResponse,ThreadResponse}.thread_metadata" = "The thread-only state: whether it is archived or locked, and when it archives itself."
+"{CreatedThreadResponse,ThreadResponse}.message_count" = "How many messages the thread has, without its first message and without deleted messages."
+"{CreatedThreadResponse,ThreadResponse}.member_count" = "About how many users are in the thread; Discord stops counting at 50."
+"{CreatedThreadResponse,ThreadResponse}.total_message_sent" = """
+How many messages were ever sent in the thread. Unlike
+[`message_count`](Self::message_count), it does not go down when a
+message is deleted."""
+"{CreatedThreadResponse,ThreadResponse}.applied_tags" = "The IDs of the tags of the forum or media channel applied to the thread (a post)."
+"{CreatedThreadResponse,ThreadResponse}.member" = """
+The bot's own thread member object, if it has joined the thread; only some
+endpoints include it."""
+"ThreadMetadataResponse.archived" = "Whether the thread is archived."
+"ThreadMetadataResponse.auto_archive_duration" = """
+After how many minutes without activity the thread stops showing in the
+channel list: 60, 1440, 4320 or 10080."""
+"ThreadMetadataResponse.archive_timestamp" = """
+When the thread was last archived or unarchived, which Discord uses to
+judge recent activity."""
+"ThreadMetadataResponse.locked" = "Whether the thread is locked: then only members with `MANAGE_THREADS` can unarchive it."
+"ThreadMetadataResponse.invitable" = "Whether members without `MANAGE_THREADS` can add others to the thread; only set for private threads."
+"ThreadMetadataResponse.create_timestamp" = "When the thread was created; `None` for threads created before 2022-01-09."
+# discord: discord-api-docs developers/resources/channel.mdx, "Thread Member
+# Structure" and "List Thread Members".
+"ThreadMemberResponse.id" = "The ID of the thread."
+"ThreadMemberResponse.user_id" = "The ID of the user who joined the thread."
+"ThreadMemberResponse.join_timestamp" = "When the user last joined the thread."
+"ThreadMemberResponse.flags" = "The user's settings for the thread as a raw bit set; currently used only for notifications."
+"ThreadMemberResponse.member" = """
+The guild member data of the user; only set when it was asked for with
+`with_member` when listing or fetching thread members."""
+"ThreadMemberWithPresence.member" = "The guild member data of the user added to the thread."
+# discord: discord-api-docs developers/resources/channel.mdx, "List Public
+# Archived Threads" and the other thread list endpoints.
+"{ThreadSearchResponse,ThreadsResponse}.threads" = "The threads returned by this request."
+"{ThreadSearchResponse,ThreadsResponse}.members" = "The bot's thread member object for each listed thread it has joined."
+"{ThreadSearchResponse,ThreadsResponse}.has_more" = "Whether another request may return more threads."
+"{ThreadSearchResponse,ThreadsResponse}.first_messages" = "The first message of each listed thread, when Discord includes them; `None` otherwise."
+"ThreadSearchResponse.total_results" = "How many threads match the search in total, across all pages."
+# discord: discord-api-docs developers/resources/channel.mdx, "Channel
+# Structure" (DM and group DM fields).
+"{PrivateChannelResponse,PrivateGroupChannelResponse}.id" = "The ID of the channel."
+"{PrivateChannelResponse,PrivateGroupChannelResponse}.last_message_id" = """
+The ID of the last message sent in the channel; `None` when there is none.
+The message may have been deleted since, so the ID may not resolve."""
+"{PrivateChannelResponse,PrivateGroupChannelResponse}.last_pin_timestamp" = "When a message in the channel was last pinned; `None` when none was."
+"{PrivateChannelResponse,PrivateGroupChannelResponse}.flags" = "The channel's flags as a raw bit set."
+"PrivateChannelResponse.type" = "The kind of channel: a direct message."
+"PrivateChannelResponse.recipients" = "The other user of the direct message."
+"PrivateGroupChannelResponse.type" = "The kind of channel: a group direct message."
+"PrivateGroupChannelResponse.recipients" = "The users in the group direct message."
+"PrivateGroupChannelResponse.name" = "The name of the group; `None` when it has none."
+"PrivateGroupChannelResponse.icon" = "The hash of the group's icon; `None` when it has none."
+"PrivateGroupChannelResponse.owner_id" = "The ID of the user who created the group."
+"PrivateGroupChannelResponse.managed" = "Whether an application manages the group through the `gdm.join` OAuth2 scope."
+"PrivateGroupChannelResponse.application_id" = "The ID of the application that created the group, if one did."
+# discord: discord-api-docs developers/resources/application.mdx, "Activity
+# Location Object".
+"PrivateChannelLocation.id" = "The unique identifier of the location."
+"PrivateChannelLocation.kind" = "The kind of location: here a private channel, a direct or group direct message."
+"PrivateChannelLocation.channel_id" = "The ID of the direct or group direct message the activity runs in."
+# discord: discord-api-docs developers/resources/channel.mdx, "Followed
+# Channel Structure", "Overwrite Structure", "Default Reaction Structure"
+# and "Forum Tag Structure".
+"ChannelFollowerResponse.channel_id" = "The ID of the followed announcement channel."
+"ChannelFollowerResponse.webhook_id" = "The ID of the webhook created in the target channel, which posts the followed messages."
+"ChannelPermissionOverwriteResponse.id" = "The ID of the role or member the overwrite applies to, depending on [`kind`](Self::kind)."
+"ChannelPermissionOverwriteResponse.type" = "Whether the overwrite applies to a role or to a member."
+"ChannelPermissionOverwriteResponse.allow" = "The permissions the overwrite grants."
+"ChannelPermissionOverwriteResponse.deny" = "The permissions the overwrite takes away."
+"DefaultReactionEmojiResponse.emoji_id" = "The ID of a custom emoji of the guild; `None` when the default is a Unicode emoji."
+"DefaultReactionEmojiResponse.emoji_name" = "The Unicode emoji itself; `None` when the default is a custom emoji."
+"ForumTagResponse.id" = "The ID of the tag."
+"ForumTagResponse.name" = "The name of the tag (0 to 20 characters)."
+"ForumTagResponse.moderated" = "Whether only members with `MANAGE_THREADS` can add the tag to a post or remove it."
+"ForumTagResponse.emoji_id" = "The ID of the tag's custom emoji; `None` when it uses a Unicode emoji or no emoji."
+"ForumTagResponse.emoji_name" = "The tag's Unicode emoji; `None` when it uses a custom emoji or no emoji."
+# discord: discord-api-docs developers/resources/stage-instance.mdx, "Stage
+# Instance Structure".
+"StageInstanceResponse.id" = "The ID of the stage instance."
+"StageInstanceResponse.guild_id" = "The ID of the guild of the stage channel."
+"StageInstanceResponse.channel_id" = "The ID of the stage channel the instance is live in."
+"StageInstanceResponse.topic" = "The topic of the stage (1 to 120 characters)."
+"StageInstanceResponse.privacy_level" = "Who can see the stage instance."
+"StageInstanceResponse.discoverable_disabled" = "Whether Stage Discovery is turned off; deprecated by Discord."
+"StageInstanceResponse.guild_scheduled_event_id" = "The ID of the scheduled event the stage instance belongs to; `None` when it has none."
+# discord: discord-api-docs developers/components/reference.mdx, "Channel
+# Select Structure" and "Default Value Structure".
+"ChannelSelectComponentResponse.type" = "The component type; always the channel select (8)."
+"ChannelSelectComponentResponse.id" = "The numeric identifier of the component within the message."
+"ChannelSelectComponentResponse.custom_id" = "The developer-defined ID of the select menu (1 to 100 characters), sent back with every interaction."
+"ChannelSelectComponentResponse.placeholder" = "The text shown while nothing is selected (at most 150 characters)."
+"ChannelSelectComponentResponse.min_values" = "The fewest channels that must be chosen (0 to 25)."
+"ChannelSelectComponentResponse.max_values" = "The most channels that can be chosen (1 to 25)."
+"ChannelSelectComponentResponse.disabled" = "Whether the select menu is disabled; `None` means it is not."
+"ChannelSelectComponentResponse.channel_types" = "The kinds of channels the menu offers; `None` offers every kind."
+"ChannelSelectComponentResponse.default_values" = "The channels selected when the menu is shown."
+"ChannelSelectDefaultValueResponse.id" = "The ID of the channel selected by default."
+"ChannelSelectDefaultValueResponse.type" = "The kind of value; always a channel here."
+
 # Docs for generated structs and enums, by schema name, replacing the generic
 # "Discord's `X` object." line. Written for RDA, not copied from Discord's
 # documentation.
@@ -806,6 +943,35 @@ SearchMessageResponse = "A message found by a message search."
 StandardStickerResponse = "A standard sticker from one of Discord's sticker packs."
 StickerPackResponse = "A pack of standard stickers."
 StickerPackCollectionResponse = "The sticker packs Discord offers."
+# discord: discord-api-docs developers/resources/channel.mdx,
+# stage-instance.mdx and developers/components/reference.mdx (object and
+# enum tables).
+ChannelTypes = "The kind of a channel: a guild text, voice or forum channel, a category, a thread, a direct message, ..."
+ForumLayout = "How the posts of a forum channel are shown by default."
+ChannelPermissionOverwrites = "Whether a permission overwrite applies to a role or to a member."
+StageInstancesPrivacyLevels = "Who can see a stage instance."
+ThreadAutoArchiveDuration = "After how long without activity a thread archives itself."
+ThreadSearchTagSetting = "Whether a thread search must match all of the given forum tags or only some of them."
+ThreadSortOrder = "How the posts of a forum or media channel are sorted by default."
+ThreadSortingMode = "What thread search results are sorted by."
+VideoQualityModes = "The camera video quality of a voice channel."
+ChannelFollowerResponse = "The link created by following an announcement channel into another channel."
+ChannelPermissionOverwriteResponse = "Permissions granted and taken away for one role or member in a channel, on top of their guild permissions."
+ChannelSelectComponentResponse = "A select menu in a message that lets the user choose channels."
+ChannelSelectDefaultValueResponse = "A channel a channel select menu has selected when it is shown."
+CreatedThreadResponse = "A thread as Discord returns it after creating it."
+DefaultReactionEmojiResponse = "The emoji of the reaction button shown on the posts of a forum or media channel."
+ForumTagResponse = "A tag that can be applied to the posts of a forum or media channel."
+PrivateChannelResponse = "A direct message channel between the bot and one user."
+PrivateChannelLocation = "The direct or group direct message an embedded activity instance runs in."
+PrivateGroupChannelResponse = "A group direct message channel between several users."
+StageInstanceResponse = "A live stage: the topic and visibility of a stage channel while it is live."
+ThreadResponse = "A thread: a sub-channel of a text, announcement, forum or media channel."
+ThreadMemberResponse = "A user who has joined a thread."
+ThreadMetadataResponse = "The state only threads have: archiving, locking and invitations."
+ThreadSearchResponse = "One page of the threads found by a thread search."
+ThreadsResponse = "A list of threads, such as the active threads of a guild or one page of the archived threads of a channel, with the bot's memberships in them."
+TypingIndicatorResponse = "Discord's answer to starting the typing indicator in a channel; it carries no fields."
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

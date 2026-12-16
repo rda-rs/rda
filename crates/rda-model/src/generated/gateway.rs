@@ -7148,47 +7148,61 @@ impl<'de> serde_core::Deserialize<'de> for RequestGuildMembersRateLimit {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadCreate {
-    /// The `applied_tags` field.
+    /// The IDs of the tags of the forum or media channel applied to the thread (a post).
     pub applied_tags: Option<Vec<crate::id::Id<crate::id::marker::TagMarker>>>,
-    /// The `bitrate` field.
+    /// The voice bitrate in bits per second; Discord's thread schema lists it,
+    /// but it describes voice channels, so threads normally leave it out.
     pub bitrate: Option<i64>,
-    /// The `flags` field.
+    /// The thread's channel flags as a raw bit set; `1 << 1` (`PINNED`) marks a
+    /// post pinned to the top of its forum or media channel.
     pub flags: i64,
-    /// The `guild_id` field.
+    /// The ID of the guild the thread is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the thread. A thread started from a message has the same ID as
+    /// that message.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `last_message_id` field.
+    /// The ID of the last message sent in the thread; `None` when there is none.
+    /// The message may have been deleted since, so the ID may not resolve.
     pub last_message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
-    /// The `last_pin_timestamp` field.
+    /// When a message in the thread was last pinned; `None` when none was.
     pub last_pin_timestamp: Option<crate::timestamp::Timestamp>,
-    /// The `member` field.
+    /// The bot's own thread member object, if it has joined the thread; only some
+    /// endpoints include it.
     pub member: Option<crate::channel::ThreadMember>,
-    /// The `member_count` field.
+    /// About how many users are in the thread; Discord stops counting at 50.
     pub member_count: i64,
-    /// The `message_count` field.
+    /// How many messages the thread has, without its first message and without deleted messages.
     pub message_count: i64,
-    /// The `name` field.
+    /// The name of the thread (1 to 100 characters).
     pub name: crate::str::Str,
-    /// The `owner_id` field.
+    /// The ID of the user who created the thread.
     pub owner_id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `parent_id` field.
+    /// The ID of the text, announcement, forum or media channel the thread was created in.
     pub parent_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `permissions` field.
+    /// The permissions of the user who used an interaction in the thread,
+    /// overwrites included but implicit permissions not; only set in the
+    /// resolved data of an interaction.
     pub permissions: Option<crate::permissions::Permissions>,
-    /// The `rate_limit_per_user` field.
+    /// The slowmode delay: how many seconds a user must wait between two
+    /// messages (0 to 21600). Bots and members with `BYPASS_SLOWMODE` are not
+    /// limited.
     pub rate_limit_per_user: Option<i64>,
-    /// The `rtc_region` field.
+    /// The voice region ID, `None` for automatic; Discord's thread schema lists
+    /// it, but it describes voice channels, so threads normally leave it out.
     pub rtc_region: Option<crate::str::Str>,
-    /// The `thread_metadata` field.
+    /// The thread-only state: whether it is archived or locked, and when it archives itself.
     pub thread_metadata: crate::channel::ThreadMetadata,
-    /// The `total_message_sent` field.
+    /// How many messages were ever sent in the thread. Unlike
+    /// [`message_count`](Self::message_count), it does not go down when a
+    /// message is deleted.
     pub total_message_sent: i64,
-    /// The `type` field.
+    /// The kind of thread: an announcement thread, a public thread or a private thread.
     pub kind: crate::channel::ChannelType,
-    /// The `user_limit` field.
+    /// The most users allowed in voice at once; Discord's thread schema lists
+    /// it, but it describes voice channels, so threads normally leave it out.
     pub user_limit: Option<i64>,
-    /// The `video_quality_mode` field.
+    /// The camera video quality; Discord's thread schema lists it, but it
+    /// describes voice channels, so threads normally leave it out.
     pub video_quality_mode: Option<crate::channel::VideoQualityMode>,
     /// The `newly_created` field.
     pub newly_created: Option<bool>,
@@ -7634,15 +7648,16 @@ impl<'de> serde_core::Deserialize<'de> for ThreadListSync {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadMemberUpdate {
-    /// The `flags` field.
+    /// The user's settings for the thread as a raw bit set; currently used only for notifications.
     pub flags: i64,
-    /// The `id` field.
+    /// The ID of the thread.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `join_timestamp` field.
+    /// When the user last joined the thread.
     pub join_timestamp: crate::timestamp::Timestamp,
-    /// The `member` field.
+    /// The guild member data of the user; only set when it was asked for with
+    /// `with_member` when listing or fetching thread members.
     pub member: Option<crate::guild::GuildMember>,
-    /// The `user_id` field.
+    /// The ID of the user who joined the thread.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// The `guild_id` field.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
@@ -7752,15 +7767,15 @@ impl<'de> serde_core::Deserialize<'de> for ThreadMemberUpdate {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadMemberWithPresence {
-    /// The `flags` field.
+    /// The user's settings for the thread as a raw bit set; currently used only for notifications.
     pub flags: i64,
-    /// The `id` field.
+    /// The ID of the thread.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `join_timestamp` field.
+    /// When the user last joined the thread.
     pub join_timestamp: crate::timestamp::Timestamp,
-    /// The `user_id` field.
+    /// The ID of the user who joined the thread.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `member` field.
+    /// The guild member data of the user added to the thread.
     pub member: crate::guild::GuildMember,
     /// The `presence` field.
     pub presence: Option<crate::gateway::Presence>,
