@@ -194,4 +194,15 @@ fn voice_channel_effect_reads_sound_ids_as_strings_and_numbers() {
         panic!("expected a voice channel effect");
     };
     assert_eq!(reaction.sound_id, None);
+
+    // A Unicode emoji has no ID.
+    let json = r#"{"channel_id": "2", "guild_id": "1", "user_id": "3",
+        "emoji": {"id": null, "name": "\uD83C\uDF89"}, "animation_type": 0, "animation_id": 4}"#;
+    let DispatchEvent::VoiceChannelEffectSend(unicode) = parse("VOICE_CHANNEL_EFFECT_SEND", json)
+    else {
+        panic!("expected a voice channel effect with a Unicode emoji");
+    };
+    let emoji = unicode.emoji.as_ref().unwrap();
+    assert_eq!(emoji.id, None);
+    assert_eq!(emoji.name.as_deref(), Some("\u{1F389}"));
 }

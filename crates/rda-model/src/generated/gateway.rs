@@ -8357,7 +8357,7 @@ pub struct VoiceChannelEffectSend {
     /// The `channel_id` field.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
     /// The `emoji` field.
-    pub emoji: Option<crate::guild::Emoji>,
+    pub emoji: Option<crate::message::MessageReactionEmoji>,
     /// The `guild_id` field.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// The soundboard sound that was played, for a soundboard effect; `None` for
@@ -8442,7 +8442,7 @@ impl<'de> serde_core::Deserialize<'de> for VoiceChannelEffectSend {
                 let mut field_2: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
-                let mut field_3: Option<crate::guild::Emoji> = None;
+                let mut field_3: Option<crate::message::MessageReactionEmoji> = None;
                 let mut field_4: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_5: Option<
                     crate::id::Id<crate::id::marker::SoundboardSoundMarker>,
@@ -8458,7 +8458,10 @@ impl<'de> serde_core::Deserialize<'de> for VoiceChannelEffectSend {
                         1u16 => field_1 = map.next_value::<Option<i64>>()?,
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => {
-                            field_3 = map.next_value::<Option<crate::guild::Emoji>>()?;
+                            field_3 = map
+                                .next_value::<
+                                    Option<crate::message::MessageReactionEmoji>,
+                                >()?;
                         }
                         4u16 => field_4 = Some(map.next_value()?),
                         5u16 => {

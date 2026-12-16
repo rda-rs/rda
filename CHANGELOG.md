@@ -2979,6 +2979,12 @@ All crates in the workspace share one version and one changelog.
   is now `Option<Id<SoundboardSoundMarker>>` instead of
   `Option<RawValue>`. Discord sends it as a string or a JSON number; both
   read as the ID, which serializes as a string.
+- **Breaking:** `rda_model::gateway::VoiceChannelEffectSend::emoji` is
+  now `Option<MessageReactionEmoji>` instead of `Option<guild::Emoji>`.
+  The guild emoji type requires an ID, so an effect with a Unicode emoji,
+  which Discord sends with `"id": null`, failed to parse and the whole
+  event was lost. Read the ID with `emoji.id` (an `Option`) and the
+  character or custom name with `emoji.name`.
 - **Breaking:** `rda_model::guild::Guild::stickers` is now
   `Option<Vec<GuildSticker>>`: `None` when the guild object has no
   `stickers` key, which Discord documents as optional, instead of an

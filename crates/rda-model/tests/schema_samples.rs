@@ -830,7 +830,7 @@ fn voice_channel_effect_send() {
     round_trip::<
         rda_model::gateway::VoiceChannelEffectSend,
     >(
-        "{\"animation_id\":1,\"animation_type\":1,\"channel_id\":\"175928847299117063\",\"emoji\":{\"animated\":true,\"available\":true,\"id\":\"175928847299117063\",\"managed\":true,\"name\":\"text\",\"require_colons\":true,\"roles\":[\"175928847299117063\"],\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"email\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\",\"verified\":true}},\"guild_id\":\"175928847299117063\",\"sound_id\":\"175928847299117063\",\"sound_volume\":1.5,\"user_id\":\"175928847299117063\"}",
+        "{\"animation_id\":1,\"animation_type\":1,\"channel_id\":\"175928847299117063\",\"emoji\":{\"animated\":true,\"id\":\"175928847299117063\",\"name\":\"text\"},\"guild_id\":\"175928847299117063\",\"sound_id\":\"175928847299117063\",\"sound_volume\":1.5,\"user_id\":\"175928847299117063\"}",
     );
     round_trip::<
         rda_model::gateway::VoiceChannelEffectSend,

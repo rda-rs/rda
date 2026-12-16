@@ -1129,7 +1129,9 @@ doc = "An effect sent in a voice channel."
 fields.channel_id = "snowflake"
 fields.guild_id = "snowflake"
 fields.user_id = "snowflake"
-fields."emoji?" = "EmojiResponse | null"
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Voice
+# Channel Effect Send": a partial emoji; Unicode emoji arrive with a null ID.
+fields."emoji?" = "MessageReactionEmojiResponse | null"
 fields."animation_type?" = "integer | null"
 fields."animation_id?" = "integer"
 # discord: discord-api-docs developers/events/gateway-events.mdx, "Voice
