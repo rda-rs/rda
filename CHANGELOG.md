@@ -3490,6 +3490,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `#[command]` and `#[derive(Args)]` reject `channel_types` on a
+  `TextChannel`, `VoiceChannel`, `Thread` or `ForumChannel` parameter
+  (or an `Option` of one) at compile time. These types register their
+  own channel types; the key replaced them, so Discord offered channels
+  the type could not read, and picking one failed the use with an
+  internal mismatch error instead of reaching the handler. Take
+  `ResolvedChannel` or `ChannelId` with `channel_types` instead.
 - Slash command and option names are checked closer to Discord's
   naming pattern, in `CommandSpec::validate` and in `#[command]` and
   `#[group]`: titlecase letters (such as `ǅ`) are rejected like capital

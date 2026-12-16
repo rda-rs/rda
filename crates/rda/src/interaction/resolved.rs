@@ -347,7 +347,8 @@ impl SlashOption for Mentionable {
 /// Discord offers every channel type for a parameter of this type. Take
 /// [`TextChannel`], [`VoiceChannel`], [`Thread`] or [`ForumChannel`]
 /// instead to offer only that kind, or limit the types with
-/// `#[option(channel_types = [..])]`.
+/// `#[option(channel_types = [..])]`. Those four types set their channel
+/// types themselves, so `#[command]` rejects `channel_types` on them.
 impl SlashOption for ResolvedChannel {
     const KIND: OptionKind = OptionKind::Channel;
 

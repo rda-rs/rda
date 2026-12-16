@@ -476,7 +476,8 @@ pub use rda_base::metrics;
 /// `group_dm`, `category`, `announcement`, `announcement_thread`,
 /// `public_thread`, `private_thread`, `stage_voice`, `directory`, `forum`,
 /// `media`; the channel types of [`resolved`](crate::interaction::resolved)
-/// set it by themselves), `types = ["image", ".zip"]` (the files an
+/// such as `TextChannel` set it by themselves and reject the key),
+/// `types = ["image", ".zip"]` (the files an
 /// [`Attachment`](crate::model::message::Attachment) option accepts:
 /// `image`, `video`, `audio` or dot-prefixed extensions, at most 10;
 /// Discord filters the picker and RDA rejects other files with a user

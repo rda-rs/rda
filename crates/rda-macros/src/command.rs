@@ -968,8 +968,26 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
             "`checks` only applies to an option's completer; add `autocomplete = ..` or remove it",
         ));
     }
+    // A typed channel parameter registers its own channel types and turns
+    // every other type into an error; types of its own would offer
+    // channels it cannot read, or replace the ones it can.
+    if option.channel_types.is_some()
+        && let Some(name) = innermost_segment(&option.ty)
+        && TYPED_CHANNELS.contains(&name.as_str())
+    {
+        return Err(syn::Error::new_spanned(
+            attr,
+            format!(
+                "`{name}` already limits the channel types; take `ResolvedChannel` or `ChannelId` \
+                 with `channel_types = [..]`, or leave `channel_types` out"
+            ),
+        ));
+    }
     Ok(())
 }
+
+/// The channel parameter types that limit the channel types themselves.
+const TYPED_CHANNELS: [&str; 4] = ["TextChannel", "VoiceChannel", "Thread", "ForumChannel"];
 
 /// The first paragraph of the doc comment, lines joined with spaces.
 pub(crate) fn doc_description(attrs: &[Attribute]) -> Option<String> {
@@ -1052,6 +1070,29 @@ pub(crate) fn check_description(desc: &str, span: Span, errors: &mut Errors) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_channels_take_no_channel_types() {
+        let attr: Attribute = syn::parse_quote!(#[option(channel_types = [text])]);
+        for ty in [
+            quote!(TextChannel),
+            quote!(Option<rda::interaction::resolved::VoiceChannel>),
+        ] {
+            let mut option = OptionParam::new(
+                format_ident!("target"),
+                syn::parse2(ty).unwrap(),
+                Span::call_site(),
+            );
+            let error = parse_option_attr(&attr, &mut option).unwrap_err();
+            assert!(error.to_string().contains("already limits"), "{error}");
+        }
+        let mut option = OptionParam::new(
+            format_ident!("target"),
+            syn::parse_quote!(ResolvedChannel),
+            Span::call_site(),
+        );
+        parse_option_attr(&attr, &mut option).unwrap();
+    }
 
     #[test]
     fn slash_names_follow_discords_pattern() {
