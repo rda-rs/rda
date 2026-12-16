@@ -309,7 +309,7 @@ impl Jobs {
     /// # Ok(()) }
     /// ```
     pub async fn list(&self, filter: &JobFilter) -> Result<JobPage<QueuedJob>> {
-        let now = self.shared.store.clock().wall();
+        let now = self.store_now();
         let store = self.shared.store.queues();
         let names = self.store_queues(filter.queue.as_deref());
         let fetch = |after, limit| {
@@ -410,7 +410,7 @@ impl Jobs {
     }
 
     async fn count(&self, queue: Option<&str>) -> Result<JobStats> {
-        let now = self.shared.store.clock().wall();
+        let now = self.store_now();
         let mut total = JobStats::default();
         let mut oldest: Option<Wall> = None;
         for name in self.store_queues(queue) {

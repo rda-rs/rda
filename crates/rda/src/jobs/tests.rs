@@ -483,6 +483,66 @@ async fn misfire_policies_expire_jobs_that_are_too_late() {
     }
 }
 
+/// Like [`setup`], with a memory store whose clock reads `store_ahead`
+/// later than the worker's (earlier when negative), as a networked store
+/// with a clock of its own may.
+fn setup_skewed(act: Act, options: JobOptions, store_ahead: i64) -> Setup {
+    let clock = TestClock::new(Wall::from_unix_millis(START));
+    let store_clock = TestClock::new(Wall::from_unix_millis(START + store_ahead));
+    let memory = rda_store::Memory::new(Arc::new(store_clock));
+    let store = Store::new(memory, Arc::new(clock.clone()));
+    setup_on(store, clock, act, options)
+}
+
+#[tokio::test(start_paused = true)]
+async fn lateness_is_measured_on_the_stores_clock() {
+    // The worker's clock is two minutes ahead of the store's, or behind
+    // it: a job claimed as soon as it is due is not late either way.
+    for store_ahead in [-120_000, 120_000] {
+        let s = setup_skewed(Act::Succeed, fast().misfire(Misfire::skip()), store_ahead);
+        let (_stop, _worker) = spawn(s.jobs.worker());
+        s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+        s.clock.sleep(secs(1)).await;
+        let log = s.log.lock().unwrap();
+        assert_eq!(log.len(), 1, "the job ran ({store_ahead} ms)");
+        assert!(log[0].3 < secs(1), "late by {:?}", log[0].3);
+        assert_eq!(s.jobs.counters().expired, 0);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn retries_wait_their_backoff_on_the_stores_clock() {
+    for store_ahead in [-120_000, 120_000] {
+        let s = setup_skewed(Act::FailUntil(2), fast(), store_ahead);
+        let (_stop, _worker) = spawn(s.jobs.worker());
+        s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+        s.clock.sleep(secs(5)).await;
+        assert_eq!(s.runs(), [(1, 0), (2, 1)], "{store_ahead} ms");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn delayed_jobs_are_due_by_the_stores_clock() {
+    let s = setup_skewed(Act::Succeed, fast(), -120_000);
+    s.jobs
+        .enqueue_as::<Probe>("later".into())
+        .after(secs(60))
+        .await
+        .unwrap();
+    let queued = s.queued().await;
+    assert_eq!(
+        queued[0].state,
+        rda_store::queue::JobState::Waiting {
+            run_at: Wall::from_unix_millis(START - 120_000 + 60_000)
+        }
+    );
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    s.clock.sleep(secs(59)).await;
+    assert!(s.runs().is_empty());
+    s.clock.sleep(secs(2)).await;
+    assert_eq!(s.runs(), [(1, 60)]);
+}
+
 #[test]
 fn misfire_policies_compare_lateness() {
     assert!(!Misfire::default().expires(secs(1_000_000)));

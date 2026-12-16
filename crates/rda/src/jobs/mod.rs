@@ -274,6 +274,7 @@ mod manage;
 mod pacer;
 mod queues;
 mod settle;
+mod store_time;
 #[cfg(not(target_arch = "wasm32"))]
 mod worker;
 
@@ -949,6 +950,8 @@ struct Shared {
     shard_total: AtomicU32,
     /// Where enqueues are recorded, once attached.
     metrics: std::sync::OnceLock<Arc<dyn rda_base::metrics::MetricsSink>>,
+    /// How far the store's clock is from the local one.
+    store_time: store_time::StoreTime,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -971,6 +974,7 @@ impl Jobs {
                 wakes: Mutex::default(),
                 shard_total: AtomicU32::new(0),
                 metrics: std::sync::OnceLock::new(),
+                store_time: store_time::StoreTime::default(),
             }),
             registry: Arc::default(),
             settings: Arc::default(),
@@ -1222,7 +1226,7 @@ impl Jobs {
     /// The store's error, also when the dead job's record is damaged
     /// (delete it with [`delete_dead`](Self::delete_dead)).
     pub async fn retry_dead(&self, id: JobId) -> Result<Option<Enqueued>> {
-        let now = self.shared.store.clock().wall();
+        let now = self.store_now();
         for queue in self.store_queues(None) {
             let retried = self
                 .shared
@@ -1263,7 +1267,7 @@ impl Jobs {
     ///
     /// The store's error.
     pub async fn purge_dead(&self, age: Duration) -> Result<u64> {
-        let before = self.shared.store.clock().wall().saturating_sub(age);
+        let before = self.store_now().saturating_sub(age);
         let mut purged = 0;
         for queue in self.store_queues(None) {
             purged += self
@@ -1286,6 +1290,13 @@ impl Jobs {
     /// The store the jobs are saved in.
     pub fn store(&self) -> &Store {
         &self.shared.store
+    }
+
+    /// The store's current time, as far as this process knows its clock
+    /// (see [`store_time`]): what run times written to the store are
+    /// measured from.
+    fn store_now(&self) -> Wall {
+        self.shared.store_time.now(&**self.shared.store.clock())
     }
 
     /// Whether a job type named `name` is registered.
@@ -1331,6 +1342,16 @@ pub struct Schedule<'a, J: JobHandler> {
 
 impl<J: JobHandler> Schedule<'_, J> {
     /// Runs the job `delay` from now (by the store's clock).
+    ///
+    /// The run time is the store's current time plus `delay`, so a host
+    /// whose wall clock is off does not move it. The store's time is
+    /// estimated from the local clock and the difference to the store's
+    /// clock last measured by this process (by its workers, or with a
+    /// read of the store's clock when awaiting the schedule finds no
+    /// measurement of the last ten minutes); the estimate is off by at
+    /// most half a round trip to the store.
+    /// `transactional` (feature `postgres`) does not measure and uses
+    /// the last measurement, or the local clock when there is none.
     pub fn after(mut self, delay: Duration) -> Self {
         self.at = When::After(delay);
         self
@@ -1403,10 +1424,10 @@ impl<J: JobHandler> Schedule<'_, J> {
         });
         let mut job =
             NewJob::new(envelope::encode(J::NAME, J::VERSION, &payload)).priority(priority);
-        let now = || jobs.shared.store.clock().wall();
         match self.at {
             When::Now => {}
-            When::After(delay) => job = job.run_at(now().saturating_add(delay)),
+            // The store compares run times with its own clock.
+            When::After(delay) => job = job.run_at(jobs.store_now().saturating_add(delay)),
             When::At(at) => job = job.run_at(at),
         }
         if let Some(key) = unique {
@@ -1423,6 +1444,9 @@ impl<J: JobHandler> Schedule<'_, J> {
 
     async fn save(self) -> Result<Enqueued> {
         let jobs = self.jobs;
+        if matches!(self.at, When::After(_)) {
+            jobs.shared.store_time.refresh(&jobs.shared.store).await;
+        }
         let (queue, job) = self.prepare()?;
         let enqueued = jobs.shared.store.queues().enqueue(&queue, job).await?;
         if let Enqueued::Created(_) = enqueued {

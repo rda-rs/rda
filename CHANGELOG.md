@@ -3293,6 +3293,21 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Jobs time everything they compare with or write to the store on the
+  store's clock, so a host whose wall clock is off by minutes from the
+  Redis or PostgreSQL server no longer mistimes jobs. Lateness (for
+  `Misfire` policies and `JobCtx::late_by`) is the claim's store time
+  minus the job's due time, where it was the local time minus the due
+  time: a host two minutes ahead completed jobs with `Misfire::skip()` or
+  `fire_within` without running them. Retry times, `Schedule::after`,
+  shutdown and snooze put-backs, `Jobs::retry_dead`, dead-job purging and
+  the worker's wait for the next due job now use the store's time,
+  estimated from the local clock and the difference measured on each
+  claim and renewal (and, for `Schedule::after` without a recent
+  measurement, by reading the store's clock); before, a host behind the
+  store wrote retries that were already due, skipping their backoff. A
+  store on the process's own clock (memory) behaves as before.
+
 - A jobs `Worker` stops a running job whose claim it cannot renew. When
   renewals fail (the store is unreachable or times out) for three fifths
   of the `visibility`, the job's `JobCtx::stopping` completes and its run

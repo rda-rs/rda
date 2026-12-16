@@ -17,7 +17,7 @@ use rda_rt::wasm::Cancellation;
 use rda_store::queue::ClaimedJob;
 
 use super::settle::{self, Finished, Outcome, Start};
-use super::{JobCtx, Jobs, random};
+use super::{JobCtx, Jobs, random, store_time};
 use crate::error::{Error, Result};
 use crate::interaction::ctx::States;
 use crate::sync::{Either, first};
@@ -183,6 +183,7 @@ impl Drain {
                     stopped = true;
                     break 'passes;
                 }
+                let sent = clock.mono();
                 let claimed = queues
                     .claim(active[index], &name, 1, CLAIM_MARGIN)
                     .await
@@ -191,12 +192,15 @@ impl Drain {
                     active.remove(index);
                     continue;
                 };
+                // Retry times are written on the store's clock.
+                let store_time = &self.jobs.shared.store_time;
+                store_time.observe_claim(&*clock, sent, &claim, CLAIM_MARGIN);
                 handled += 1;
                 self.handle(claim).await;
                 index += 1;
             }
         }
-        let before = clock.wall().saturating_sub(self.dead_retention);
+        let before = self.jobs.store_now().saturating_sub(self.dead_retention);
         let mut next_due: Option<Wall> = None;
         for queue in &store_queues {
             if let Err(error) = queues.purge_dead(queue, before).await {
@@ -206,7 +210,7 @@ impl Drain {
                 next_due = Some(next_due.map_or(due, |next| next.min(due)));
             }
         }
-        let now = clock.wall();
+        let now = self.jobs.store_now();
         Ok(DrainReport {
             handled,
             more: stopped && next_due.is_some_and(|due| due <= now),
@@ -226,13 +230,14 @@ impl Drain {
         let clock = Arc::clone(store.clock());
         let queues = &**store.queues();
         let mut payload = claim.payload.clone();
-        let ready = match settle::start(jobs, &claim, &mut payload, clock.wall()) {
+        let claimed_at = store_time::claimed_at(&claim, CLAIM_MARGIN);
+        let ready = match settle::start(jobs, &claim, &mut payload, claimed_at) {
             Start::Run(ready) => ready,
             Start::Settle(write) => {
                 return settle::apply(jobs, queues, self.sink(), &claim, write).await;
             }
             Start::Unknown(name) => {
-                let write = settle::snooze_unknown(&claim, &name, clock.wall());
+                let write = settle::snooze_unknown(&claim, &name, jobs.store_now());
                 return settle::apply(jobs, queues, self.sink(), &claim, write).await;
             }
         };
@@ -291,7 +296,7 @@ impl Drain {
             stop_signalled: false,
             adopted: false,
         };
-        let write = settle::finish(outcome, &finished, clock.wall());
+        let write = settle::finish(outcome, &finished, jobs.store_now());
         settle::apply(jobs, queues, self.sink(), &claim, write).await;
     }
 }

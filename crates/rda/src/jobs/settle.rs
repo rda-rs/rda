@@ -60,13 +60,18 @@ pub(super) enum Start<'a, 'p> {
 }
 
 /// Decides whether the job `claim` (whose payload is `payload`, a copy
-/// the run may parse in place) runs at `now`, and logs why when it does
-/// not.
+/// the run may parse in place) runs, and logs why when it does not.
+///
+/// `claimed_at` is when the store made the claim, on the store's clock
+/// ([`store_time::claimed_at`](super::store_time::claimed_at)): lateness
+/// is measured against the job's due time on that same clock, so a host
+/// whose wall clock is off neither expires jobs that are on time nor
+/// runs jobs that are too late.
 pub(super) fn start<'a, 'p>(
     jobs: &'a Jobs,
     claim: &ClaimedJob,
     payload: &'p mut [u8],
-    now: Wall,
+    claimed_at: Wall,
 ) -> Start<'a, 'p> {
     let Some((name, version, body)) = envelope::decode(payload) else {
         tracing::error!(job = %claim.id, "a job is not in a known format; it moves to the dead jobs");
@@ -80,7 +85,7 @@ pub(super) fn start<'a, 'p>(
         // Saved by a newer build during a rolling deploy: leave it to the
         // processes that can read it.
         tracing::warn!(job = %claim.id, name, version, supported = handler.version(), "a job was saved by a newer version of its payload; it waits for a worker that reads it");
-        let at = now.saturating_add(UNKNOWN_DELAY);
+        let at = claimed_at.saturating_add(UNKNOWN_DELAY);
         return Start::Settle(Write::Release(Retry::at(at).refund()));
     }
     let options = handler.options();
@@ -99,7 +104,9 @@ pub(super) fn start<'a, 'p>(
         let error = "the run never finished (the process stopped while it ran)".to_owned();
         return Start::Settle(Write::Bury(DeadReason::AttemptsExhausted, error));
     }
-    let late_by = now.checked_duration_since(claim.due_at).unwrap_or_default();
+    let late_by = claimed_at
+        .checked_duration_since(claim.due_at)
+        .unwrap_or_default();
     if options.misfire.expires(late_by) {
         tracing::warn!(job = %claim.id, name, ?late_by, misfire = ?options.misfire, "job expired: it was picked up too late for its misfire policy and does not run");
         return Start::Settle(Write::Expire);
@@ -127,7 +134,7 @@ pub(super) fn undecodable(claim: &ClaimedJob, name: &str, error: &Error) -> Writ
 }
 
 /// The write that puts back a job of the unregistered type `name` for
-/// another process or a later build.
+/// another process or a later build; `now` is the store's time.
 pub(super) fn snooze_unknown(claim: &ClaimedJob, name: &str, now: Wall) -> Write {
     tracing::warn!(job = %claim.id, name, "a job of an unregistered type is due; register it with `Jobs::register`");
     Write::Release(Retry::at(now.saturating_add(UNKNOWN_DELAY)).refund())
@@ -149,9 +156,10 @@ pub(super) struct Finished<'a> {
     pub(super) adopted: bool,
 }
 
-/// The write for a run that ended with `outcome` at `now`: complete it,
-/// retry it after its backoff, put it back for a shutdown, or move it to
-/// the dead set. Logs the decision.
+/// The write for a run that ended with `outcome` at `now` (the store's
+/// time, which retry times are measured from): complete it, retry it
+/// after its backoff, put it back for a shutdown, or move it to the dead
+/// set. Logs the decision.
 pub(super) fn finish(outcome: Outcome, run: &Finished<'_>, now: Wall) -> Write {
     let (id, name, attempt) = (run.id, run.name, run.attempt);
     let error = match outcome {

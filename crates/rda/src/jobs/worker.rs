@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rda_base::metrics::{self, MetricsSink};
-use rda_base::time::{Clock, Mono};
+use rda_base::time::{Clock, Mono, Wall};
 use rda_http::client::Http;
 use rda_rt::tokio::Cancellation;
 use rda_store::queue::{ClaimedJob, QueueListener, Retry};
@@ -16,7 +16,9 @@ use rda_store::{QueueStore, StoreError};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
 
 use super::settle::{self, Finished, Outcome, Start, Write};
-use super::{DEFAULT_QUEUE, DeadReason, JobCtx, JobId, JobOptions, Jobs, cap, queues, random};
+use super::{
+    DEFAULT_QUEUE, DeadReason, JobCtx, JobId, JobOptions, Jobs, cap, queues, random, store_time,
+};
 use crate::interaction::ctx::States;
 use crate::unwind::CatchUnwind;
 
@@ -384,6 +386,20 @@ impl Pool<'_> {
         self.worker.http.as_ref().and_then(Http::metrics)
     }
 
+    /// The store's current time, which the run and due times in the store
+    /// are compared with (see [`store_time`]).
+    fn store_now(&self) -> Wall {
+        self.worker.jobs.store_now()
+    }
+
+    /// Records the store time of a claim or renewal sent at `sent` that
+    /// set a claim's lapse to `locked_until`.
+    fn observe(&self, sent: Mono, locked_until: Wall) {
+        let store_now = locked_until.saturating_sub(self.worker.visibility);
+        let store_time = &self.worker.jobs.shared.store_time;
+        store_time.observe(&*self.clock, sent, store_now);
+    }
+
     /// Claims and starts due jobs for the free slots; returns when the
     /// next job is due if a slot is still free.
     async fn fill(&mut self) -> Result<Option<Mono>, StoreError> {
@@ -406,6 +422,9 @@ impl Pool<'_> {
                 return Err(error);
             }
         };
+        if let Some(first) = claimed.first() {
+            self.observe(sent, first.locked_until);
+        }
         let counters = &self.worker.jobs.shared.counters;
         super::counters::bump(&counters.claimed, claimed.len() as u64);
         if let Some(sink) = self.sink()
@@ -427,8 +446,10 @@ impl Pool<'_> {
         let Some(due) = self.queues.next_due(&self.store_queue).await? else {
             return Ok(None);
         };
+        // Due times are store times; the wait is measured on the local
+        // monotonic clock.
         let wait = due
-            .checked_duration_since(self.clock.wall())
+            .checked_duration_since(self.store_now())
             .unwrap_or_default();
         Ok(Some(self.clock.mono() + wait))
     }
@@ -437,7 +458,7 @@ impl Pool<'_> {
     /// when a job is due. Returns how many jobs may be claimed, or, when
     /// none, when to look again.
     async fn take_slots(&mut self, free: usize) -> Result<Result<usize, Option<Mono>>, StoreError> {
-        let now = self.clock.wall();
+        let now = self.store_now();
         match self.queues.next_due(&self.store_queue).await? {
             None => return Ok(Err(None)),
             Some(due) if due > now => {
@@ -472,7 +493,7 @@ impl Pool<'_> {
     /// Deletes the dead jobs of the worker's queue older than the
     /// retention.
     async fn purge_dead(&self) -> Result<u64, StoreError> {
-        let before = self.clock.wall().saturating_sub(self.worker.dead_retention);
+        let before = self.store_now().saturating_sub(self.worker.dead_retention);
         self.queues.purge_dead(&self.store_queue, before).await
     }
 
@@ -496,7 +517,8 @@ impl Pool<'_> {
         let worker = self.worker;
         let jobs = &worker.jobs;
         let mut payload = claim.payload.clone();
-        let ready = match settle::start(jobs, &claim, &mut payload, self.clock.wall()) {
+        let claimed_at = store_time::claimed_at(&claim, worker.visibility);
+        let ready = match settle::start(jobs, &claim, &mut payload, claimed_at) {
             Start::Run(ready) => ready,
             Start::Settle(write) => return self.write(&claim, write).await,
             Start::Unknown(name) => return self.unknown(claim, &name).await,
@@ -579,7 +601,7 @@ impl Pool<'_> {
                 .write(&claim, Write::Bury(DeadReason::UnknownKind, error))
                 .await;
         }
-        let write = settle::snooze_unknown(&claim, name, self.clock.wall());
+        let write = settle::snooze_unknown(&claim, name, self.store_now());
         self.write(&claim, write).await;
     }
 
@@ -608,7 +630,7 @@ impl Pool<'_> {
             stop_signalled: run.stop.is_cancelled(),
             adopted: run.adopted,
         };
-        let write = settle::finish(outcome, &finished, self.clock.wall());
+        let write = settle::finish(outcome, &finished, self.store_now());
         self.write(&run.claim, write).await;
     }
 
@@ -623,10 +645,14 @@ impl Pool<'_> {
         let fence = visibility / 5 * FENCE_FIFTHS;
         let mut lost = Vec::new();
         let mut fenced = Vec::new();
+        let mut renewed = None;
         for (id, run) in &mut self.running {
             let sent = self.clock.mono();
             match self.queues.heartbeat(&run.claim, visibility).await {
-                Ok(_) => run.renewed = sent,
+                Ok(locked_until) => {
+                    run.renewed = sent;
+                    renewed = Some((sent, locked_until));
+                }
                 Err(error) if error.is_conflict() => lost.push(*id),
                 Err(error) => {
                     let unrenewed = self.clock.mono().saturating_duration_since(run.renewed);
@@ -638,6 +664,9 @@ impl Pool<'_> {
                     }
                 }
             }
+        }
+        if let Some((sent, locked_until)) = renewed {
+            self.observe(sent, locked_until);
         }
         for id in lost {
             if let Some(run) = self.running.remove(&id) {
@@ -691,7 +720,7 @@ impl Pool<'_> {
             self.finish(done).await;
         }
         // What is left was stopped before it ended.
-        let now = self.clock.wall();
+        let now = self.store_now();
         for (id, run) in std::mem::take(&mut self.running) {
             tracing::info!(job = %id, name = run.name, "job did not finish within the shutdown grace; it runs again later");
             self.write(&run.claim, Write::Release(Retry::at(now).refund()))
