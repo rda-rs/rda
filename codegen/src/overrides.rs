@@ -109,6 +109,13 @@ pub struct Overrides {
     /// events.toml without an entry get their `doc` from there.
     #[serde(default)]
     pub schema_doc: BTreeMap<String, String>,
+    /// Enum value docs, by `Schema.TITLE` (the schema name and the value's
+    /// upper-case title): the `[variant_doc]` table of overrides.toml. They
+    /// replace the value's description, or the generic "The `X` value." doc
+    /// when it has none; every entry must name a value of a generated enum
+    /// that does not come from [`extra_variant`](Self::extra_variant).
+    #[serde(default)]
+    pub variant_doc: BTreeMap<String, String>,
     /// The Rust type names pinned in `names.lock`, by schema name. Not part of
     /// overrides.toml: loaded from the lock file with [`Overrides::load_lock`].
     #[serde(skip)]

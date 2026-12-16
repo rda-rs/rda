@@ -50,6 +50,7 @@ pub fn generate(
     let mut modules: BTreeMap<String, Vec<EnumDef>> = BTreeMap::new();
     let mut struct_modules: BTreeMap<String, Vec<StructDef>> = BTreeMap::new();
     let mut structs_by_name: BTreeMap<String, StructDef> = BTreeMap::new();
+    let mut variant_docs_used = BTreeSet::new();
     for (spec_name, schema) in &spec.schemas {
         let Some(Location { module, name }) = locations.get(spec_name).cloned() else {
             continue;
@@ -72,15 +73,23 @@ pub fn generate(
                     .name
                     .clone()
                     .ok_or_else(|| format!("`{spec_name}`: constant without a title"))?;
-                let name = match overrides.variant.get(&format!("{spec_name}.{title}")) {
+                let key = format!("{spec_name}.{title}");
+                let name = match overrides.variant.get(&key) {
                     Some(name) => name.clone(),
                     None => naming::variant_name(&title)?,
+                };
+                let description = match overrides.variant_doc.get(&key) {
+                    Some(doc) => {
+                        variant_docs_used.insert(key);
+                        Some(doc.clone())
+                    }
+                    None => v.description.clone(),
                 };
                 Ok(VariantDef {
                     name,
                     value: v.value.clone(),
                     title,
-                    description: v.description.clone(),
+                    description,
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -90,6 +99,16 @@ pub fn generate(
             .iter()
             .filter(|e| &e.schema == spec_name)
         {
+            if overrides
+                .variant_doc
+                .contains_key(&format!("{spec_name}.{}", extra.title))
+            {
+                return Err(format!(
+                    "[variant_doc] `{spec_name}.{}`: the value comes from [[extra_variant]], \
+                     which has its own description",
+                    extra.title
+                ));
+            }
             if variants.iter().any(|v| v.value == extra.value) {
                 return Err(format!(
                     "`{spec_name}` already has the value {} from overrides.toml; remove the \
@@ -111,6 +130,16 @@ pub fn generate(
             kind,
             variants,
         });
+    }
+
+    if let Some(key) = overrides
+        .variant_doc
+        .keys()
+        .find(|key| !variant_docs_used.contains(*key))
+    {
+        return Err(format!(
+            "[variant_doc] `{key}` is not a value of a generated enum"
+        ));
     }
 
     let mut union_modules: BTreeMap<String, Vec<(UnionDef, Vec<String>)>> = BTreeMap::new();
