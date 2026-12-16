@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda new --template moderation` creates a bot with `/ban`, `/kick`
+  and `/timeout` in their own module: each asks the moderator to confirm
+  with buttons, is shown by default only to members with the matching
+  permission and checks it on every use, refuses members the moderator
+  does not outrank (the bot's own rank is checked by the permission
+  preflight, which the template turns on), and writes who did it and why
+  into the audit log. The commands come with tests.
 - The guide's "Cookbook" page (`docs/guide/cookbook.md`): complete bots
   for a welcome message, a role menu that survives restarts, private
   ticket threads with a guarded close button, `/ban`, `/kick` and

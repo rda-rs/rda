@@ -83,6 +83,24 @@ fn an_empty_folder_is_used_and_a_file_is_refused() {
 }
 
 #[test]
+fn the_moderation_template_is_created() {
+    let dir = temp_path("new-moderation");
+    let output = rda(&[
+        "new",
+        "mod-bot",
+        "--template",
+        "moderation",
+        "--path",
+        dir.to_str().unwrap(),
+    ]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(text(&output.stdout).contains("rda dev"));
+    assert!(dir.join("src/main.rs").is_file());
+    assert!(dir.join("src/moderation.rs").is_file());
+    assert!(!dir.join("src/commands.rs").exists());
+}
+
+#[test]
 fn usage_mistakes_are_explained() {
     for (args, message) in [
         (&["new"][..], "missing the project NAME"),
@@ -101,15 +119,15 @@ fn usage_mistakes_are_explained() {
     }
 }
 
-/// Generates both templates against this checkout and builds and tests
-/// them. Slow (it compiles RDA), so it only runs on request:
+/// Generates the gateway templates against this checkout and builds and
+/// tests them. Slow (it compiles RDA), so it only runs on request:
 /// `cargo test -p rda-cli -- --ignored`.
 #[test]
 #[ignore = "compiles RDA and the generated projects"]
 fn generated_projects_build() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let root = std::path::absolute(root).unwrap();
-    for template in ["minimal", "standard"] {
+    for template in ["minimal", "standard", "moderation"] {
         let dir = temp_path(&format!("new-build-{template}"));
         let output = rda(&[
             "new",
@@ -130,7 +148,7 @@ fn generated_projects_build() {
             let status = Command::new(env!("CARGO"))
                 .args(args)
                 .current_dir(&dir)
-                // Shares the build of RDA between the two projects.
+                // Shares the build of RDA between the projects.
                 .env("CARGO_TARGET_DIR", Path::new(env!("CARGO_TARGET_TMPDIR")).join("new-build-target"))
                 .status()
                 .unwrap();

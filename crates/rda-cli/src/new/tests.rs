@@ -96,6 +96,52 @@ fn the_minimal_template_is_one_file() {
 }
 
 #[test]
+fn the_moderation_template_has_its_commands() {
+    let files = render(Template::Moderation, "mod-bot", &Source::Registry).unwrap();
+    let paths: Vec<_> = files.iter().map(|(path, _)| *path).collect();
+    assert_eq!(
+        paths,
+        [
+            "Cargo.toml",
+            ".env.example",
+            ".gitignore",
+            ".github/workflows/ci.yml",
+            "README.md",
+            "src/main.rs",
+            "src/moderation.rs",
+        ]
+    );
+    for (path, content) in &files {
+        assert!(!content.contains("{{"), "{path} has a placeholder left");
+        assert!(content.ends_with('\n'), "{path}");
+    }
+    let manifest = file(&files, "Cargo.toml");
+    assert!(manifest.contains("\nrda = \"0."), "{manifest}");
+    assert!(!manifest.contains("rda-store"), "{manifest}");
+    let main = file(&files, "src/main.rs");
+    assert!(main.contains("Client::from_env()?"), "{main}");
+    assert!(main.contains("#[rda::main]"), "{main}");
+    assert!(main.contains(".preflight()"), "{main}");
+    assert!(
+        main.contains(".commands((moderation::ban, moderation::kick, moderation::timeout))"),
+        "{main}"
+    );
+    let commands = file(&files, "src/moderation.rs");
+    for permission in ["BAN_MEMBERS", "KICK_MEMBERS", "MODERATE_MEMBERS"] {
+        assert!(
+            commands.contains(&format!("default_permissions = {permission}")),
+            "{permission}"
+        );
+    }
+    assert!(commands.contains("ctx.confirm("), "{commands}");
+    let readme = file(&files, "README.md");
+    assert!(readme.contains("Then try `/timeout`"), "{readme}");
+    // The other templates keep their own last line.
+    let files = render(Template::Minimal, "pinger", &Source::Registry).unwrap();
+    assert!(file(&files, "README.md").ends_with("Then type `/ping` in your server.\n"));
+}
+
+#[test]
 fn a_local_checkout_becomes_path_dependencies() {
     let root = std::path::absolute("checkout").unwrap();
     let files = render(Template::Standard, "bot", &Source::Path(root.clone())).unwrap();

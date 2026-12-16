@@ -41,15 +41,18 @@ cp .env.example .env   # then fill in DISCORD_TOKEN and RDA_DEV_GUILD
 rda dev
 ```
 
-`rda new <NAME>` creates a folder with `Cargo.toml`, a `/ping` command,
-`.env.example`, a `.gitignore`, a GitHub Actions workflow (format,
-Clippy, tests) and a README. It only writes into a new or empty folder
+`rda new <NAME>` creates a folder with `Cargo.toml`, sample commands
+(`/ping` unless the template says otherwise), `.env.example`, a
+`.gitignore`, a GitHub Actions workflow (format, Clippy, tests) and a
+README. It only writes into a new or empty folder
 and never overwrites a file.
 
 | Option | Meaning |
 |---|---|
 | `--template standard` | default: commands in their own module with a test, and a store on disk with session persistence, so restarts resume (see below) |
 | `--template minimal` | one `main.rs` with one command |
+| `--template moderation` | `/ban`, `/kick` and `/timeout` in their own module: each asks the moderator to confirm, is shown by default only to members with the matching permission, checks the moderator's and (with the preflight) the bot's place in the role hierarchy, and writes the reason into the audit log; with tests |
+| `--template http-worker` | a Cloudflare Worker that receives interactions over HTTP (see [Serverless and Cloudflare Workers](workers.md)) |
 | `--path <DIR>` | create the project in `DIR` instead of `./NAME` |
 | `--rda-path <DIR>` | depend on a local RDA checkout instead of crates.io |
 

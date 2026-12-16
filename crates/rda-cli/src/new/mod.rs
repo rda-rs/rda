@@ -17,19 +17,22 @@ use crate::{EXIT_OK, EXIT_USAGE, Streams, usage_error};
 pub(crate) const USAGE: &str = "\
 Usage: rda new <NAME> [OPTIONS]
 
-Creates a bot project named NAME in the folder NAME (or --path), with a
-sample /ping command, .env.example, .gitignore and a CI workflow. The
-folder must not exist or be empty; nothing is overwritten.
+Creates a bot project named NAME in the folder NAME (or --path), with
+sample commands, .env.example, .gitignore and a CI workflow. The folder
+must not exist or be empty; nothing is overwritten.
 
 Templates:
   standard     Commands in their own module, a store on disk and session
                persistence, so restarts (rda dev) resume (default)
   minimal      One file with one command
+  moderation   /ban, /kick and /timeout with a confirmation, permission
+               defaults, a role hierarchy check and audit log reasons
   http-worker  A Cloudflare Worker that receives interactions over HTTP,
                with wrangler.toml; the token is a Worker secret
 
 Options:
-  --template <NAME>   standard, minimal or http-worker [default: standard]
+  --template <NAME>   standard, minimal, moderation or http-worker
+                      [default: standard]
   --path <DIR>        Create the project in DIR instead of ./NAME
   --rda-path <DIR>    Depend on a local RDA checkout (its root folder)
                       instead of the crates.io release
@@ -42,6 +45,8 @@ pub(crate) enum Template {
     Minimal,
     /// Commands in a module, a `LocalStore` and session persistence.
     Standard,
+    /// Moderation commands in a module, with the permission preflight.
+    Moderation,
     /// A Cloudflare Worker in HTTP mode, with `wrangler.toml`.
     HttpWorker,
 }
@@ -81,6 +86,34 @@ const STANDARD: &[(&str, &str)] = &[
         include_str!("../../templates/standard/commands.rs.tmpl"),
     ),
 ];
+
+/// The files only the moderation template has.
+const MODERATION: &[(&str, &str)] = &[
+    (
+        "src/main.rs",
+        include_str!("../../templates/moderation/main.rs.tmpl"),
+    ),
+    (
+        "src/moderation.rs",
+        include_str!("../../templates/moderation/moderation.rs.tmpl"),
+    ),
+];
+
+/// How the README of a gateway template ends: what to try first.
+fn try_it(template: Template) -> &'static str {
+    match template {
+        Template::Moderation => {
+            "Then try `/timeout` on a test member. The bot can only act on members whose \
+             highest role is below its own: in Server Settings › Roles, drag the bot's role \
+             above the roles of the members it should moderate. The commands are shown to \
+             members with the Ban Members, Kick Members or Moderate Members permission; \
+             server admins can change that in Server Settings › Integrations."
+        }
+        Template::Minimal | Template::Standard | Template::HttpWorker => {
+            "Then type `/ping` in your server."
+        }
+    }
+}
 
 /// Every file of the Cloudflare Workers template, which shares none of
 /// [`COMMON`]: it builds for wasm32 and keeps its token in a Worker
@@ -218,12 +251,16 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
     let template = match args.value("--template").unwrap_or("standard") {
         "standard" => Template::Standard,
         "minimal" => Template::Minimal,
+        "moderation" => Template::Moderation,
         "http-worker" => Template::HttpWorker,
         other => {
             return usage_error(
                 streams,
                 USAGE,
-                &format!("unknown template `{other}`; use `standard`, `minimal` or `http-worker`"),
+                &format!(
+                    "unknown template `{other}`; \
+                     use `standard`, `minimal`, `moderation` or `http-worker`"
+                ),
             );
         }
     };
@@ -251,7 +288,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
              npx wrangler secret put DISCORD_TOKEN\n  \
              npx wrangler deploy  (then see README.md)"
         }
-        Template::Minimal | Template::Standard => {
+        Template::Minimal | Template::Standard | Template::Moderation => {
             "copy .env.example to .env and set DISCORD_TOKEN (and RDA_DEV_GUILD)\n  \
              rda dev"
         }
@@ -318,6 +355,7 @@ pub(crate) fn render(
     let (common, specific) = match template {
         Template::Minimal => (COMMON, MINIMAL),
         Template::Standard => (COMMON, STANDARD),
+        Template::Moderation => (COMMON, MODERATION),
         Template::HttpWorker => (&[][..], HTTP_WORKER),
     };
     Ok(common
@@ -327,7 +365,8 @@ pub(crate) fn render(
             let content = text
                 .replace("{{name}}", name)
                 .replace("{{crate_name}}", &crate_name)
-                .replace("{{dependencies}}", &dependencies);
+                .replace("{{dependencies}}", &dependencies)
+                .replace("{{try_it}}", try_it(template));
             (*path, content)
         })
         .collect())
@@ -381,7 +420,7 @@ fn dependencies(template: Template, source: &Source) -> Result<String, String> {
     // `#[rda::main]` starts the runtime, so the bot needs no `tokio`
     // dependency of its own.
     Ok(match template {
-        Template::Minimal => dependency("rda", true, &[])?,
+        Template::Minimal | Template::Moderation => dependency("rda", true, &[])?,
         Template::Standard => {
             dependency("rda", true, &["persist"])?
                 + &dependency("rda-rt", true, &[])?

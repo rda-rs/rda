@@ -1,0 +1,179 @@
+//! The moderation commands: `/ban`, `/kick` and `/timeout`.
+//!
+//! Each one is shown by default only to members with the matching
+//! permission, checks that permission again on every use, asks the
+//! moderator to confirm with buttons, refuses members the moderator does
+//! not outrank, and writes who did it and why into the audit log.
+
+use std::sync::Arc;
+
+use rda::cache::GuildStructure;
+use rda::prelude::*;
+
+/// Discord keeps audit log reasons of up to 512 characters.
+// discord: developers/resources/audit-log.mdx, "Audit Log Entry Object".
+const REASON_MAX: usize = 512;
+
+/// The position of a member's highest role; 0 (`@everyone`) without
+/// roles.
+fn top_role(guild: &GuildStructure, roles: &[RoleId]) -> i64 {
+    roles
+        .iter()
+        .filter_map(|id| guild.role(*id))
+        .map(|role| role.position)
+        .max()
+        .unwrap_or(0)
+}
+
+/// Fails with a message for the moderator unless they may act on
+/// `target`: not themselves, not the owner, and only members below their
+/// own highest role (the owner outranks everyone). Discord checks the
+/// bot's rank itself; this checks the moderator's.
+fn check_target(ctx: &Ctx, cache: &Cache, target: &Member) -> Result {
+    rda::ensure!(
+        target.id() != ctx.user_id(),
+        "You cannot do that to yourself."
+    );
+    let guild = cache
+        .guild(ctx.guild_id()?)
+        .or_user("The server is not loaded yet; try again in a moment.")?
+        .structure();
+    let owner = guild.owner_id();
+    rda::ensure!(
+        Some(target.id()) != owner,
+        "Nobody can do that to the server owner."
+    );
+    let moderator = ctx.member().or_user("This only works in a server.")?;
+    rda::ensure!(
+        Some(ctx.user_id()) == owner
+            || top_role(&guild, &moderator.member.roles) > top_role(&guild, &target.member.roles),
+        "{} has a role as high as or higher than yours.",
+        target.display_name()
+    );
+    Ok(())
+}
+
+/// The audit log reason: who did it, and why, cut to Discord's limit.
+fn audit_reason(moderator: &str, reason: Option<&str>) -> String {
+    let reason = reason.unwrap_or("No reason given");
+    format!("{moderator}: {reason}")
+        .chars()
+        .take(REASON_MAX)
+        .collect()
+}
+
+/// Bans a member
+// `default_permissions` decides who sees the command by default (server
+// admins can change it); `user_permissions` is checked on every use and
+// `bot_permissions` is what the bot needs in the channel.
+#[command(
+    guild_only,
+    default_permissions = BAN_MEMBERS,
+    user_permissions = BAN_MEMBERS,
+    bot_permissions = BAN_MEMBERS,
+)]
+pub async fn ban(
+    ctx: Ctx,
+    cache: Arc<Cache>,
+    #[option(desc = "Who to ban")] member: Member,
+    #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
+) -> Result {
+    check_target(&ctx, &cache, &member)?;
+    let question = format!("Ban {}?", member.display_name());
+    // Waits for the moderator's click; no answer within a minute is "no".
+    if !ctx.confirm(question).yes("Ban").danger().await? {
+        ctx.followup("Nobody was banned.").ephemeral().await?;
+        return Ok(());
+    }
+    ctx.guild_id()?
+        .ban(&ctx, member.id())
+        .reason(audit_reason(&ctx.user().username, reason.as_deref()))
+        .await?;
+    ctx.followup(format!("Banned {}.", member.display_name()))
+        .await?;
+    Ok(())
+}
+
+/// Kicks a member
+#[command(
+    guild_only,
+    default_permissions = KICK_MEMBERS,
+    user_permissions = KICK_MEMBERS,
+    bot_permissions = KICK_MEMBERS,
+)]
+pub async fn kick(
+    ctx: Ctx,
+    cache: Arc<Cache>,
+    #[option(desc = "Who to kick")] member: Member,
+    #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
+) -> Result {
+    check_target(&ctx, &cache, &member)?;
+    let question = format!("Kick {}?", member.display_name());
+    if !ctx.confirm(question).yes("Kick").danger().await? {
+        ctx.followup("Nobody was kicked.").ephemeral().await?;
+        return Ok(());
+    }
+    ctx.guild_id()?
+        .kick(&ctx, member.id())
+        .reason(audit_reason(&ctx.user().username, reason.as_deref()))
+        .await?;
+    ctx.followup(format!("Kicked {}.", member.display_name()))
+        .await?;
+    Ok(())
+}
+
+/// Times a member out
+#[command(
+    guild_only,
+    default_permissions = MODERATE_MEMBERS,
+    user_permissions = MODERATE_MEMBERS,
+    bot_permissions = MODERATE_MEMBERS,
+)]
+pub async fn timeout(
+    ctx: Ctx,
+    cache: Arc<Cache>,
+    #[option(desc = "Who to time out")] member: Member,
+    // Discord allows timeouts of up to 28 days (40320 minutes).
+    #[option(desc = "For how many minutes", min = 1, max = 40320)] minutes: i64,
+    #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
+) -> Result {
+    check_target(&ctx, &cache, &member)?;
+    let question = format!("Time out {} for {minutes} minutes?", member.display_name());
+    if !ctx.confirm(question).yes("Time out").danger().await? {
+        ctx.followup("Nobody was timed out.").ephemeral().await?;
+        return Ok(());
+    }
+    ctx.guild_id()?
+        .timeout(&ctx, member.id(), mins(minutes.unsigned_abs()))
+        .reason(audit_reason(&ctx.user().username, reason.as_deref()))
+        .await?;
+    ctx.followup(format!(
+        "Timed out {} for {minutes} minutes.",
+        member.display_name()
+    ))
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use rda::interaction::command::Command as _;
+
+    #[test]
+    fn the_commands_are_valid() {
+        // The same checks Discord makes: names, descriptions and limits.
+        super::ban.spec().validate().unwrap();
+        super::kick.spec().validate().unwrap();
+        super::timeout.spec().validate().unwrap();
+    }
+
+    #[test]
+    fn reasons_fit_the_audit_log() {
+        assert_eq!(super::audit_reason("alex", None), "alex: No reason given");
+        let long = "x".repeat(600);
+        assert_eq!(
+            super::audit_reason("alex", Some(&long)).chars().count(),
+            super::REASON_MAX
+        );
+    }
+}
