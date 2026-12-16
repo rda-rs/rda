@@ -375,10 +375,437 @@ Discord echoes the IDs back in the form the request sent them, so an ID
 sent as a JSON number comes back as a number; both forms read as user
 IDs."""
 
+# discord: discord-api-docs developers/resources/message.mdx, "Message
+# Structure", "Message Reference Content Attribution" and "Message Types";
+# developers/events/gateway.mdx, "Message Content Intent".
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.id" = "The ID of the message."
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.channel_id" = """
+The ID of the channel the message was sent in; for a message in a thread,
+the thread's ID."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.author" = """
+Who sent the message.
+
+For a message sent by a webhook this is not a real user: it carries the
+webhook's ID, name and avatar. Check [`webhook_id`](Self::webhook_id) to
+tell the two apart."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.content" = """
+The text of the message; may be empty, for example for a message with only
+attachments, embeds or components.
+
+Without the `MESSAGE_CONTENT` privileged intent, Discord sends it empty
+(as it does `embeds`, `attachments` and `components`) for messages that do
+not mention the bot, are not direct messages and were not sent by the
+bot."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.timestamp" = "When the message was sent."
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.edited_timestamp" = "When the message was last edited; `None` if it never was."
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.tts" = "Whether the message was sent as text-to-speech."
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.mention_everyone" = "Whether the message mentions `@everyone` or `@here`."
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.mentions" = "The users mentioned by name in the message."
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.mention_roles" = "The IDs of the roles mentioned in the message."
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.mention_channels" = """
+Channels mentioned in a crossposted message; `None` for every other
+message.
+
+Discord fills it only for messages that arrive through Channel Following,
+and lists only text channels that everyone can see in a public guild, so
+it may name fewer channels than the content mentions."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.attachments" = """
+The files attached to the message, except those that embeds or components
+refer to; empty without the `MESSAGE_CONTENT` intent (see
+[`content`](Self::content))."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.embeds" = """
+The embeds of the message, both those sent with it and those Discord
+generated from links; empty without the `MESSAGE_CONTENT` intent (see
+[`content`](Self::content))."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.nonce" = """
+The value the sender attached to check that the message was sent, as an
+integer or a string; `None` when none was given or Discord left it out."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.pinned" = "Whether the message is pinned in its channel."
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.webhook_id" = "The ID of the webhook that sent the message; `None` for messages not sent by a webhook."
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.type" = """
+What kind of message this is: an ordinary message, a reply, a slash
+command answer, or one of the system messages Discord posts itself (a
+member joining, a pin, a boost, ...)."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.activity" = "The Rich Presence activity invitation the message carries, such as an invite to join a game party."
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.application" = "The application behind a Rich Presence activity invitation in the message."
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.application_id" = """
+The ID of the application that sent the message, for an interaction
+response or a message from a webhook the application owns."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.flags" = """
+The message's flags as a bit set, such as `CROSSPOSTED`, `EPHEMERAL`,
+`IS_VOICE_MESSAGE` or `IS_COMPONENTS_V2`; empty when Discord leaves the
+key out."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.message_reference" = """
+The message, channel or guild this message points to: the source of a
+crosspost or forward, the message replied to or pinned, the followed
+channel of a follow notice, or the thread a thread notice is about.
+
+Which of its IDs are set depends on [`kind`](Self::kind)."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.message_snapshots" = """
+Copies of the forwarded message, for a forward; `None` otherwise.
+
+A snapshot is taken when the message is forwarded and never changes
+afterwards. Discord currently sends at most one."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.interaction" = """
+The interaction this message answers; deprecated by Discord in favor of
+[`interaction_metadata`](Self::interaction_metadata)."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.interaction_metadata" = """
+Details of the interaction that produced this message, such as who
+started it and on which message or user; `None` for messages not sent in
+answer to an interaction."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.thread" = """
+The thread started from this message, with the bot's thread member
+object; `None` when no thread was started from it."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.components" = """
+The interactive and layout components of the message, such as action rows
+with buttons or, with `IS_COMPONENTS_V2`, sections and containers; empty
+without the `MESSAGE_CONTENT` intent (see [`content`](Self::content))."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.sticker_items" = "The stickers sent with the message, in their short form; `None` when there are none."
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.stickers" = """
+The stickers sent with the message as full sticker objects; deprecated by
+Discord in favor of [`sticker_items`](Self::sticker_items)."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.position" = """
+The approximate position of the message in its thread: it usually grows
+with every message but may have gaps or repeats. Together with the
+thread's `total_message_sent` it can estimate where a message sits."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.role_subscription_data" = """
+The role subscription purchase or renewal a `ROLE_SUBSCRIPTION_PURCHASE`
+message announces."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.resolved" = """
+The users, members, channels and roles the message refers to, such as the
+values chosen in a select menu it carries."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.poll" = """
+The poll in the message; `None` when there is none, and also left out
+without the `MESSAGE_CONTENT` intent (see [`content`](Self::content))."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.call" = "The call a `CALL` message in a direct message channel is about."
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.shared_client_theme" = "The custom client theme shared through the message."
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.actor" = """
+The user who caused the message when that is not the author, such as the
+user who added the bot for the notice of a bot joining."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.lobby_member" = """
+The author's lobby member data captured when the message was sent, for a
+message in a lobby; `None` when the author had no additional name."""
+"{BasicMessageResponse,MessageResponse,SearchMessageResponse}.purchase_notification" = "The purchase a `PURCHASE_NOTIFICATION` message announces."
+"{MessageResponse,SearchMessageResponse}.reactions" = "The reactions on the message, one entry per emoji; `None` when there are none."
+"{MessageResponse,SearchMessageResponse}.referenced_message" = """
+The message this one refers to, for a reply (`REPLY`), a thread starter
+message (`THREAD_STARTER_MESSAGE`) or a context menu command answer
+(`CONTEXT_MENU_COMMAND`).
+
+`None` either when Discord did not load that message (its state is then
+unknown) or when it was deleted or, for a thread starter, cannot be seen;
+the two cases cannot be told apart here."""
+# discord: discord-api-spec; Discord's documentation does not describe these
+# search-only fields.
+"SearchMessageResponse.hit" = """
+Whether this message matched the search query; Discord no longer returns
+surrounding messages for context, so it is normally `true`."""
+"SearchMessageResponse.restriction_count" = "A count Discord sends with search results but does not document; `None` when left out."
+"SearchMessageResponse.author_restriction_count" = "A count about the author Discord sends with search results but does not document; `None` when left out."
+"SearchMessageResponse.source_author_restriction_count" = """
+A count about the author of a forwarded message's source that Discord
+sends with search results but does not document; `None` when left out."""
+"SearchMessageResponse.forward_source_author_id" = "For a forwarded message, the ID of the user who wrote the original message."
+# discord: discord-api-docs developers/resources/message.mdx, "Message
+# Snapshot Structure" (the fields a snapshot keeps).
+"MinimalContentMessageResponse.type" = "What kind of message the original message was."
+"MinimalContentMessageResponse.content" = "The text of the original message; may be empty."
+"MinimalContentMessageResponse.embeds" = "The embeds of the original message."
+"MinimalContentMessageResponse.attachments" = "The files attached to the original message."
+"MinimalContentMessageResponse.timestamp" = "When the original message was sent."
+"MinimalContentMessageResponse.edited_timestamp" = "When the original message was last edited before it was forwarded; `None` if it never was."
+"MinimalContentMessageResponse.flags" = "The original message's flags as a bit set."
+"MinimalContentMessageResponse.mentions" = "The users the original message mentioned."
+"MinimalContentMessageResponse.mention_roles" = "The IDs of the roles the original message mentioned."
+"MinimalContentMessageResponse.stickers" = "The stickers of the original message as full sticker objects; deprecated by Discord in favor of `sticker_items`."
+"MinimalContentMessageResponse.sticker_items" = "The stickers of the original message, in their short form; `None` when there are none."
+"MinimalContentMessageResponse.components" = "The components of the original message."
+"MessageSnapshotResponse.message" = """
+The forwarded message as it was when it was forwarded, with only the
+fields needed to show it (no author, for example)."""
+# discord: discord-api-docs developers/resources/message.mdx, "Message
+# Activity Structure" and "Message Call Object Structure".
+"MessageActivityResponse.type" = "What the invitation asks for, such as joining or spectating."
+"MessageActivityResponse.party_id" = "The party ID of the Rich Presence activity the invitation is for; `None` when it has none."
+"MessageCallResponse.participants" = "The IDs of the users who took part in the call."
+"MessageCallResponse.ended_timestamp" = "When the call ended; `None` while it is still going on."
+# discord: discord-api-docs developers/resources/message.mdx, "Attachment
+# Structure", "Attachment Flags" and "Voice Messages".
+"{AttachmentResponse,MessageAttachmentResponse}.id" = "The ID of the attachment."
+"{AttachmentResponse,MessageAttachmentResponse}.filename" = "The name of the attached file."
+"{AttachmentResponse,MessageAttachmentResponse}.title" = "The title of the file; `None` when it has none."
+"{AttachmentResponse,MessageAttachmentResponse}.description" = "The alt text of the file (at most 1024 characters); `None` when it has none."
+"{AttachmentResponse,MessageAttachmentResponse}.content_type" = "The media type of the file, such as `image/png`; `None` when Discord does not know it."
+"{AttachmentResponse,MessageAttachmentResponse}.size" = "The size of the file in bytes."
+"{AttachmentResponse,MessageAttachmentResponse}.url" = "The URL the file can be downloaded from."
+"{AttachmentResponse,MessageAttachmentResponse}.proxy_url" = """
+The URL of the file through Discord's media proxy. The proxy serves images,
+videos and audio files; for other files it answers with an error (415
+Unsupported Media Type)."""
+"{AttachmentResponse,MessageAttachmentResponse}.height" = "The height in pixels, for an image or video; `None` for other files."
+"{AttachmentResponse,MessageAttachmentResponse}.width" = "The width in pixels, for an image or video; `None` for other files."
+"{AttachmentResponse,MessageAttachmentResponse}.placeholder" = "A ThumbHash preview of an image or video, to show while it loads."
+"{AttachmentResponse,MessageAttachmentResponse}.placeholder_version" = "The version of the ThumbHash format of [`placeholder`](Self::placeholder)."
+"{AttachmentResponse,MessageAttachmentResponse}.ephemeral" = """
+Whether the attachment is temporary. Discord removes temporary attachments
+after a while, but keeps those of a message for as long as the message
+exists."""
+"{AttachmentResponse,MessageAttachmentResponse}.duration_secs" = "The length of an audio or video file in seconds, such as the length of a voice message."
+"{AttachmentResponse,MessageAttachmentResponse}.waveform" = """
+A preview of a voice message's waveform: base64-encoded bytes, one byte per
+sample and at most 256 samples. Discord treats the format as an
+implementation detail that may change."""
+"{AttachmentResponse,MessageAttachmentResponse}.flags" = """
+The attachment's flags as a raw bit set: `1 << 0` a clip from a stream,
+`1 << 1` a media channel thread thumbnail, `1 << 2` edited with remix,
+`1 << 3` a spoiler, `1 << 5` an animated image, and `1 << 4`, `1 << 6` and
+`1 << 7` flagged as explicit, gore or self-harm by Discord's scanning."""
+"{AttachmentResponse,MessageAttachmentResponse}.clip_participants" = "For a clip from a stream, the users who were in the stream."
+"{AttachmentResponse,MessageAttachmentResponse}.clip_created_at" = "For a clip from a stream, when the clip was made."
+"{AttachmentResponse,MessageAttachmentResponse}.application" = "For a clip from a stream, the application that was streamed, if Discord recognized it."
+# discord: discord-api-docs developers/resources/message.mdx, "Embed
+# Structure", "Embed Types", "Embed Flags", "Embed Media Flags" and "Embed
+# Limits".
+"MessageEmbedResponse.type" = """
+The kind of embed, such as `rich`, `image`, `video`, `gifv`, `article`,
+`link`, `poll_result` or `components`; embeds sent by bots and webhooks are
+always `rich`."""
+"MessageEmbedResponse.title" = "The title of the embed (at most 256 characters)."
+"MessageEmbedResponse.description" = "The main text of the embed (at most 4096 characters)."
+"MessageEmbedResponse.url" = "The URL the title links to."
+"MessageEmbedResponse.timestamp" = "The time shown in the footer of the embed."
+"MessageEmbedResponse.color" = "The color of the embed's side bar, as an RGB integer (`0xRRGGBB`)."
+"MessageEmbedResponse.footer" = "The footer of the embed."
+"MessageEmbedResponse.image" = "The large image of the embed."
+"MessageEmbedResponse.thumbnail" = "The small image shown in the corner of the embed."
+"MessageEmbedResponse.video" = "The video of the embed, usually on embeds Discord generated from a link."
+"MessageEmbedResponse.audio" = "The audio of the embed, played with an inline player; usually on embeds Discord generated from a link."
+"MessageEmbedResponse.provider" = "The site the embedded content comes from, usually on embeds Discord generated from a link."
+"MessageEmbedResponse.author" = "The author shown at the top of the embed."
+"MessageEmbedResponse.fields" = "The name and value fields of the embed (at most 25)."
+"MessageEmbedResponse.components" = "The components a link preview is built from; only set on embeds of type `components`."
+"MessageEmbedResponse.flags" = """
+The embed's flags as a raw bit set: `1 << 5` marks a fallback for a reply
+to an activity card, and `1 << 4`, `1 << 6` and `1 << 7` media flagged as
+explicit, gore or self-harm by Discord's scanning. Scanning can finish
+after the message is sent, so these flags may arrive in a later update."""
+"MessageEmbedAuthorResponse.name" = "The name of the author (at most 256 characters)."
+"MessageEmbedAuthorResponse.url" = "The URL the author's name links to."
+"MessageEmbedAuthorResponse.icon_url" = "The URL of the author's icon (HTTP(S) or an `attachment://` reference)."
+"MessageEmbedAuthorResponse.proxy_icon_url" = "The URL of the author's icon through Discord's media proxy."
+"MessageEmbedFooterResponse.text" = "The text of the footer (at most 2048 characters)."
+"MessageEmbedFooterResponse.icon_url" = "The URL of the footer icon (HTTP(S) or an `attachment://` reference)."
+"MessageEmbedFooterResponse.proxy_icon_url" = "The URL of the footer icon through Discord's media proxy."
+"MessageEmbedFieldResponse.name" = "The name of the field (at most 256 characters)."
+"MessageEmbedFieldResponse.value" = "The value of the field (at most 1024 characters)."
+"MessageEmbedFieldResponse.inline" = "Whether the field may be shown next to other inline fields instead of on its own line."
+"MessageEmbedProviderResponse.name" = "The name of the site."
+"MessageEmbedProviderResponse.url" = "The URL of the site."
+"MessageEmbedAudioResponse.url" = "The source URL of the audio."
+"MessageEmbedAudioResponse.proxy_url" = "The URL of the audio through Discord's media proxy."
+"MessageEmbedAudioResponse.content_type" = "The media type of the audio, such as `audio/mpeg`."
+"MessageEmbedAudioResponse.description" = "A description of the audio."
+"MessageEmbedImageResponse.url" = "The source URL of the image (HTTP(S) or an `attachment://` reference)."
+"MessageEmbedImageResponse.proxy_url" = "The URL of the image through Discord's media proxy."
+"MessageEmbedImageResponse.height" = "The height of the image in pixels."
+"MessageEmbedImageResponse.width" = "The width of the image in pixels."
+"MessageEmbedImageResponse.content_type" = "The media type of the image, such as `image/png`."
+"MessageEmbedImageResponse.placeholder" = "A ThumbHash preview of the image, to show while it loads."
+"MessageEmbedImageResponse.placeholder_version" = "The version of the ThumbHash format of [`placeholder`](Self::placeholder)."
+"MessageEmbedImageResponse.description" = "The alt text of the image."
+"MessageEmbedImageResponse.flags" = "The image's flags as a raw bit set; `1 << 5` marks an animated image."
+"MessageEmbedVideoResponse.url" = "The source URL of the video."
+"MessageEmbedVideoResponse.proxy_url" = "The URL of the video through Discord's media proxy."
+"MessageEmbedVideoResponse.height" = "The height of the video in pixels."
+"MessageEmbedVideoResponse.width" = "The width of the video in pixels."
+"MessageEmbedVideoResponse.content_type" = "The media type of the video, such as `video/mp4`."
+"MessageEmbedVideoResponse.placeholder" = "A ThumbHash preview of the video, to show while it loads."
+"MessageEmbedVideoResponse.placeholder_version" = "The version of the ThumbHash format of [`placeholder`](Self::placeholder)."
+"MessageEmbedVideoResponse.description" = "The alt text of the video."
+"MessageEmbedVideoResponse.flags" = "The video's flags as a raw bit set; `1 << 5` marks animated media."
+# discord: discord-api-docs developers/interactions/receiving-and-responding.mdx,
+# "Message Interaction Structure".
+"MessageInteractionResponse.id" = "The ID of the interaction."
+"MessageInteractionResponse.type" = "The kind of interaction, such as an application command."
+"MessageInteractionResponse.name" = "The name of the command that was used, including its subcommand group and subcommand."
+"MessageInteractionResponse.name_localized" = "The command name in the locale Discord shows it in; `None` when Discord leaves it out."
+"MessageInteractionResponse.user" = "The user who used the command."
+# discord: discord-api-docs developers/resources/message.mdx, "Channel Mention
+# Structure", "Role Subscription Data Object Structure", "Message Pin Object
+# Structure" and "Get Channel Pins".
+"MessageMentionChannelResponse.id" = "The ID of the mentioned channel."
+"MessageMentionChannelResponse.guild_id" = "The ID of the guild the channel is in."
+"MessageMentionChannelResponse.type" = "The kind of channel."
+"MessageMentionChannelResponse.name" = "The name of the channel."
+"MessageRoleSubscriptionDataResponse.role_subscription_listing_id" = "The ID of the SKU and listing the user subscribed to."
+"MessageRoleSubscriptionDataResponse.tier_name" = "The name of the subscription tier."
+"MessageRoleSubscriptionDataResponse.total_months_subscribed" = "How many months the user has been subscribed in total."
+"MessageRoleSubscriptionDataResponse.is_renewal" = "Whether the message is about a renewal rather than a new subscription."
+"PinnedMessageResponse.message" = "The pinned message."
+"PinnedMessageResponse.pinned_at" = "When the message was pinned."
+"PinnedMessagesResponse.items" = "The pins of this page, newest pin first; at most 50 per page."
+"PinnedMessagesResponse.has_more" = "Whether there are older pins; ask again with `before` set to the oldest `pinned_at` of this page."
+# discord: discord-api-docs developers/resources/message.mdx, "Reaction
+# Structure" and "Reaction Count Details Structure";
+# developers/resources/emoji.mdx (the name may be null in reaction emojis).
+"MessageReactionResponse.count" = "How many times the emoji was used to react, super reactions included."
+"MessageReactionResponse.count_details" = "The count split into normal and super reactions."
+"MessageReactionResponse.me" = "Whether the bot reacted with this emoji."
+"MessageReactionResponse.me_burst" = "Whether the bot super-reacted with this emoji."
+"MessageReactionResponse.emoji" = "The emoji used to react."
+"MessageReactionResponse.burst_colors" = "The colors of the super reaction animation, as hexadecimal color strings."
+"MessageReactionCountDetailsResponse.burst" = "How many super reactions there are."
+"MessageReactionCountDetailsResponse.normal" = "How many normal reactions there are."
+"MessageReactionEmojiResponse.id" = "The ID of a custom emoji; `None` for a Unicode emoji."
+"MessageReactionEmojiResponse.name" = """
+The Unicode emoji itself, or the name of a custom emoji; Discord may send
+no name for the emoji of a reaction, which reads as `None`."""
+"MessageReactionEmojiResponse.animated" = "Whether a custom emoji is animated; `None` when Discord leaves it out."
+# discord: discord-api-docs developers/resources/message.mdx, "Message
+# Reference Structure" and "Message Reference Types".
+"MessageReferenceResponse.type" = """
+How the reference is used: a plain reference (replies, pins, crossposts
+and the like) or a forward, whose content is in the message's
+snapshots."""
+"MessageReferenceResponse.message_id" = "The ID of the referenced message; `None` for references to a channel only, such as a channel follow notice."
+"MessageReferenceResponse.channel_id" = "The ID of the channel of the referenced message, or the referenced channel itself."
+"MessageReferenceResponse.guild_id" = "The ID of the guild of the referenced message or channel; `None` outside guilds."
+"MessageStickerItemResponse.id" = "The ID of the sticker."
+"MessageStickerItemResponse.name" = "The name of the sticker."
+"MessageStickerItemResponse.format_type" = "The file format of the sticker, which decides how to show it."
+# discord: discord-api-docs developers/resources/message.mdx, "Shared Client
+# Theme Object Structure"; developers/resources/lobby.mdx (additional name);
+# developers/components/reference.mdx, "Content Scan Metadata Flags".
+"CustomClientThemeResponse.colors" = "The colors of the theme as hexadecimal strings without `#` (at most five)."
+"CustomClientThemeResponse.gradient_angle" = "The direction of the theme's color gradient in degrees (0 to 360)."
+"CustomClientThemeResponse.base_mix" = "How strongly the theme's colors are mixed in (0 to 100)."
+"CustomClientThemeResponse.base_theme" = "The light or dark mode the theme is built on."
+"MessageLobbyMemberResponse.additional_name" = "The author's additional display name in the lobby (1 to 80 characters), such as an in-game character name."
+"ContentScanMetadataResponse.flags" = """
+The scan results as a raw bit set: `1 << 0` explicit, `1 << 1` gore and
+`1 << 2` self-harm content. Scanning can finish after the message is sent,
+so the result may arrive in a later update."""
+"PurchaseNotificationResponse.type" = "What kind of purchase the notification is about."
+"PurchaseNotificationResponse.guild_product_purchase" = "The guild product that was bought, for a guild product purchase."
+# discord: discord-api-docs developers/resources/message.mdx, "Search Guild
+# Messages" (202 answer while the index is built).
+"SearchIndexNotReadyResponse.message" = "Discord's explanation that the search index is not available yet."
+"SearchIndexNotReadyResponse.code" = "Discord's error code for the answer (110000 for an index that is not ready)."
+"SearchIndexNotReadyResponse.documents_indexed" = "How many documents have been indexed so far."
+"SearchIndexNotReadyResponse.retry_after" = "How many seconds to wait before searching again; `0` means to retry after a short delay."
+# discord: discord-api-docs developers/resources/poll.mdx, "Poll Object
+# Structure", "Poll Media Object", "Poll Answer Object", "Poll Results
+# Object" and "Get Answer Voters".
+"PollResponse.question" = "The question of the poll; only its text is used (at most 300 characters)."
+"PollResponse.answers" = "The answers to choose from (at most 10)."
+"PollResponse.expiry" = "When the poll ends."
+"PollResponse.allow_multiselect" = "Whether a user may choose more than one answer."
+"PollResponse.layout_type" = "How the poll is laid out; currently always the default layout."
+"PollResponse.results" = """
+The vote counts. While the poll runs they may be slightly off; once
+[`is_finalized`](crate::message::PollResults::is_finalized) is set they are exact."""
+"PollAnswerResponse.answer_id" = """
+The number that identifies the answer within the poll. Discord currently
+numbers answers from 1 upwards, but does not promise to keep doing so."""
+"PollAnswerResponse.poll_media" = "The text and emoji of the answer."
+"PollAnswerDetailsResponse.users" = "The users who voted for the answer, one page of them (at most 100)."
+"PollMediaResponse.text" = """
+The text of the question (at most 300 characters) or answer (at most 55
+characters); Discord always sends it today, but may not in the future."""
+"PollMediaResponse.emoji" = "The emoji of an answer; questions never have one."
+"PollResultsResponse.is_finalized" = "Whether the votes have been counted exactly, which happens after the poll ends."
+"PollResultsResponse.answer_counts" = "The vote count of each answer that has votes; an answer that is missing has none."
+"PollResultsEntryResponse.id" = "The [`answer_id`](crate::message::PollAnswer::answer_id) of the answer counted."
+"PollResultsEntryResponse.count" = "How many votes the answer has."
+"PollResultsEntryResponse.me_voted" = "Whether the bot voted for the answer."
+# discord: discord-api-docs developers/resources/sticker.mdx, "Sticker
+# Structure", "Sticker Pack Structure" and "List Sticker Packs".
+"StandardStickerResponse.id" = "The ID of the sticker."
+"StandardStickerResponse.pack_id" = "The ID of the pack the sticker belongs to."
+"StandardStickerResponse.name" = "The name of the sticker."
+"StandardStickerResponse.description" = "The description of the sticker; `None` when it has none."
+"StandardStickerResponse.tags" = "The words used to suggest the sticker while typing (at most 200 characters)."
+"StandardStickerResponse.type" = "The kind of sticker; always a standard sticker here."
+"StandardStickerResponse.format_type" = "The file format of the sticker; `None` when Discord sends none."
+"StandardStickerResponse.sort_value" = "The sticker's place in its pack, for ordering."
+"StickerPackResponse.id" = "The ID of the sticker pack."
+"StickerPackResponse.stickers" = "The stickers in the pack."
+"StickerPackResponse.name" = "The name of the sticker pack."
+"StickerPackResponse.sku_id" = "The ID of the pack's SKU."
+"StickerPackResponse.cover_sticker_id" = "The ID of the sticker shown as the pack's icon."
+"StickerPackResponse.description" = "The description of the sticker pack."
+"StickerPackResponse.banner_asset_id" = "The ID of the pack's banner image on Discord's CDN."
+"StickerPackCollectionResponse.sticker_packs" = "The sticker packs Discord offers."
+
 # Docs for generated structs and enums, by schema name, replacing the generic
 # "Discord's `X` object." line. Written for RDA, not copied from Discord's
 # documentation.
 [schema_doc]
+# discord: discord-api-docs developers/resources/message.mdx, poll.mdx and
+# sticker.mdx (object and enum tables).
+ActivityActionTypes = "What a Rich Presence invitation in a message asks the reader to do, such as join or spectate."
+AllowedMentionTypes = "A kind of mention that the `parse` list of allowed mentions lets Discord turn into a notification."
+AuthorType = "A kind of author to include in or, with the `NO_` values, leave out of a message search."
+MessageReferenceType = "How a message reference is used: a plain reference such as a reply, or a forward."
+MessageShareCustomUserThemeBaseTheme = "The light or dark mode a shared client theme is built on."
+MessageType = "The kind of a message: an ordinary message, a reply, a command answer, or a system message Discord posts."
+PollLayoutTypes = "How a poll is laid out."
+PurchaseType = "The kind of purchase a purchase notification message announces."
+ReactionTypes = "Whether to list the users of normal reactions or of super reactions."
+HasOption = "Something a message must contain or, with the `NO_` values, must not contain to match a message search."
+SortingMode = "What message search results are sorted by."
+SortingOrder = "The direction message search results are sorted in."
+SearchableEmbedType = "A kind of embed a message must have to match a message search."
+StickerFormatTypes = "The file format of a sticker."
+StickerTypes = "Whether a sticker is a standard one from a pack or one uploaded to a guild."
+AttachmentResponse = "A file attached to a message, as Discord describes it after the upload."
+BasicMessageResponse = """
+A message without its reactions and its own referenced message, as Discord
+sends it in the [`referenced_message`](crate::message::Message::referenced_message)
+of another message."""
+ContentScanMetadataResponse = "The result of Discord's content scanning of a media item."
+CustomClientThemeResponse = "A custom client theme shared in a message: its colors, gradient and base mode."
+MessageResponse = "A message sent in a channel, as the HTTP API returns it."
+MessageActivityResponse = "A Rich Presence invitation in a message, such as an invite to join a game party."
+MessageAttachmentResponse = "A file attached to a message."
+MessageCallResponse = "The call a message in a direct message channel is about."
+MessageEmbedResponse = "Rich content shown with a message: sent by a bot or webhook, or generated by Discord from a link."
+MessageEmbedAudioResponse = "The audio of an embed."
+MessageEmbedAuthorResponse = "The author line at the top of an embed."
+MessageEmbedFieldResponse = "One name and value field of an embed."
+MessageEmbedFooterResponse = "The footer of an embed."
+MessageEmbedImageResponse = "The image or thumbnail of an embed."
+MessageEmbedProviderResponse = "The site embedded content comes from."
+MessageEmbedVideoResponse = "The video of an embed."
+MessageInteractionResponse = """
+The interaction a message answers, in the older form Discord has
+deprecated in favor of the interaction metadata."""
+MessageLobbyMemberResponse = "Lobby member data of a message's author, captured when the message was sent."
+MessageMentionChannelResponse = "A channel mentioned in a crossposted message."
+MessageReactionResponse = "The reactions with one emoji on a message."
+MessageReactionCountDetailsResponse = "The count of a reaction, split into normal and super reactions."
+MessageReactionEmojiResponse = "The emoji of a reaction or poll answer: a Unicode emoji or a custom one."
+MessageReferenceResponse = "What a message points to: another message, a channel or a guild."
+MessageRoleSubscriptionDataResponse = "The role subscription purchase or renewal a message announces."
+MessageSnapshotResponse = "A copy of a forwarded message, taken when it was forwarded."
+MessageStickerItemResponse = "A sticker sent with a message, with just what is needed to show it."
+MinimalContentMessageResponse = "The fields of a forwarded message that its snapshot keeps."
+PinnedMessageResponse = "A pinned message and when it was pinned."
+PinnedMessagesResponse = "One page of the pinned messages of a channel."
+PollResponse = "A poll in a message: its question, answers, end time and results."
+PollAnswerResponse = "One answer of a poll."
+PollAnswerDetailsResponse = "One page of the users who voted for a poll answer."
+PollMediaResponse = "The text and emoji of a poll question or answer."
+PollResultsResponse = "The vote counts of a poll."
+PollResultsEntryResponse = "The vote count of one poll answer."
+PurchaseNotificationResponse = "The purchase a purchase notification message announces."
+SearchIndexNotReadyResponse = """
+Discord's answer to a search while the search index is still being built:
+no results, only when to try again."""
+SearchMessageResponse = "A message found by a message search."
+StandardStickerResponse = "A standard sticker from one of Discord's sticker packs."
+StickerPackResponse = "A pack of standard stickers."
+StickerPackCollectionResponse = "The sticker packs Discord offers."
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

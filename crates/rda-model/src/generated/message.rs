@@ -3,7 +3,7 @@
 
 use crate::str::Str;
 use crate::unknown::UnknownValue;
-/// Discord's `ActivityActionTypes` values.
+/// What a Rich Presence invitation in a message asks the reader to do, such as join or spectate.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -73,7 +73,7 @@ impl<'de> serde_core::Deserialize<'de> for ActivityActionType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `AllowedMentionTypes` values.
+/// A kind of mention that the `parse` list of allowed mentions lets Discord turn into a notification.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -131,7 +131,7 @@ impl<'de> serde_core::Deserialize<'de> for AllowedMentionType {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `AuthorType` values.
+/// A kind of author to include in or, with the `NO_` values, leave out of a message search.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -207,7 +207,7 @@ impl<'de> serde_core::Deserialize<'de> for AuthorType {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `MessageReferenceType` values.
+/// How a message reference is used: a plain reference such as a reply, or a forward.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -259,7 +259,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReferenceType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `MessageShareCustomUserThemeBaseTheme` values.
+/// The light or dark mode a shared client theme is built on.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -329,7 +329,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageShareCustomUserThemeBaseTheme 
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `MessageType` values.
+/// The kind of a message: an ordinary message, a reply, a command answer, or a system message Discord posts.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -591,7 +591,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `PollLayoutTypes` values.
+/// How a poll is laid out.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -637,7 +637,7 @@ impl<'de> serde_core::Deserialize<'de> for PollLayoutType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `PurchaseType` values.
+/// The kind of purchase a purchase notification message announces.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -683,7 +683,7 @@ impl<'de> serde_core::Deserialize<'de> for PurchaseType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ReactionTypes` values.
+/// Whether to list the users of normal reactions or of super reactions.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -735,7 +735,7 @@ impl<'de> serde_core::Deserialize<'de> for ReactionType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `HasOption` values.
+/// Something a message must contain or, with the `NO_` values, must not contain to match a message search.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -883,7 +883,7 @@ impl<'de> serde_core::Deserialize<'de> for SearchHasOption {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `SortingMode` values.
+/// What message search results are sorted by.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -935,7 +935,7 @@ impl<'de> serde_core::Deserialize<'de> for SearchSortingMode {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `SortingOrder` values.
+/// The direction message search results are sorted in.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -987,7 +987,7 @@ impl<'de> serde_core::Deserialize<'de> for SearchSortingOrder {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `SearchableEmbedType` values.
+/// A kind of embed a message must have to match a message search.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -1057,7 +1057,7 @@ impl<'de> serde_core::Deserialize<'de> for SearchableEmbedType {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `StickerFormatTypes` values.
+/// The file format of a sticker.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -1121,7 +1121,7 @@ impl<'de> serde_core::Deserialize<'de> for StickerFormatType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `StickerTypes` values.
+/// Whether a sticker is a standard one from a pack or one uploaded to a guild.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -1173,47 +1173,56 @@ impl<'de> serde_core::Deserialize<'de> for StickerType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `AttachmentResponse` object.
+/// A file attached to a message, as Discord describes it after the upload.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Attachment {
-    /// The `application` field.
+    /// For a clip from a stream, the application that was streamed, if Discord recognized it.
     pub application: Option<crate::application::Application>,
-    /// The `clip_created_at` field.
+    /// For a clip from a stream, when the clip was made.
     pub clip_created_at: Option<crate::timestamp::Timestamp>,
-    /// The `clip_participants` field.
+    /// For a clip from a stream, the users who were in the stream.
     pub clip_participants: Option<Vec<crate::user::User>>,
-    /// The `content_type` field.
+    /// The media type of the file, such as `image/png`; `None` when Discord does not know it.
     pub content_type: Option<crate::str::Str>,
-    /// The `description` field.
+    /// The alt text of the file (at most 1024 characters); `None` when it has none.
     pub description: Option<crate::str::Str>,
-    /// The `duration_secs` field.
+    /// The length of an audio or video file in seconds, such as the length of a voice message.
     pub duration_secs: Option<f64>,
-    /// The `ephemeral` field.
+    /// Whether the attachment is temporary. Discord removes temporary attachments
+    /// after a while, but keeps those of a message for as long as the message
+    /// exists.
     pub ephemeral: Option<bool>,
-    /// The `filename` field.
+    /// The name of the attached file.
     pub filename: crate::str::Str,
-    /// The `flags` field.
+    /// The attachment's flags as a raw bit set: `1 << 0` a clip from a stream,
+    /// `1 << 1` a media channel thread thumbnail, `1 << 2` edited with remix,
+    /// `1 << 3` a spoiler, `1 << 5` an animated image, and `1 << 4`, `1 << 6` and
+    /// `1 << 7` flagged as explicit, gore or self-harm by Discord's scanning.
     pub flags: Option<i64>,
-    /// The `height` field.
+    /// The height in pixels, for an image or video; `None` for other files.
     pub height: Option<i64>,
-    /// The `id` field.
+    /// The ID of the attachment.
     pub id: crate::id::Id<crate::id::marker::AttachmentMarker>,
-    /// The `placeholder` field.
+    /// A ThumbHash preview of an image or video, to show while it loads.
     pub placeholder: Option<crate::str::Str>,
-    /// The `placeholder_version` field.
+    /// The version of the ThumbHash format of [`placeholder`](Self::placeholder).
     pub placeholder_version: Option<i64>,
-    /// The `proxy_url` field.
+    /// The URL of the file through Discord's media proxy. The proxy serves images,
+    /// videos and audio files; for other files it answers with an error (415
+    /// Unsupported Media Type).
     pub proxy_url: crate::str::Str,
-    /// The `size` field.
+    /// The size of the file in bytes.
     pub size: i64,
-    /// The `title` field.
+    /// The title of the file; `None` when it has none.
     pub title: Option<crate::str::Str>,
-    /// The `url` field.
+    /// The URL the file can be downloaded from.
     pub url: crate::str::Str,
-    /// The `waveform` field.
+    /// A preview of a voice message's waveform: base64-encoded bytes, one byte per
+    /// sample and at most 256 samples. Discord treats the format as an
+    /// implementation detail that may change.
     pub waveform: Option<crate::str::Str>,
-    /// The `width` field.
+    /// The width in pixels, for an image or video; `None` for other files.
     pub width: Option<i64>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1413,85 +1422,134 @@ impl<'de> serde_core::Deserialize<'de> for Attachment {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `BasicMessageResponse` object.
+/// A message without its reactions and its own referenced message, as Discord
+/// sends it in the [`referenced_message`](crate::message::Message::referenced_message)
+/// of another message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct BasicMessage {
-    /// The `activity` field.
+    /// The Rich Presence activity invitation the message carries, such as an invite to join a game party.
     pub activity: Option<crate::message::MessageActivity>,
-    /// The `actor` field.
+    /// The user who caused the message when that is not the author, such as the
+    /// user who added the bot for the notice of a bot joining.
     pub actor: Option<crate::user::User>,
-    /// The `application` field.
+    /// The application behind a Rich Presence activity invitation in the message.
     pub application: Option<crate::application::BasicApplicationResponseWithBot>,
-    /// The `application_id` field.
+    /// The ID of the application that sent the message, for an interaction
+    /// response or a message from a webhook the application owns.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// The `attachments` field.
+    /// The files attached to the message, except those that embeds or components
+    /// refer to; empty without the `MESSAGE_CONTENT` intent (see
+    /// [`content`](Self::content)).
     pub attachments: Vec<crate::message::MessageAttachment>,
-    /// The `author` field.
+    /// Who sent the message.
+    ///
+    /// For a message sent by a webhook this is not a real user: it carries the
+    /// webhook's ID, name and avatar. Check [`webhook_id`](Self::webhook_id) to
+    /// tell the two apart.
     pub author: crate::user::User,
-    /// The `call` field.
+    /// The call a `CALL` message in a direct message channel is about.
     pub call: Option<crate::message::MessageCall>,
-    /// The `channel_id` field.
+    /// The ID of the channel the message was sent in; for a message in a thread,
+    /// the thread's ID.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `components` field.
+    /// The interactive and layout components of the message, such as action rows
+    /// with buttons or, with `IS_COMPONENTS_V2`, sections and containers; empty
+    /// without the `MESSAGE_CONTENT` intent (see [`content`](Self::content)).
     pub components: Vec<crate::component::MessageComponent>,
-    /// The `content` field.
+    /// The text of the message; may be empty, for example for a message with only
+    /// attachments, embeds or components.
+    ///
+    /// Without the `MESSAGE_CONTENT` privileged intent, Discord sends it empty
+    /// (as it does `embeds`, `attachments` and `components`) for messages that do
+    /// not mention the bot, are not direct messages and were not sent by the
+    /// bot.
     pub content: crate::str::Str,
-    /// The `edited_timestamp` field.
+    /// When the message was last edited; `None` if it never was.
     pub edited_timestamp: Option<crate::timestamp::Timestamp>,
-    /// The `embeds` field.
+    /// The embeds of the message, both those sent with it and those Discord
+    /// generated from links; empty without the `MESSAGE_CONTENT` intent (see
+    /// [`content`](Self::content)).
     pub embeds: Vec<crate::message::MessageEmbed>,
-    /// The `flags` field.
+    /// The message's flags as a bit set, such as `CROSSPOSTED`, `EPHEMERAL`,
+    /// `IS_VOICE_MESSAGE` or `IS_COMPONENTS_V2`; empty when Discord leaves the
+    /// key out.
     pub flags: crate::message::MessageFlags,
-    /// The `id` field.
+    /// The ID of the message.
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
-    /// The `interaction` field.
+    /// The interaction this message answers; deprecated by Discord in favor of
+    /// [`interaction_metadata`](Self::interaction_metadata).
     pub interaction: Option<crate::message::MessageInteraction>,
-    /// The `interaction_metadata` field.
+    /// Details of the interaction that produced this message, such as who
+    /// started it and on which message or user; `None` for messages not sent in
+    /// answer to an interaction.
     pub interaction_metadata: Option<crate::interaction::InteractionMetadata>,
-    /// The `lobby_member` field.
+    /// The author's lobby member data captured when the message was sent, for a
+    /// message in a lobby; `None` when the author had no additional name.
     pub lobby_member: Option<crate::message::MessageLobbyMember>,
-    /// The `mention_channels` field.
+    /// Channels mentioned in a crossposted message; `None` for every other
+    /// message.
+    ///
+    /// Discord fills it only for messages that arrive through Channel Following,
+    /// and lists only text channels that everyone can see in a public guild, so
+    /// it may name fewer channels than the content mentions.
     pub mention_channels: Option<Vec<crate::message::MessageMentionChannel>>,
-    /// The `mention_everyone` field.
+    /// Whether the message mentions `@everyone` or `@here`.
     pub mention_everyone: bool,
-    /// The `mention_roles` field.
+    /// The IDs of the roles mentioned in the message.
     pub mention_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
-    /// The `mentions` field.
+    /// The users mentioned by name in the message.
     pub mentions: Vec<crate::user::User>,
-    /// The `message_reference` field.
+    /// The message, channel or guild this message points to: the source of a
+    /// crosspost or forward, the message replied to or pinned, the followed
+    /// channel of a follow notice, or the thread a thread notice is about.
+    ///
+    /// Which of its IDs are set depends on [`kind`](Self::kind).
     pub message_reference: Option<crate::message::MessageReference>,
-    /// The `message_snapshots` field.
+    /// Copies of the forwarded message, for a forward; `None` otherwise.
+    ///
+    /// A snapshot is taken when the message is forwarded and never changes
+    /// afterwards. Discord currently sends at most one.
     pub message_snapshots: Option<Vec<crate::message::MessageSnapshot>>,
-    /// The `nonce` field.
+    /// The value the sender attached to check that the message was sent, as an
+    /// integer or a string; `None` when none was given or Discord left it out.
     pub nonce: Option<crate::message::Nonce>,
-    /// The `pinned` field.
+    /// Whether the message is pinned in its channel.
     pub pinned: bool,
-    /// The `poll` field.
+    /// The poll in the message; `None` when there is none, and also left out
+    /// without the `MESSAGE_CONTENT` intent (see [`content`](Self::content)).
     pub poll: Option<crate::message::Poll>,
-    /// The `position` field.
+    /// The approximate position of the message in its thread: it usually grows
+    /// with every message but may have gaps or repeats. Together with the
+    /// thread's `total_message_sent` it can estimate where a message sits.
     pub position: Option<i64>,
-    /// The `purchase_notification` field.
+    /// The purchase a `PURCHASE_NOTIFICATION` message announces.
     pub purchase_notification: Option<crate::message::PurchaseNotification>,
-    /// The `resolved` field.
+    /// The users, members, channels and roles the message refers to, such as the
+    /// values chosen in a select menu it carries.
     pub resolved: Option<crate::interaction::ResolvedObjects>,
-    /// The `role_subscription_data` field.
+    /// The role subscription purchase or renewal a `ROLE_SUBSCRIPTION_PURCHASE`
+    /// message announces.
     pub role_subscription_data: Option<crate::message::MessageRoleSubscriptionData>,
-    /// The `shared_client_theme` field.
+    /// The custom client theme shared through the message.
     pub shared_client_theme: Option<crate::message::CustomClientTheme>,
-    /// The `sticker_items` field.
+    /// The stickers sent with the message, in their short form; `None` when there are none.
     pub sticker_items: Option<Vec<crate::message::MessageStickerItem>>,
-    /// The `stickers` field.
+    /// The stickers sent with the message as full sticker objects; deprecated by
+    /// Discord in favor of [`sticker_items`](Self::sticker_items).
     pub stickers: Option<Vec<crate::guild::Sticker>>,
-    /// The `thread` field.
+    /// The thread started from this message, with the bot's thread member
+    /// object; `None` when no thread was started from it.
     pub thread: Option<crate::channel::Thread>,
-    /// The `timestamp` field.
+    /// When the message was sent.
     pub timestamp: crate::timestamp::Timestamp,
-    /// The `tts` field.
+    /// Whether the message was sent as text-to-speech.
     pub tts: bool,
-    /// The `type` field.
+    /// What kind of message this is: an ordinary message, a reply, a slash
+    /// command answer, or one of the system messages Discord posts itself (a
+    /// member joining, a pin, a boost, ...).
     pub kind: crate::message::MessageType,
-    /// The `webhook_id` field.
+    /// The ID of the webhook that sent the message; `None` for messages not sent by a webhook.
     pub webhook_id: Option<crate::id::Id<crate::id::marker::WebhookMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1887,11 +1945,13 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ContentScanMetadataResponse` object.
+/// The result of Discord's content scanning of a media item.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ContentScanMetadata {
-    /// The `flags` field.
+    /// The scan results as a raw bit set: `1 << 0` explicit, `1 << 1` gore and
+    /// `1 << 2` self-harm content. Scanning can finish after the message is sent,
+    /// so the result may arrive in a later update.
     pub flags: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1955,17 +2015,17 @@ impl<'de> serde_core::Deserialize<'de> for ContentScanMetadata {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `CustomClientThemeResponse` object.
+/// A custom client theme shared in a message: its colors, gradient and base mode.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct CustomClientTheme {
-    /// The `base_mix` field.
+    /// How strongly the theme's colors are mixed in (0 to 100).
     pub base_mix: i64,
-    /// The `base_theme` field.
+    /// The light or dark mode the theme is built on.
     pub base_theme: crate::message::MessageShareCustomUserThemeBaseTheme,
-    /// The `colors` field.
+    /// The colors of the theme as hexadecimal strings without `#` (at most five).
     pub colors: Vec<crate::str::Str>,
-    /// The `gradient_angle` field.
+    /// The direction of the theme's color gradient in degrees (0 to 360).
     pub gradient_angle: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2055,89 +2115,142 @@ impl<'de> serde_core::Deserialize<'de> for CustomClientTheme {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageResponse` object.
+/// A message sent in a channel, as the HTTP API returns it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Message {
-    /// The `activity` field.
+    /// The Rich Presence activity invitation the message carries, such as an invite to join a game party.
     pub activity: Option<crate::message::MessageActivity>,
-    /// The `actor` field.
+    /// The user who caused the message when that is not the author, such as the
+    /// user who added the bot for the notice of a bot joining.
     pub actor: Option<crate::user::User>,
-    /// The `application` field.
+    /// The application behind a Rich Presence activity invitation in the message.
     pub application: Option<crate::application::BasicApplicationResponseWithBot>,
-    /// The `application_id` field.
+    /// The ID of the application that sent the message, for an interaction
+    /// response or a message from a webhook the application owns.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// The `attachments` field.
+    /// The files attached to the message, except those that embeds or components
+    /// refer to; empty without the `MESSAGE_CONTENT` intent (see
+    /// [`content`](Self::content)).
     pub attachments: Vec<crate::message::MessageAttachment>,
-    /// The `author` field.
+    /// Who sent the message.
+    ///
+    /// For a message sent by a webhook this is not a real user: it carries the
+    /// webhook's ID, name and avatar. Check [`webhook_id`](Self::webhook_id) to
+    /// tell the two apart.
     pub author: crate::user::User,
-    /// The `call` field.
+    /// The call a `CALL` message in a direct message channel is about.
     pub call: Option<crate::message::MessageCall>,
-    /// The `channel_id` field.
+    /// The ID of the channel the message was sent in; for a message in a thread,
+    /// the thread's ID.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `components` field.
+    /// The interactive and layout components of the message, such as action rows
+    /// with buttons or, with `IS_COMPONENTS_V2`, sections and containers; empty
+    /// without the `MESSAGE_CONTENT` intent (see [`content`](Self::content)).
     pub components: Vec<crate::component::MessageComponent>,
-    /// The `content` field.
+    /// The text of the message; may be empty, for example for a message with only
+    /// attachments, embeds or components.
+    ///
+    /// Without the `MESSAGE_CONTENT` privileged intent, Discord sends it empty
+    /// (as it does `embeds`, `attachments` and `components`) for messages that do
+    /// not mention the bot, are not direct messages and were not sent by the
+    /// bot.
     pub content: crate::str::Str,
-    /// The `edited_timestamp` field.
+    /// When the message was last edited; `None` if it never was.
     pub edited_timestamp: Option<crate::timestamp::Timestamp>,
-    /// The `embeds` field.
+    /// The embeds of the message, both those sent with it and those Discord
+    /// generated from links; empty without the `MESSAGE_CONTENT` intent (see
+    /// [`content`](Self::content)).
     pub embeds: Vec<crate::message::MessageEmbed>,
-    /// The `flags` field.
+    /// The message's flags as a bit set, such as `CROSSPOSTED`, `EPHEMERAL`,
+    /// `IS_VOICE_MESSAGE` or `IS_COMPONENTS_V2`; empty when Discord leaves the
+    /// key out.
     pub flags: crate::message::MessageFlags,
-    /// The `id` field.
+    /// The ID of the message.
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
-    /// The `interaction` field.
+    /// The interaction this message answers; deprecated by Discord in favor of
+    /// [`interaction_metadata`](Self::interaction_metadata).
     pub interaction: Option<crate::message::MessageInteraction>,
-    /// The `interaction_metadata` field.
+    /// Details of the interaction that produced this message, such as who
+    /// started it and on which message or user; `None` for messages not sent in
+    /// answer to an interaction.
     pub interaction_metadata: Option<crate::interaction::InteractionMetadata>,
-    /// The `lobby_member` field.
+    /// The author's lobby member data captured when the message was sent, for a
+    /// message in a lobby; `None` when the author had no additional name.
     pub lobby_member: Option<crate::message::MessageLobbyMember>,
-    /// The `mention_channels` field.
+    /// Channels mentioned in a crossposted message; `None` for every other
+    /// message.
+    ///
+    /// Discord fills it only for messages that arrive through Channel Following,
+    /// and lists only text channels that everyone can see in a public guild, so
+    /// it may name fewer channels than the content mentions.
     pub mention_channels: Option<Vec<crate::message::MessageMentionChannel>>,
-    /// The `mention_everyone` field.
+    /// Whether the message mentions `@everyone` or `@here`.
     pub mention_everyone: bool,
-    /// The `mention_roles` field.
+    /// The IDs of the roles mentioned in the message.
     pub mention_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
-    /// The `mentions` field.
+    /// The users mentioned by name in the message.
     pub mentions: Vec<crate::user::User>,
-    /// The `message_reference` field.
+    /// The message, channel or guild this message points to: the source of a
+    /// crosspost or forward, the message replied to or pinned, the followed
+    /// channel of a follow notice, or the thread a thread notice is about.
+    ///
+    /// Which of its IDs are set depends on [`kind`](Self::kind).
     pub message_reference: Option<crate::message::MessageReference>,
-    /// The `message_snapshots` field.
+    /// Copies of the forwarded message, for a forward; `None` otherwise.
+    ///
+    /// A snapshot is taken when the message is forwarded and never changes
+    /// afterwards. Discord currently sends at most one.
     pub message_snapshots: Option<Vec<crate::message::MessageSnapshot>>,
-    /// The `nonce` field.
+    /// The value the sender attached to check that the message was sent, as an
+    /// integer or a string; `None` when none was given or Discord left it out.
     pub nonce: Option<crate::message::Nonce>,
-    /// The `pinned` field.
+    /// Whether the message is pinned in its channel.
     pub pinned: bool,
-    /// The `poll` field.
+    /// The poll in the message; `None` when there is none, and also left out
+    /// without the `MESSAGE_CONTENT` intent (see [`content`](Self::content)).
     pub poll: Option<crate::message::Poll>,
-    /// The `position` field.
+    /// The approximate position of the message in its thread: it usually grows
+    /// with every message but may have gaps or repeats. Together with the
+    /// thread's `total_message_sent` it can estimate where a message sits.
     pub position: Option<i64>,
-    /// The `purchase_notification` field.
+    /// The purchase a `PURCHASE_NOTIFICATION` message announces.
     pub purchase_notification: Option<crate::message::PurchaseNotification>,
-    /// The `reactions` field.
+    /// The reactions on the message, one entry per emoji; `None` when there are none.
     pub reactions: Option<Vec<crate::message::MessageReaction>>,
-    /// The `referenced_message` field.
+    /// The message this one refers to, for a reply (`REPLY`), a thread starter
+    /// message (`THREAD_STARTER_MESSAGE`) or a context menu command answer
+    /// (`CONTEXT_MENU_COMMAND`).
+    ///
+    /// `None` either when Discord did not load that message (its state is then
+    /// unknown) or when it was deleted or, for a thread starter, cannot be seen;
+    /// the two cases cannot be told apart here.
     pub referenced_message: Option<crate::message::BasicMessage>,
-    /// The `resolved` field.
+    /// The users, members, channels and roles the message refers to, such as the
+    /// values chosen in a select menu it carries.
     pub resolved: Option<crate::interaction::ResolvedObjects>,
-    /// The `role_subscription_data` field.
+    /// The role subscription purchase or renewal a `ROLE_SUBSCRIPTION_PURCHASE`
+    /// message announces.
     pub role_subscription_data: Option<crate::message::MessageRoleSubscriptionData>,
-    /// The `shared_client_theme` field.
+    /// The custom client theme shared through the message.
     pub shared_client_theme: Option<crate::message::CustomClientTheme>,
-    /// The `sticker_items` field.
+    /// The stickers sent with the message, in their short form; `None` when there are none.
     pub sticker_items: Option<Vec<crate::message::MessageStickerItem>>,
-    /// The `stickers` field.
+    /// The stickers sent with the message as full sticker objects; deprecated by
+    /// Discord in favor of [`sticker_items`](Self::sticker_items).
     pub stickers: Option<Vec<crate::guild::Sticker>>,
-    /// The `thread` field.
+    /// The thread started from this message, with the bot's thread member
+    /// object; `None` when no thread was started from it.
     pub thread: Option<crate::channel::Thread>,
-    /// The `timestamp` field.
+    /// When the message was sent.
     pub timestamp: crate::timestamp::Timestamp,
-    /// The `tts` field.
+    /// Whether the message was sent as text-to-speech.
     pub tts: bool,
-    /// The `type` field.
+    /// What kind of message this is: an ordinary message, a reply, a slash
+    /// command answer, or one of the system messages Discord posts itself (a
+    /// member joining, a pin, a boost, ...).
     pub kind: crate::message::MessageType,
-    /// The `webhook_id` field.
+    /// The ID of the webhook that sent the message; `None` for messages not sent by a webhook.
     pub webhook_id: Option<crate::id::Id<crate::id::marker::WebhookMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2555,13 +2668,13 @@ impl<'de> serde_core::Deserialize<'de> for Message {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageActivityResponse` object.
+/// A Rich Presence invitation in a message, such as an invite to join a game party.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageActivity {
-    /// The `party_id` field.
+    /// The party ID of the Rich Presence activity the invitation is for; `None` when it has none.
     pub party_id: Option<crate::str::Str>,
-    /// The `type` field.
+    /// What the invitation asks for, such as joining or spectating.
     pub kind: crate::message::ActivityActionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2632,47 +2745,56 @@ impl<'de> serde_core::Deserialize<'de> for MessageActivity {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageAttachmentResponse` object.
+/// A file attached to a message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageAttachment {
-    /// The `application` field.
+    /// For a clip from a stream, the application that was streamed, if Discord recognized it.
     pub application: Option<crate::application::Application>,
-    /// The `clip_created_at` field.
+    /// For a clip from a stream, when the clip was made.
     pub clip_created_at: Option<crate::timestamp::Timestamp>,
-    /// The `clip_participants` field.
+    /// For a clip from a stream, the users who were in the stream.
     pub clip_participants: Option<Vec<crate::user::User>>,
-    /// The `content_type` field.
+    /// The media type of the file, such as `image/png`; `None` when Discord does not know it.
     pub content_type: Option<crate::str::Str>,
-    /// The `description` field.
+    /// The alt text of the file (at most 1024 characters); `None` when it has none.
     pub description: Option<crate::str::Str>,
-    /// The `duration_secs` field.
+    /// The length of an audio or video file in seconds, such as the length of a voice message.
     pub duration_secs: Option<f64>,
-    /// The `ephemeral` field.
+    /// Whether the attachment is temporary. Discord removes temporary attachments
+    /// after a while, but keeps those of a message for as long as the message
+    /// exists.
     pub ephemeral: Option<bool>,
-    /// The `filename` field.
+    /// The name of the attached file.
     pub filename: crate::str::Str,
-    /// The `flags` field.
+    /// The attachment's flags as a raw bit set: `1 << 0` a clip from a stream,
+    /// `1 << 1` a media channel thread thumbnail, `1 << 2` edited with remix,
+    /// `1 << 3` a spoiler, `1 << 5` an animated image, and `1 << 4`, `1 << 6` and
+    /// `1 << 7` flagged as explicit, gore or self-harm by Discord's scanning.
     pub flags: Option<i64>,
-    /// The `height` field.
+    /// The height in pixels, for an image or video; `None` for other files.
     pub height: Option<i64>,
-    /// The `id` field.
+    /// The ID of the attachment.
     pub id: crate::id::Id<crate::id::marker::AttachmentMarker>,
-    /// The `placeholder` field.
+    /// A ThumbHash preview of an image or video, to show while it loads.
     pub placeholder: Option<crate::str::Str>,
-    /// The `placeholder_version` field.
+    /// The version of the ThumbHash format of [`placeholder`](Self::placeholder).
     pub placeholder_version: Option<i64>,
-    /// The `proxy_url` field.
+    /// The URL of the file through Discord's media proxy. The proxy serves images,
+    /// videos and audio files; for other files it answers with an error (415
+    /// Unsupported Media Type).
     pub proxy_url: crate::str::Str,
-    /// The `size` field.
+    /// The size of the file in bytes.
     pub size: i64,
-    /// The `title` field.
+    /// The title of the file; `None` when it has none.
     pub title: Option<crate::str::Str>,
-    /// The `url` field.
+    /// The URL the file can be downloaded from.
     pub url: crate::str::Str,
-    /// The `waveform` field.
+    /// A preview of a voice message's waveform: base64-encoded bytes, one byte per
+    /// sample and at most 256 samples. Discord treats the format as an
+    /// implementation detail that may change.
     pub waveform: Option<crate::str::Str>,
-    /// The `width` field.
+    /// The width in pixels, for an image or video; `None` for other files.
     pub width: Option<i64>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2872,13 +2994,13 @@ impl<'de> serde_core::Deserialize<'de> for MessageAttachment {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageCallResponse` object.
+/// The call a message in a direct message channel is about.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageCall {
-    /// The `ended_timestamp` field.
+    /// When the call ended; `None` while it is still going on.
     pub ended_timestamp: Option<crate::timestamp::Timestamp>,
-    /// The `participants` field.
+    /// The IDs of the users who took part in the call.
     pub participants: Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2956,41 +3078,46 @@ impl<'de> serde_core::Deserialize<'de> for MessageCall {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageEmbedResponse` object.
+/// Rich content shown with a message: sent by a bot or webhook, or generated by Discord from a link.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageEmbed {
-    /// The `audio` field.
+    /// The audio of the embed, played with an inline player; usually on embeds Discord generated from a link.
     pub audio: Option<crate::message::MessageEmbedAudio>,
-    /// The `author` field.
+    /// The author shown at the top of the embed.
     pub author: Option<crate::message::MessageEmbedAuthor>,
-    /// The `color` field.
+    /// The color of the embed's side bar, as an RGB integer (`0xRRGGBB`).
     pub color: Option<i64>,
-    /// The `components` field.
+    /// The components a link preview is built from; only set on embeds of type `components`.
     pub components: Option<Vec<crate::component::ContainerComponent>>,
-    /// The `description` field.
+    /// The main text of the embed (at most 4096 characters).
     pub description: Option<crate::str::Str>,
-    /// The `fields` field.
+    /// The name and value fields of the embed (at most 25).
     pub fields: Option<Vec<crate::message::MessageEmbedField>>,
-    /// The `flags` field.
+    /// The embed's flags as a raw bit set: `1 << 5` marks a fallback for a reply
+    /// to an activity card, and `1 << 4`, `1 << 6` and `1 << 7` media flagged as
+    /// explicit, gore or self-harm by Discord's scanning. Scanning can finish
+    /// after the message is sent, so these flags may arrive in a later update.
     pub flags: Option<i64>,
-    /// The `footer` field.
+    /// The footer of the embed.
     pub footer: Option<crate::message::MessageEmbedFooter>,
-    /// The `image` field.
+    /// The large image of the embed.
     pub image: Option<crate::message::MessageEmbedImage>,
-    /// The `provider` field.
+    /// The site the embedded content comes from, usually on embeds Discord generated from a link.
     pub provider: Option<crate::message::MessageEmbedProvider>,
-    /// The `thumbnail` field.
+    /// The small image shown in the corner of the embed.
     pub thumbnail: Option<crate::message::MessageEmbedImage>,
-    /// The `timestamp` field.
+    /// The time shown in the footer of the embed.
     pub timestamp: Option<crate::timestamp::Timestamp>,
-    /// The `title` field.
+    /// The title of the embed (at most 256 characters).
     pub title: Option<crate::str::Str>,
-    /// The `type` field.
+    /// The kind of embed, such as `rich`, `image`, `video`, `gifv`, `article`,
+    /// `link`, `poll_result` or `components`; embeds sent by bots and webhooks are
+    /// always `rich`.
     pub kind: crate::str::Str,
-    /// The `url` field.
+    /// The URL the title links to.
     pub url: Option<crate::str::Str>,
-    /// The `video` field.
+    /// The video of the embed, usually on embeds Discord generated from a link.
     pub video: Option<crate::message::MessageEmbedVideo>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3195,17 +3322,17 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbed {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageEmbedAudioResponse` object.
+/// The audio of an embed.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageEmbedAudio {
-    /// The `content_type` field.
+    /// The media type of the audio, such as `audio/mpeg`.
     pub content_type: Option<crate::str::Str>,
-    /// The `description` field.
+    /// A description of the audio.
     pub description: Option<crate::str::Str>,
-    /// The `proxy_url` field.
+    /// The URL of the audio through Discord's media proxy.
     pub proxy_url: Option<crate::str::Str>,
-    /// The `url` field.
+    /// The source URL of the audio.
     pub url: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3291,17 +3418,17 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedAudio {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageEmbedAuthorResponse` object.
+/// The author line at the top of an embed.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageEmbedAuthor {
-    /// The `icon_url` field.
+    /// The URL of the author's icon (HTTP(S) or an `attachment://` reference).
     pub icon_url: Option<crate::str::Str>,
-    /// The `name` field.
+    /// The name of the author (at most 256 characters).
     pub name: crate::str::Str,
-    /// The `proxy_icon_url` field.
+    /// The URL of the author's icon through Discord's media proxy.
     pub proxy_icon_url: Option<crate::str::Str>,
-    /// The `url` field.
+    /// The URL the author's name links to.
     pub url: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3386,15 +3513,15 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedAuthor {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageEmbedFieldResponse` object.
+/// One name and value field of an embed.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageEmbedField {
-    /// The `inline` field.
+    /// Whether the field may be shown next to other inline fields instead of on its own line.
     pub inline: bool,
-    /// The `name` field.
+    /// The name of the field (at most 256 characters).
     pub name: crate::str::Str,
-    /// The `value` field.
+    /// The value of the field (at most 1024 characters).
     pub value: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3470,15 +3597,15 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedField {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageEmbedFooterResponse` object.
+/// The footer of an embed.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageEmbedFooter {
-    /// The `icon_url` field.
+    /// The URL of the footer icon (HTTP(S) or an `attachment://` reference).
     pub icon_url: Option<crate::str::Str>,
-    /// The `proxy_icon_url` field.
+    /// The URL of the footer icon through Discord's media proxy.
     pub proxy_icon_url: Option<crate::str::Str>,
-    /// The `text` field.
+    /// The text of the footer (at most 2048 characters).
     pub text: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3556,27 +3683,27 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedFooter {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageEmbedImageResponse` object.
+/// The image or thumbnail of an embed.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageEmbedImage {
-    /// The `content_type` field.
+    /// The media type of the image, such as `image/png`.
     pub content_type: Option<crate::str::Str>,
-    /// The `description` field.
+    /// The alt text of the image.
     pub description: Option<crate::str::Str>,
-    /// The `flags` field.
+    /// The image's flags as a raw bit set; `1 << 5` marks an animated image.
     pub flags: Option<i64>,
-    /// The `height` field.
+    /// The height of the image in pixels.
     pub height: Option<i64>,
-    /// The `placeholder` field.
+    /// A ThumbHash preview of the image, to show while it loads.
     pub placeholder: Option<crate::str::Str>,
-    /// The `placeholder_version` field.
+    /// The version of the ThumbHash format of [`placeholder`](Self::placeholder).
     pub placeholder_version: Option<i64>,
-    /// The `proxy_url` field.
+    /// The URL of the image through Discord's media proxy.
     pub proxy_url: Option<crate::str::Str>,
-    /// The `url` field.
+    /// The source URL of the image (HTTP(S) or an `attachment://` reference).
     pub url: Option<crate::str::Str>,
-    /// The `width` field.
+    /// The width of the image in pixels.
     pub width: Option<i64>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3697,13 +3824,13 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedImage {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageEmbedProviderResponse` object.
+/// The site embedded content comes from.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageEmbedProvider {
-    /// The `name` field.
+    /// The name of the site.
     pub name: crate::str::Str,
-    /// The `url` field.
+    /// The URL of the site.
     pub url: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3774,27 +3901,27 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedProvider {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageEmbedVideoResponse` object.
+/// The video of an embed.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageEmbedVideo {
-    /// The `content_type` field.
+    /// The media type of the video, such as `video/mp4`.
     pub content_type: Option<crate::str::Str>,
-    /// The `description` field.
+    /// The alt text of the video.
     pub description: Option<crate::str::Str>,
-    /// The `flags` field.
+    /// The video's flags as a raw bit set; `1 << 5` marks animated media.
     pub flags: Option<i64>,
-    /// The `height` field.
+    /// The height of the video in pixels.
     pub height: Option<i64>,
-    /// The `placeholder` field.
+    /// A ThumbHash preview of the video, to show while it loads.
     pub placeholder: Option<crate::str::Str>,
-    /// The `placeholder_version` field.
+    /// The version of the ThumbHash format of [`placeholder`](Self::placeholder).
     pub placeholder_version: Option<i64>,
-    /// The `proxy_url` field.
+    /// The URL of the video through Discord's media proxy.
     pub proxy_url: Option<crate::str::Str>,
-    /// The `url` field.
+    /// The source URL of the video.
     pub url: Option<crate::str::Str>,
-    /// The `width` field.
+    /// The width of the video in pixels.
     pub width: Option<i64>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3915,19 +4042,20 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedVideo {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageInteractionResponse` object.
+/// The interaction a message answers, in the older form Discord has
+/// deprecated in favor of the interaction metadata.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageInteraction {
-    /// The `id` field.
+    /// The ID of the interaction.
     pub id: crate::id::Id<crate::id::marker::InteractionMarker>,
-    /// The `name` field.
+    /// The name of the command that was used, including its subcommand group and subcommand.
     pub name: crate::str::Str,
-    /// The `name_localized` field.
+    /// The command name in the locale Discord shows it in; `None` when Discord leaves it out.
     pub name_localized: Option<crate::str::Str>,
-    /// The `type` field.
+    /// The kind of interaction, such as an application command.
     pub kind: crate::interaction::InteractionType,
-    /// The `user` field.
+    /// The user who used the command.
     pub user: Option<crate::user::User>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4019,11 +4147,11 @@ impl<'de> serde_core::Deserialize<'de> for MessageInteraction {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageLobbyMemberResponse` object.
+/// Lobby member data of a message's author, captured when the message was sent.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageLobbyMember {
-    /// The `additional_name` field.
+    /// The author's additional display name in the lobby (1 to 80 characters), such as an in-game character name.
     pub additional_name: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4089,17 +4217,17 @@ impl<'de> serde_core::Deserialize<'de> for MessageLobbyMember {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageMentionChannelResponse` object.
+/// A channel mentioned in a crossposted message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageMentionChannel {
-    /// The `guild_id` field.
+    /// The ID of the guild the channel is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the mentioned channel.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `name` field.
+    /// The name of the channel.
     pub name: crate::str::Str,
-    /// The `type` field.
+    /// The kind of channel.
     pub kind: crate::channel::ChannelType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4185,21 +4313,21 @@ impl<'de> serde_core::Deserialize<'de> for MessageMentionChannel {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageReactionResponse` object.
+/// The reactions with one emoji on a message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageReaction {
-    /// The `burst_colors` field.
+    /// The colors of the super reaction animation, as hexadecimal color strings.
     pub burst_colors: Vec<crate::str::Str>,
-    /// The `count` field.
+    /// How many times the emoji was used to react, super reactions included.
     pub count: i64,
-    /// The `count_details` field.
+    /// The count split into normal and super reactions.
     pub count_details: crate::message::MessageReactionCountDetails,
-    /// The `emoji` field.
+    /// The emoji used to react.
     pub emoji: crate::message::MessageReactionEmoji,
-    /// The `me` field.
+    /// Whether the bot reacted with this emoji.
     pub me: bool,
-    /// The `me_burst` field.
+    /// Whether the bot super-reacted with this emoji.
     pub me_burst: bool,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4299,13 +4427,13 @@ impl<'de> serde_core::Deserialize<'de> for MessageReaction {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageReactionCountDetailsResponse` object.
+/// The count of a reaction, split into normal and super reactions.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageReactionCountDetails {
-    /// The `burst` field.
+    /// How many super reactions there are.
     pub burst: i64,
-    /// The `normal` field.
+    /// How many normal reactions there are.
     pub normal: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4375,15 +4503,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionCountDetails {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageReactionEmojiResponse` object.
+/// The emoji of a reaction or poll answer: a Unicode emoji or a custom one.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageReactionEmoji {
-    /// The `animated` field.
+    /// Whether a custom emoji is animated; `None` when Discord leaves it out.
     pub animated: Option<bool>,
-    /// The `id` field.
+    /// The ID of a custom emoji; `None` for a Unicode emoji.
     pub id: Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
-    /// The `name` field.
+    /// The Unicode emoji itself, or the name of a custom emoji; Discord may send
+    /// no name for the emoji of a reaction, which reads as `None`.
     pub name: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4467,17 +4596,19 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionEmoji {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageReferenceResponse` object.
+/// What a message points to: another message, a channel or a guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageReference {
-    /// The `channel_id` field.
+    /// The ID of the channel of the referenced message, or the referenced channel itself.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `guild_id` field.
+    /// The ID of the guild of the referenced message or channel; `None` outside guilds.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `message_id` field.
+    /// The ID of the referenced message; `None` for references to a channel only, such as a channel follow notice.
     pub message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
-    /// The `type` field.
+    /// How the reference is used: a plain reference (replies, pins, crossposts
+    /// and the like) or a forward, whose content is in the message's
+    /// snapshots.
     pub kind: crate::message::MessageReferenceType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4577,17 +4708,17 @@ impl<'de> serde_core::Deserialize<'de> for MessageReference {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageRoleSubscriptionDataResponse` object.
+/// The role subscription purchase or renewal a message announces.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageRoleSubscriptionData {
-    /// The `is_renewal` field.
+    /// Whether the message is about a renewal rather than a new subscription.
     pub is_renewal: bool,
-    /// The `role_subscription_listing_id` field.
+    /// The ID of the SKU and listing the user subscribed to.
     pub role_subscription_listing_id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `tier_name` field.
+    /// The name of the subscription tier.
     pub tier_name: crate::str::Str,
-    /// The `total_months_subscribed` field.
+    /// How many months the user has been subscribed in total.
     pub total_months_subscribed: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4683,11 +4814,12 @@ impl<'de> serde_core::Deserialize<'de> for MessageRoleSubscriptionData {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageSnapshotResponse` object.
+/// A copy of a forwarded message, taken when it was forwarded.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageSnapshot {
-    /// The `message` field.
+    /// The forwarded message as it was when it was forwarded, with only the
+    /// fields needed to show it (no author, for example).
     pub message: crate::message::MinimalContentMessage,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4751,15 +4883,15 @@ impl<'de> serde_core::Deserialize<'de> for MessageSnapshot {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageStickerItemResponse` object.
+/// A sticker sent with a message, with just what is needed to show it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageStickerItem {
-    /// The `format_type` field.
+    /// The file format of the sticker, which decides how to show it.
     pub format_type: crate::message::StickerFormatType,
-    /// The `id` field.
+    /// The ID of the sticker.
     pub id: crate::id::Id<crate::id::marker::StickerMarker>,
-    /// The `name` field.
+    /// The name of the sticker.
     pub name: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4839,33 +4971,33 @@ impl<'de> serde_core::Deserialize<'de> for MessageStickerItem {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MinimalContentMessageResponse` object.
+/// The fields of a forwarded message that its snapshot keeps.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MinimalContentMessage {
-    /// The `attachments` field.
+    /// The files attached to the original message.
     pub attachments: Vec<crate::message::MessageAttachment>,
-    /// The `components` field.
+    /// The components of the original message.
     pub components: Vec<crate::component::MessageComponent>,
-    /// The `content` field.
+    /// The text of the original message; may be empty.
     pub content: crate::str::Str,
-    /// The `edited_timestamp` field.
+    /// When the original message was last edited before it was forwarded; `None` if it never was.
     pub edited_timestamp: Option<crate::timestamp::Timestamp>,
-    /// The `embeds` field.
+    /// The embeds of the original message.
     pub embeds: Vec<crate::message::MessageEmbed>,
-    /// The `flags` field.
+    /// The original message's flags as a bit set.
     pub flags: crate::message::MessageFlags,
-    /// The `mention_roles` field.
+    /// The IDs of the roles the original message mentioned.
     pub mention_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
-    /// The `mentions` field.
+    /// The users the original message mentioned.
     pub mentions: Vec<crate::user::User>,
-    /// The `sticker_items` field.
+    /// The stickers of the original message, in their short form; `None` when there are none.
     pub sticker_items: Option<Vec<crate::message::MessageStickerItem>>,
-    /// The `stickers` field.
+    /// The stickers of the original message as full sticker objects; deprecated by Discord in favor of `sticker_items`.
     pub stickers: Option<Vec<crate::guild::Sticker>>,
-    /// The `timestamp` field.
+    /// When the original message was sent.
     pub timestamp: crate::timestamp::Timestamp,
-    /// The `type` field.
+    /// What kind of message the original message was.
     pub kind: crate::message::MessageType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5021,13 +5153,13 @@ impl<'de> serde_core::Deserialize<'de> for MinimalContentMessage {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PinnedMessageResponse` object.
+/// A pinned message and when it was pinned.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PinnedMessage {
-    /// The `message` field.
+    /// The pinned message.
     pub message: crate::message::Message,
-    /// The `pinned_at` field.
+    /// When the message was pinned.
     pub pinned_at: crate::timestamp::Timestamp,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5099,13 +5231,13 @@ impl<'de> serde_core::Deserialize<'de> for PinnedMessage {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PinnedMessagesResponse` object.
+/// One page of the pinned messages of a channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PinnedMessages {
-    /// The `has_more` field.
+    /// Whether there are older pins; ask again with `before` set to the oldest `pinned_at` of this page.
     pub has_more: bool,
-    /// The `items` field.
+    /// The pins of this page, newest pin first; at most 50 per page.
     pub items: Vec<crate::message::PinnedMessage>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5177,21 +5309,22 @@ impl<'de> serde_core::Deserialize<'de> for PinnedMessages {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PollResponse` object.
+/// A poll in a message: its question, answers, end time and results.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Poll {
-    /// The `allow_multiselect` field.
+    /// Whether a user may choose more than one answer.
     pub allow_multiselect: bool,
-    /// The `answers` field.
+    /// The answers to choose from (at most 10).
     pub answers: Vec<crate::message::PollAnswer>,
-    /// The `expiry` field.
+    /// When the poll ends.
     pub expiry: crate::timestamp::Timestamp,
-    /// The `layout_type` field.
+    /// How the poll is laid out; currently always the default layout.
     pub layout_type: crate::message::PollLayoutType,
-    /// The `question` field.
+    /// The question of the poll; only its text is used (at most 300 characters).
     pub question: crate::message::PollMedia,
-    /// The `results` field.
+    /// The vote counts. While the poll runs they may be slightly off; once
+    /// [`is_finalized`](crate::message::PollResults::is_finalized) is set they are exact.
     pub results: crate::message::PollResults,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5291,13 +5424,14 @@ impl<'de> serde_core::Deserialize<'de> for Poll {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PollAnswerResponse` object.
+/// One answer of a poll.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PollAnswer {
-    /// The `answer_id` field.
+    /// The number that identifies the answer within the poll. Discord currently
+    /// numbers answers from 1 upwards, but does not promise to keep doing so.
     pub answer_id: i64,
-    /// The `poll_media` field.
+    /// The text and emoji of the answer.
     pub poll_media: crate::message::PollMedia,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5371,11 +5505,11 @@ impl<'de> serde_core::Deserialize<'de> for PollAnswer {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PollAnswerDetailsResponse` object.
+/// One page of the users who voted for a poll answer.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PollAnswerDetails {
-    /// The `users` field.
+    /// The users who voted for the answer, one page of them (at most 100).
     pub users: Vec<crate::user::User>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5439,13 +5573,14 @@ impl<'de> serde_core::Deserialize<'de> for PollAnswerDetails {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PollMediaResponse` object.
+/// The text and emoji of a poll question or answer.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PollMedia {
-    /// The `emoji` field.
+    /// The emoji of an answer; questions never have one.
     pub emoji: Option<crate::message::MessageReactionEmoji>,
-    /// The `text` field.
+    /// The text of the question (at most 300 characters) or answer (at most 55
+    /// characters); Discord always sends it today, but may not in the future.
     pub text: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5522,13 +5657,13 @@ impl<'de> serde_core::Deserialize<'de> for PollMedia {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PollResultsResponse` object.
+/// The vote counts of a poll.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PollResults {
-    /// The `answer_counts` field.
+    /// The vote count of each answer that has votes; an answer that is missing has none.
     pub answer_counts: Vec<crate::message::PollResultsEntry>,
-    /// The `is_finalized` field.
+    /// Whether the votes have been counted exactly, which happens after the poll ends.
     pub is_finalized: bool,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5602,15 +5737,15 @@ impl<'de> serde_core::Deserialize<'de> for PollResults {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PollResultsEntryResponse` object.
+/// The vote count of one poll answer.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PollResultsEntry {
-    /// The `count` field.
+    /// How many votes the answer has.
     pub count: i64,
-    /// The `id` field.
+    /// The [`answer_id`](crate::message::PollAnswer::answer_id) of the answer counted.
     pub id: i64,
-    /// The `me_voted` field.
+    /// Whether the bot voted for the answer.
     pub me_voted: bool,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5688,13 +5823,13 @@ impl<'de> serde_core::Deserialize<'de> for PollResultsEntry {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PurchaseNotificationResponse` object.
+/// The purchase a purchase notification message announces.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PurchaseNotification {
-    /// The `guild_product_purchase` field.
+    /// The guild product that was bought, for a guild product purchase.
     pub guild_product_purchase: Option<crate::guild::GuildProductPurchase>,
-    /// The `type` field.
+    /// What kind of purchase the notification is about.
     pub kind: crate::message::PurchaseType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5768,17 +5903,18 @@ impl<'de> serde_core::Deserialize<'de> for PurchaseNotification {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `SearchIndexNotReadyResponse` object.
+/// Discord's answer to a search while the search index is still being built:
+/// no results, only when to try again.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct SearchIndexNotReady {
-    /// The `code` field.
+    /// Discord's error code for the answer (110000 for an index that is not ready).
     pub code: i64,
-    /// The `documents_indexed` field.
+    /// How many documents have been indexed so far.
     pub documents_indexed: i64,
-    /// The `message` field.
+    /// Discord's explanation that the search index is not available yet.
     pub message: crate::str::Str,
-    /// The `retry_after` field.
+    /// How many seconds to wait before searching again; `0` means to retry after a short delay.
     pub retry_after: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5864,99 +6000,154 @@ impl<'de> serde_core::Deserialize<'de> for SearchIndexNotReady {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `SearchMessageResponse` object.
+/// A message found by a message search.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct SearchMessage {
-    /// The `activity` field.
+    /// The Rich Presence activity invitation the message carries, such as an invite to join a game party.
     pub activity: Option<crate::message::MessageActivity>,
-    /// The `actor` field.
+    /// The user who caused the message when that is not the author, such as the
+    /// user who added the bot for the notice of a bot joining.
     pub actor: Option<crate::user::User>,
-    /// The `application` field.
+    /// The application behind a Rich Presence activity invitation in the message.
     pub application: Option<crate::application::BasicApplicationResponseWithBot>,
-    /// The `application_id` field.
+    /// The ID of the application that sent the message, for an interaction
+    /// response or a message from a webhook the application owns.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// The `attachments` field.
+    /// The files attached to the message, except those that embeds or components
+    /// refer to; empty without the `MESSAGE_CONTENT` intent (see
+    /// [`content`](Self::content)).
     pub attachments: Vec<crate::message::MessageAttachment>,
-    /// The `author` field.
+    /// Who sent the message.
+    ///
+    /// For a message sent by a webhook this is not a real user: it carries the
+    /// webhook's ID, name and avatar. Check [`webhook_id`](Self::webhook_id) to
+    /// tell the two apart.
     pub author: crate::user::User,
-    /// The `author_restriction_count` field.
+    /// A count about the author Discord sends with search results but does not document; `None` when left out.
     pub author_restriction_count: Option<i64>,
-    /// The `call` field.
+    /// The call a `CALL` message in a direct message channel is about.
     pub call: Option<crate::message::MessageCall>,
-    /// The `channel_id` field.
+    /// The ID of the channel the message was sent in; for a message in a thread,
+    /// the thread's ID.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `components` field.
+    /// The interactive and layout components of the message, such as action rows
+    /// with buttons or, with `IS_COMPONENTS_V2`, sections and containers; empty
+    /// without the `MESSAGE_CONTENT` intent (see [`content`](Self::content)).
     pub components: Vec<crate::component::MessageComponent>,
-    /// The `content` field.
+    /// The text of the message; may be empty, for example for a message with only
+    /// attachments, embeds or components.
+    ///
+    /// Without the `MESSAGE_CONTENT` privileged intent, Discord sends it empty
+    /// (as it does `embeds`, `attachments` and `components`) for messages that do
+    /// not mention the bot, are not direct messages and were not sent by the
+    /// bot.
     pub content: crate::str::Str,
-    /// The `edited_timestamp` field.
+    /// When the message was last edited; `None` if it never was.
     pub edited_timestamp: Option<crate::timestamp::Timestamp>,
-    /// The `embeds` field.
+    /// The embeds of the message, both those sent with it and those Discord
+    /// generated from links; empty without the `MESSAGE_CONTENT` intent (see
+    /// [`content`](Self::content)).
     pub embeds: Vec<crate::message::MessageEmbed>,
-    /// The `flags` field.
+    /// The message's flags as a bit set, such as `CROSSPOSTED`, `EPHEMERAL`,
+    /// `IS_VOICE_MESSAGE` or `IS_COMPONENTS_V2`; empty when Discord leaves the
+    /// key out.
     pub flags: crate::message::MessageFlags,
-    /// The `forward_source_author_id` field.
+    /// For a forwarded message, the ID of the user who wrote the original message.
     pub forward_source_author_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
-    /// The `hit` field.
+    /// Whether this message matched the search query; Discord no longer returns
+    /// surrounding messages for context, so it is normally `true`.
     pub hit: bool,
-    /// The `id` field.
+    /// The ID of the message.
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
-    /// The `interaction` field.
+    /// The interaction this message answers; deprecated by Discord in favor of
+    /// [`interaction_metadata`](Self::interaction_metadata).
     pub interaction: Option<crate::message::MessageInteraction>,
-    /// The `interaction_metadata` field.
+    /// Details of the interaction that produced this message, such as who
+    /// started it and on which message or user; `None` for messages not sent in
+    /// answer to an interaction.
     pub interaction_metadata: Option<crate::interaction::InteractionMetadata>,
-    /// The `lobby_member` field.
+    /// The author's lobby member data captured when the message was sent, for a
+    /// message in a lobby; `None` when the author had no additional name.
     pub lobby_member: Option<crate::message::MessageLobbyMember>,
-    /// The `mention_channels` field.
+    /// Channels mentioned in a crossposted message; `None` for every other
+    /// message.
+    ///
+    /// Discord fills it only for messages that arrive through Channel Following,
+    /// and lists only text channels that everyone can see in a public guild, so
+    /// it may name fewer channels than the content mentions.
     pub mention_channels: Option<Vec<crate::message::MessageMentionChannel>>,
-    /// The `mention_everyone` field.
+    /// Whether the message mentions `@everyone` or `@here`.
     pub mention_everyone: bool,
-    /// The `mention_roles` field.
+    /// The IDs of the roles mentioned in the message.
     pub mention_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
-    /// The `mentions` field.
+    /// The users mentioned by name in the message.
     pub mentions: Vec<crate::user::User>,
-    /// The `message_reference` field.
+    /// The message, channel or guild this message points to: the source of a
+    /// crosspost or forward, the message replied to or pinned, the followed
+    /// channel of a follow notice, or the thread a thread notice is about.
+    ///
+    /// Which of its IDs are set depends on [`kind`](Self::kind).
     pub message_reference: Option<crate::message::MessageReference>,
-    /// The `message_snapshots` field.
+    /// Copies of the forwarded message, for a forward; `None` otherwise.
+    ///
+    /// A snapshot is taken when the message is forwarded and never changes
+    /// afterwards. Discord currently sends at most one.
     pub message_snapshots: Option<Vec<crate::message::MessageSnapshot>>,
-    /// The `nonce` field.
+    /// The value the sender attached to check that the message was sent, as an
+    /// integer or a string; `None` when none was given or Discord left it out.
     pub nonce: Option<crate::message::Nonce>,
-    /// The `pinned` field.
+    /// Whether the message is pinned in its channel.
     pub pinned: bool,
-    /// The `poll` field.
+    /// The poll in the message; `None` when there is none, and also left out
+    /// without the `MESSAGE_CONTENT` intent (see [`content`](Self::content)).
     pub poll: Option<crate::message::Poll>,
-    /// The `position` field.
+    /// The approximate position of the message in its thread: it usually grows
+    /// with every message but may have gaps or repeats. Together with the
+    /// thread's `total_message_sent` it can estimate where a message sits.
     pub position: Option<i64>,
-    /// The `purchase_notification` field.
+    /// The purchase a `PURCHASE_NOTIFICATION` message announces.
     pub purchase_notification: Option<crate::message::PurchaseNotification>,
-    /// The `reactions` field.
+    /// The reactions on the message, one entry per emoji; `None` when there are none.
     pub reactions: Option<Vec<crate::message::MessageReaction>>,
-    /// The `referenced_message` field.
+    /// The message this one refers to, for a reply (`REPLY`), a thread starter
+    /// message (`THREAD_STARTER_MESSAGE`) or a context menu command answer
+    /// (`CONTEXT_MENU_COMMAND`).
+    ///
+    /// `None` either when Discord did not load that message (its state is then
+    /// unknown) or when it was deleted or, for a thread starter, cannot be seen;
+    /// the two cases cannot be told apart here.
     pub referenced_message: Option<crate::message::BasicMessage>,
-    /// The `resolved` field.
+    /// The users, members, channels and roles the message refers to, such as the
+    /// values chosen in a select menu it carries.
     pub resolved: Option<crate::interaction::ResolvedObjects>,
-    /// The `restriction_count` field.
+    /// A count Discord sends with search results but does not document; `None` when left out.
     pub restriction_count: Option<i64>,
-    /// The `role_subscription_data` field.
+    /// The role subscription purchase or renewal a `ROLE_SUBSCRIPTION_PURCHASE`
+    /// message announces.
     pub role_subscription_data: Option<crate::message::MessageRoleSubscriptionData>,
-    /// The `shared_client_theme` field.
+    /// The custom client theme shared through the message.
     pub shared_client_theme: Option<crate::message::CustomClientTheme>,
-    /// The `source_author_restriction_count` field.
+    /// A count about the author of a forwarded message's source that Discord
+    /// sends with search results but does not document; `None` when left out.
     pub source_author_restriction_count: Option<i64>,
-    /// The `sticker_items` field.
+    /// The stickers sent with the message, in their short form; `None` when there are none.
     pub sticker_items: Option<Vec<crate::message::MessageStickerItem>>,
-    /// The `stickers` field.
+    /// The stickers sent with the message as full sticker objects; deprecated by
+    /// Discord in favor of [`sticker_items`](Self::sticker_items).
     pub stickers: Option<Vec<crate::guild::Sticker>>,
-    /// The `thread` field.
+    /// The thread started from this message, with the bot's thread member
+    /// object; `None` when no thread was started from it.
     pub thread: Option<crate::channel::Thread>,
-    /// The `timestamp` field.
+    /// When the message was sent.
     pub timestamp: crate::timestamp::Timestamp,
-    /// The `tts` field.
+    /// Whether the message was sent as text-to-speech.
     pub tts: bool,
-    /// The `type` field.
+    /// What kind of message this is: an ordinary message, a reply, a slash
+    /// command answer, or one of the system messages Discord posts itself (a
+    /// member joining, a pin, a boost, ...).
     pub kind: crate::message::MessageType,
-    /// The `webhook_id` field.
+    /// The ID of the webhook that sent the message; `None` for messages not sent by a webhook.
     pub webhook_id: Option<crate::id::Id<crate::id::marker::WebhookMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -6433,25 +6624,25 @@ impl<'de> serde_core::Deserialize<'de> for SearchMessage {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `StandardStickerResponse` object.
+/// A standard sticker from one of Discord's sticker packs.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct StandardSticker {
-    /// The `description` field.
+    /// The description of the sticker; `None` when it has none.
     pub description: Option<crate::str::Str>,
-    /// The `format_type` field.
+    /// The file format of the sticker; `None` when Discord sends none.
     pub format_type: Option<crate::message::StickerFormatType>,
-    /// The `id` field.
+    /// The ID of the sticker.
     pub id: crate::id::Id<crate::id::marker::StickerMarker>,
-    /// The `name` field.
+    /// The name of the sticker.
     pub name: crate::str::Str,
-    /// The `pack_id` field.
+    /// The ID of the pack the sticker belongs to.
     pub pack_id: crate::id::Id<crate::id::marker::StickerPackMarker>,
-    /// The `sort_value` field.
+    /// The sticker's place in its pack, for ordering.
     pub sort_value: i64,
-    /// The `tags` field.
+    /// The words used to suggest the sticker while typing (at most 200 characters).
     pub tags: crate::str::Str,
-    /// The `type` field.
+    /// The kind of sticker; always a standard sticker here.
     pub kind: crate::message::StickerType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -6563,23 +6754,23 @@ impl<'de> serde_core::Deserialize<'de> for StandardSticker {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `StickerPackResponse` object.
+/// A pack of standard stickers.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct StickerPack {
-    /// The `banner_asset_id` field.
+    /// The ID of the pack's banner image on Discord's CDN.
     pub banner_asset_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-    /// The `cover_sticker_id` field.
+    /// The ID of the sticker shown as the pack's icon.
     pub cover_sticker_id: Option<crate::id::Id<crate::id::marker::StickerMarker>>,
-    /// The `description` field.
+    /// The description of the sticker pack.
     pub description: Option<crate::str::Str>,
-    /// The `id` field.
+    /// The ID of the sticker pack.
     pub id: crate::id::Id<crate::id::marker::StickerPackMarker>,
-    /// The `name` field.
+    /// The name of the sticker pack.
     pub name: crate::str::Str,
-    /// The `sku_id` field.
+    /// The ID of the pack's SKU.
     pub sku_id: crate::id::Id<crate::id::marker::SkuMarker>,
-    /// The `stickers` field.
+    /// The stickers in the pack.
     pub stickers: Vec<crate::message::StandardSticker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -6700,11 +6891,11 @@ impl<'de> serde_core::Deserialize<'de> for StickerPack {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `StickerPackCollectionResponse` object.
+/// The sticker packs Discord offers.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct StickerPackCollection {
-    /// The `sticker_packs` field.
+    /// The sticker packs Discord offers.
     pub sticker_packs: Vec<crate::message::StickerPack>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of

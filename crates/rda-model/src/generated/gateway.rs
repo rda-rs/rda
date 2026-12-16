@@ -4693,83 +4693,136 @@ impl<'de> serde_core::Deserialize<'de> for InviteDelete {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageCreate {
-    /// The `activity` field.
+    /// The Rich Presence activity invitation the message carries, such as an invite to join a game party.
     pub activity: Option<crate::message::MessageActivity>,
-    /// The `actor` field.
+    /// The user who caused the message when that is not the author, such as the
+    /// user who added the bot for the notice of a bot joining.
     pub actor: Option<crate::user::User>,
-    /// The `application` field.
+    /// The application behind a Rich Presence activity invitation in the message.
     pub application: Option<crate::application::BasicApplicationResponseWithBot>,
-    /// The `application_id` field.
+    /// The ID of the application that sent the message, for an interaction
+    /// response or a message from a webhook the application owns.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// The `attachments` field.
+    /// The files attached to the message, except those that embeds or components
+    /// refer to; empty without the `MESSAGE_CONTENT` intent (see
+    /// [`content`](Self::content)).
     pub attachments: Vec<crate::message::MessageAttachment>,
-    /// The `author` field.
+    /// Who sent the message.
+    ///
+    /// For a message sent by a webhook this is not a real user: it carries the
+    /// webhook's ID, name and avatar. Check [`webhook_id`](Self::webhook_id) to
+    /// tell the two apart.
     pub author: crate::user::User,
-    /// The `call` field.
+    /// The call a `CALL` message in a direct message channel is about.
     pub call: Option<crate::message::MessageCall>,
-    /// The `channel_id` field.
+    /// The ID of the channel the message was sent in; for a message in a thread,
+    /// the thread's ID.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `components` field.
+    /// The interactive and layout components of the message, such as action rows
+    /// with buttons or, with `IS_COMPONENTS_V2`, sections and containers; empty
+    /// without the `MESSAGE_CONTENT` intent (see [`content`](Self::content)).
     pub components: Vec<crate::component::MessageComponent>,
-    /// The `content` field.
+    /// The text of the message; may be empty, for example for a message with only
+    /// attachments, embeds or components.
+    ///
+    /// Without the `MESSAGE_CONTENT` privileged intent, Discord sends it empty
+    /// (as it does `embeds`, `attachments` and `components`) for messages that do
+    /// not mention the bot, are not direct messages and were not sent by the
+    /// bot.
     pub content: crate::str::Str,
-    /// The `edited_timestamp` field.
+    /// When the message was last edited; `None` if it never was.
     pub edited_timestamp: Option<crate::timestamp::Timestamp>,
-    /// The `embeds` field.
+    /// The embeds of the message, both those sent with it and those Discord
+    /// generated from links; empty without the `MESSAGE_CONTENT` intent (see
+    /// [`content`](Self::content)).
     pub embeds: Vec<crate::message::MessageEmbed>,
-    /// The `flags` field.
+    /// The message's flags as a bit set, such as `CROSSPOSTED`, `EPHEMERAL`,
+    /// `IS_VOICE_MESSAGE` or `IS_COMPONENTS_V2`; empty when Discord leaves the
+    /// key out.
     pub flags: crate::message::MessageFlags,
-    /// The `id` field.
+    /// The ID of the message.
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
-    /// The `interaction` field.
+    /// The interaction this message answers; deprecated by Discord in favor of
+    /// [`interaction_metadata`](Self::interaction_metadata).
     pub interaction: Option<crate::message::MessageInteraction>,
-    /// The `interaction_metadata` field.
+    /// Details of the interaction that produced this message, such as who
+    /// started it and on which message or user; `None` for messages not sent in
+    /// answer to an interaction.
     pub interaction_metadata: Option<crate::interaction::InteractionMetadata>,
-    /// The `lobby_member` field.
+    /// The author's lobby member data captured when the message was sent, for a
+    /// message in a lobby; `None` when the author had no additional name.
     pub lobby_member: Option<crate::message::MessageLobbyMember>,
-    /// The `mention_channels` field.
+    /// Channels mentioned in a crossposted message; `None` for every other
+    /// message.
+    ///
+    /// Discord fills it only for messages that arrive through Channel Following,
+    /// and lists only text channels that everyone can see in a public guild, so
+    /// it may name fewer channels than the content mentions.
     pub mention_channels: Option<Vec<crate::message::MessageMentionChannel>>,
-    /// The `mention_everyone` field.
+    /// Whether the message mentions `@everyone` or `@here`.
     pub mention_everyone: bool,
-    /// The `mention_roles` field.
+    /// The IDs of the roles mentioned in the message.
     pub mention_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
-    /// The `message_reference` field.
+    /// The message, channel or guild this message points to: the source of a
+    /// crosspost or forward, the message replied to or pinned, the followed
+    /// channel of a follow notice, or the thread a thread notice is about.
+    ///
+    /// Which of its IDs are set depends on [`kind`](Self::kind).
     pub message_reference: Option<crate::message::MessageReference>,
-    /// The `message_snapshots` field.
+    /// Copies of the forwarded message, for a forward; `None` otherwise.
+    ///
+    /// A snapshot is taken when the message is forwarded and never changes
+    /// afterwards. Discord currently sends at most one.
     pub message_snapshots: Option<Vec<crate::message::MessageSnapshot>>,
-    /// The `nonce` field.
+    /// The value the sender attached to check that the message was sent, as an
+    /// integer or a string; `None` when none was given or Discord left it out.
     pub nonce: Option<crate::message::Nonce>,
-    /// The `pinned` field.
+    /// Whether the message is pinned in its channel.
     pub pinned: bool,
-    /// The `poll` field.
+    /// The poll in the message; `None` when there is none, and also left out
+    /// without the `MESSAGE_CONTENT` intent (see [`content`](Self::content)).
     pub poll: Option<crate::message::Poll>,
-    /// The `position` field.
+    /// The approximate position of the message in its thread: it usually grows
+    /// with every message but may have gaps or repeats. Together with the
+    /// thread's `total_message_sent` it can estimate where a message sits.
     pub position: Option<i64>,
-    /// The `purchase_notification` field.
+    /// The purchase a `PURCHASE_NOTIFICATION` message announces.
     pub purchase_notification: Option<crate::message::PurchaseNotification>,
-    /// The `reactions` field.
+    /// The reactions on the message, one entry per emoji; `None` when there are none.
     pub reactions: Option<Vec<crate::message::MessageReaction>>,
-    /// The `referenced_message` field.
+    /// The message this one refers to, for a reply (`REPLY`), a thread starter
+    /// message (`THREAD_STARTER_MESSAGE`) or a context menu command answer
+    /// (`CONTEXT_MENU_COMMAND`).
+    ///
+    /// `None` either when Discord did not load that message (its state is then
+    /// unknown) or when it was deleted or, for a thread starter, cannot be seen;
+    /// the two cases cannot be told apart here.
     pub referenced_message: Option<crate::message::BasicMessage>,
-    /// The `resolved` field.
+    /// The users, members, channels and roles the message refers to, such as the
+    /// values chosen in a select menu it carries.
     pub resolved: Option<crate::interaction::ResolvedObjects>,
-    /// The `role_subscription_data` field.
+    /// The role subscription purchase or renewal a `ROLE_SUBSCRIPTION_PURCHASE`
+    /// message announces.
     pub role_subscription_data: Option<crate::message::MessageRoleSubscriptionData>,
-    /// The `shared_client_theme` field.
+    /// The custom client theme shared through the message.
     pub shared_client_theme: Option<crate::message::CustomClientTheme>,
-    /// The `sticker_items` field.
+    /// The stickers sent with the message, in their short form; `None` when there are none.
     pub sticker_items: Option<Vec<crate::message::MessageStickerItem>>,
-    /// The `stickers` field.
+    /// The stickers sent with the message as full sticker objects; deprecated by
+    /// Discord in favor of [`sticker_items`](Self::sticker_items).
     pub stickers: Option<Vec<crate::guild::Sticker>>,
-    /// The `thread` field.
+    /// The thread started from this message, with the bot's thread member
+    /// object; `None` when no thread was started from it.
     pub thread: Option<crate::channel::Thread>,
-    /// The `timestamp` field.
+    /// When the message was sent.
     pub timestamp: crate::timestamp::Timestamp,
-    /// The `tts` field.
+    /// Whether the message was sent as text-to-speech.
     pub tts: bool,
-    /// The `type` field.
+    /// What kind of message this is: an ordinary message, a reply, a slash
+    /// command answer, or one of the system messages Discord posts itself (a
+    /// member joining, a pin, a boost, ...).
     pub kind: crate::message::MessageType,
-    /// The `webhook_id` field.
+    /// The ID of the webhook that sent the message; `None` for messages not sent by a webhook.
     pub webhook_id: Option<crate::id::Id<crate::id::marker::WebhookMarker>>,
     /// The `channel_type` field.
     pub channel_type: Option<crate::channel::ChannelType>,
@@ -4777,7 +4830,7 @@ pub struct MessageCreate {
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
     /// The `member` field.
     pub member: Option<crate::gateway::PartialMember>,
-    /// The `mentions` field.
+    /// The users mentioned by name in the message.
     pub mentions: Vec<crate::gateway::UserWithMember>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
