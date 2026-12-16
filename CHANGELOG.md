@@ -3561,6 +3561,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Select menu validation checks Discord's limits: placeholders up to 150
+  characters, option labels, values and descriptions up to 100,
+  `min_values` 0 to 25 and `max_values` 1 to 25 with the minimum not
+  above the maximum (both default to 1), a string menu with 1 to 25
+  options and at least `min_values` of them, and default values no
+  fewer than `min_values`. In a modal, a select menu cannot be
+  disabled, and `min_values` 0 needs the new `Select::optional` (sent
+  as `required: false`); a text input's `min_length` must not exceed
+  its `max_length`, which is at least 1. The limits are exported as
+  `MAX_SELECT_OPTIONS`, `MAX_SELECT_PLACEHOLDER_CHARS` and
+  `MAX_SELECT_OPTION_CHARS`.
 - `u64`, `i64`, `usize` and `isize` message arguments beyond 2^53 are
   passed to Fluent as text, so they keep every digit; they used to be
   rounded through `f64`, which changed the last digits of snowflakes.
