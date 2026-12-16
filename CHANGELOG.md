@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The `embed` and `embeds` methods of `rda`'s reply builders (for
+  interactions and for `MessageCreate::reply`) take an `Embed` as well
+  as a `RichEmbed`. The `/help` built-in builds its answer with `Embed`.
+  A new `embeds` example shows fields, footers, authors, colors from hex
+  text and several embeds in one message.
 - `rda_http::builders::Embed` (also `rda::builders::Embed` and in the
   prelude) builds an embed part by part: `title`, `description`, `url`,
   `color`, `timestamp`, `field` and `inline_field`, `footer` and

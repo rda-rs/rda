@@ -70,7 +70,7 @@
 
 use std::time::Duration;
 
-use rda_http::api::{RichEmbed, RichEmbedFooter};
+use rda_http::builders::Embed;
 use rda_model::command::{CommandKind, CommandOption, CommandSpec};
 use serde_json::Value as Json;
 
@@ -156,8 +156,7 @@ pub fn help() -> BuiltCommand {
             let query: Option<String> = ctx.option("command")?;
             let page: Option<i64> = ctx.option("page")?;
             let embed = help_embed(&ctx, query.as_deref(), page.unwrap_or(1));
-            ctx.reply(rda_http::builders::Reply::new().embed(embed))
-                .await?;
+            ctx.reply(embed).await?;
             Ok(())
         })
 }
@@ -367,7 +366,7 @@ fn entries(specs: &[CommandSpec], locale: Option<&str>) -> Vec<Entry> {
 }
 
 /// The answer of `/help`.
-fn help_embed(ctx: &Ctx, query: Option<&str>, page: i64) -> RichEmbed {
+fn help_embed(ctx: &Ctx, query: Option<&str>, page: i64) -> Embed {
     let translator = translator(ctx);
     let listed = ctx
         .states()
@@ -404,7 +403,7 @@ fn help_embed(ctx: &Ctx, query: Option<&str>, page: i64) -> RichEmbed {
         });
         match all.as_slice() {
             [] => {
-                return RichEmbed::new()
+                return Embed::new()
                     .description(translator.show_key(HELP_UNKNOWN, "There is no such command."));
             }
             [entry] if entry.path == query => {
@@ -421,7 +420,7 @@ fn help_embed(ctx: &Ctx, query: Option<&str>, page: i64) -> RichEmbed {
                         }
                     }
                 }
-                return RichEmbed::new()
+                return Embed::new()
                     .title(format!("/{}", entry.path))
                     .description(description);
             }
@@ -429,7 +428,7 @@ fn help_embed(ctx: &Ctx, query: Option<&str>, page: i64) -> RichEmbed {
         }
     }
     if all.is_empty() {
-        return RichEmbed::new()
+        return Embed::new()
             .title(title)
             .description(translator.show_key(HELP_EMPTY, "This bot has no slash commands."));
     }
@@ -444,7 +443,7 @@ fn help_embed(ctx: &Ctx, query: Option<&str>, page: i64) -> RichEmbed {
     let index = usize::try_from(page.max(1))
         .unwrap_or(usize::MAX)
         .min(count);
-    let mut embed = RichEmbed::new()
+    let mut embed = Embed::new()
         .title(title)
         .description(pages[index - 1].join("\n"));
     if count > 1 {
@@ -455,7 +454,7 @@ fn help_embed(ctx: &Ctx, query: Option<&str>, page: i64) -> RichEmbed {
         let footer = translator.show(&text(HELP_PAGE, &numbers), || {
             format!("Page {index} of {count}")
         });
-        embed = embed.footer(RichEmbedFooter::new().text(footer));
+        embed = embed.footer(footer);
     }
     embed
 }

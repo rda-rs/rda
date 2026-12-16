@@ -935,14 +935,12 @@ where
 /// what it covers.
 ///
 /// ```
-/// use rda::builders::Reply;
+/// use rda::builders::{Embed, Reply};
 /// use rda::middleware;
-/// use rda_http::api::{RichEmbed, RichEmbedFooter};
 ///
 /// // Adds an embed with a footer to every message.
 /// let signed = middleware::outgoing(async |reply: Reply, next| {
-///     let footer = RichEmbedFooter::new().text("Sent by the bot");
-///     next.run(reply.embed(RichEmbed::new().footer(footer))).await
+///     next.run(reply.embed(Embed::new().footer("Sent by the bot"))).await
 /// });
 /// # let _ = signed;
 /// ```

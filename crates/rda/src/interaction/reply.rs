@@ -176,14 +176,15 @@ impl<'a> ReplyBuilder<'a> {
         self.with(|reply| reply.ephemeral_if(condition))
     }
 
-    /// Adds an embed; see [`Reply::embed`].
-    pub fn embed(self, embed: RichEmbed) -> Self {
+    /// Adds an embed, an [`Embed`](rda_http::builders::Embed) or a
+    /// [`RichEmbed`]; see [`Reply::embed`].
+    pub fn embed(self, embed: impl Into<RichEmbed>) -> Self {
         self.with(|reply| reply.embed(embed))
     }
 
     /// Adds every embed of `embeds`, in order; see [`Reply::embed`].
-    pub fn embeds(self, embeds: impl IntoIterator<Item = RichEmbed>) -> Self {
-        self.with(|reply| embeds.into_iter().fold(reply, Reply::embed))
+    pub fn embeds<E: Into<RichEmbed>>(self, embeds: impl IntoIterator<Item = E>) -> Self {
+        self.with(|reply| reply.embeds(embeds))
     }
 
     /// Removes every embed; see [`Reply::clear_embeds`].
