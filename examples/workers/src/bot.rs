@@ -19,9 +19,7 @@ async fn roll(
     ctx: Ctx,
     #[option(desc = "Number of sides", min = 2, max = 100)] sides: Option<i64>,
 ) -> Result {
-    let seed = ctx
-        .interaction()
-        .map_or(0, |interaction| interaction.core.id.get());
+    let seed = ctx.id().get();
     ctx.reply(rolled(sides.unwrap_or(6), seed)).await?;
     Ok(())
 }
@@ -29,7 +27,7 @@ async fn roll(
 /// A click on "Roll again"; the custom ID carries the number of sides.
 #[component("again:{sides}")]
 async fn again(ctx: ComponentCtx, sides: i64) -> Result {
-    let seed = ctx.interaction().core.id.get();
+    let seed = ctx.id().get();
     // `update` edits the message the button is on.
     ctx.update(rolled(sides, seed)).await?;
     Ok(())
