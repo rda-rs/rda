@@ -496,6 +496,17 @@ fn check_entries(
             ));
         }
     }
+    for entry in overrides.field_doc.keys() {
+        let found = entry.split_once('.').is_some_and(|(schema, field)| {
+            matches!(spec.schemas.get(schema), Some(Schema::Object { properties, .. })
+                if properties.iter().any(|(name, _)| name == field))
+        });
+        if !found {
+            return Err(format!(
+                "[field_doc] `{entry}` is not a field of a generated schema"
+            ));
+        }
+    }
     for entry in &overrides.zero_is_none {
         let found = entry.split_once('.').is_some_and(|(schema, field)| {
             matches!(spec.schemas.get(schema), Some(Schema::Object { properties, .. })

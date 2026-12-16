@@ -255,6 +255,44 @@ nonce = "message::Nonce"
 "SDKMessageRequest.flags" = "message::MessageFlags"
 "SearchMessageResponse.flags" = "message::MessageFlags"
 
+# Docs for fields, by `Schema.field`, for fields whose meaning or shape the
+# name alone does not explain. Gateway shapes of events.toml can be named too;
+# shapes extending a schema inherit its field docs. Docs are written for RDA,
+# not copied from Discord's documentation.
+[field_doc]
+# discord: discord-api-docs developers/resources/audit-log.mdx, "Audit Log
+# Change Structure" and "Audit Log Change Exceptions" (mixed value types).
+"AuditLogObjectChangeResponse.key" = """
+The name of the property that changed: usually a field name of the changed
+object (`name`, `permissions`, `topic`, ...).
+
+A few changes use other keys: `$add` and `$remove` for roles given to or
+taken from a member, `avatar_hash` for a webhook avatar, `channel_id` for an
+invite's channel, and the ID of the role, channel or user whose command
+permissions changed."""
+"AuditLogObjectChangeResponse.new_value" = """
+The property's value after the change, as raw JSON; `None` when the property
+was reset or set to `null`.
+
+The JSON type depends on [`key`](Self::key) and on the kind of object that
+changed: a string, a number, a boolean, an ID string, an object or a list.
+For `$add` and `$remove` it is a list of partial roles (`id` and `name`).
+Because no single Rust type fits every change, the value stays untyped: read
+simple values with [`RawValue::as_str`](crate::raw::RawValue::as_str) or
+[`RawValue::as_i64`](crate::raw::RawValue::as_i64), and convert others to
+the type that matches the key with
+[`RawValue::into_typed`](crate::raw::RawValue::into_typed)."""
+"AuditLogObjectChangeResponse.old_value" = """
+The property's value before the change, as raw JSON; `None` when the
+property had no value (it was `null` or unset) before.
+
+It has the same JSON type as [`new_value`](Self::new_value) for the same
+[`key`](Self::key), so read it the same way:
+[`RawValue::as_str`](crate::raw::RawValue::as_str) or
+[`RawValue::as_i64`](crate::raw::RawValue::as_i64) for simple values,
+[`RawValue::into_typed`](crate::raw::RawValue::into_typed) for the type that
+matches the key."""
+
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]
 type = "kind"
