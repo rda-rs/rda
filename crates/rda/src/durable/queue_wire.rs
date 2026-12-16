@@ -579,7 +579,7 @@ mod tests {
         decode_reply(&encode_reply(&execute(store, call).await))
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn calls_run_on_the_store() {
         use std::sync::Arc;
 
