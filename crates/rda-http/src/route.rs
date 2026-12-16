@@ -199,16 +199,29 @@ impl Route {
     /// as for generated methods, so a recognized request shares their rate
     /// limit bucket.
     ///
+    /// The route kind follows the credentials the path implies: a path with
+    /// an interaction token is [`RouteKind::Interaction`], one with a
+    /// webhook token [`RouteKind::Webhook`] (the token authorizes it, so no
+    /// bot token is sent and a `401` says nothing about the bot token), and
+    /// `POST /oauth2/token` and `POST /oauth2/token/revoke`, which take the
+    /// application's client credentials, are [`RouteKind::OAuth`].
+    /// Everything else is [`RouteKind::Standard`].
+    ///
     /// Returns `None` for an unknown path or method, and for a path with
     /// empty, `.` or `..` segments.
     ///
     /// ```
-    /// use rda_http::route::{Major, Method, Route};
+    /// use rda_http::route::{Major, Method, Route, RouteKind};
     ///
     /// let route = Route::recognize(Method::Delete, "/channels/7/messages/9").unwrap();
     /// assert_eq!(route.template(), "/channels/{channel_id}/messages/{message_id}");
     /// assert_eq!(route.major(), Major::Channel(7));
     /// assert!(Route::recognize(Method::Get, "/channels/../users").is_none());
+    ///
+    /// let execute = Route::recognize(Method::Post, "/webhooks/7/secret-token").unwrap();
+    /// assert_eq!(execute.kind(), RouteKind::Webhook);
+    /// let token = Route::recognize(Method::Post, "/oauth2/token").unwrap();
+    /// assert_eq!(token.kind(), RouteKind::OAuth);
     /// ```
     pub fn recognize(method: Method, path: &str) -> Option<Self> {
         let path = path.split_once('?').map_or(path, |(path, _)| path);
@@ -218,6 +231,23 @@ impl Route {
             .any(|s| s.is_empty() || *s == "." || *s == "..")
         {
             return None;
+        }
+        // The token endpoints are not in the OpenAPI document; they take
+        // the client credentials instead of the bot token.
+        // discord: developers/topics/oauth2.mdx, "OAuth2 URLs" (Token URL,
+        // Token Revocation URL)
+        if method == Method::Post
+            && let Some(&template) = [crate::oauth::TOKEN, crate::oauth::REVOKE]
+                .iter()
+                .find(|&&template| template == path)
+        {
+            return Some(Self::new(
+                method,
+                template,
+                Major::None,
+                RouteKind::OAuth,
+                path.to_owned(),
+            ));
         }
         let mut best: Option<(&'static str, usize)> = None;
         for &(candidate, template) in crate::api::ROUTES.iter().chain(crate::monetization::ROUTES) {
@@ -263,8 +293,14 @@ impl Route {
         } else {
             Major::None
         };
+        // As for generated methods: the token in the path authorizes the
+        // request, so the bot token is not sent with it.
+        // discord: developers/resources/webhook.mdx (token routes need no
+        // authentication)
         let kind = if interaction_token.is_some() {
             RouteKind::Interaction
+        } else if parameter("webhook_token").is_some() {
+            RouteKind::Webhook
         } else {
             RouteKind::Standard
         };
@@ -317,13 +353,13 @@ impl Route {
             ),
             (first, _) => (fallback_template(first), Major::None),
         };
-        Ok(Self::new(
-            method,
-            template,
-            major,
-            RouteKind::Standard,
-            path.to_owned(),
-        ))
+        // Below `/webhooks/{id}` the next segment is the webhook token,
+        // which authorizes the request instead of the bot token.
+        let kind = match major {
+            Major::Webhook(_, _) if segments.len() > 2 => RouteKind::Webhook,
+            _ => RouteKind::Standard,
+        };
+        Ok(Self::new(method, template, major, kind, path.to_owned()))
     }
 
     /// The HTTP method.
@@ -513,6 +549,30 @@ mod tests {
         let other = Route::raw(Method::Get, "/brand-new").unwrap();
         assert_eq!(other.template(), "/{unrecognized}");
         assert_eq!(other.kind(), RouteKind::Standard);
+    }
+
+    #[test]
+    fn recognized_routes_take_the_kind_of_their_credentials() {
+        let execute = Route::recognize(Method::Post, "/webhooks/4/secret").unwrap();
+        assert_eq!(execute.template(), "/webhooks/{webhook_id}/{webhook_token}");
+        assert_eq!(execute.kind(), RouteKind::Webhook);
+        let message = Route::recognize(Method::Patch, "/webhooks/4/secret/messages/9").unwrap();
+        assert_eq!(message.kind(), RouteKind::Webhook);
+        // Without the token, the bot token authorizes the request.
+        let get = Route::recognize(Method::Get, "/webhooks/4").unwrap();
+        assert_eq!(get.kind(), RouteKind::Standard);
+        for path in ["/oauth2/token", "/oauth2/token/revoke"] {
+            let route = Route::recognize(Method::Post, path).unwrap();
+            assert_eq!((route.template(), route.kind()), (path, RouteKind::OAuth));
+            assert_eq!(route.major(), Major::None);
+        }
+        assert!(Route::recognize(Method::Get, "/oauth2/token").is_none());
+        let raw = Route::raw(Method::Post, "/webhooks/4/secret").unwrap();
+        assert_eq!(raw.kind(), RouteKind::Webhook);
+        let unknown = Route::raw(Method::Post, "/webhooks/4/secret/new-thing").unwrap();
+        assert_eq!(unknown.kind(), RouteKind::Webhook);
+        let token = Route::raw(Method::Post, "/oauth2/token").unwrap();
+        assert_eq!(token.kind(), RouteKind::OAuth);
     }
 
     #[test]

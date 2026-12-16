@@ -656,6 +656,25 @@ async fn raw_requests_on_known_paths_use_the_operations_route() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn raw_webhook_requests_go_without_the_bot_token_and_a_401_leaves_it_alone() {
+    // Only one reply is scripted: a bot-token check (`GET /users/@me`)
+    // after the 401 would find none and fail the test.
+    let script = Script::new([response(
+        401,
+        &[],
+        r#"{"message": "Invalid Webhook Token", "code": 50027}"#,
+    )]);
+    let (http, _clock) = client(&script);
+    let request = http.raw(Method::Post, "/webhooks/4/webhook-secret");
+    assert_eq!(request.route().kind(), RouteKind::Webhook);
+    let error = request.await.unwrap_err();
+    assert!(!matches!(error, HttpError::Unauthorized), "{error:?}");
+    let seen = script.seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert!(!seen[0].headers().contains_key("authorization"));
+}
+
+#[tokio::test(start_paused = true)]
 async fn raw_requests_on_unknown_paths_get_a_fallback_route_and_429s_still_wait() {
     let limited = [
         ("x-ratelimit-bucket", "new"),

@@ -30,11 +30,11 @@ const FORM: &str = "application/x-www-form-urlencoded";
 
 /// The token URL, relative to the API base URL.
 // discord: developers/topics/oauth2.mdx, "OAuth2 URLs" (Token URL)
-const TOKEN: &str = "/oauth2/token";
+pub(crate) const TOKEN: &str = "/oauth2/token";
 
 /// The token revocation URL, relative to the API base URL.
 // discord: developers/topics/oauth2.mdx, "OAuth2 URLs" (Token Revocation URL)
-const REVOKE: &str = "/oauth2/token/revoke";
+pub(crate) const REVOKE: &str = "/oauth2/token/revoke";
 
 impl FromResponse for TokenResponse {
     fn from_response(route: &Route, response: RawResponse) -> Result<Self, HttpError> {

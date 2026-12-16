@@ -152,6 +152,30 @@ async fn forwards_with_the_bot_token_and_only_safe_headers() {
 }
 
 #[tokio::test]
+async fn webhook_token_routes_go_without_the_bot_token() {
+    let discord = Discord::ok();
+    let proxy = proxy(&discord, 10_000);
+    let execute = send(
+        &proxy,
+        request("POST", "/api/v10/webhooks/5/webhook-secret"),
+    )
+    .await;
+    assert_eq!(execute.status(), 200);
+    let edit = send(&proxy, request("GET", "/api/v10/webhooks/5")).await;
+    assert_eq!(edit.status(), 200);
+    let seen = discord.seen.lock().unwrap();
+    assert!(
+        !seen[0].0.headers().contains_key("authorization"),
+        "the bot token went with a webhook-token route"
+    );
+    assert_eq!(
+        seen[1].0.headers()["authorization"],
+        format!("Bot {TOKEN}").as_str(),
+        "a webhook route without its token needs the bot token"
+    );
+}
+
+#[tokio::test]
 async fn unauthenticated_and_unknown_requests_never_reach_discord() {
     let discord = Discord::ok();
     let proxy = proxy(&discord, 10_000);

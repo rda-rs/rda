@@ -408,7 +408,8 @@ impl Proxy {
     }
 
     /// The request to send to Discord: same method, path and query, the
-    /// bot's authorization and the forwarded headers only.
+    /// bot's authorization (except on webhook-token and OAuth2 token
+    /// routes) and the forwarded headers only.
     fn upstream_request(
         &self,
         route: &Route,
@@ -428,7 +429,14 @@ impl Proxy {
                 builder = builder.header(name, value.clone());
             }
         }
-        builder = builder.header(AUTHORIZATION, bot.authorization.clone());
+        // A webhook token in the path authorizes the request by itself, and
+        // the OAuth2 token endpoints take client credentials: the bot token
+        // goes with neither.
+        // discord: developers/resources/webhook.mdx (token routes need no
+        // authentication); developers/topics/oauth2.mdx, "OAuth2 URLs"
+        if !matches!(route.kind(), RouteKind::Webhook | RouteKind::OAuth) {
+            builder = builder.header(AUTHORIZATION, bot.authorization.clone());
+        }
         builder
             .body(body)
             .map_err(|_| Refusal::new(ProxyRefusal::Route))

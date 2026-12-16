@@ -2954,6 +2954,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `Route::recognize` (and so `Http::raw` and the REST proxy) classifies
+  paths with a webhook token as `RouteKind::Webhook` and
+  `POST /oauth2/token` and `POST /oauth2/token/revoke` as
+  `RouteKind::OAuth`. Raw requests on webhook-token paths no longer carry
+  the bot token, a `401` on them no longer starts the bot-token check,
+  and they no longer count against the bot's global rate limit; the REST
+  proxy forwards them without the bot token.
 - **Breaking:** the `GatewayIntegration` variants that
   `INTEGRATION_CREATE` and `INTEGRATION_UPDATE` carry no longer have a
   `user` field. Discord leaves the user out of these events, and the
