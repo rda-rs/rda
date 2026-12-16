@@ -12,6 +12,7 @@ use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_model::id::EntitlementId;
 use rda_model::monetization::Entitlement;
+use rda_model::timestamp::Timestamp;
 use rda_store::{Expect, StoreError};
 
 use crate::error::{Error, Result};
@@ -74,11 +75,65 @@ pub enum EntitlementSource {
 pub struct EntitlementEvent {
     /// What happened.
     pub change: EntitlementChange,
-    /// The entitlement as the source reported it.
+    /// The entitlement as the source reported it. A webhook event carries
+    /// no `starts_at` or `ends_at`; when the client's cache knows the
+    /// entitlement, they are filled in from it before delivery, otherwise
+    /// they stay empty (see [`is_active`](Self::is_active)).
     pub entitlement: Entitlement,
     /// Where the change was seen first.
     pub source: EntitlementSource,
+    /// Whether `entitlement`'s `starts_at` and `ends_at` are the real
+    /// ones: false for a webhook payload whose dates the cache could not
+    /// supply.
+    times_known: bool,
     http: Http,
+}
+
+impl EntitlementEvent {
+    /// Whether the entitlement grants its SKU at `now` after this change;
+    /// `None` when that cannot be told from what was delivered.
+    ///
+    /// - `Some(false)` for a [`Deleted`](EntitlementChange::Deleted)
+    ///   change and for a deleted or consumed entitlement, whatever the
+    ///   dates.
+    /// - Otherwise, when the dates are known, the answer of
+    ///   [`EntitlementExt::is_active`](super::EntitlementExt::is_active):
+    ///   started and not ended. Gateway events and reconciliation carry
+    ///   full entitlements; a webhook event's missing dates are taken
+    ///   from the client's cache when it knows the entitlement.
+    /// - A [`Created`](EntitlementChange::Created) change whose dates are
+    ///   unknown counts as active: a new entitlement has no end yet.
+    /// - `None` for any other change reported by a webhook event whose
+    ///   dates neither the payload nor the cache gave, and for an
+    ///   [`Updated`](EntitlementChange::Updated) change from a webhook
+    ///   event whose cached copy has no end: Discord sends
+    ///   `ENTITLEMENT_UPDATE` when a subscription ends, so such a change
+    ///   most likely carries an end the cache does not know yet. Fetch
+    ///   the entitlement (or wait for reconciliation) to decide.
+    ///
+    /// Take `now` from the client's clock (`event.as_http().clock().wall()`).
+    pub fn is_active(&self, now: Wall) -> Option<bool> {
+        let entitlement = &self.entitlement;
+        if self.change == EntitlementChange::Deleted
+            || entitlement.deleted
+            || entitlement.consumed == Some(true)
+        {
+            return Some(false);
+        }
+        if self.times_known || self.change == EntitlementChange::Created {
+            // discord: developers/change-log.mdx, entitlement migration:
+            // `ENTITLEMENT_CREATE` has a null `ends_at` for ongoing
+            // subscriptions.
+            return Some(super::in_force(
+                false,
+                false,
+                entitlement.starts_at,
+                entitlement.ends_at,
+                now,
+            ));
+        }
+        None
+    }
 }
 
 impl AsHttp for EntitlementEvent {
@@ -93,6 +148,7 @@ impl fmt::Debug for EntitlementEvent {
             .field("change", &self.change)
             .field("entitlement", &self.entitlement)
             .field("source", &self.source)
+            .field("times_known", &self.times_known)
             .finish_non_exhaustive()
     }
 }
@@ -344,6 +400,29 @@ impl EntitlementEvents {
             .unwrap_or_else(PoisonError::into_inner) = Some(cache);
     }
 
+    /// The `starts_at` and `ends_at` the client's cache knows for
+    /// `entitlement`; `None` without a cache or when it does not know the
+    /// entitlement.
+    #[cfg_attr(not(feature = "cache"), allow(unused_variables))]
+    fn cached_times(
+        &self,
+        entitlement: EntitlementId,
+    ) -> Option<(Option<Timestamp>, Option<Timestamp>)> {
+        #[cfg(feature = "cache")]
+        {
+            let cache = self
+                .shared
+                .cache
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()?;
+            let cached = cache.entitlement(entitlement)?;
+            Some((cached.starts_at, cached.ends_at))
+        }
+        #[cfg(not(feature = "cache"))]
+        None
+    }
+
     /// Applies `entitlement` after `change` to the client's cache, if
     /// the stream has one.
     #[cfg_attr(not(feature = "cache"), allow(unused_variables))]
@@ -415,7 +494,24 @@ impl EntitlementEvents {
             );
             return Ok(false);
         };
+        let mut entitlement = entitlement;
+        let mut times_known = true;
         if source != EntitlementSource::Gateway {
+            if partial(&entitlement) {
+                // A webhook payload has no dates: take the cached ones,
+                // read before the repair below writes this payload.
+                match self.cached_times(entitlement.id) {
+                    Some((starts_at, ends_at)) => {
+                        entitlement.starts_at = starts_at;
+                        entitlement.ends_at = ends_at;
+                        // discord: developers/events/gateway-events.mdx,
+                        // "Entitlement Update": sent when a subscription
+                        // ends, so a cached copy without an end is behind.
+                        times_known = !(change == EntitlementChange::Updated && ends_at.is_none());
+                    }
+                    None => times_known = false,
+                }
+            }
             // The gateway's events reach the cache by themselves.
             self.repair_cache(change, &entitlement);
         }
@@ -423,6 +519,7 @@ impl EntitlementEvents {
             change,
             entitlement,
             source,
+            times_known,
             http,
         };
         let mut failure = None;
@@ -643,7 +740,6 @@ impl Claim {
 /// events (and test entitlements, which have neither) do.
 // discord: developers/events/webhook-events.mdx, "Entitlement Create
 // Example": the data has no starts_at or ends_at.
-#[cfg(feature = "cache")]
 fn partial(entitlement: &Entitlement) -> bool {
     entitlement.starts_at.is_none() && entitlement.ends_at.is_none()
 }
@@ -739,6 +835,12 @@ fn decode(bytes: &[u8]) -> Vec<Seen> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "cache")]
+    use rda_base::time::Clock as _;
+
+    #[cfg(feature = "cache")]
+    use crate::monetization::EntitlementExt as _;
+
     use super::*;
 
     #[test]
@@ -804,5 +906,127 @@ mod tests {
             (cached.starts_at, cached.ends_at),
             (full.starts_at, full.ends_at)
         );
+    }
+
+    /// A stream with a cache and a REST client, and the events its
+    /// handler received.
+    #[cfg(feature = "cache")]
+    fn stream_with_cache() -> (
+        EntitlementEvents,
+        Arc<rda_cache::Cache>,
+        Http,
+        Arc<Mutex<Vec<EntitlementEvent>>>,
+    ) {
+        use rda_model::secret::Token;
+        use rda_rt::tokio::{TaskTracker, TokioRuntime};
+
+        let clock = rda_rt::test::TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
+        let runtime = TokioRuntime::new(TaskTracker::new());
+        let discord = rda_test::mock::MockDiscord::new();
+        let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+            .transport(discord.transport())
+            .build(&runtime, Arc::new(clock.clone()))
+            .unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        let events = EntitlementEvents::new(Store::memory(Arc::new(clock))).on(move |event| {
+            log.lock().unwrap().push(event);
+            async { Ok(()) }
+        });
+        let cache = Arc::new(rda_cache::Cache::new());
+        events.attach_cache(Arc::clone(&cache));
+        (events, cache, http, seen)
+    }
+
+    /// An entitlement with `fields`; a webhook event's copy has no dates.
+    // discord: developers/resources/entitlement.mdx, "Entitlement
+    // Example"; developers/events/webhook-events.mdx, "Entitlement Update
+    // Example".
+    #[cfg(feature = "cache")]
+    fn subscription(fields: &str) -> Entitlement {
+        use rda_model::json::FromJson as _;
+
+        let mut json = format!(
+            r#"{{"id": "1019653849998299136", "sku_id": "9", "application_id": "7",
+            "user_id": "2", "type": 8, "deleted": false{fields}}}"#
+        )
+        .into_bytes();
+        Entitlement::from_json(&mut json).unwrap()
+    }
+
+    #[cfg(feature = "cache")]
+    #[tokio::test]
+    async fn a_webhook_update_takes_the_cached_end_and_is_inactive() {
+        let (events, cache, http, seen) = stream_with_cache();
+        let ended = subscription(
+            r#","starts_at": "2026-01-01T00:00:00+00:00", "ends_at": "2026-12-01T00:00:00+00:00""#,
+        );
+        // The cache saw the end on the gateway; this process's stream did
+        // not (another process delivered it).
+        let _ = cache.apply(&rda_model::gateway::DispatchEvent::EntitlementUpdate(
+            Box::new(ended.clone()),
+        ));
+        let delivered = events
+            .deliver_via(
+                http.clone(),
+                EntitlementChange::Updated,
+                subscription(""),
+                EntitlementSource::Webhook,
+            )
+            .await
+            .unwrap();
+        assert!(delivered);
+        let now = http.clock().wall();
+        let event = seen.lock().unwrap()[0].clone();
+        assert_eq!(event.entitlement.ends_at, ended.ends_at);
+        assert_eq!(event.is_active(now), Some(false));
+        assert!(
+            !event.entitlement.is_active(now),
+            "the filled-in end reaches the delivered entitlement"
+        );
+        assert!(
+            subscription("").is_active(now),
+            "the bare payload alone looks unlimited"
+        );
+        let cached = cache.entitlement(ended.id).unwrap();
+        assert_eq!(cached.ends_at, ended.ends_at, "the cache keeps the end");
+    }
+
+    #[cfg(feature = "cache")]
+    #[tokio::test]
+    async fn a_webhook_update_the_cache_cannot_date_is_undecided() {
+        let (events, cache, http, seen) = stream_with_cache();
+        let running = subscription(r#","starts_at": "2026-01-01T00:00:00+00:00""#);
+        let _ = cache.apply(&rda_model::gateway::DispatchEvent::EntitlementCreate(
+            Box::new(running),
+        ));
+        events
+            .deliver_via(
+                http.clone(),
+                EntitlementChange::Updated,
+                subscription(""),
+                EntitlementSource::Webhook,
+            )
+            .await
+            .unwrap();
+        let event = seen.lock().unwrap()[0].clone();
+        assert_eq!(event.is_active(http.clock().wall()), None);
+    }
+
+    #[cfg(feature = "cache")]
+    #[tokio::test]
+    async fn a_deleted_entitlement_is_inactive_whatever_its_dates() {
+        let (events, _cache, http, seen) = stream_with_cache();
+        events
+            .deliver_via(
+                http.clone(),
+                EntitlementChange::Deleted,
+                subscription(""),
+                EntitlementSource::Webhook,
+            )
+            .await
+            .unwrap();
+        let event = seen.lock().unwrap()[0].clone();
+        assert_eq!(event.is_active(http.clock().wall()), Some(false));
     }
 }

@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `EntitlementEvent::is_active` tells whether an entitlement change of
+  an `EntitlementEvents` stream leaves the SKU granted: `Some(false)` for
+  a deleted change, the dates' answer when they are known, and `None`
+  when a webhook event's entitlement (which carries no `starts_at` or
+  `ends_at`) cannot be dated. A webhook event's missing dates are now
+  filled in from the client's cache before delivery when it knows the
+  entitlement, so `EntitlementEvent::entitlement` carries them.
 - `HttpError::body` gives the raw response body of a `Status` or `Json`
   error; it may hold secrets.
 - `TokenGrant::or_refresh_token` keeps the refresh token a refresh was
