@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Client::from_env()` starts a client builder from the environment:
+  the token as `Token::from_env` reads it (`RDA_TOKEN`, `RDA_TOKEN_FILE`
+  or `DISCORD_TOKEN`) and the dev guild from `RDA_DEV_GUILD`. Unlike the
+  fallback a debug build applies when no dev guild is set, a
+  `RDA_DEV_GUILD` that is not a guild ID is an error naming the variable
+  instead of being ignored. A missing token and an invalid configuration
+  value now report `Culprit::Config`, so `#[rda::main]` exits with code
+  78 for them.
 - The `embed` and `embeds` methods of `rda`'s reply builders (for
   interactions and for `MessageCreate::reply`) take an `Embed` as well
   as a `RichEmbed`. The `/help` built-in builds its answer with `Embed`.

@@ -741,6 +741,25 @@ impl ConfigLoader {
     }
 }
 
+/// The dev guild in `RDA_DEV_GUILD`, read through `lookup`, or `None` when
+/// the variable is unset or blank. [`Config::load`] reads the same
+/// variable and refuses the same values.
+pub(crate) fn dev_guild_from_lookup(
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<Option<GuildId>, ConfigError> {
+    let variable = Key::DevGuild.variable();
+    let Some(value) = lookup(variable).filter(|value| !value.trim().is_empty()) else {
+        return Ok(None);
+    };
+    value.trim().parse::<GuildId>().map(Some).map_err(|_| {
+        invalid(
+            Origin::Variable(variable.to_owned()),
+            Key::DevGuild,
+            format!("expected a guild ID (a positive number), found {value:?}"),
+        )
+    })
+}
+
 /// An invalid value error.
 fn invalid(origin: Origin, key: Key, message: String) -> ConfigError {
     ConfigError::new(Some(origin), Some(key.name()), message)

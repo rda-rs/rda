@@ -738,9 +738,10 @@ impl ClientBuilder {
     /// Syncs the commands to this guild instead of globally in debug
     /// builds, where changes show at once. Release builds sync globally.
     ///
-    /// Without this, a debug build reads the guild ID from the
-    /// `RDA_DEV_GUILD` environment variable; a value that is not a guild ID
-    /// is ignored.
+    /// [`Client::from_env`] sets it from the `RDA_DEV_GUILD` environment
+    /// variable and refuses a value that is not a guild ID. Without either,
+    /// a debug build still falls back to `RDA_DEV_GUILD` when it starts,
+    /// but ignores a value that is not a guild ID.
     ///
     /// Commands synced to the dev guild stay there after the bot moves to
     /// global commands, so the guild shows them twice; remove them once
@@ -1849,6 +1850,71 @@ impl Client {
             recorder: None,
             dry_run: None,
         }
+    }
+
+    /// Starts a builder from the environment: the bot token as
+    /// [`Token::from_env`] reads it (`RDA_TOKEN`, the file named by
+    /// `RDA_TOKEN_FILE`, or `DISCORD_TOKEN`; the first one set wins), and
+    /// the [dev guild](ClientBuilder::dev_guild) from `RDA_DEV_GUILD` when
+    /// that variable is set.
+    ///
+    /// This is the usual start of a bot's `main`; use
+    /// [`Client::builder`] to take the token from somewhere else, or
+    /// [`Config::load`](crate::config::Config::load) for `rda.toml` and
+    /// the other `RDA_*` settings. A blank `RDA_DEV_GUILD` counts as unset.
+    /// The dev guild is used by debug builds only: release builds read and
+    /// check the variable too, but sync the commands globally. A later
+    /// [`dev_guild`](ClientBuilder::dev_guild) call replaces the guild
+    /// read here.
+    ///
+    /// The environment is read once, here; nothing else on the builder
+    /// reads it afterwards for these settings.
+    ///
+    /// # Errors
+    ///
+    /// An [`Error`] whose [culprit](Error::culprit) is
+    /// [`Config`](rda_base::error::Culprit::Config) (so `#[rda::main]`
+    /// exits with code 78) when:
+    ///
+    /// - no token variable is set, the token file cannot be read, or the
+    ///   token is not a valid bot token; the message names the variable
+    ///   and never contains the token,
+    /// - `RDA_DEV_GUILD` is set but is not a guild ID (a positive number);
+    ///   the message names the variable and the value found.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Replies with pong
+    /// #[command]
+    /// async fn ping(ctx: Ctx) -> Result {
+    ///     ctx.reply("Pong!").await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// #[rda::main]
+    /// async fn main() -> Result {
+    ///     Client::from_env()?.commands(ping).run().await
+    /// }
+    /// ```
+    pub fn from_env() -> Result<ClientBuilder> {
+        Self::from_lookup(Token::from_env(), |name| std::env::var(name).ok())
+    }
+
+    /// [`from_env`](Self::from_env) with the token already read and the
+    /// other variables read through `lookup`, so tests need not change the
+    /// process environment.
+    fn from_lookup(
+        token: std::result::Result<Token, rda_model::secret::TokenFromEnvError>,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> Result<ClientBuilder> {
+        let builder = Self::builder(token?);
+        Ok(match crate::config::dev_guild_from_lookup(lookup)? {
+            Some(guild) => builder.dev_guild(guild),
+            None => builder,
+        })
     }
 
     /// A stream of the events of type `E`, for a loop instead of a
@@ -3324,6 +3390,52 @@ async fn run_sweepers(cache: Arc<rda_cache::Cache>, clock: Arc<dyn Clock>) {
 mod tests {
     use super::*;
     use crate::interaction::command::Command;
+
+    fn env<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name| {
+            vars.iter()
+                .find(|(found, _)| *found == name)
+                .map(|(_, value)| (*value).to_owned())
+        }
+    }
+
+    #[test]
+    fn from_env_reads_the_dev_guild() {
+        let token = || Ok(Token::new("abc.def").unwrap());
+        let builder = Client::from_lookup(token(), env(&[])).unwrap();
+        assert_eq!(builder.dev_guild, None);
+        let builder = Client::from_lookup(token(), env(&[("RDA_DEV_GUILD", "  ")])).unwrap();
+        assert_eq!(builder.dev_guild, None);
+        let builder =
+            Client::from_lookup(token(), env(&[("RDA_DEV_GUILD", " 81384788765712384\n")]))
+                .unwrap();
+        assert_eq!(builder.dev_guild, GuildId::new(81_384_788_765_712_384));
+    }
+
+    #[test]
+    fn from_env_refuses_an_invalid_dev_guild() {
+        for value in ["my-server", "0", "-5"] {
+            let token = Ok(Token::new("abc.def").unwrap());
+            let error = Client::from_lookup(token, env(&[("RDA_DEV_GUILD", value)])).unwrap_err();
+            let message = error.to_string();
+            assert!(message.contains("RDA_DEV_GUILD"), "{message}");
+            assert!(message.contains(&format!("{value:?}")), "{message}");
+            assert_eq!(error.culprit(), rda_base::error::Culprit::Config);
+        }
+    }
+
+    #[test]
+    fn from_env_names_the_missing_token_variable() {
+        // Reads a variable no test sets; the environment is not changed.
+        let token = Token::from_env_var("RDA_TEST_TOKEN_THAT_IS_NEVER_SET");
+        let error = Client::from_lookup(token, env(&[("RDA_DEV_GUILD", "my-server")])).unwrap_err();
+        let message = error.to_string();
+        assert!(
+            message.contains("RDA_TEST_TOKEN_THAT_IS_NEVER_SET"),
+            "{message}"
+        );
+        assert_eq!(error.culprit(), rda_base::error::Culprit::Config);
+    }
 
     #[cfg(feature = "cache")]
     #[test]

@@ -85,6 +85,7 @@ pub use self::live::ConfigWatch;
 pub(crate) use self::live::LiveConfig;
 #[cfg(feature = "config-file")]
 pub use self::live::SectionWatch;
+pub(crate) use self::load::dev_guild_from_lookup;
 pub use self::load::{Config, ConfigError, ConfigLoader, DEFAULT_FILE, Mode, ShardRange};
 use crate::interaction::ctx::{Ctx, Extract};
 use crate::store::Store;

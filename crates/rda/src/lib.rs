@@ -929,7 +929,7 @@ pub use rda_macros::Args;
 /// | Exit code | When |
 /// |---|---|
 /// | 0 | `main` returned `Ok` (a normal shutdown, after Ctrl-C or SIGTERM) |
-/// | 78 (`EX_CONFIG`) | the configuration is at fault: an invalid token, a privileged intent the application may not use, an invalid shard setup |
+/// | 78 (`EX_CONFIG`) | the configuration is at fault: a missing or invalid token, an invalid `RDA_DEV_GUILD` or other setting, a privileged intent the application may not use, an invalid shard setup |
 /// | 75 (`EX_TEMPFAIL`) | trying again later may work: the daily session start limit is used up, the store is unreachable, Discord rate-limits the bot |
 /// | 70 (`EX_SOFTWARE`) | any other error |
 ///
