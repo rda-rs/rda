@@ -2875,11 +2875,6 @@ impl Client {
         #[cfg(not(feature = "unstable-event-source"))]
         let mut source_stopped: Option<tokio::sync::oneshot::Receiver<Result>> = None;
         drop((sender, exits, executor));
-        #[cfg(feature = "persist")]
-        if let Some((persister, started)) = &persisted {
-            // Tracked: it stops with the shards.
-            let _ = tracker.spawn(persister.renewal(started, cancel.clone()));
-        }
         // A worker's handles come from its source once the shard count is
         // known; this must not overwrite them.
         if source.is_none() {

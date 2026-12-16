@@ -10,6 +10,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `SessionPark::park` is public, so a shard loop of one's own (or a
+  test of the code that saves sessions) can park a `ParkedSession`.
 - `EntitlementEvent::is_active` tells whether an entitlement change of
   an `EntitlementEvents` stream leaves the SKU granted: `Some(false)` for
   a deleted change, the dates' answer when they are known, and `None`
@@ -3532,6 +3534,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- With `persist_sessions`, a shutdown whose drain takes longer than
+  the lease TTL saves the sessions again: the shard leases are now
+  renewed from the moment they are taken until the sessions are saved,
+  instead of only until shutdown began, so they no longer expire during
+  the drain (or while startup waits for another shard's lease).
 - `SnapshotStore::get` no longer reserves memory for the length a
   damaged manifest claims; a length larger than the manifest's chunks can
   hold fails with `StoreErrorKind::Corrupt` instead of aborting the

@@ -139,6 +139,33 @@ pub(crate) struct Started {
     leases: Leases,
     pub(crate) resume: Vec<Option<StoredSession>>,
     pub(crate) parks: Vec<SessionPark>,
+    /// Keeps the leases renewed until [`Persister::finish`] is done.
+    renewal: Renewal,
+}
+
+/// The task that renews a run's leases. It runs on its own rather than
+/// with the client's tasks: the leases must outlive the drain at shutdown,
+/// until the sessions are saved. Dropping it stops the task.
+struct Renewal {
+    stop: Cancellation,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Renewal {
+    /// Stops the task and waits until it has, so no renewal races the
+    /// release of the leases.
+    async fn stop(mut self) {
+        self.stop.cancel();
+        if let Some(task) = self.task.take() {
+            let _ = task.await;
+        }
+    }
+}
+
+impl Drop for Renewal {
+    fn drop(&mut self) {
+        self.stop.cancel();
+    }
 }
 
 impl Persister {
@@ -168,25 +195,50 @@ impl Persister {
     /// Takes the lease of every shard of `range` (waiting for leases held
     /// by another process) and reads their saved sessions. `None` if
     /// `cancel` fired first; the leases taken so far are released.
-    pub(crate) async fn start(&self, range: ShardRange, cancel: &Cancellation) -> Option<Started> {
+    ///
+    /// The leases are renewed from the moment they are taken until
+    /// [`finish`](Self::finish) has saved the sessions, so neither waiting
+    /// here for another shard's lease nor a long drain at shutdown lets
+    /// them expire.
+    pub(crate) async fn start(
+        self: &Arc<Self>,
+        range: ShardRange,
+        cancel: &Cancellation,
+    ) -> Option<Started> {
         let total = range.total();
-        let mut leases = Vec::new();
+        let leases: Leases = Arc::new(Mutex::new(Vec::new()));
+        let stop = Cancellation::new();
+        let renewal = Renewal {
+            task: Some(tokio::spawn(self.renewal(
+                range,
+                Arc::clone(&leases),
+                stop.clone(),
+            ))),
+            stop,
+        };
         let mut resume = Vec::new();
-        for number in range.shards() {
+        for (index, number) in range.shards().enumerate() {
             let Some(lease) = self.acquire(number, cancel).await else {
-                for lease in &leases {
-                    let _ = self.sessions.release(lease).await;
+                renewal.stop().await;
+                for index in 0..index {
+                    if let Some(lease) = lease_of(&leases, index) {
+                        let _ = self.sessions.release(&lease).await;
+                    }
                 }
                 return None;
             };
             resume.push(self.take_session(number, total, &lease).await);
-            leases.push(lease);
+            leases
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(Some(lease));
         }
         Some(Started {
             range,
-            leases: Arc::new(Mutex::new(leases.into_iter().map(Some).collect())),
+            leases,
             resume,
             parks: range.shards().map(|_| SessionPark::new()).collect(),
+            renewal,
         })
     }
 
@@ -336,16 +388,17 @@ impl Persister {
             .map_err(|error| format!("writing the cache snapshot failed: {error}"))
     }
 
-    /// Renews the leases of `started` every third of their TTL until `stop`
-    /// fires. A lease that cannot be renewed is dropped: that shard's
-    /// session is not saved at shutdown.
-    pub(crate) fn renewal(
+    /// Renews `leases` (of the shards of `range`, from its first; shards
+    /// without a lease yet are skipped) every third of their TTL until
+    /// `stop` fires. A lease that cannot be renewed is dropped: that
+    /// shard's session is not saved at shutdown.
+    fn renewal(
         self: &Arc<Self>,
-        started: &Started,
+        range: ShardRange,
+        leases: Leases,
         stop: Cancellation,
     ) -> impl std::future::Future<Output = ()> + Send + 'static {
         let this = Arc::clone(self);
-        let (leases, range) = (Arc::clone(&started.leases), started.range);
         async move {
             let every = this.options.lease_ttl / 3;
             while stop
@@ -376,21 +429,25 @@ impl Persister {
     }
 
     /// After the drain: saves the parked session of every shard that still
-    /// holds its lease (unless `save` is false), then releases the leases.
+    /// holds its lease (unless `save` is false), then stops renewing the
+    /// leases and releases them.
     pub(crate) async fn finish(&self, started: Started, save: bool) {
         let mut saved = 0;
         for (index, shard) in started.range.shards().enumerate() {
             let Some(lease) = lease_of(&started.leases, index) else {
                 continue;
             };
-            // The drain may have taken a while; the lease must still be ours.
+            // Renewed once more right before the save, so the lease is
+            // surely ours for a whole TTL while the snapshot is written.
             let lease = match self.sessions.renew(&lease, self.options.lease_ttl).await {
                 Ok(lease) => lease,
                 Err(error) => {
                     tracing::error!(shard, %error, "lost this shard's session lease; not saving it");
+                    set_lease(&started.leases, index, None);
                     continue;
                 }
             };
+            set_lease(&started.leases, index, Some(lease.clone()));
             let parked = started.parks[index].take();
             if let (true, Some(mut parked)) = (save, parked) {
                 let id = ShardId {
@@ -405,7 +462,6 @@ impl Persister {
                     Ok(snapshot) => record.snapshot = snapshot,
                     Err(reason) => {
                         tracing::warn!(shard, %reason, "not saving the session");
-                        let _ = self.sessions.release(&lease).await;
                         continue;
                     }
                 }
@@ -418,6 +474,19 @@ impl Persister {
                     Err(error) => tracing::warn!(shard, %error, "could not save the session"),
                 }
             }
+        }
+        // Stopped before the release: a renewal after it would only fail.
+        let Started {
+            range,
+            leases,
+            renewal,
+            ..
+        } = started;
+        renewal.stop().await;
+        for (index, shard) in range.shards().enumerate() {
+            let Some(lease) = lease_of(&leases, index) else {
+                continue;
+            };
             if let Err(error) = self.sessions.release(&lease).await {
                 tracing::warn!(shard, %error, "could not release the session lease");
             }
@@ -451,5 +520,86 @@ fn set_lease(leases: &Leases, index: usize, lease: Option<Lease>) {
         .get_mut(index)
     {
         *slot = lease;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rda_base::time::Wall;
+    use rda_gateway::persist::ParkedSession;
+    use rda_gateway::pipeline::watermark::Watermark;
+    use rda_rt::test::TestClock;
+
+    use super::*;
+
+    const TTL: Duration = Duration::from_secs(15);
+
+    fn setup() -> (TestClock, Store, Arc<Persister>) {
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let store = Store::memory(Arc::new(clock.clone()));
+        let persister = Arc::new(Persister::new(
+            &store,
+            Persistence::new().lease_ttl(TTL),
+            Arc::new(clock.clone()),
+            "test-owner".to_owned(),
+            Token::new("a.b").unwrap(),
+            Intents::GUILDS,
+            #[cfg(feature = "cache")]
+            None,
+        ));
+        (clock, store, persister)
+    }
+
+    /// Lets `duration` pass a second at a time, so the renewal task runs
+    /// in between like it would in real time.
+    async fn pass(clock: &TestClock, duration: Duration) {
+        let mut left = duration;
+        while !left.is_zero() {
+            let step = left.min(Duration::from_secs(1));
+            clock.advance(step).await;
+            tokio::task::yield_now().await;
+            left -= step;
+        }
+    }
+
+    /// Parks a session of shard `index` of `started` whose events up to
+    /// `seq` are done.
+    fn park(started: &Started, index: usize, seq: u64, clock: &TestClock) {
+        let mut watermark = Watermark::new(64);
+        watermark.new_session();
+        for seq in 1..=seq {
+            drop(watermark.issue(seq, clock.mono()));
+        }
+        started.parks[index].park(ParkedSession::new(
+            "session-a".to_owned(),
+            Some("wss://gateway-us-east1-b.discord.gg".to_owned()),
+            seq,
+            watermark,
+            clock.wall(),
+        ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_drain_longer_than_the_lease_still_saves_the_session() {
+        let (clock, store, persister) = setup();
+        let range = ShardRange::full(1).unwrap();
+        let started = persister.start(range, &Cancellation::new()).await.unwrap();
+        park(&started, 0, 7, &clock);
+        let parked_at = clock.wall();
+        // The handlers drain for longer than a lease lasts.
+        pass(&clock, TTL * 2).await;
+        persister.finish(started, true).await;
+        let sessions = SessionStore::new(Arc::clone(store.kv()), Arc::clone(store.leases()));
+        let record = sessions
+            .load(0)
+            .await
+            .unwrap()
+            .expect("the session was saved");
+        assert_eq!(record.watermark_seq, 7);
+        assert_eq!(record.saved_at, parked_at, "its age counts from the park");
+        assert!(
+            sessions.acquire(0, "next", TTL).await.unwrap().is_some(),
+            "the lease was released"
+        );
     }
 }

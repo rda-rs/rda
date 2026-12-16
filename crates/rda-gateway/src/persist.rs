@@ -190,7 +190,10 @@ impl SessionPark {
         Self::default()
     }
 
-    pub(crate) fn park(&self, session: ParkedSession) {
+    /// Leaves `session` here, replacing one parked before. A shard task
+    /// does this itself when it is cancelled; call it only from a shard
+    /// loop of your own or a test.
+    pub fn park(&self, session: ParkedSession) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(session);
     }
 
