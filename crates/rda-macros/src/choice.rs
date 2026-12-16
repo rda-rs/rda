@@ -38,8 +38,9 @@ enum Kind {
 }
 
 // discord: developers/interactions/application-commands.mdx, "Application
-// Command Option Type" (INTEGER: any integer between -2^53 and 2^53).
-const INTEGER_LIMIT: i128 = 9_007_199_254_740_992;
+// Command Option Type" (INTEGER: "Any integer between -2^53+1 and
+// 2^53-1").
+const INTEGER_LIMIT: i128 = (1 << 53) - 1;
 
 pub(crate) fn expand(input: TokenStream) -> TokenStream {
     let input = match syn::parse2::<DeriveInput>(input) {
@@ -268,7 +269,10 @@ fn number_value(kind: Kind, value: Option<&syn::Lit>) -> Result<String, String> 
         (Kind::Integer, syn::Lit::Int(int)) => {
             let number: i128 = int.base10_parse().map_err(|error| error.to_string())?;
             if number.abs() > INTEGER_LIMIT {
-                return Err("integer choices are between -2^53 and 2^53".to_owned());
+                return Err(
+                    "integer choices are between -(2^53 - 1) and 2^53 - 1 (9007199254740991)"
+                        .to_owned(),
+                );
             }
             Ok(number.to_string())
         }
@@ -375,6 +379,17 @@ mod tests {
     fn values_default_to_snake_case() {
         assert_eq!(snake_case("DarkRed"), "dark_red");
         assert_eq!(snake_case("Celsius"), "celsius");
+    }
+
+    #[test]
+    fn integer_choices_stay_within_discords_range() {
+        let int = |text: &str| syn::Lit::Int(syn::LitInt::new(text, Span::call_site()));
+        assert_eq!(
+            number_value(Kind::Integer, Some(&int("9007199254740991"))),
+            Ok("9007199254740991".to_owned())
+        );
+        assert!(number_value(Kind::Integer, Some(&int("9007199254740992"))).is_err());
+        assert!(number_value(Kind::Integer, Some(&int("-9007199254740992"))).is_err());
     }
 
     #[test]

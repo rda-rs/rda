@@ -3470,6 +3470,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Integer options use Discord's documented range, -(2^53 - 1) to
+  2^53 - 1. A `u64` parameter used to register a maximum of 2^53, out of
+  range, and sent it as `9007199254740992.0` because normalization kept
+  whole numbers of 2^53 as floats. `#[derive(Choice)]` integer choices
+  and `CommandSpec::validate` use the same range, and normalized
+  commands write whole numbers up to 2^53 as integers.
 - Command sync no longer sees a change, and re-registers every start,
   where Discord fills in or reorders values the definition leaves to it:
   - a guild sync (including the debug-build development guild) compares

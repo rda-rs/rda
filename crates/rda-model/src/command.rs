@@ -27,6 +27,13 @@ const OPTIONS_MAX: usize = 25;
 const CHOICES_MAX: usize = 25;
 const CHOICE_TEXT_MAX: usize = 100;
 const TOTAL_CHARS_MAX: usize = 8000;
+// discord: developers/interactions/application-commands.mdx, "Application
+// Command Option Type": INTEGER is "Any integer between -2^53+1 and
+// 2^53-1".
+/// The largest magnitude of an [`Integer`](OptionKind::Integer) option's
+/// value, choice or bound: 2^53 - 1. Discord accepts values from
+/// `-INTEGER_MAX` to `INTEGER_MAX`.
+pub const INTEGER_MAX: i64 = (1 << 53) - 1;
 // discord: developers/reference.mdx, "Locales".
 const LOCALES: [&str; 32] = [
     "id", "da", "de", "en-GB", "en-US", "es-ES", "es-419", "fr", "hr", "it", "lt", "hu", "nl",
@@ -72,7 +79,7 @@ pub enum OptionKind {
     SubCommandGroup,
     /// Text.
     String,
-    /// A whole number (between -2^53 and 2^53).
+    /// A whole number, from -(2^53 - 1) to 2^53 - 1 ([`INTEGER_MAX`]).
     Integer,
     /// True or false.
     Boolean,
@@ -84,7 +91,7 @@ pub enum OptionKind {
     Role,
     /// A user or a role.
     Mentionable,
-    /// Any number (a double).
+    /// Any number (a double), from -2^53 to 2^53.
     Number,
     /// An uploaded file.
     Attachment,
@@ -1251,13 +1258,15 @@ fn clean(value: &mut Value) {
         }
         Value::Array(items) => items.iter_mut().for_each(clean),
         Value::Number(number) => {
+            // Up to 2^53, the range of a NUMBER option, every whole float
+            // converts to an `i64` exactly.
             if let Some(float) = number.as_f64().filter(|_| number.is_f64())
                 && float.fract() == 0.0
-                && float.abs() < 9_007_199_254_740_992.0
+                && float.abs() <= 9_007_199_254_740_992.0
             {
                 #[expect(
                     clippy::cast_possible_truncation,
-                    reason = "checked to be a whole number below 2^53"
+                    reason = "checked to be a whole number of at most 2^53"
                 )]
                 let whole = float as i64;
                 *value = Value::from(whole);
@@ -1572,6 +1581,22 @@ mod tests {
             "a value set in code is kept"
         );
         assert!(server_only.to_json().contains(r#""integration_types":[0]"#));
+    }
+
+    #[test]
+    fn whole_numbers_up_to_two_to_the_53_are_written_as_integers() {
+        let spec = CommandSpec::slash("roll", "Roll").option(
+            CommandOption::number("n", "A number").value_range(
+                Some(-9_007_199_254_740_992.0),
+                Some(9_007_199_254_740_992.0),
+            ),
+        );
+        let json = spec.normalized().to_json();
+        assert!(
+            json.contains(r#""max_value":9007199254740992"#)
+                && json.contains(r#""min_value":-9007199254740992"#),
+            "{json}"
+        );
     }
 
     #[test]
