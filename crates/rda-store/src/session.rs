@@ -72,7 +72,10 @@ pub struct SessionRecord {
     /// The [`SnapshotStore`] ID of the cache snapshot written with this
     /// record, if any.
     pub snapshot: Option<u64>,
-    /// When the record was written (wall time of the writer).
+    /// When the session's connection closed (wall time of the writer). The
+    /// session's age, which decides whether it is still resumed, counts from
+    /// here; it is earlier than the write when the writer first waited for
+    /// its event handlers to finish.
     pub saved_at: Wall,
     /// The fence of the lease the record was written under; set by
     /// [`SessionStore::save`].

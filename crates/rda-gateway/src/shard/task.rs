@@ -682,6 +682,7 @@ impl Shard {
             self.session.resume_url().map(str::to_owned),
             seq,
             self.watermark,
+            self.clock.wall(),
         ));
     }
 

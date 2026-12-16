@@ -90,21 +90,39 @@ pub struct ParkedSession {
     resume_url: Option<String>,
     received_seq: u64,
     watermark: Watermark,
+    parked_at: Wall,
 }
 
 impl ParkedSession {
-    pub(crate) fn new(
+    /// The session `session_id` of a shard whose connection closed at wall
+    /// time `parked_at`, with its resume URL, the last sequence number it
+    /// received and its watermark.
+    ///
+    /// A shard task makes one itself when it is cancelled with a resumable
+    /// session (see [`SessionPark`]); construct one by hand only to run a
+    /// shard loop of your own or to test the code that saves sessions.
+    pub fn new(
         session_id: String,
         resume_url: Option<String>,
         received_seq: u64,
         watermark: Watermark,
+        parked_at: Wall,
     ) -> Self {
         Self {
             session_id,
             resume_url,
             received_seq,
             watermark,
+            parked_at,
         }
+    }
+
+    /// The wall time the shard's connection closed. A session's age, which
+    /// decides whether it may still be resumed, counts from here: Discord's
+    /// resume window starts when the connection closes, not when the
+    /// session is saved after the handlers drained.
+    pub fn parked_at(&self) -> Wall {
+        self.parked_at
     }
 
     /// The gateway session ID.
@@ -137,15 +155,16 @@ impl ParkedSession {
 
     /// The record to store for shard `shard`: the session, the watermark at
     /// `now`, and what [`resume_from`] checks at the next start (`intents`
-    /// and a fingerprint of `token`). `saved_at` is the wall time of the
-    /// save; set [`SessionRecord::snapshot`] yourself if a cache snapshot
-    /// goes with it.
+    /// and a fingerprint of `token`). Its
+    /// [`saved_at`](SessionRecord::saved_at) is [`parked_at`](Self::parked_at),
+    /// so a drain that takes a while does not make the session look younger
+    /// than it is. Set [`SessionRecord::snapshot`] yourself if a cache
+    /// snapshot goes with it.
     pub fn record(
         &mut self,
         shard: ShardId,
         intents: Intents,
         token: &Token,
-        saved_at: Wall,
         now: Mono,
     ) -> SessionRecord {
         let mut record = SessionRecord::new(self.session_id.as_str(), shard.number, shard.total);
@@ -155,7 +174,7 @@ impl ParkedSession {
         record.resume_url = self.resume_url.as_deref().unwrap_or_default().into();
         record.intents_bits = intents.bits();
         record.token_hash = token_fingerprint(token);
-        record.saved_at = saved_at;
+        record.saved_at = self.parked_at;
         record
     }
 }
@@ -213,7 +232,8 @@ impl std::fmt::Display for Ineligible {
 impl std::error::Error for Ineligible {}
 
 /// Checks whether `record` can be resumed by shard `shard` with `intents`
-/// and `token` at wall time `now`, at most `max_age` after it was saved, and
+/// and `token` at wall time `now`, at most `max_age` after its connection
+/// closed ([`SessionRecord::saved_at`]), and
 /// returns the session to resume from its watermark.
 ///
 /// # Errors
@@ -290,14 +310,16 @@ mod tests {
             .collect();
         let mut tokens = tokens.into_iter();
         drop(tokens.by_ref().take(3).collect::<Vec<_>>());
-        let mut parked = ParkedSession::new("s".into(), Some("wss://r".into()), 5, watermark);
+        let parked_at = Wall::from_unix_millis(1_000_000);
+        let mut parked =
+            ParkedSession::new("s".into(), Some("wss://r".into()), 5, watermark, parked_at);
         let shard = ShardId {
             number: 1,
             total: 2,
         };
-        let saved = Wall::from_unix_millis(1_000_000);
-        let record = parked.record(shard, Intents::GUILDS, &token("a.b"), saved, Mono::ZERO);
+        let record = parked.record(shard, Intents::GUILDS, &token("a.b"), Mono::ZERO);
         assert_eq!((record.watermark_seq, record.received_seq), (3, 5));
+        assert_eq!(record.saved_at, parked_at, "the age counts from the park");
 
         let later = Wall::from_unix_millis(1_060_000);
         let max = DEFAULT_MAX_SESSION_AGE;

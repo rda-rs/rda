@@ -2963,6 +2963,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `ParkedSession::record` no longer takes a `saved_at`
+  time: the record's `saved_at` is now the wall time the shard's
+  connection closed (`ParkedSession::parked_at`), so a long drain at
+  shutdown no longer makes a saved session look younger than it is and
+  `Persistence::max_session_age` counts from the disconnect.
+  `ParkedSession::new` is public and takes that time.
 - **Breaking:** `EntitlementExt::is_test` now goes by the entitlement
   type only (`TEST_MODE_PURCHASE`). It used to count every entitlement
   without a start date as a test, which marked every entitlement read

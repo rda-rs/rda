@@ -56,7 +56,9 @@ use crate::store::Store;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Persistence {
-    /// How old a saved session may be and still be resumed. Default 2
+    /// How old a saved session may be and still be resumed, counted from
+    /// when the shard's connection closed at shutdown (not from when the
+    /// session was written after the handlers drained). Default 2
     /// minutes ([`persist::DEFAULT_MAX_SESSION_AGE`]): Discord does not
     /// document how long it keeps a closed session, and trying a session it
     /// dropped only costs one extra round trip before identifying.
@@ -395,13 +397,7 @@ impl Persister {
                     number: shard,
                     total: started.range.total(),
                 };
-                let mut record = parked.record(
-                    id,
-                    self.intents,
-                    &self.token,
-                    self.clock.wall(),
-                    self.clock.mono(),
-                );
+                let mut record = parked.record(id, self.intents, &self.token, self.clock.mono());
                 // The snapshot first: the record must only ever point at a
                 // complete one.
                 #[cfg(feature = "cache")]

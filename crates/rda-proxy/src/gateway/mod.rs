@@ -582,13 +582,7 @@ async fn save(
         let Some(mut parked) = park.take() else {
             continue;
         };
-        let mut record = parked.record(
-            *shard,
-            config.intents,
-            &config.token,
-            clock.wall(),
-            clock.mono(),
-        );
+        let mut record = parked.record(*shard, config.intents, &config.token, clock.mono());
         let snapshot = cache.snapshot(shard.number, shard.total);
         let bytes = match tokio::task::spawn_blocking(move || snapshot.encode()).await {
             Ok(bytes) => bytes,
