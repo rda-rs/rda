@@ -3293,6 +3293,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Lavalink players stay on a node whose connection drops for a moment.
+  The client moved a node's players to another node as soon as its
+  websocket dropped, although the node keeps them playing and a resumed
+  session would have kept them, so every short drop restarted their
+  tracks elsewhere. Players now wait for a grace period (the node's
+  resume timeout, at most five seconds) and move only if the node has
+  not come back by then; a zero resume timeout moves them at once as
+  before.
+
 - Leaving voice and joining again at once with `rda-voice` no longer
   ends the new call as `Kicked`. The voice state of the leave (no
   channel) could arrive after the new join and was taken as a

@@ -44,7 +44,10 @@ pub enum LavalinkEvent {
         resumed: bool,
     },
     /// A node's connection dropped; it reconnects on its own. Its players
-    /// moved to other nodes when one was connected.
+    /// stay on it for a short grace period (see
+    /// [`NodeConfig::resume_timeout`]) and move to other nodes, when one
+    /// is connected, only if the node has not resumed its session by
+    /// then.
     NodeDown {
         /// The node's name.
         node: String,
@@ -164,7 +167,7 @@ impl LavalinkBuilder {
             Some(transport) => transport,
             None => Arc::new(ReqwestTransport::new(&TransportConfig::default())?),
         };
-        let nodes = self
+        let nodes: Vec<Arc<Node>> = self
             .nodes
             .into_iter()
             .enumerate()
@@ -179,6 +182,7 @@ impl LavalinkBuilder {
             .collect();
         let (events, _) = broadcast::channel(EVENT_BUFFER);
         let (signal_sender, signals) = mpsc::unbounded_channel();
+        let count = nodes.len();
         Ok(Lavalink {
             inner: Arc::new(Inner {
                 nodes,
@@ -193,6 +197,8 @@ impl LavalinkBuilder {
                 state: Mutex::new(State {
                     user_id: self.user_id,
                     signals: Some(signals),
+                    node_drops: vec![0; count],
+                    grace_over: vec![false; count],
                     ..State::default()
                 }),
             }),
@@ -302,6 +308,12 @@ struct State {
     /// Players moved away from a node while it was down: if it resumes
     /// its session they would play twice, so they are destroyed there.
     left_behind: Vec<(usize, GuildId)>,
+    /// Per node, counts its drops and returns: a grace period that ends
+    /// after the node came back (or dropped again) is stale.
+    node_drops: Vec<u64>,
+    /// Per node, whether it is down past its grace period: its players
+    /// may move.
+    grace_over: Vec<bool>,
 }
 
 pub(crate) struct Inner {
@@ -728,7 +740,8 @@ impl Lavalink {
         }
     }
 
-    /// Moves the players of nodes that are not connected to `best_node`.
+    /// Moves the players of nodes that are down past their grace period
+    /// to `best_node`.
     async fn rehome(&self, only: Option<usize>) {
         let orphans: Vec<GuildId> = {
             let state = self.state();
@@ -737,6 +750,7 @@ impl Lavalink {
                 .iter()
                 .filter(|(_, slot)| {
                     only.is_none_or(|node| slot.node == node)
+                        && state.grace_over[slot.node]
                         && !self.inner.nodes[slot.node].status().connected
                 })
                 .map(|(guild, _)| *guild)
@@ -761,6 +775,9 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
             Signal::Ready { node, resumed } => {
                 let left_behind: Vec<GuildId> = {
                     let mut state = client.state();
+                    // Back: a grace period still running is over.
+                    state.node_drops[node] += 1;
+                    state.grace_over[node] = false;
                     let (here, elsewhere) = std::mem::take(&mut state.left_behind)
                         .into_iter()
                         .partition(|(from, _)| *from == node);
@@ -797,7 +814,43 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
                 let _ = client.inner.events.send(LavalinkEvent::NodeDown {
                     node: client.node_name(node).to_owned(),
                 });
-                client.rehome(Some(node)).await;
+                // A short drop is resumed and the node's players keep
+                // playing there: they move only if it stays down.
+                let grace = client.inner.nodes[node].config.rehome_grace();
+                let down = {
+                    let mut state = client.state();
+                    state.node_drops[node] += 1;
+                    state.grace_over[node] = grace.is_zero();
+                    state.node_drops[node]
+                };
+                if grace.is_zero() {
+                    client.rehome(Some(node)).await;
+                } else {
+                    let clock = Arc::clone(&client.inner.clock);
+                    let cancel = client.inner.cancel.clone();
+                    let signals = client.inner.signal_sender.clone();
+                    tokio::spawn(async move {
+                        tokio::select! {
+                            () = cancel.cancelled() => {}
+                            () = clock.sleep(grace) => {
+                                let _ = signals.send(Signal::GraceOver { node, down });
+                            }
+                        }
+                    });
+                }
+            }
+            Signal::GraceOver { node, down } => {
+                let current = {
+                    let mut state = client.state();
+                    let current = state.node_drops[node] == down;
+                    if current {
+                        state.grace_over[node] = true;
+                    }
+                    current
+                };
+                if current {
+                    client.rehome(Some(node)).await;
+                }
             }
             Signal::Message { node, message } => match message {
                 Incoming::PlayerUpdate(update) => {

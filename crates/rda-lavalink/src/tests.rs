@@ -89,7 +89,9 @@ async fn setup(nodes: usize) -> Setup {
         let (address, fake) = net.start_node().await;
         builder = builder.node(
             NodeConfig::new(format!("node-{index}"), address, PASSWORD)
-                .reconnect_delays(Duration::from_millis(10), Duration::from_millis(50)),
+                .reconnect_delays(Duration::from_millis(10), Duration::from_millis(50))
+                // Players wait this long for a resume before they move.
+                .resume_timeout(Duration::from_millis(400)),
         );
         fakes.push(fake);
     }
@@ -306,6 +308,46 @@ async fn only_the_players_node_and_track_change_it() {
         Event::TrackEnd { .. }
     ));
     assert!(player.snapshot().unwrap().track.is_none());
+}
+
+#[tokio::test]
+async fn players_stay_on_a_node_that_resumes_after_a_short_drop() {
+    let setup = setup(2).await;
+    let mut events = setup.lavalink.events();
+    let player = join(&setup).await;
+    let first = setup
+        .nodes
+        .iter()
+        .position(|node| player_on(node).is_some())
+        .unwrap();
+    let track = setup.lavalink.load("Song").await.unwrap();
+    player.play(track.first().unwrap()).await.unwrap();
+    setup.nodes[first].drop_connection();
+    until("the resumed session", || {
+        setup.nodes[first].state().connections.len() == 2 && setup.lavalink.nodes()[first].connected
+    })
+    .await;
+    // Past the grace period the player is still where it was.
+    rda_rt::tokio::RealClock::new()
+        .sleep(Duration::from_millis(800))
+        .await;
+    assert_eq!(player.snapshot().unwrap().node, format!("node-{first}"));
+    assert!(player_on(&setup.nodes[1 - first]).is_none());
+    assert_eq!(
+        setup.nodes[first].state().connections[1]["session-id"],
+        "session-1"
+    );
+    loop {
+        tokio::select! {
+            event = events.recv() => {
+                assert!(
+                    !matches!(event, Some(LavalinkEvent::PlayerMoved { .. })),
+                    "the player moved: {event:?}"
+                );
+            }
+            () = rda_rt::tokio::RealClock::new().sleep(Duration::from_millis(50)) => break,
+        }
+    }
 }
 
 #[tokio::test]

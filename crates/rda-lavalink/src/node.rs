@@ -26,6 +26,12 @@ use tokio_websockets::{ClientBuilder, CloseCode, MaybeTlsStream, Message, WebSoc
 use crate::model::message::{Incoming, Stats};
 use crate::rest::Rest;
 
+/// The longest a node's players wait for its resume before they move.
+// An estimate: a dropped connection is usually back within the first
+// reconnect attempts (one second apart by default); a node that does not
+// answer by then is likely gone, and its players are silent meanwhile.
+const MAX_REHOME_GRACE: Duration = Duration::from_secs(5);
+
 /// How a node is reached.
 ///
 /// # Examples
@@ -100,6 +106,12 @@ impl NodeConfig {
     /// How long the node keeps the session and its players after the
     /// connection drops, waiting for a resume. Default 60 seconds; zero
     /// turns resuming off, so every reconnect starts a new session.
+    ///
+    /// While the connection is down the client leaves the node's players
+    /// where they are for a grace period, the resume timeout but at most
+    /// five seconds, since a short drop is resumed and the players keep
+    /// playing on the node. Only when the node has not resumed by then do
+    /// they move to another node. With a zero timeout they move at once.
     #[must_use]
     pub fn resume_timeout(mut self, timeout: Duration) -> Self {
         self.resume_timeout = timeout;
@@ -139,6 +151,12 @@ impl NodeConfig {
         // lavalink: lavalink.dev/api/websocket: the client connects to
         // /v4/websocket.
         format!("{scheme}://{}/v4/websocket", self.address)
+    }
+
+    /// How long the players of a node whose connection dropped stay on it,
+    /// waiting for a resume, before they move to another node.
+    pub(crate) fn rehome_grace(&self) -> Duration {
+        self.resume_timeout.min(MAX_REHOME_GRACE)
     }
 
     /// The wait before reconnect attempt `attempt` (0 for the first).
@@ -196,6 +214,9 @@ pub(crate) enum Signal {
     Message { node: usize, message: Incoming },
     /// The connection dropped; the task reconnects.
     Down { node: usize },
+    /// The grace period after the `down`-th drop of node `node` ended
+    /// (sent by the client to itself).
+    GraceOver { node: usize, down: u64 },
 }
 
 #[derive(Default)]
