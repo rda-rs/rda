@@ -3439,26 +3439,26 @@ pub struct GuildMemberUpdate {
     pub collectibles: Option<crate::user::UserCollectibles>,
     /// The `communication_disabled_until` field.
     pub communication_disabled_until: Option<crate::timestamp::Timestamp>,
-    /// The `deaf` field.
-    pub deaf: bool,
-    /// The `flags` field.
-    pub flags: i64,
-    /// The `mute` field.
-    pub mute: bool,
     /// The `nick` field.
     pub nick: Option<crate::str::Str>,
-    /// The `pending` field.
-    pub pending: bool,
     /// The `premium_since` field.
     pub premium_since: Option<crate::timestamp::Timestamp>,
     /// The `roles` field.
     pub roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
     /// The `user` field.
     pub user: crate::user::User,
+    /// The `deaf` field.
+    pub deaf: Option<bool>,
+    /// The `flags` field.
+    pub flags: Option<i64>,
     /// The `guild_id` field.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// The `joined_at` field.
     pub joined_at: Option<crate::timestamp::Timestamp>,
+    /// The `mute` field.
+    pub mute: Option<bool>,
+    /// The `pending` field.
+    pub pending: Option<bool>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -3487,21 +3487,29 @@ impl serde_core::Serialize for GuildMemberUpdate {
         if let Some(value) = &self.communication_disabled_until {
             state.serialize_entry("communication_disabled_until", value)?;
         }
-        state.serialize_entry("deaf", &self.deaf)?;
-        state.serialize_entry("flags", &self.flags)?;
-        state.serialize_entry("mute", &self.mute)?;
         if let Some(value) = &self.nick {
             state.serialize_entry("nick", value)?;
         }
-        state.serialize_entry("pending", &self.pending)?;
         if let Some(value) = &self.premium_since {
             state.serialize_entry("premium_since", value)?;
         }
         state.serialize_entry("roles", &self.roles)?;
         state.serialize_entry("user", &self.user)?;
+        if let Some(value) = &self.deaf {
+            state.serialize_entry("deaf", value)?;
+        }
+        if let Some(value) = &self.flags {
+            state.serialize_entry("flags", value)?;
+        }
         state.serialize_entry("guild_id", &self.guild_id)?;
         if let Some(value) = &self.joined_at {
             state.serialize_entry("joined_at", value)?;
+        }
+        if let Some(value) = &self.mute {
+            state.serialize_entry("mute", value)?;
+        }
+        if let Some(value) = &self.pending {
+            state.serialize_entry("pending", value)?;
         }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -3522,16 +3530,16 @@ impl<'de> serde_core::Deserialize<'de> for GuildMemberUpdate {
                 "banner" => 2u16,
                 "collectibles" => 3u16,
                 "communication_disabled_until" => 4u16,
-                "deaf" => 5u16,
-                "flags" => 6u16,
-                "mute" => 7u16,
-                "nick" => 8u16,
-                "pending" => 9u16,
-                "premium_since" => 10u16,
-                "roles" => 11u16,
-                "user" => 12u16,
-                "guild_id" => 13u16,
-                "joined_at" => 14u16,
+                "nick" => 5u16,
+                "premium_since" => 6u16,
+                "roles" => 7u16,
+                "user" => 8u16,
+                "deaf" => 9u16,
+                "flags" => 10u16,
+                "guild_id" => 11u16,
+                "joined_at" => 12u16,
+                "mute" => 13u16,
+                "pending" => 14u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
@@ -3550,20 +3558,20 @@ impl<'de> serde_core::Deserialize<'de> for GuildMemberUpdate {
                 let mut field_2: Option<crate::image_hash::ImageHash> = None;
                 let mut field_3: Option<crate::user::UserCollectibles> = None;
                 let mut field_4: Option<crate::timestamp::Timestamp> = None;
-                let mut field_5: Option<bool> = None;
-                let mut field_6: Option<i64> = None;
-                let mut field_7: Option<bool> = None;
-                let mut field_8: Option<crate::str::Str> = None;
-                let mut field_9: Option<bool> = None;
-                let mut field_10: Option<crate::timestamp::Timestamp> = None;
-                let mut field_11: Option<
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<crate::timestamp::Timestamp> = None;
+                let mut field_7: Option<
                     Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
                 > = None;
-                let mut field_12: Option<crate::user::User> = None;
-                let mut field_13: Option<
+                let mut field_8: Option<crate::user::User> = None;
+                let mut field_9: Option<bool> = None;
+                let mut field_10: Option<i64> = None;
+                let mut field_11: Option<
                     crate::id::Id<crate::id::marker::GuildMarker>,
                 > = None;
-                let mut field_14: Option<crate::timestamp::Timestamp> = None;
+                let mut field_12: Option<crate::timestamp::Timestamp> = None;
+                let mut field_13: Option<bool> = None;
+                let mut field_14: Option<bool> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -3589,22 +3597,22 @@ impl<'de> serde_core::Deserialize<'de> for GuildMemberUpdate {
                             field_4 = map
                                 .next_value::<Option<crate::timestamp::Timestamp>>()?;
                         }
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = Some(map.next_value()?),
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
+                        6u16 => {
+                            field_6 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
                         7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = map.next_value::<Option<crate::str::Str>>()?,
-                        9u16 => field_9 = Some(map.next_value()?),
-                        10u16 => {
-                            field_10 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = map.next_value::<Option<bool>>()?,
+                        10u16 => field_10 = map.next_value::<Option<i64>>()?,
                         11u16 => field_11 = Some(map.next_value()?),
-                        12u16 => field_12 = Some(map.next_value()?),
-                        13u16 => field_13 = Some(map.next_value()?),
-                        14u16 => {
-                            field_14 = map
+                        12u16 => {
+                            field_12 = map
                                 .next_value::<Option<crate::timestamp::Timestamp>>()?;
                         }
+                        13u16 => field_13 = map.next_value::<Option<bool>>()?,
+                        14u16 => field_14 = map.next_value::<Option<bool>>()?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -3614,20 +3622,20 @@ impl<'de> serde_core::Deserialize<'de> for GuildMemberUpdate {
                     banner: field_2,
                     collectibles: field_3,
                     communication_disabled_until: field_4,
-                    deaf: field_5.unwrap_or_default(),
-                    flags: field_6.unwrap_or_default(),
-                    mute: field_7.unwrap_or_default(),
-                    nick: field_8,
-                    pending: field_9.unwrap_or_default(),
-                    premium_since: field_10,
-                    roles: field_11.unwrap_or_default(),
-                    user: field_12
+                    nick: field_5,
+                    premium_since: field_6,
+                    roles: field_7.unwrap_or_default(),
+                    user: field_8
                         .ok_or_else(|| serde_core::de::Error::missing_field("user"))?,
-                    guild_id: field_13
+                    deaf: field_9,
+                    flags: field_10,
+                    guild_id: field_11
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "guild_id",
                         ))?,
-                    joined_at: field_14,
+                    joined_at: field_12,
+                    mute: field_13,
+                    pending: field_14,
                     extra: extra.finish(),
                 })
             }

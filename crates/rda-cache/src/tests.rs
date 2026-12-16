@@ -356,6 +356,39 @@ fn the_bots_membership_gives_its_permissions_and_follows_member_updates() {
 }
 
 #[test]
+fn a_member_update_keeps_the_fields_it_leaves_out() {
+    let cache = bot_cache();
+    let user = format!(
+        r#""user":{{"id":"{BOT}","username":"bot","discriminator":"0","global_name":null,"avatar":null}}"#
+    );
+    let full = format!(
+        r#"{{"guild_id":"{GUILD}","roles":[],{user},"nick":null,"avatar":null,"banner":null,"joined_at":"2026-01-02T03:04:05.678+00:00","deaf":true,"mute":true,"pending":true,"flags":2}}"#
+    );
+    cache.apply(&event(EventKind::GuildMemberUpdate, &full));
+    let member = cache.current_member(guild_id()).unwrap();
+    assert!(member.deaf && member.mute && member.pending);
+    assert_eq!(member.flags, 2);
+
+    // A nickname change without `deaf`, `mute`, `pending` and `flags`.
+    let renamed = format!(
+        r#"{{"guild_id":"{GUILD}","roles":[],{user},"nick":"n","avatar":null,"banner":null,"joined_at":null}}"#
+    );
+    cache.apply(&event(EventKind::GuildMemberUpdate, &renamed));
+    let member = cache.current_member(guild_id()).unwrap();
+    assert_eq!(member.nick.as_deref(), Some("n"));
+    assert!(member.deaf, "still deafened");
+    assert!(member.mute, "still muted");
+    assert!(member.pending, "still pending");
+    assert_eq!(member.flags, 2, "flags kept");
+
+    // Fields that are sent replace the cached ones.
+    let undeafened = renamed.replace(r#""joined_at":null"#, r#""joined_at":null,"deaf":false"#);
+    cache.apply(&event(EventKind::GuildMemberUpdate, &undeafened));
+    let member = cache.current_member(guild_id()).unwrap();
+    assert!(!member.deaf && member.mute);
+}
+
+#[test]
 fn threads_follow_their_events_and_private_ones_need_membership() {
     let cache = bot_cache();
     let guild = cache.guild(guild_id()).unwrap();

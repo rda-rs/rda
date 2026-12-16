@@ -759,11 +759,31 @@ mod projection {
         assert_eq!(member.nick.as_deref(), Some("n"));
         assert_eq!(member.roles, [role]);
 
+        // One that leaves out `deaf`, `mute`, `pending` and `flags` keeps
+        // the stored ones.
+        let deafened = update.replace(r#""deaf":false"#, r#""deaf":true"#);
+        let deafened = deafened.replace(r#""flags":0"#, r#""flags":2"#);
+        let renamed = format!(
+            r#"{{"guild_id":"{GUILD}","roles":["5"],"user":{},"nick":"m","avatar":null}}"#,
+            user_json(6)
+        );
+        for (json, seq) in [(&deafened, 7), (&renamed, 8)] {
+            apply(
+                &projection,
+                &[(event(EventKind::GuildMemberUpdate, json), at(seq))],
+            )
+            .await;
+        }
+        let member = kept(6).await.unwrap().unwrap();
+        assert_eq!(member.nick.as_deref(), Some("m"));
+        assert!(member.deaf, "still deafened");
+        assert_eq!(member.flags, 2, "flags kept");
+
         // The bot leaves: everything goes, the index too.
         let gone = format!(r#"{{"id":"{GUILD}"}}"#);
         apply(
             &projection,
-            &[(event(EventKind::GuildDelete, &gone), at(7))],
+            &[(event(EventKind::GuildDelete, &gone), at(9))],
         )
         .await;
         assert!(reader.guild(guild()).await.unwrap().is_none());

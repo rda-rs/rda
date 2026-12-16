@@ -482,7 +482,7 @@ fn guild_member_update() {
     round_trip::<
         rda_model::gateway::GuildMemberUpdate,
     >(
-        "{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"guild_id\":\"175928847299117063\",\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}}",
+        "{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"guild_id\":\"175928847299117063\",\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"nick\":\"text\",\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}}",
     );
 }
 #[test]

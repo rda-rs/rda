@@ -98,8 +98,9 @@ impl CachedMember {
         }
     }
 
-    /// The member after `update`. `joined_at` is kept from `old` when the
-    /// update leaves it out.
+    /// The member after `update`. `joined_at`, `deaf`, `mute`, `pending`
+    /// and `flags` are kept from `old` when the update leaves them out
+    /// (false and no flags if there is no `old`).
     pub(crate) fn from_update(
         update: &GuildMemberUpdate,
         old: Option<&Self>,
@@ -115,10 +116,18 @@ impl CachedMember {
                 .or_else(|| old.and_then(|old| old.joined_at)),
             premium_since: update.premium_since,
             communication_disabled_until: update.communication_disabled_until,
-            pending: update.pending,
-            deaf: update.deaf,
-            mute: update.mute,
-            flags: update.flags,
+            pending: update
+                .pending
+                .unwrap_or_else(|| old.is_some_and(|old| old.pending)),
+            deaf: update
+                .deaf
+                .unwrap_or_else(|| old.is_some_and(|old| old.deaf)),
+            mute: update
+                .mute
+                .unwrap_or_else(|| old.is_some_and(|old| old.mute)),
+            flags: update
+                .flags
+                .unwrap_or_else(|| old.map_or(0, |old| old.flags)),
             user,
         }
     }

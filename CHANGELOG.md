@@ -2915,6 +2915,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `rda_model::gateway::GuildMemberUpdate::deaf`, `mute`,
+  `pending` (now `Option<bool>`) and `flags` (now `Option<i64>`) are
+  `None` when Discord leaves them out of the event, instead of reading
+  as `false` and `0`. Migration: use `update.deaf.unwrap_or(false)` (or
+  the previously known value) where a plain value is needed.
+
 - **Breaking:** closures are no longer plugins through
   `ClientBuilder::plugin`; add them with the new
   `ClientBuilder::plugin_fn` (and `App::plugin_fn` inside a plugin).
@@ -3250,6 +3256,12 @@ All crates in the workspace share one version and one changelog.
   retries.
 
 ### Fixed
+
+- Cache: `GUILD_MEMBER_UPDATE` no longer resets a member's `deaf`,
+  `mute`, `pending` and `flags` when the event leaves them out (for
+  example a deafened member changing their nickname read as not
+  deafened). The cached values are kept, as `joined_at` already was.
+  `rda_redis::RedisCacheProjection` keeps the stored values the same way.
 
 - Cache: `CacheCommand::Refresh` no longer undoes gateway events that
   arrived while its REST requests were in flight. Before, a channel

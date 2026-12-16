@@ -753,11 +753,19 @@ doc = "A user who left a guild."
 fields.guild_id = "snowflake"
 fields.user = "UserResponse"
 
+# discord: developers/events/gateway-events.mdx, "Guild Member Update Event
+# Fields" (`deaf?`, `mute?`, `pending?`); discord-api-types gateway/v10.ts
+# (`Partial<APIBaseVoiceGuildMember>`, `Partial<APIFlaggedGuildMember>`):
+# these may be missing, which must not read as false or no flags.
 [schema.GuildMemberUpdate]
 doc = "A changed guild member."
 extends = "GuildMemberResponse"
 fields.guild_id = "snowflake"
 fields."joined_at" = "timestamp | null"
+fields."deaf?" = "boolean"
+fields."mute?" = "boolean"
+fields."pending?" = "boolean"
+fields."flags?" = "integer"
 
 [schema.GuildMembersChunk]
 doc = "A part of the members a guild member request asked for."
