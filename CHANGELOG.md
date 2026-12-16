@@ -10,6 +10,26 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ctx.confirm(question)` asks the invoking user a yes/no question with
+  two buttons and waits for the answer: awaited, `true` for yes and
+  `false` for no or no answer in time (one minute by default);
+  `answer()` gives an `Answer` (`Yes`, `No`, `TimedOut`). Options set
+  the button labels, a red yes button, the timeout, an embed and the
+  visibility (ephemeral by default). Others' clicks get the "not yours"
+  note; the buttons are disabled once answered or timed out.
+- `ctx.paginate(pages)` shows pages (embeds, strings or replies) one at
+  a time with first, previous, next and last buttons and a "Page 1 of
+  3" indicator. `Paginator` (in the prelude) sets the idle timeout,
+  `only_invoker`, `start_at` and `ephemeral`; `Paginator::lazy` makes
+  each page when it is shown. A single page is sent without buttons;
+  the buttons are removed when the pagination ends. New framework texts
+  `rda-confirm-yes`, `rda-confirm-no`, `rda-confirm-timeout` and
+  `rda-page-first`, `-previous`, `-indicator`, `-next`, `-last` ship in
+  English and German. A new `prompts` example uses both.
+- `Reply::replace_message` makes an edit or component update replace the
+  whole message: text, embeds and components the reply does not set are
+  removed instead of kept, for messages that show different content over
+  time.
 - The `embed` and `embeds` methods of `rda`'s reply builders (for
   interactions and for `MessageCreate::reply`) take an `Embed` as well
   as a `RichEmbed`. The `/help` built-in builds its answer with `Embed`.

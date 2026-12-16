@@ -239,6 +239,8 @@ pub mod prelude {
     pub use crate::interaction::modal::{Modal, ModalCtx};
     #[cfg(feature = "gateway")]
     pub use crate::interaction::prefix::{EphemeralFallback, PrefixConfig};
+    #[cfg(feature = "gateway")]
+    pub use crate::interaction::prompt::Paginator;
     pub use crate::interaction::resolved::Member;
     pub use crate::interaction::router::ErrorCtx;
     pub use crate::interaction::view::{Ui, View};
