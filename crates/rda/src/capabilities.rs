@@ -88,28 +88,42 @@ pub struct Capabilities {
     pub guild_count: u64,
     /// All application flags, `flags_new` included.
     pub flags: u64,
-    /// The users who own the application: the accepted members of its
-    /// team, or its owner when it has no team. `owners_only` commands use
-    /// this list.
+    /// The users who own the application: for an application owned by a
+    /// team, the team's owner and its accepted members with the admin or
+    /// developer role (not read-only members); otherwise the application's
+    /// owner. `owners_only` commands use this list.
     pub owners: Vec<UserId>,
 }
 
 // discord: developers/topics/teams.mdx: an application owned by a team has
 // a placeholder user as its `owner`; the people are the team's members, and
-// only those with membership state ACCEPTED (2) belong to the team.
-/// The owners of `application`.
+// only those with membership state ACCEPTED (2) belong to the team. "Team
+// Member Role Types": the owner (`owner_user_id`), admins and developers
+// can manage the app and reset its bot token; read-only members can only
+// view information about it.
+/// The owners of `application`: the team's owner and its accepted admins
+/// and developers, or the application's owner without a team. Read-only
+/// members, and roles this version does not know, are left out.
 fn owners_of(application: &PrivateApplication) -> Vec<UserId> {
-    match &application.team {
-        Some(team) => team
-            .members
+    use rda_model::application::{TeamMemberRole, TeamMembershipState};
+    let Some(team) = &application.team else {
+        return vec![application.owner.id];
+    };
+    let mut owners = vec![team.owner_user_id];
+    owners.extend(
+        team.members
             .iter()
             .filter(|member| {
-                member.membership_state == rda_model::application::TeamMembershipState::Accepted
+                member.membership_state == TeamMembershipState::Accepted
+                    && matches!(
+                        member.role,
+                        TeamMemberRole::Admin | TeamMemberRole::Developer
+                    )
             })
             .map(|member| member.user.id)
-            .collect(),
-        None => vec![application.owner.id],
-    }
+            .filter(|id| *id != team.owner_user_id),
+    );
+    owners
 }
 
 impl Capabilities {
@@ -261,22 +275,25 @@ mod tests {
     }
 
     #[test]
-    fn owners_are_the_accepted_team_members_or_the_owner() {
+    fn owners_are_the_team_owner_admins_and_developers_or_the_owner() {
         assert_eq!(
             Capabilities::from_application(&application(0, "")).owners,
             [UserId::new(1).unwrap()]
         );
-        let member = |id: u64, state: u8| {
+        let member = |id: u64, state: u8, role: &str| {
             format!(
-                r#"{{"membership_state": {state}, "permissions": ["*"], "role": "developer",
+                r#"{{"membership_state": {state}, "permissions": ["*"], "role": "{role}",
                 "team_id": "9", "user": {{"id": "{id}", "username": "m", "discriminator": "0"}}}}"#
             )
         };
         let team = format!(
             r#""team": {{"id": "9", "icon": null, "name": "Team", "owner_user_id": "10",
-            "members": [{}, {}]}}, "owner""#,
-            member(10, 2),
-            member(11, 1)
+            "members": [{}, {}, {}, {}, {}]}}, "owner""#,
+            member(10, 2, "admin"),
+            member(11, 1, "developer"),
+            member(12, 2, "developer"),
+            member(13, 2, "read_only"),
+            member(14, 2, "admin"),
         );
         let json = r#"{"id": "3", "name": "Bot", "description": "", "flags": 0, "flags_new": "0",
             "verify_key": "k", "redirect_uris": [],
@@ -288,10 +305,11 @@ mod tests {
         let application =
             <PrivateApplication as rda_model::json::FromJson>::from_json(&mut json.into_bytes())
                 .expect("a valid application");
+        // The invited member (11) is not an owner yet, and a read-only
+        // member (13) never is.
         assert_eq!(
             Capabilities::from_application(&application).owners,
-            [UserId::new(10).unwrap()],
-            "the invited member is not an owner yet"
+            [10, 12, 14].map(|id| UserId::new(id).unwrap())
         );
     }
 

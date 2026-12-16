@@ -504,8 +504,10 @@ sent.
 ### Owner-only commands
 
 `#[command(owners_only)]` (or `.owners_only()` on a builder) limits a
-command to the people who own the bot: the accepted members of its team
-in the Developer Portal, or its owner. The client reads them when it
+command to the people who own the bot: the owner of its team in the
+Developer Portal and the accepted members with the admin or developer
+role (read-only members are not owners), or its owner. The client reads
+them when it
 starts; `ClientBuilder::owners([..])` sets the list yourself. Everyone
 else gets "Only the bot's owners can use this." Hide such commands from
 others too, with `default_permissions = ADMINISTRATOR`.

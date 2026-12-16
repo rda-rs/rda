@@ -135,7 +135,8 @@ impl ResponseSettings {
 /// The users who own the application, for `owners_only` commands.
 ///
 /// The client fills it when it starts, from the application's team (its
-/// accepted members) or its owner; [`ClientBuilder::owners`] sets a
+/// owner and its accepted admins and developers, not read-only members)
+/// or its owner; [`ClientBuilder::owners`] sets a
 /// fixed list instead, which the start-up read then leaves alone. Until
 /// it is filled, `owners_only` commands refuse everyone. Cheap to clone;
 /// clones share the list.

@@ -2952,6 +2952,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** the owners of an application that belongs to a team, as
+  read at start-up for `owners_only` commands (`Capabilities::owners`),
+  are the team's owner and its accepted members with the admin or
+  developer role. Every accepted member used to count, so a read-only
+  member, who may only view the application in the Developer Portal,
+  could run owner commands such as the `register` and `servers`
+  built-ins. `ClientBuilder::owners` documents the rule and still
+  sets the list explicitly.
 - **Breaking:** context-menu and entry point commands read their
   translations from keys of their own: `user-cmd-<name>-name` for a user
   menu, `msg-cmd-<name>-name` for a message menu and
