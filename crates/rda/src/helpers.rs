@@ -33,6 +33,20 @@ mod refresh {
         Http(HttpError),
         /// The refresh could not be queued for the guild's writer.
         Submit(SubmitError),
+        /// The bot is no longer in the guild: Discord answered the request
+        /// with `Unknown Guild`, or `GET /guilds/{id}` with
+        /// `Missing Access`. Its removal from the cache is queued for the
+        /// guild's writer (see [`CacheCommand::RemoveGuild`]); do not
+        /// refresh it again.
+        Gone(HttpError),
+    }
+
+    impl RefreshError {
+        /// Whether the refresh failed because the bot is no longer in the
+        /// guild ([`Gone`](Self::Gone)).
+        pub fn is_gone(&self) -> bool {
+            matches!(self, Self::Gone(_))
+        }
     }
 
     impl std::fmt::Display for RefreshError {
@@ -40,6 +54,10 @@ mod refresh {
             match self {
                 Self::Http(error) => write!(f, "refreshing the guild over REST failed: {error}"),
                 Self::Submit(error) => write!(f, "queuing the guild refresh failed: {error}"),
+                Self::Gone(error) => write!(
+                    f,
+                    "the bot is no longer in the guild, so it is removed from the cache: {error}"
+                ),
             }
         }
     }
@@ -47,7 +65,7 @@ mod refresh {
     impl std::error::Error for RefreshError {
         fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
             match self {
-                Self::Http(error) => Some(error),
+                Self::Http(error) | Self::Gone(error) => Some(error),
                 Self::Submit(error) => Some(error),
             }
         }
@@ -76,39 +94,70 @@ mod refresh {
     /// unless `ClientBuilder::cache_refresh(false)` turned that off; call it
     /// yourself for other caches, or after turning that off.
     ///
+    /// If Discord says the bot is no longer in the guild, the guild is
+    /// removed from the cache instead, as a `GUILD_DELETE` for a guild the
+    /// bot left would remove it (its `GUILD_DELETE` may have been lost):
+    /// see [`RefreshError::Gone`]. The removal is skipped if events changed
+    /// the guild meanwhile, for example because the bot was added back.
+    ///
     /// # Errors
     ///
-    /// [`RefreshError::Http`] if a request fails (nothing is queued), and
-    /// [`RefreshError::Submit`] if the command cannot be queued.
+    /// [`RefreshError::Http`] if a request fails (nothing is queued),
+    /// [`RefreshError::Gone`] if the bot is no longer in the guild (its
+    /// removal is queued), and [`RefreshError::Submit`] if a command cannot
+    /// be queued.
     pub async fn refresh_guild(
         http: &Http,
         cache: &Cache,
         guild: GuildId,
     ) -> Result<(), RefreshError> {
         let base_version = cache.guild(guild).map(|cached| cached.version());
-        let metadata = http
-            .api()
-            .get_guild(guild)
-            .await
-            .map_err(RefreshError::Http)?;
-        let channels = http
-            .api()
-            .list_guild_channels(guild)
-            .await
-            .map_err(RefreshError::Http)?;
-        let threads = http
-            .api()
-            .get_active_guild_threads(guild)
-            .await
-            .map_err(RefreshError::Http)?;
-        let current_member = match cache.current_user_id() {
-            Some(user) => Some(
-                http.api()
-                    .get_guild_member(guild, user)
-                    .await
-                    .map_err(RefreshError::Http)?,
-            ),
-            None => None,
+        let failed = |guild_request: bool| {
+            move |error: HttpError| {
+                if is_not_a_member(&error, guild_request) {
+                    RefreshError::Gone(error)
+                } else {
+                    RefreshError::Http(error)
+                }
+            }
+        };
+        let fetched = async {
+            let metadata = http.api().get_guild(guild).await.map_err(failed(true))?;
+            let channels = http
+                .api()
+                .list_guild_channels(guild)
+                .await
+                .map_err(failed(false))?;
+            let threads = http
+                .api()
+                .get_active_guild_threads(guild)
+                .await
+                .map_err(failed(false))?;
+            let current_member = match cache.current_user_id() {
+                Some(user) => Some(
+                    http.api()
+                        .get_guild_member(guild, user)
+                        .await
+                        .map_err(failed(false))?,
+                ),
+                None => None,
+            };
+            Ok((metadata, channels, threads, current_member))
+        };
+        let (metadata, channels, threads, current_member) = match fetched.await {
+            Ok(fetched) => fetched,
+            Err(gone @ RefreshError::Gone(_)) => {
+                if let Some(base_version) = base_version {
+                    cache
+                        .submit(CacheCommand::RemoveGuild {
+                            guild_id: guild,
+                            base_version,
+                        })
+                        .map_err(RefreshError::Submit)?;
+                }
+                return Err(gone);
+            }
+            Err(error) => return Err(error),
         };
         let mut refresh = GuildRefresh::new(metadata.into(), channels, threads, current_member);
         if let Some(version) = base_version {
@@ -117,5 +166,25 @@ mod refresh {
         cache
             .submit(CacheCommand::Refresh(Box::new(refresh)))
             .map_err(RefreshError::Submit)
+    }
+
+    /// Whether `error` says the bot is no longer in the guild.
+    ///
+    /// `Unknown Guild` from any of the guild's endpoints means Discord does
+    /// not know the guild for the bot. `Missing Access` is ambiguous in
+    /// general (the bot may lack a permission, such as viewing a channel),
+    /// but `GET /guilds/{id}` needs no permission beyond being a member, so
+    /// on that request alone it means the bot is not in the guild. On the
+    /// other requests it is an ordinary failure: the guild stays.
+    fn is_not_a_member(error: &HttpError, guild_request: bool) -> bool {
+        // discord: developers/topics/opcodes-and-status-codes.mdx, JSON
+        // error codes: 10004 "Unknown guild", 50001 "Missing access".
+        const UNKNOWN_GUILD: u32 = 10004;
+        const MISSING_ACCESS: u32 = 50001;
+        match (error.status(), error.code()) {
+            (Some(404), Some(UNKNOWN_GUILD)) => true,
+            (Some(403), Some(MISSING_ACCESS)) => guild_request,
+            _ => false,
+        }
     }
 }

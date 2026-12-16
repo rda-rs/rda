@@ -341,7 +341,7 @@ impl Cache {
             report.guilds += 1;
             report.members += guild.members.len();
             report.applied = report.applied.max(guild.applied);
-            let cache = Arc::new(GuildCache::new(guild.structure, guild.state));
+            let cache = self.new_guild_entry(guild.structure, guild.state);
             if let Some(applied) = guild.applied {
                 cache.set_applied(applied);
             }

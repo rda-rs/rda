@@ -1265,6 +1265,95 @@ fn only_structure_events_move_a_guild_version() {
     assert!(guild.version() > before);
 }
 
+/// A cache after READY with the fixture guild and member 5 cached.
+fn cache_with_member() -> Cache {
+    let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    cache.apply(&member_add(GUILD, 5, "null"));
+    assert!(cache.user(UserId::new(5).unwrap()).is_some());
+    cache
+}
+
+fn remove_guild(base_version: u64) -> CacheCommand {
+    CacheCommand::RemoveGuild {
+        guild_id: guild_id(),
+        base_version,
+    }
+}
+
+#[test]
+fn removing_a_gone_guild_drops_it_like_leaving_does() {
+    let cache = cache_with_member();
+    let base = cache.guild(guild_id()).unwrap().version();
+    cache.submit(remove_guild(base)).unwrap();
+    assert!(cache.guild(guild_id()).is_some(), "only the writer removes");
+    assert_eq!(cache.run_commands(0), 1);
+    assert!(cache.guild(guild_id()).is_none());
+    assert!(
+        cache.user(UserId::new(5).unwrap()).is_none(),
+        "its members released their users"
+    );
+    assert_eq!(cache.user_count(), 0);
+    // Removing it again changes nothing.
+    cache.submit(remove_guild(base)).unwrap();
+    assert_eq!(cache.run_commands(0), 1);
+    assert_eq!(cache.guild_count(), 0);
+}
+
+#[test]
+fn a_guild_changed_or_added_back_since_the_request_is_not_removed() {
+    let cache = cache_with_member();
+    let base = cache.guild(guild_id()).unwrap().version();
+    // An event changed the guild after the request was sent.
+    cache.apply(&event(EventKind::ChannelUpdate, &channel(TEXT, 0)));
+    cache.submit(remove_guild(base)).unwrap();
+    cache.run_commands(0);
+    assert!(
+        cache.guild(guild_id()).is_some(),
+        "a moved version keeps it"
+    );
+
+    // The bot left and was added back: a new entry, with a new version.
+    let base = cache.guild(guild_id()).unwrap().version();
+    cache.apply(&event(
+        EventKind::GuildDelete,
+        &format!(r#"{{"id":"{GUILD}"}}"#),
+    ));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    let added_back = cache.guild(guild_id()).unwrap();
+    assert_ne!(added_back.version(), base);
+    cache.submit(remove_guild(base)).unwrap();
+    cache.run_commands(0);
+    assert_eq!(
+        cache.guild(guild_id()).unwrap().state(),
+        GuildCacheState::Ready
+    );
+}
+
+#[test]
+fn new_guild_entries_never_share_a_version() {
+    let cache = Cache::new();
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    let first = cache.guild(guild_id()).unwrap().version();
+    cache.apply(&event(
+        EventKind::GuildDelete,
+        &format!(r#"{{"id":"{GUILD}"}}"#),
+    ));
+    cache.mark_for_refetch(guild_id());
+    let placeholder = cache.guild(guild_id()).unwrap().version();
+    assert!(placeholder > first);
+    cache.apply(&event(
+        EventKind::GuildDelete,
+        &format!(r#"{{"id":"{GUILD}"}}"#),
+    ));
+    cache.apply(&event(
+        EventKind::GuildCreate,
+        &format!(r#"{{"id":"{GUILD}","unavailable":true}}"#),
+    ));
+    assert!(cache.guild(guild_id()).unwrap().version() > placeholder);
+}
+
 #[test]
 fn old_values_are_the_cached_arcs_before_an_update() {
     let cache = cache();

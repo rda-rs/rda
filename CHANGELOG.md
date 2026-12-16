@@ -3293,6 +3293,20 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The bot client no longer retries a suspect guild the bot has left
+  forever. When a refresh finds the bot is no longer in the guild
+  (`Unknown Guild` from any of its requests, or `Missing Access` from
+  `GET /guilds/{id}` itself), the guild is removed from the cache as a
+  `GUILD_DELETE` would remove it (its `GUILD_DELETE` may not have parsed)
+  and is not fetched again. The removal goes through the guild's writer
+  as the new `CacheCommand::RemoveGuild`, which keeps the guild if events
+  changed it since the request, for example because the bot was added
+  back. `helpers::refresh_guild` queues it and returns the new
+  `RefreshError::Gone` (`RefreshError::is_gone`), and such refreshes count
+  as `gone` in `rda_cache_refresh_total{outcome}`. New guild cache
+  entries now start at a version of their own, so an entry that replaces
+  a removed one never shares its version.
+
 - Cache: a `GUILD_UPDATE` without the optional `stickers` list no longer
   clears the guild's cached stickers; they are replaced only when the
   list is sent. `rda_redis::RedisCacheProjection` keeps the stored

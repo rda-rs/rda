@@ -316,7 +316,9 @@ metrics! {
     CACHE_GUILDS = "cache_guilds", Gauge, ["state"];
     /// Refreshes of suspect cached guilds over REST, by outcome:
     /// `fetched` (the guild was fetched and handed to the cache) or
-    /// `failed` (a request failed or the cache could not take it).
+    /// `failed` (a request failed or the cache could not take it) or `gone`
+    /// (the bot is no longer in the guild, which is removed from the
+    /// cache).
     CACHE_REFRESH_TOTAL = "cache_refresh_total", Counter, ["outcome"];
     /// Channels that became visible (`revealed`) or hidden (`hidden`) to
     /// the bot.

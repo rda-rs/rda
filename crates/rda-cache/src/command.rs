@@ -1,5 +1,5 @@
-//! Cache commands: writes from outside the event stream (REST fills and
-//! sweeps), executed by each guild's single writer.
+//! Cache commands: writes from outside the event stream (REST fills,
+//! refreshes, removals and sweeps), executed by each guild's single writer.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -113,6 +113,25 @@ pub enum CacheCommand {
         /// matters: the writer finds the expired invites again itself.
         ids: Vec<u64>,
     },
+    /// Removes a guild the bot is no longer in, as a `GUILD_DELETE` for a
+    /// guild the bot left does: the guild's data goes, its members release
+    /// their users and its cached messages are forgotten. For a guild whose
+    /// `GUILD_DELETE` was lost, when a REST request for it shows the bot is
+    /// no longer a member (Discord answers `Unknown Guild`).
+    ///
+    /// Only if the guild's [`version`](crate::GuildCache::version) still
+    /// equals `base_version`, read before that request was sent. A moved
+    /// version means events changed the guild since, for example a
+    /// `GUILD_CREATE` because the bot was added back, and the guild stays.
+    /// A guild that was removed and added again in between is a new entry
+    /// with a new version, so it stays too.
+    RemoveGuild {
+        /// The guild to remove.
+        guild_id: GuildId,
+        /// The guild's version read before the request that showed it
+        /// gone.
+        base_version: u64,
+    },
 }
 
 impl CacheCommand {
@@ -122,6 +141,7 @@ impl CacheCommand {
             Self::FillIfAbsent(entity) => entity.guild_id(),
             Self::Sweep { guild_id, .. } => *guild_id,
             Self::Refresh(refresh) => refresh.guild.id,
+            Self::RemoveGuild { guild_id, .. } => *guild_id,
         }
     }
 }
@@ -264,6 +284,16 @@ pub(crate) fn execute(owner: &Cache, cache: &GuildCache, command: CacheCommand) 
             sweeper.remove(owner, cache, now, &ids);
         }
         CacheCommand::Refresh(refresh) => owner.refresh(cache, *refresh),
+        CacheCommand::RemoveGuild {
+            guild_id,
+            base_version,
+        } => {
+            // `cache` is the guild's current entry: this runs on its writer,
+            // so nothing replaces it before the removal below.
+            if cache.version() == base_version {
+                owner.remove_guild(guild_id);
+            }
+        }
     }
 }
 

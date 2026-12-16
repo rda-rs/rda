@@ -558,8 +558,8 @@ impl GuildCache {
     /// if the version moved by the time the refresh runs, events changed
     /// the guild after the fetch began, and the refresh does not overwrite
     /// them. Versions come from one counter per [`Cache`](crate::Cache), so
-    /// a guild that left and came back never repeats an earlier version.
-    /// `0` until the first such event.
+    /// a guild that left and came back never repeats an earlier version:
+    /// every new entry starts at a version of its own.
     pub fn version(&self) -> u64 {
         self.version.load(Ordering::Acquire)
     }

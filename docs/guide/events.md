@@ -401,7 +401,17 @@ once a second and two guilds at a time; when gateway events changed the
 guild while it was fetched, the copy only fills gaps and the guild is
 fetched again a second later, and failed requests are retried after 2,
 4, 8, ... seconds, at most a minute apart. The
-`rda_cache_refresh_total{outcome}` metric counts the refreshes. To repair
+`rda_cache_refresh_total{outcome}` metric counts the refreshes.
+
+When the bot is no longer in a suspect guild, for example because the
+`GUILD_DELETE` for a kick did not parse, Discord answers the refresh
+with `Unknown Guild` (or `Missing Access` for the guild itself). The
+guild is then removed from the cache as that `GUILD_DELETE` would have
+removed it, counted as `gone`, and not fetched again; if the bot was
+added back while the request was in flight, the fresh `GUILD_CREATE`
+wins and the guild stays. `Missing Access` on the channel, thread or
+member request only means a missing permission: the guild stays and is
+retried. To repair
 guilds yourself, turn this off with `.cache_refresh(false)` on the
 client builder and call `rda::helpers::refresh_guild`.
 

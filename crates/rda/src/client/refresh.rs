@@ -17,6 +17,11 @@
 //! [`MAX_BACKOFF`]. The requests are not spread over four seconds: the
 //! wider the window the copy is taken in, the likelier an event changes the
 //! guild meanwhile and the refresh only fills gaps.
+//!
+//! A guild the bot is no longer in (Discord answers `Unknown Guild`, see
+//! [`RefreshError::Gone`]) is removed from the cache and not fetched again:
+//! a `GUILD_DELETE` that did not parse would otherwise leave it suspect,
+//! and fetched every minute, for good.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -140,6 +145,21 @@ pub(crate) async fn run(cache: Arc<Cache>, http: Http, clock: Arc<dyn Clock>) {
                             entry.due = now + INTERVAL;
                             tracing::debug!(guild = guild.get(), "suspect guild fetched");
                             "fetched"
+                        }
+                        Err(error) if error.is_gone() => {
+                            // Its removal is queued for the guild's writer,
+                            // after which the guild drops out of `pending`.
+                            // Should the removal be skipped (events changed
+                            // the guild meanwhile) and the guild still be
+                            // suspect, it is tried again after the longest
+                            // wait.
+                            entry.failures = 0;
+                            entry.due = now + MAX_BACKOFF;
+                            tracing::info!(
+                                guild = guild.get(),
+                                "the bot is no longer in a suspect guild; removing it from the cache: {error}"
+                            );
+                            "gone"
                         }
                         Err(error) => {
                             entry.failures = entry.failures.saturating_add(1);
@@ -315,39 +335,44 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn failed_refreshes_back_off_and_a_removed_guild_is_dropped() {
         let (discord, cache) = setup();
+        // A missing permission on one of the guild's requests: the bot is
+        // still in the guild, so it is kept and tried again.
         for _ in 0..2 {
             discord.respond(
                 Method::Get,
-                "/guilds/{guild_id}",
+                "/guilds/{guild_id}/channels",
                 MockResponse::error(403, 50001, "Missing Access"),
             );
         }
         let (clock, registry, _stop) = start(&discord, &cache);
         cache.mark_suspect(guild());
         settle().await;
-        assert_eq!(discord.calls().len(), 1);
+        assert_eq!(discord.calls().len(), 2);
         clock.advance(Duration::from_millis(1900)).await;
         settle().await;
         assert_eq!(
             discord.calls().len(),
-            1,
+            2,
             "two seconds after the first failure"
         );
         clock.advance(Duration::from_millis(200)).await;
         settle().await;
-        assert_eq!(discord.calls().len(), 2);
+        assert_eq!(discord.calls().len(), 4);
+        cache.run_commands(0);
+        assert_eq!(state(&cache), GuildCacheState::Suspect);
         clock.advance(Duration::from_millis(3900)).await;
         settle().await;
         assert_eq!(
             discord.calls().len(),
-            2,
+            4,
             "four seconds after the second failure"
         );
         clock.advance(Duration::from_millis(200)).await;
         settle().await;
-        assert_eq!(discord.calls().len(), 6);
+        assert_eq!(discord.calls().len(), 8);
         assert_eq!(counted(&registry, "failed"), 2.0);
         assert_eq!(counted(&registry, "fetched"), 1.0);
+        assert_eq!(counted(&registry, "gone"), 0.0);
         // The bot left before the refresh ran: nothing more to fetch.
         apply(
             &cache,
@@ -357,7 +382,85 @@ mod tests {
         cache.run_commands(0);
         clock.advance(Duration::from_secs(10)).await;
         settle().await;
-        assert_eq!(discord.calls().len(), 6);
+        assert_eq!(discord.calls().len(), 8);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_guild_the_bot_left_is_removed_and_not_fetched_again() {
+        let (discord, cache) = setup();
+        discord.respond(
+            Method::Get,
+            "/guilds/{guild_id}",
+            MockResponse::error(404, 10004, "Unknown Guild"),
+        );
+        let (clock, registry, _stop) = start(&discord, &cache);
+        // The bot was removed, but the `GUILD_DELETE` saying so was lost.
+        lose(
+            &cache,
+            "GUILD_DELETE",
+            r#"{"id":"197038439483310086","unavailable":"no"}"#,
+        );
+        assert_eq!(state(&cache), GuildCacheState::Suspect);
+        settle().await;
+        assert_eq!(discord.calls().len(), 1);
+        assert_eq!(counted(&registry, "gone"), 1.0);
+        // The guild's writer removes it.
+        cache.run_commands(0);
+        assert!(cache.guild(guild()).is_none());
+        clock.advance(MAX_BACKOFF * 2).await;
+        settle().await;
+        assert_eq!(discord.calls().len(), 1, "a removed guild is not fetched");
+        assert_eq!(counted(&registry, "failed"), 0.0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lost_guild_create_of_a_guild_left_meanwhile_is_removed() {
+        let (discord, _) = setup();
+        discord.respond(
+            Method::Get,
+            "/guilds/{guild_id}",
+            MockResponse::error(403, 50001, "Missing Access"),
+        );
+        let cache = Arc::new(Cache::new());
+        let ready = READY.replace(r#"{"id":"197038439483310086","unavailable":true}"#, "");
+        apply(&cache, EventKind::Ready, &ready);
+        let (_clock, registry, _stop) = start(&discord, &cache);
+        lose(
+            &cache,
+            "GUILD_CREATE",
+            r#"{"id":"197038439483310086","roles":1}"#,
+        );
+        settle().await;
+        assert_eq!(discord.calls().len(), 1);
+        cache.run_commands(0);
+        assert!(cache.guild(guild()).is_none());
+        assert_eq!(counted(&registry, "gone"), 1.0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_guild_the_bot_was_added_back_to_meanwhile_is_kept() {
+        let (discord, cache) = setup();
+        discord.respond(
+            Method::Get,
+            "/guilds/{guild_id}",
+            MockResponse::error(404, 10004, "Unknown Guild"),
+        );
+        let (clock, registry, _stop) = start(&discord, &cache);
+        cache.mark_suspect(guild());
+        settle().await;
+        assert_eq!(discord.calls().len(), 1);
+        assert_eq!(counted(&registry, "gone"), 1.0);
+        // The bot is added back before the removal runs.
+        apply(&cache, EventKind::GuildCreate, GUILD);
+        cache.run_commands(0);
+        assert_eq!(state(&cache), GuildCacheState::Ready);
+        assert_eq!(
+            cache.guild(guild()).unwrap().structure().name(),
+            "Discord Testers"
+        );
+        clock.advance(MAX_BACKOFF * 2).await;
+        settle().await;
+        assert_eq!(discord.calls().len(), 1, "a ready guild is not fetched");
     }
 
     /// Runs the dispatch frame of event `kind` with payload `data` through

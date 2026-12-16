@@ -402,13 +402,16 @@ impl ClientBuilder {
     ///   refresh only fills gaps and the guild is fetched again.
     /// - A failed refresh is retried after 2, 4, 8, ... seconds, at most a
     ///   minute apart.
+    /// - A guild the bot is no longer in (Discord answers `Unknown Guild`)
+    ///   is removed from the cache and not fetched again; see
+    ///   [`RefreshError::Gone`](crate::helpers::RefreshError::Gone).
     /// - Guilds that are loading or stale after a `READY` are not fetched:
     ///   their `GUILD_CREATE` replaces them.
     ///
     /// Each refresh counts in the `cache_refresh_total{outcome}` metric
-    /// (`fetched` or `failed`). Turn this off to repair guilds yourself, or
-    /// to send no REST requests the bot did not ask for. Without the cache
-    /// it does nothing.
+    /// (`fetched`, `failed` or `gone`). Turn this off to repair guilds
+    /// yourself, or to send no REST requests the bot did not ask for.
+    /// Without the cache it does nothing.
     #[cfg(feature = "cache")]
     pub fn cache_refresh(mut self, enabled: bool) -> Self {
         self.cache_refresh = enabled;

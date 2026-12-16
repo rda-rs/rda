@@ -209,10 +209,7 @@ impl Cache {
     pub fn mark_for_refetch(&self, guild: GuildId) {
         let guilds = self.guilds.pin();
         let cache = guilds.get_or_insert_with(guild, || {
-            Arc::new(GuildCache::new(
-                GuildStructure::empty(guild),
-                GuildCacheState::Suspect,
-            ))
+            self.new_guild_entry(GuildStructure::empty(guild), GuildCacheState::Suspect)
         });
         cache.set_state(GuildCacheState::Suspect);
         self.suspect_marks.fetch_add(1, Ordering::AcqRel);

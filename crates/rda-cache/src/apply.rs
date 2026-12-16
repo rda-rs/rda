@@ -60,9 +60,8 @@ impl Cache {
                     self.with_guild(guild.id, |cache| {
                         cache.set_state(GuildCacheState::Unavailable);
                     });
-                } else if let Some(cache) = self.guilds.pin().remove(&guild.id) {
-                    self.release_members(cache);
-                    self.forget_guild_messages(guild.id);
+                } else {
+                    self.remove_guild(guild.id);
                 }
             }
             DispatchEvent::ChannelCreate(channel) => {
@@ -645,10 +644,7 @@ impl Cache {
             if !cached.contains_key(&id) {
                 cached.insert(
                     id,
-                    Arc::new(GuildCache::new(
-                        GuildStructure::empty(id),
-                        GuildCacheState::Loading,
-                    )),
+                    self.new_guild_entry(GuildStructure::empty(id), GuildCacheState::Loading),
                 );
             }
         }
@@ -685,10 +681,7 @@ impl Cache {
             if !guilds.contains_key(&id) {
                 guilds.insert(
                     id,
-                    Arc::new(GuildCache::new(
-                        GuildStructure::empty(id),
-                        GuildCacheState::Loading,
-                    )),
+                    self.new_guild_entry(GuildStructure::empty(id), GuildCacheState::Loading),
                 );
             }
         }
@@ -799,7 +792,7 @@ impl Cache {
                     }
                     None => guilds.get_or_insert(
                         guild.id,
-                        Arc::new(GuildCache::new(structure, GuildCacheState::Loading)),
+                        self.new_guild_entry(structure, GuildCacheState::Loading),
                     ),
                 };
                 *cache.threads.write() = threads;
@@ -823,10 +816,10 @@ impl Cache {
                     None => {
                         guilds.insert(
                             guild.id,
-                            Arc::new(GuildCache::new(
+                            self.new_guild_entry(
                                 GuildStructure::empty(guild.id),
                                 GuildCacheState::Unavailable,
-                            )),
+                            ),
                         );
                     }
                 }
@@ -1112,6 +1105,30 @@ impl Cache {
             user::release(&self.users, &member.user);
         }
         cache.models.write().clear();
+    }
+
+    /// A new cache entry for a guild, with a fresh
+    /// [`version`](GuildCache::version): an entry that replaces a removed
+    /// one never shares its version, so a command guarded by the old
+    /// entry's version cannot act on the new one.
+    pub(crate) fn new_guild_entry(
+        &self,
+        structure: GuildStructure,
+        state: GuildCacheState,
+    ) -> Arc<GuildCache> {
+        let cache = Arc::new(GuildCache::new(structure, state));
+        cache.set_version(self.versions.fetch_add(1, Ordering::AcqRel) + 1);
+        cache
+    }
+
+    /// Removes guild `id` as a `GUILD_DELETE` for a guild the bot left
+    /// does: its members release their users and its messages are
+    /// forgotten. Does nothing for a guild the cache does not know.
+    pub(crate) fn remove_guild(&self, id: GuildId) {
+        if let Some(cache) = self.guilds.pin().remove(&id) {
+            self.release_members(cache);
+            self.forget_guild_messages(id);
+        }
     }
 
     fn with_guild(&self, id: GuildId, change: impl FnOnce(&GuildCache)) {
