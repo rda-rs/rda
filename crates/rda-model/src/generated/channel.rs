@@ -186,11 +186,11 @@ impl<'de> serde_core::Deserialize<'de> for ForumLayout {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PermissionOverwriteType {
-    /// The `ROLE` value.
+    /// The overwrite applies to a role.
     ///
     /// Discord value: `0`.
     Role,
-    /// The `MEMBER` value.
+    /// The overwrite applies to a single member.
     ///
     /// Discord value: `1`.
     Member,
@@ -458,19 +458,19 @@ impl<'de> serde_core::Deserialize<'de> for ThreadSortOrder {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ThreadSortingMode {
-    /// The `RELEVANCE` value.
+    /// Best match for the search query first.
     ///
     /// Discord value: `"relevance"`.
     Relevance,
-    /// The `CREATION_TIME` value.
+    /// By when the thread was created.
     ///
     /// Discord value: `"creation_time"`.
     CreationTime,
-    /// The `LAST_MESSAGE_TIME` value.
+    /// By when the last message was sent in the thread.
     ///
     /// Discord value: `"last_message_time"`.
     LastMessageTime,
-    /// The `ARCHIVE_TIME` value.
+    /// By when the thread was archived.
     ///
     /// Discord value: `"archive_time"`.
     ArchiveTime,
@@ -2785,9 +2785,12 @@ impl<'de> serde_core::Deserialize<'de> for TypingIndicator {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// Any channel, chosen by its `type`: a guild channel such as a text, voice,
+/// category, announcement, stage, forum or media channel
+/// ([`Guild`](Self::Guild)), a thread ([`Thread`](Self::Thread)), a DM
+/// ([`Dm`](Self::Dm)) or a group DM ([`GroupDm`](Self::GroupDm)).
 ///
-/// Used by `AvailableGuild.channels`, `get_channel`, `delete_channel`, `update_channel`, `list_guild_channels`, `gateway union:Channel`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -3468,9 +3471,10 @@ impl<'de> serde_core::Deserialize<'de> for Channel {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// A private channel, chosen by its `type`: a DM with one user
+/// ([`Dm`](Self::Dm)) or a group DM ([`GroupDm`](Self::GroupDm)).
 ///
-/// Used by `add_group_dm_user`, `create_dm`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

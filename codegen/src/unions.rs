@@ -15,7 +15,7 @@ use proc_macro2::{Literal, TokenStream};
 use quote::{format_ident, quote};
 use serde_json::Value;
 
-use crate::emit::{FieldDef, StructDef};
+use crate::emit::{FieldDef, StructDef, docs, sentence};
 use crate::naming;
 use crate::openapi::{Schema, Spec};
 use crate::overrides::Overrides;
@@ -176,6 +176,8 @@ pub struct UnionDef {
     pub kind: RustType,
     /// The variants.
     pub variants: Vec<UnionVariant>,
+    /// The type doc from `[schema_doc]` (keyed by the union's name), if any.
+    pub description: Option<String>,
 }
 
 /// Builds the definition of the union with variant schemas `members`.
@@ -249,6 +251,7 @@ pub fn union_def(
             name: enum_location.name.clone(),
         },
         variants,
+        description: overrides.schema_doc.get(union).cloned(),
     })
 }
 
@@ -477,19 +480,10 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
     let kind_var = local(discriminator_index);
     let capacity = keys.len();
     let expecting = format!("a Discord {} object", def.name);
-    let summary = format!(
-        " One of several object shapes, told apart by the `{discriminator}` field.\n\n Used by {}. \
-         Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).",
-        users
-            .iter()
-            .map(|u| format!("`{u}`"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    let summary_lines = summary.lines().map(|line| quote! { #[doc = #line] });
+    let type_docs = docs(&union_doc(def, users));
 
     Ok(quote! {
-        #( #summary_lines )*
+        #type_docs
         #[derive(Clone, Debug, PartialEq)]
         #[non_exhaustive]
         // Variants hold their structs inline so matching needs no `Box`; a few
@@ -570,6 +564,25 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
     })
 }
 
+/// The type doc of a union: its `[schema_doc]` entry, or a generic line
+/// naming the discriminator and the places that use the union, followed by
+/// how unknown shapes are kept.
+fn union_doc(def: &UnionDef, users: &[String]) -> String {
+    let unknown = "Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).";
+    match &def.description {
+        Some(text) => format!("{}\n\n{unknown}", sentence(text)),
+        None => format!(
+            "One of several object shapes, told apart by the `{}` field.\n\nUsed by {}. {unknown}",
+            def.discriminator,
+            users
+                .iter()
+                .map(|u| format!("`{u}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+
 /// The `match` patterns for a variant's discriminator values; runs of
 /// consecutive integers become ranges (`10..=12`).
 fn value_patterns(values: &[Value]) -> Result<Vec<TokenStream>, String> {
@@ -641,6 +654,35 @@ mod tests {
         assert_eq!(text, ["10 ..= 12", "15"]);
         let strings = value_patterns(&[Value::String("a".to_owned())]).unwrap();
         assert_eq!(strings[0].to_string(), "\"a\"");
+    }
+
+    #[test]
+    fn union_docs_come_from_schema_doc_or_are_generic() {
+        let mut def = UnionDef {
+            name: "Shape".to_owned(),
+            discriminator: "type".to_owned(),
+            kind: RustType::Named {
+                module: "m".to_owned(),
+                name: "ShapeType".to_owned(),
+            },
+            variants: Vec::new(),
+            description: None,
+        };
+        let users = ["Owner.shape".to_owned()];
+        let generic = union_doc(&def, &users);
+        assert!(
+            generic.starts_with("One of several object shapes, told apart by the `type` field."),
+            "{generic}"
+        );
+        assert!(generic.contains("Used by `Owner.shape`."), "{generic}");
+        def.description = Some("a circle or a square".to_owned());
+        let own = union_doc(&def, &users);
+        assert!(own.starts_with("A circle or a square.\n\n"), "{own}");
+        assert!(
+            own.ends_with("parse as [`Unknown`](Self::Unknown)."),
+            "{own}"
+        );
+        assert!(!own.contains("Used by"), "{own}");
     }
 
     fn json(n: i64) -> Value {

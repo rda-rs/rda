@@ -61,35 +61,35 @@ impl<'de> serde_core::Deserialize<'de> for EntitlementOwnerType {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum EntitlementTenantFulfillmentStatus {
-    /// The `UNKNOWN` value.
+    /// The fulfillment state is not known.
     ///
     /// Discord value: `0`.
     Unspecified,
-    /// The `FULFILLMENT_NOT_NEEDED` value.
+    /// Nothing has to be delivered for this entitlement.
     ///
     /// Discord value: `1`.
     FulfillmentNotNeeded,
-    /// The `FULFILLMENT_NEEDED` value.
+    /// The purchase still has to be delivered.
     ///
     /// Discord value: `2`.
     FulfillmentNeeded,
-    /// The `FULFILLED` value.
+    /// The purchase was delivered.
     ///
     /// Discord value: `3`.
     Fulfilled,
-    /// The `FULFILLMENT_FAILED` value.
+    /// Delivering the purchase failed.
     ///
     /// Discord value: `4`.
     FulfillmentFailed,
-    /// The `UNFULFILLMENT_NEEDED` value.
+    /// A delivered purchase still has to be taken back, for example after a refund.
     ///
     /// Discord value: `5`.
     UnfulfillmentNeeded,
-    /// The `UNFULFILLED` value.
+    /// A delivered purchase was taken back.
     ///
     /// Discord value: `6`.
     Unfulfilled,
-    /// The `UNFULFILLMENT_FAILED` value.
+    /// Taking a delivered purchase back failed.
     ///
     /// Discord value: `7`.
     UnfulfillmentFailed,
@@ -149,11 +149,11 @@ impl<'de> serde_core::Deserialize<'de> for EntitlementTenantFulfillmentStatus {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum EntitlementType {
-    /// The `APPLICATION_SUBSCRIPTION` value.
+    /// Bought as a subscription to the application.
     ///
     /// Discord value: `8`.
     ApplicationSubscription,
-    /// The `QUEST_REWARD` value.
+    /// Granted as the reward of a quest; not documented by Discord.
     ///
     /// Discord value: `10`.
     QuestReward,

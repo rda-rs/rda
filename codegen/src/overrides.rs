@@ -103,10 +103,19 @@ pub struct Overrides {
     pub field_doc: BTreeMap<String, String>,
     /// Type docs, by schema name: the `[schema_doc]` table of overrides.toml.
     /// They replace the generic "Discord's `X` object." (or "values.") doc
-    /// of a generated struct or enum; every entry must name a generated
-    /// schema.
+    /// of a generated struct or enum, or the generic "One of several object
+    /// shapes" doc of a union (keyed by the union's Rust name). Every entry
+    /// must name a generated schema or a union. Gateway shapes of
+    /// events.toml without an entry get their `doc` from there.
     #[serde(default)]
     pub schema_doc: BTreeMap<String, String>,
+    /// Enum value docs, by `Schema.TITLE` (the schema name and the value's
+    /// upper-case title): the `[variant_doc]` table of overrides.toml. They
+    /// replace the value's description, or the generic "The `X` value." doc
+    /// when it has none; every entry must name a value of a generated enum
+    /// that does not come from [`extra_variant`](Self::extra_variant).
+    #[serde(default)]
+    pub variant_doc: BTreeMap<String, String>,
     /// The Rust type names pinned in `names.lock`, by schema name. Not part of
     /// overrides.toml: loaded from the lock file with [`Overrides::load_lock`].
     #[serde(skip)]

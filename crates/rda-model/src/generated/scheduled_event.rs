@@ -9,19 +9,19 @@ use crate::unknown::UnknownValue;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum GuildScheduledEventEntityType {
-    /// The `NONE` value.
+    /// No entity; not documented by Discord.
     ///
     /// Discord value: `0`.
     None,
-    /// The `STAGE_INSTANCE` value.
+    /// The event takes place in a stage channel.
     ///
     /// Discord value: `1`.
     StageInstance,
-    /// The `VOICE` value.
+    /// The event takes place in a voice channel.
     ///
     /// Discord value: `2`.
     Voice,
-    /// The `EXTERNAL` value.
+    /// The event takes place outside Discord, at the location given in its metadata.
     ///
     /// Discord value: `3`.
     External,
@@ -120,19 +120,19 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventPrivacyLevel {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum GuildScheduledEventStatus {
-    /// The `SCHEDULED` value.
+    /// The event has not started yet. It can move to active or canceled.
     ///
     /// Discord value: `1`.
     Scheduled,
-    /// The `ACTIVE` value.
+    /// The event is running. It can only move to completed.
     ///
     /// Discord value: `2`.
     Active,
-    /// The `COMPLETED` value.
+    /// The event has ended.
     ///
     /// Discord value: `3`.
     Completed,
-    /// The `CANCELED` value.
+    /// The event was canceled before it started.
     ///
     /// Discord value: `4`.
     Canceled,
@@ -236,19 +236,19 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventUserResponse {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum RecurrenceRuleFrequency {
-    /// The `DAILY` value.
+    /// The event repeats every day.
     ///
     /// Discord value: `3`.
     Daily,
-    /// The `WEEKLY` value.
+    /// The event repeats every week (or every few weeks, by the interval).
     ///
     /// Discord value: `2`.
     Weekly,
-    /// The `MONTHLY` value.
+    /// The event repeats every month.
     ///
     /// Discord value: `1`.
     Monthly,
-    /// The `YEARLY` value.
+    /// The event repeats every year.
     ///
     /// Discord value: `0`.
     Yearly,
@@ -300,51 +300,51 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRuleFrequency {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum RecurrenceRuleMonth {
-    /// The `JANUARY` value.
+    /// January.
     ///
     /// Discord value: `1`.
     January,
-    /// The `FEBRUARY` value.
+    /// February.
     ///
     /// Discord value: `2`.
     February,
-    /// The `MARCH` value.
+    /// March.
     ///
     /// Discord value: `3`.
     March,
-    /// The `APRIL` value.
+    /// April.
     ///
     /// Discord value: `4`.
     April,
-    /// The `MAY` value.
+    /// May.
     ///
     /// Discord value: `5`.
     May,
-    /// The `JUNE` value.
+    /// June.
     ///
     /// Discord value: `6`.
     June,
-    /// The `JULY` value.
+    /// July.
     ///
     /// Discord value: `7`.
     July,
-    /// The `AUGUST` value.
+    /// August.
     ///
     /// Discord value: `8`.
     August,
-    /// The `SEPTEMBER` value.
+    /// September.
     ///
     /// Discord value: `9`.
     September,
-    /// The `OCTOBER` value.
+    /// October.
     ///
     /// Discord value: `10`.
     October,
-    /// The `NOVEMBER` value.
+    /// November.
     ///
     /// Discord value: `11`.
     November,
-    /// The `DECEMBER` value.
+    /// December.
     ///
     /// Discord value: `12`.
     December,
@@ -412,31 +412,31 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRuleMonth {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum RecurrenceRuleWeekday {
-    /// The `MONDAY` value.
+    /// Monday.
     ///
     /// Discord value: `0`.
     Monday,
-    /// The `TUESDAY` value.
+    /// Tuesday.
     ///
     /// Discord value: `1`.
     Tuesday,
-    /// The `WEDNESDAY` value.
+    /// Wednesday.
     ///
     /// Discord value: `2`.
     Wednesday,
-    /// The `THURSDAY` value.
+    /// Thursday.
     ///
     /// Discord value: `3`.
     Thursday,
-    /// The `FRIDAY` value.
+    /// Friday.
     ///
     /// Discord value: `4`.
     Friday,
-    /// The `SATURDAY` value.
+    /// Saturday.
     ///
     /// Discord value: `5`.
     Saturday,
-    /// The `SUNDAY` value.
+    /// Sunday.
     ///
     /// Discord value: `6`.
     Sunday,
@@ -2447,9 +2447,12 @@ impl<'de> serde_core::Deserialize<'de> for VoiceScheduledEvent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `entity_type` field.
+/// A scheduled event of a guild, chosen by its `entity_type`: in a stage
+/// channel ([`StageInstance`](Self::StageInstance)), in a voice channel
+/// ([`Voice`](Self::Voice)) or somewhere outside Discord
+/// ([`External`](Self::External)).
 ///
-/// Used by `AvailableGuild.guild_scheduled_events`, `GuildAuditLogResponse.guild_scheduled_events`, `list_guild_scheduled_events`, `create_guild_scheduled_event`, `get_guild_scheduled_event`, `update_guild_scheduled_event`, `gateway union:AnyScheduledEvent`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

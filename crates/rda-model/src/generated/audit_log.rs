@@ -9,31 +9,31 @@ use crate::unknown::UnknownValue;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum AuditLogActionType {
-    /// The `GUILD_UPDATE` value.
+    /// The guild's settings were changed.
     ///
     /// Discord value: `1`.
     GuildUpdate,
-    /// The `CHANNEL_CREATE` value.
+    /// A channel was created.
     ///
     /// Discord value: `10`.
     ChannelCreate,
-    /// The `CHANNEL_UPDATE` value.
+    /// A channel's settings were changed.
     ///
     /// Discord value: `11`.
     ChannelUpdate,
-    /// The `CHANNEL_DELETE` value.
+    /// A channel was deleted.
     ///
     /// Discord value: `12`.
     ChannelDelete,
-    /// The `CHANNEL_OVERWRITE_CREATE` value.
+    /// A permission overwrite was added to a channel.
     ///
     /// Discord value: `13`.
     ChannelOverwriteCreate,
-    /// The `CHANNEL_OVERWRITE_UPDATE` value.
+    /// A permission overwrite of a channel was changed.
     ///
     /// Discord value: `14`.
     ChannelOverwriteUpdate,
-    /// The `CHANNEL_OVERWRITE_DELETE` value.
+    /// A permission overwrite was removed from a channel.
     ///
     /// Discord value: `15`.
     ChannelOverwriteDelete,
@@ -41,51 +41,51 @@ pub enum AuditLogActionType {
     ///
     /// Discord value: `16`.
     ChannelPositionUpdate,
-    /// The `MEMBER_KICK` value.
+    /// A member was kicked.
     ///
     /// Discord value: `20`.
     MemberKick,
-    /// The `MEMBER_PRUNE` value.
+    /// Inactive members were pruned.
     ///
     /// Discord value: `21`.
     MemberPrune,
-    /// The `MEMBER_BAN_ADD` value.
+    /// A user was banned.
     ///
     /// Discord value: `22`.
     MemberBanAdd,
-    /// The `MEMBER_BAN_REMOVE` value.
+    /// A user's ban was lifted.
     ///
     /// Discord value: `23`.
     MemberBanRemove,
-    /// The `MEMBER_UPDATE` value.
+    /// A member was changed, for example their nickname or timeout.
     ///
     /// Discord value: `24`.
     MemberUpdate,
-    /// The `MEMBER_ROLE_UPDATE` value.
+    /// A member was given or lost roles.
     ///
     /// Discord value: `25`.
     MemberRoleUpdate,
-    /// The `MEMBER_MOVE` value.
+    /// Members were moved to another voice channel.
     ///
     /// Discord value: `26`.
     MemberMove,
-    /// The `MEMBER_DISCONNECT` value.
+    /// Members were disconnected from a voice channel.
     ///
     /// Discord value: `27`.
     MemberDisconnect,
-    /// The `BOT_ADD` value.
+    /// A bot was added to the guild.
     ///
     /// Discord value: `28`.
     BotAdd,
-    /// The `ROLE_CREATE` value.
+    /// A role was created.
     ///
     /// Discord value: `30`.
     RoleCreate,
-    /// The `ROLE_UPDATE` value.
+    /// A role was changed.
     ///
     /// Discord value: `31`.
     RoleUpdate,
-    /// The `ROLE_DELETE` value.
+    /// A role was deleted.
     ///
     /// Discord value: `32`.
     RoleDelete,
@@ -93,215 +93,215 @@ pub enum AuditLogActionType {
     ///
     /// Discord value: `33`.
     RolePositionUpdate,
-    /// The `INVITE_CREATE` value.
+    /// An invite was created.
     ///
     /// Discord value: `40`.
     InviteCreate,
-    /// The `INVITE_UPDATE` value.
+    /// An invite was changed.
     ///
     /// Discord value: `41`.
     InviteUpdate,
-    /// The `INVITE_DELETE` value.
+    /// An invite was deleted.
     ///
     /// Discord value: `42`.
     InviteDelete,
-    /// The `WEBHOOK_CREATE` value.
+    /// A webhook was created.
     ///
     /// Discord value: `50`.
     WebhookCreate,
-    /// The `WEBHOOK_UPDATE` value.
+    /// A webhook's settings or channel were changed.
     ///
     /// Discord value: `51`.
     WebhookUpdate,
-    /// The `WEBHOOK_DELETE` value.
+    /// A webhook was deleted.
     ///
     /// Discord value: `52`.
     WebhookDelete,
-    /// The `EMOJI_CREATE` value.
+    /// A custom emoji was created.
     ///
     /// Discord value: `60`.
     EmojiCreate,
-    /// The `EMOJI_UPDATE` value.
+    /// A custom emoji was renamed.
     ///
     /// Discord value: `61`.
     EmojiUpdate,
-    /// The `EMOJI_DELETE` value.
+    /// A custom emoji was deleted.
     ///
     /// Discord value: `62`.
     EmojiDelete,
-    /// The `MESSAGE_DELETE` value.
+    /// A message was deleted by someone other than its author.
     ///
     /// Discord value: `72`.
     MessageDelete,
-    /// The `MESSAGE_BULK_DELETE` value.
+    /// Several messages were deleted at once.
     ///
     /// Discord value: `73`.
     MessageBulkDelete,
-    /// The `MESSAGE_PIN` value.
+    /// A message was pinned.
     ///
     /// Discord value: `74`.
     MessagePin,
-    /// The `MESSAGE_UNPIN` value.
+    /// A message was unpinned.
     ///
     /// Discord value: `75`.
     MessageUnpin,
-    /// The `INTEGRATION_CREATE` value.
+    /// An app or other integration was added to the guild.
     ///
     /// Discord value: `80`.
     IntegrationCreate,
-    /// The `INTEGRATION_UPDATE` value.
+    /// An integration was changed, for example its OAuth2 scopes.
     ///
     /// Discord value: `81`.
     IntegrationUpdate,
-    /// The `INTEGRATION_DELETE` value.
+    /// An integration was removed from the guild.
     ///
     /// Discord value: `82`.
     IntegrationDelete,
-    /// The `STAGE_INSTANCE_CREATE` value.
+    /// A stage went live.
     ///
     /// Discord value: `83`.
     StageInstanceCreate,
-    /// The `STAGE_INSTANCE_UPDATE` value.
+    /// A live stage's details were changed.
     ///
     /// Discord value: `84`.
     StageInstanceUpdate,
-    /// The `STAGE_INSTANCE_DELETE` value.
+    /// A stage was ended.
     ///
     /// Discord value: `85`.
     StageInstanceDelete,
-    /// The `STICKER_CREATE` value.
+    /// A sticker was created.
     ///
     /// Discord value: `90`.
     StickerCreate,
-    /// The `STICKER_UPDATE` value.
+    /// A sticker was changed.
     ///
     /// Discord value: `91`.
     StickerUpdate,
-    /// The `STICKER_DELETE` value.
+    /// A sticker was deleted.
     ///
     /// Discord value: `92`.
     StickerDelete,
-    /// The `GUILD_SCHEDULED_EVENT_CREATE` value.
+    /// A scheduled event was created.
     ///
     /// Discord value: `100`.
     GuildScheduledEventCreate,
-    /// The `GUILD_SCHEDULED_EVENT_UPDATE` value.
+    /// A scheduled event was changed.
     ///
     /// Discord value: `101`.
     GuildScheduledEventUpdate,
-    /// The `GUILD_SCHEDULED_EVENT_DELETE` value.
+    /// A scheduled event was canceled.
     ///
     /// Discord value: `102`.
     GuildScheduledEventDelete,
-    /// The `THREAD_CREATE` value.
+    /// A thread was created.
     ///
     /// Discord value: `110`.
     ThreadCreate,
-    /// The `THREAD_UPDATE` value.
+    /// A thread was changed.
     ///
     /// Discord value: `111`.
     ThreadUpdate,
-    /// The `THREAD_DELETE` value.
+    /// A thread was deleted.
     ///
     /// Discord value: `112`.
     ThreadDelete,
-    /// The `APPLICATION_COMMAND_PERMISSION_UPDATE` value.
+    /// The permissions of an application command were changed.
     ///
     /// Discord value: `121`.
     ApplicationCommandPermissionUpdate,
-    /// The `SOUNDBOARD_SOUND_CREATE` value.
+    /// A soundboard sound was added.
     ///
     /// Discord value: `130`.
     SoundboardSoundCreate,
-    /// The `SOUNDBOARD_SOUND_UPDATE` value.
+    /// A soundboard sound was changed.
     ///
     /// Discord value: `131`.
     SoundboardSoundUpdate,
-    /// The `SOUNDBOARD_SOUND_DELETE` value.
+    /// A soundboard sound was removed.
     ///
     /// Discord value: `132`.
     SoundboardSoundDelete,
-    /// The `AUTO_MODERATION_RULE_CREATE` value.
+    /// An auto moderation rule was created.
     ///
     /// Discord value: `140`.
     AutoModerationRuleCreate,
-    /// The `AUTO_MODERATION_RULE_UPDATE` value.
+    /// An auto moderation rule was changed.
     ///
     /// Discord value: `141`.
     AutoModerationRuleUpdate,
-    /// The `AUTO_MODERATION_RULE_DELETE` value.
+    /// An auto moderation rule was deleted.
     ///
     /// Discord value: `142`.
     AutoModerationRuleDelete,
-    /// The `AUTO_MODERATION_BLOCK_MESSAGE` value.
+    /// Auto moderation blocked a message.
     ///
     /// Discord value: `143`.
     AutoModerationBlockMessage,
-    /// The `AUTO_MODERATION_FLAG_TO_CHANNEL` value.
+    /// Auto moderation flagged a message in an alert channel.
     ///
     /// Discord value: `144`.
     AutoModerationFlagToChannel,
-    /// The `AUTO_MODERATION_USER_COMM_DISABLED` value.
+    /// Auto moderation timed a member out.
     ///
     /// Discord value: `145`.
     AutoModerationUserCommDisabled,
-    /// The `AUTO_MODERATION_QUARANTINE_USER` value.
+    /// Auto moderation quarantined a member, keeping them from interacting with the guild.
     ///
     /// Discord value: `146`.
     AutoModerationQuarantineUser,
-    /// The `CREATOR_MONETIZATION_REQUEST_CREATED` value.
+    /// A request to enable creator monetization was made.
     ///
     /// Discord value: `150`.
     CreatorMonetizationRequestCreated,
-    /// The `CREATOR_MONETIZATION_TERMS_ACCEPTED` value.
+    /// The creator monetization terms were accepted.
     ///
     /// Discord value: `151`.
     CreatorMonetizationTermsAccepted,
-    /// The `ONBOARDING_PROMPT_CREATE` value.
+    /// An onboarding question was created.
     ///
     /// Discord value: `163`.
     OnboardingPromptCreate,
-    /// The `ONBOARDING_PROMPT_UPDATE` value.
+    /// An onboarding question was changed.
     ///
     /// Discord value: `164`.
     OnboardingPromptUpdate,
-    /// The `ONBOARDING_PROMPT_DELETE` value.
+    /// An onboarding question was deleted.
     ///
     /// Discord value: `165`.
     OnboardingPromptDelete,
-    /// The `ONBOARDING_CREATE` value.
+    /// Onboarding was set up for the guild.
     ///
     /// Discord value: `166`.
     OnboardingCreate,
-    /// The `ONBOARDING_UPDATE` value.
+    /// The guild's onboarding was changed.
     ///
     /// Discord value: `167`.
     OnboardingUpdate,
-    /// The `GUILD_HOME_FEATURE_ITEM` value.
+    /// An item was featured in the guild's home; not documented by Discord.
     ///
     /// Discord value: `171`.
     GuildHomeFeatureItem,
-    /// The `GUILD_HOME_REMOVE_ITEM` value.
+    /// An item was removed from the guild's home; not documented by Discord.
     ///
     /// Discord value: `172`.
     GuildHomeRemoveItem,
-    /// The `HARMFUL_LINKS_BLOCKED_MESSAGE` value.
+    /// A message with a harmful link was blocked; not documented by Discord.
     ///
     /// Discord value: `180`.
     HarmfulLinksBlockedMessage,
-    /// The `HOME_SETTINGS_CREATE` value.
+    /// The Server Guide was set up.
     ///
     /// Discord value: `190`.
     HomeSettingsCreate,
-    /// The `HOME_SETTINGS_UPDATE` value.
+    /// The Server Guide was changed.
     ///
     /// Discord value: `191`.
     HomeSettingsUpdate,
-    /// The `VOICE_CHANNEL_STATUS_CREATE` value.
+    /// A user set a voice channel's status.
     ///
     /// Discord value: `192`.
     VoiceChannelStatusCreate,
-    /// The `VOICE_CHANNEL_STATUS_DELETE` value.
+    /// A user cleared a voice channel's status.
     ///
     /// Discord value: `193`.
     VoiceChannelStatusDelete,
@@ -317,7 +317,7 @@ pub enum AuditLogActionType {
     ///
     /// Discord value: `202`.
     GuildScheduledEventExceptionDelete,
-    /// The `GUILD_PROFILE_UPDATE` value.
+    /// The guild's profile was changed; not documented by Discord.
     ///
     /// Discord value: `211`.
     GuildProfileUpdate,

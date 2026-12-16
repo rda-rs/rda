@@ -10,27 +10,27 @@ use crate::unknown::UnknownValue;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ButtonStyleType {
-    /// The `PRIMARY` value.
+    /// A blurple button for the main or recommended action; needs a `custom_id`.
     ///
     /// Discord value: `1`.
     Primary,
-    /// The `SECONDARY` value.
+    /// A grey button for an alternative or supporting action; needs a `custom_id`.
     ///
     /// Discord value: `2`.
     Secondary,
-    /// The `SUCCESS` value.
+    /// A green button for confirming or completing something; needs a `custom_id`.
     ///
     /// Discord value: `3`.
     Success,
-    /// The `DANGER` value.
+    /// A red button for an action that cannot be undone; needs a `custom_id`.
     ///
     /// Discord value: `4`.
     Danger,
-    /// The `LINK` value.
+    /// A grey button that opens a URL and sends no interaction; needs a `url`.
     ///
     /// Discord value: `5`.
     Link,
-    /// The `PREMIUM` value.
+    /// A button that offers one of the application's SKUs for purchase; needs a `sku_id`.
     ///
     /// Discord value: `6`.
     Premium,
@@ -298,15 +298,15 @@ impl<'de> serde_core::Deserialize<'de> for MessageComponentType {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SnowflakeSelectDefaultValueType {
-    /// The `USER` value.
+    /// The ID is a user's.
     ///
     /// Discord value: `"user"`.
     User,
-    /// The `ROLE` value.
+    /// The ID is a role's.
     ///
     /// Discord value: `"role"`.
     Role,
-    /// The `CHANNEL` value.
+    /// The ID is a channel's.
     ///
     /// Discord value: `"channel"`.
     Channel,
@@ -2681,9 +2681,10 @@ impl<'de> serde_core::Deserialize<'de> for UnfurledMedia {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// A component inside an action row, chosen by its `type`: a button, a text
+/// input, or a string, user, role, mentionable or channel select menu.
 ///
-/// Used by `ActionRowComponentResponse.components`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -3202,9 +3203,10 @@ impl<'de> serde_core::Deserialize<'de> for ActionRowChild {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// A component inside a container, chosen by its `type`: an action row, a
+/// section, a text display, a media gallery, a file or a separator.
 ///
-/// Used by `ContainerComponentResponse.components`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -3554,9 +3556,10 @@ impl<'de> serde_core::Deserialize<'de> for ContainerChild {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// A preselected value of a mentionable select menu, chosen by its `type`:
+/// a [`User`](Self::User) or a [`Role`](Self::Role).
 ///
-/// Used by `MentionableSelectComponentResponse.default_values`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -3689,9 +3692,11 @@ impl<'de> serde_core::Deserialize<'de> for MentionableDefaultValue {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// A top-level component of a message, chosen by its `type`: an action row of
+/// buttons or select menus, or one of the layout and content components
+/// (section, text display, media gallery, file, separator, container).
 ///
-/// Used by `BasicMessageResponse.components`, `MessageCreate.components`, `MessageResponse.components`, `MinimalContentMessageResponse.components`, `SearchMessageResponse.components`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -4077,9 +4082,10 @@ impl<'de> serde_core::Deserialize<'de> for MessageComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// The component shown beside the text of a section, chosen by its `type`: a
+/// [`Button`](Self::Button) or a [`Thumbnail`](Self::Thumbnail).
 ///
-/// Used by `SectionComponentResponse.accessory`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

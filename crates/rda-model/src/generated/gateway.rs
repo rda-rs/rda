@@ -3,7 +3,7 @@
 
 use crate::str::Str;
 use crate::unknown::UnknownValue;
-/// Discord's `ActivityType` values.
+/// The kind of an activity, which decides how clients word it.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -79,7 +79,7 @@ impl<'de> serde_core::Deserialize<'de> for ActivityType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `PresenceStatus` values.
+/// A user's online status.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -149,13 +149,13 @@ impl<'de> serde_core::Deserialize<'de> for PresenceStatus {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `Activity` object.
+/// Something a user is doing: playing, streaming, listening, watching, competing, or a custom status.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Activity {
-    /// The `application_id` field.
+    /// The application (game) the activity belongs to.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// The `assets` field.
+    /// The images of the activity and the texts shown when hovering over them.
     pub assets: Option<crate::gateway::ActivityAssets>,
     /// The custom buttons of a Rich Presence activity (at most two); `None` when
     /// the activity has none.
@@ -164,43 +164,48 @@ pub struct Activity {
     /// [`ActivityButton::Label`](crate::gateway::ActivityButton::Label): Discord
     /// does not share the URLs the buttons open.
     pub buttons: Option<Vec<crate::gateway::ActivityButton>>,
-    /// The `created_at` field.
+    /// When the activity was added to the user's session, as Unix milliseconds.
     pub created_at: i64,
-    /// The `details` field.
+    /// What the user is doing right now, such as the level they are on; `None` when missing or `null`.
     pub details: Option<crate::str::Str>,
-    /// The `details_url` field.
+    /// The URL opened when clicking the details text; `None` when missing or `null`.
     pub details_url: Option<crate::str::Str>,
-    /// The `emoji` field.
+    /// The emoji of a custom status; `None` when missing or `null`.
     pub emoji: Option<crate::gateway::ActivityEmoji>,
-    /// The `flags` field.
+    /// What the activity supports, as a bit set: 1 instance, 2 join, 4 spectate,
+    /// 8 join request, 16 sync, 32 play, 64 party privacy for friends, 128 party
+    /// privacy for voice channels, 256 embedded.
     pub flags: Option<i64>,
-    /// The `id` field.
+    /// An ID Discord gives the activity; not documented by Discord and may change.
     pub id: Option<crate::str::Str>,
-    /// The `instance` field.
+    /// Whether the activity is an instanced game session.
     pub instance: Option<bool>,
-    /// The `name` field.
+    /// The activity's name, such as the name of the game being played.
     pub name: crate::str::Str,
-    /// The `party` field.
+    /// The party the user is in for the activity.
     pub party: Option<crate::gateway::ActivityParty>,
-    /// The `platform` field.
+    /// The platform the activity runs on, such as `desktop` or `xbox`; not documented by Discord and may change.
     pub platform: Option<crate::str::Str>,
-    /// The `secrets` field.
+    /// Secrets for joining or spectating the activity through Rich Presence.
     pub secrets: Option<crate::gateway::ActivitySecrets>,
-    /// The `session_id` field.
+    /// The ID of the session the activity runs in; not documented by Discord and may change.
     pub session_id: Option<crate::str::Str>,
-    /// The `state` field.
+    /// The user's current party status, or the text of a custom status; `None`
+    /// when missing or `null`.
     pub state: Option<crate::str::Str>,
-    /// The `state_url` field.
+    /// The URL opened when clicking the state text; `None` when missing or `null`.
     pub state_url: Option<crate::str::Str>,
-    /// The `status_display_type` field.
+    /// Which text clients show in the member list status: 0 for
+    /// [`name`](Self::name), 1 for [`state`](Self::state), 2 for
+    /// [`details`](Self::details); `None` when missing or `null`.
     pub status_display_type: Option<i64>,
-    /// The `sync_id` field.
+    /// The ID of the track being played, for a Spotify activity; not documented by Discord and may change.
     pub sync_id: Option<crate::str::Str>,
-    /// The `timestamps` field.
+    /// When the activity started and ends, for showing elapsed or remaining time.
     pub timestamps: Option<crate::gateway::ActivityTimestamps>,
-    /// The `type` field.
+    /// What kind of activity it is, which decides how clients word it ("Playing ...", "Listening to ...").
     pub kind: crate::gateway::ActivityType,
-    /// The `url` field.
+    /// The stream URL of a streaming activity (only Twitch and YouTube URLs are accepted); `None` when missing or `null`.
     pub url: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -438,23 +443,26 @@ impl<'de> serde_core::Deserialize<'de> for Activity {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ActivityAssets` object.
+/// Images and hover texts of an activity.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActivityAssets {
-    /// The `invite_cover_image` field.
+    /// The banner image of a game invite, in the same form as
+    /// [`large_image`](Self::large_image).
     pub invite_cover_image: Option<crate::str::Str>,
-    /// The `large_image` field.
+    /// The large image: an application asset ID, or `mp:` followed by a media
+    /// proxy image ID. The value is set by the user, so treat it as untrusted.
     pub large_image: Option<crate::str::Str>,
-    /// The `large_text` field.
+    /// The text shown when hovering over the large image.
     pub large_text: Option<crate::str::Str>,
-    /// The `large_url` field.
+    /// The URL opened when clicking the large image.
     pub large_url: Option<crate::str::Str>,
-    /// The `small_image` field.
+    /// The small image: an application asset ID, or `mp:` followed by a media
+    /// proxy image ID. The value is set by the user, so treat it as untrusted.
     pub small_image: Option<crate::str::Str>,
-    /// The `small_text` field.
+    /// The text shown when hovering over the small image.
     pub small_text: Option<crate::str::Str>,
-    /// The `small_url` field.
+    /// The URL opened when clicking the small image.
     pub small_url: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -561,15 +569,15 @@ impl<'de> serde_core::Deserialize<'de> for ActivityAssets {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ActivityEmoji` object.
+/// The emoji of a custom status.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActivityEmoji {
-    /// The `animated` field.
+    /// Whether the custom emoji is animated.
     pub animated: Option<bool>,
-    /// The `id` field.
+    /// The ID of a custom emoji; `None` for a Unicode emoji.
     pub id: Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
-    /// The `name` field.
+    /// The emoji's name: the Unicode character for a standard emoji, the custom name otherwise.
     pub name: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -652,13 +660,13 @@ impl<'de> serde_core::Deserialize<'de> for ActivityEmoji {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ActivityParty` object.
+/// The party of an activity: its ID and its current and maximum size.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActivityParty {
-    /// The `id` field.
+    /// The ID of the party.
     pub id: Option<crate::str::Str>,
-    /// The `size` field.
+    /// The party's current and maximum size, as `[current, max]`.
     pub size: Option<Vec<i64>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -730,15 +738,15 @@ impl<'de> serde_core::Deserialize<'de> for ActivityParty {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ActivitySecrets` object.
+/// Secrets for joining or spectating an activity.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActivitySecrets {
-    /// The `join` field.
+    /// The secret for joining the party.
     pub join: Option<crate::str::Str>,
-    /// The `match` field.
+    /// The secret for one instanced match.
     pub match_secret: Option<crate::str::Str>,
-    /// The `spectate` field.
+    /// The secret for spectating the game.
     pub spectate: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -817,13 +825,13 @@ impl<'de> serde_core::Deserialize<'de> for ActivitySecrets {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ActivityTimestamps` object.
+/// Unix times in milliseconds of an activity's start and end.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActivityTimestamps {
-    /// The `end` field.
+    /// When the activity ends, as Unix milliseconds.
     pub end: Option<i64>,
-    /// The `start` field.
+    /// When the activity started, as Unix milliseconds.
     pub start: Option<i64>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -895,31 +903,35 @@ impl<'de> serde_core::Deserialize<'de> for ActivityTimestamps {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `AutoModerationActionExecution` object.
+/// An auto moderation rule acting on content.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct AutoModerationActionExecution {
-    /// The `action` field.
+    /// The action the rule took.
     pub action: crate::automod::AutoModerationAction,
-    /// The `alert_system_message_id` field.
+    /// The alert message Discord posted because of this action; set only for a
+    /// send-alert-message action.
     pub alert_system_message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
-    /// The `channel_id` field.
+    /// The channel the content was posted in; `None` when the content was not posted in a channel.
     pub channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `content` field.
+    /// The text the user wrote. Empty without the `MESSAGE_CONTENT` privileged
+    /// intent.
     pub content: crate::str::Str,
-    /// The `guild_id` field.
+    /// The guild the rule belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `matched_content` field.
+    /// The part of [`content`](Self::content) that matched the rule; `None` when
+    /// nothing specific matched, and empty without the `MESSAGE_CONTENT` intent.
     pub matched_content: Option<crate::str::Str>,
-    /// The `matched_keyword` field.
+    /// The keyword or phrase of the rule that matched; `None` for rules without keywords.
     pub matched_keyword: Option<crate::str::Str>,
-    /// The `message_id` field.
+    /// The message the content belongs to; `None` when the message was blocked
+    /// or the content was not part of a message.
     pub message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
-    /// The `rule_id` field.
+    /// The ID of the rule that matched.
     pub rule_id: crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-    /// The `rule_trigger_type` field.
+    /// What kind of trigger the rule has, such as keywords or spam.
     pub rule_trigger_type: crate::automod::AutomodTriggerType,
-    /// The `user_id` field.
+    /// The user whose content matched the rule.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1075,7 +1087,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationActionExecution {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `AvailableGuild` object.
+/// A whole guild with its channels, members, threads and other state, sent when it becomes available.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct AvailableGuild {
@@ -1185,13 +1197,14 @@ pub struct AvailableGuild {
     /// The ID of the channel the guild's widget creates invites to; `None` when
     /// the widget offers no invite.
     pub widget_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `channels` field.
+    /// The guild's channels, without its threads.
     pub channels: Vec<crate::channel::Channel>,
-    /// The `guild_scheduled_events` field.
+    /// The guild's scheduled events.
     pub guild_scheduled_events: Vec<crate::scheduled_event::AnyScheduledEvent>,
-    /// The `joined_at` field.
+    /// When the bot joined the guild.
     pub joined_at: crate::timestamp::Timestamp,
-    /// The `large` field.
+    /// Whether the guild counts as large: it has more members than the
+    /// `large_threshold` the Identify set, so offline members are not sent.
     pub large: bool,
     /// The most members the guild can have; `None` when Discord leaves it out
     /// of the guild object.
@@ -1202,28 +1215,31 @@ pub struct AvailableGuild {
     /// The most users who can watch video in one voice channel at once; `None`
     /// when Discord leaves it out of the guild object.
     pub max_video_channel_users: Option<i64>,
-    /// The `member_count` field.
+    /// How many members the guild has in total.
     pub member_count: i64,
-    /// The `members` field.
+    /// Members of the guild. Without the `GUILD_PRESENCES` intent, or in a guild
+    /// with over 75,000 members, only the bot and members in voice channels.
     pub members: Vec<crate::guild::GuildMember>,
     /// How many boosts the guild has right now; `None` when Discord leaves it
     /// out, which does not mean no boosts.
     pub premium_subscription_count: Option<i64>,
-    /// The `presences` field.
+    /// Presences of the guild's members; only members who are not offline when
+    /// the guild is large. Without the `GUILD_PRESENCES` intent, or in a guild
+    /// with over 75,000 members, only the bot and members in voice channels.
     pub presences: Vec<crate::gateway::Presence>,
     /// The voice region ID of the guild; deprecated by Discord, which now sets
     /// the region per voice channel (`rtc_region`), and `None` when Discord
     /// leaves it out or sends `null`.
     pub region: Option<crate::str::Str>,
-    /// The `soundboard_sounds` field.
+    /// The guild's soundboard sounds.
     pub soundboard_sounds: Vec<crate::guild::SoundboardSound>,
-    /// The `stage_instances` field.
+    /// The live stage instances in the guild.
     pub stage_instances: Vec<crate::channel::StageInstance>,
-    /// The `threads` field.
+    /// The guild's active threads that the bot can see.
     pub threads: Vec<crate::channel::Thread>,
-    /// The `unavailable` field.
+    /// `Some(true)` when the guild is unavailable because of an outage; usually `None` in this payload.
     pub unavailable: Option<bool>,
-    /// The `voice_states` field.
+    /// The voice states of the members in the guild's voice channels.
     pub voice_states: Vec<crate::voice::VoiceState>,
     /// Whether the guild's widget is turned on; `None` when Discord leaves it
     /// out of the guild object, which does not mean `false`.
@@ -1708,13 +1724,13 @@ impl<'de> serde_core::Deserialize<'de> for AvailableGuild {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ChannelInfo` object.
+/// Voice channel status and start times of a guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ChannelInfo {
-    /// The `channels` field.
+    /// The voice status and call start of the guild's channels.
     pub channels: Vec<crate::gateway::ChannelInfoChannel>,
-    /// The `guild_id` field.
+    /// The guild the channel information is about.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1788,15 +1804,15 @@ impl<'de> serde_core::Deserialize<'de> for ChannelInfo {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ChannelInfoChannel` object.
+/// The voice status and call start of one channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ChannelInfoChannel {
-    /// The `id` field.
+    /// The ID of the channel.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `status` field.
+    /// The channel's voice status text; `None` when none is set.
     pub status: Option<crate::str::Str>,
-    /// The `voice_start_time` field.
+    /// When the current call in the channel started, as Unix seconds; `None` when no call is running.
     pub voice_start_time: Option<i64>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1876,15 +1892,16 @@ impl<'de> serde_core::Deserialize<'de> for ChannelInfoChannel {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ChannelPinsUpdate` object.
+/// A change of a channel's pins.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ChannelPinsUpdate {
-    /// The `channel_id` field.
+    /// The channel whose pins changed.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `guild_id` field.
+    /// The guild the channel is in; `None` for a DM channel.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `last_pin_timestamp` field.
+    /// When the newest pin that is still pinned was made; `None` when the channel
+    /// has no pins left. Deleting a pinned message does not send this event.
     pub last_pin_timestamp: Option<crate::timestamp::Timestamp>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1974,17 +1991,17 @@ impl<'de> serde_core::Deserialize<'de> for ChannelPinsUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ClientStatus` object.
+/// A user's status on each platform; a platform without an active session is missing.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ClientStatus {
-    /// The `desktop` field.
+    /// The status of the user's desktop app session; `None` when they have none (or are offline or invisible).
     pub desktop: Option<crate::gateway::PresenceStatus>,
-    /// The `mobile` field.
+    /// The status of the user's mobile app session; `None` when they have none (or are offline or invisible).
     pub mobile: Option<crate::gateway::PresenceStatus>,
-    /// The `vr` field.
+    /// The status of the user's virtual reality session; `None` when they have none (or are offline or invisible).
     pub vr: Option<crate::gateway::PresenceStatus>,
-    /// The `web` field.
+    /// The status of the user's browser session (bots count as web); `None` when they have none (or are offline or invisible).
     pub web: Option<crate::gateway::PresenceStatus>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2082,11 +2099,11 @@ impl<'de> serde_core::Deserialize<'de> for ClientStatus {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GatewayResponse` object.
+/// The URL to connect to the gateway with, as `GET /gateway` returns it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Gateway {
-    /// The `url` field.
+    /// The WebSocket (`wss://`) URL to connect to the gateway with.
     pub url: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2150,15 +2167,16 @@ impl<'de> serde_core::Deserialize<'de> for Gateway {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GatewayBotResponse` object.
+/// What a bot needs to connect to the gateway, as `GET /gateway/bot` returns
+/// it: the URL, the recommended shard count and the session start limit.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GatewayBot {
-    /// The `session_start_limit` field.
+    /// How many more sessions the bot may start before the limit resets.
     pub session_start_limit: crate::gateway::GatewayBotSessionStartLimit,
-    /// The `shards` field.
+    /// How many shards Discord recommends the bot connects with.
     pub shards: i64,
-    /// The `url` field.
+    /// The WebSocket (`wss://`) URL to connect to the gateway with.
     pub url: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2236,17 +2254,19 @@ impl<'de> serde_core::Deserialize<'de> for GatewayBot {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GatewayBotSessionStartLimitResponse` object.
+/// How many gateway sessions the bot may still start, and how many shards may
+/// identify at once.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GatewayBotSessionStartLimit {
-    /// The `max_concurrency` field.
+    /// How many shards may identify within the same 5-second window; shards are
+    /// grouped into buckets by `shard_id % max_concurrency`.
     pub max_concurrency: i64,
-    /// The `remaining` field.
+    /// How many sessions the bot may still start before the limit resets.
     pub remaining: i64,
-    /// The `reset_after` field.
+    /// Milliseconds until the session start limit resets.
     pub reset_after: i64,
-    /// The `total` field.
+    /// How many sessions the bot may start in each limit window (usually a day).
     pub total: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2334,7 +2354,8 @@ impl<'de> serde_core::Deserialize<'de> for GatewayBotSessionStartLimit {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GatewayDiscordIntegrationResponse` object.
+/// A Discord application integration as `INTEGRATION_CREATE` and
+/// `INTEGRATION_UPDATE` send it: without its user, with the guild's ID.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GatewayDiscordIntegration {
@@ -2353,7 +2374,7 @@ pub struct GatewayDiscordIntegration {
     /// The kind of integration: a Discord application, a Twitch or YouTube
     /// connection, or a guild subscription.
     pub kind: crate::guild::IntegrationType,
-    /// The `guild_id` field.
+    /// The guild the integration belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2466,7 +2487,8 @@ impl<'de> serde_core::Deserialize<'de> for GatewayDiscordIntegration {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GatewayExternalConnectionIntegrationResponse` object.
+/// An external service integration as `INTEGRATION_CREATE` and
+/// `INTEGRATION_UPDATE` send it: without its user, with the guild's ID.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GatewayExternalConnectionIntegration {
@@ -2501,7 +2523,7 @@ pub struct GatewayExternalConnectionIntegration {
     /// The kind of integration: a Discord application, a Twitch or YouTube
     /// connection, or a guild subscription.
     pub kind: crate::guild::IntegrationType,
-    /// The `guild_id` field.
+    /// The guild the integration belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2676,7 +2698,8 @@ impl<'de> serde_core::Deserialize<'de> for GatewayExternalConnectionIntegration 
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GatewayGuildSubscriptionIntegrationResponse` object.
+/// A guild subscription integration as `INTEGRATION_CREATE` and
+/// `INTEGRATION_UPDATE` send it: without its user, with the guild's ID.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GatewayGuildSubscriptionIntegration {
@@ -2691,7 +2714,7 @@ pub struct GatewayGuildSubscriptionIntegration {
     /// The kind of integration: a Discord application, a Twitch or YouTube
     /// connection, or a guild subscription.
     pub kind: crate::guild::IntegrationType,
-    /// The `guild_id` field.
+    /// The guild the integration belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2790,7 +2813,7 @@ impl<'de> serde_core::Deserialize<'de> for GatewayGuildSubscriptionIntegration {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildAuditLogEntryCreate` object.
+/// A new audit log entry with the guild it belongs to.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildAuditLogEntryCreate {
@@ -2955,13 +2978,13 @@ impl<'de> serde_core::Deserialize<'de> for GuildAuditLogEntryCreate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildBanEvent` object.
+/// A user banned from or unbanned in a guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildBanEvent {
-    /// The `guild_id` field.
+    /// The guild the ban is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `user` field.
+    /// The user who was banned or unbanned.
     pub user: crate::user::User,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3033,13 +3056,13 @@ impl<'de> serde_core::Deserialize<'de> for GuildBanEvent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildEmojisUpdate` object.
+/// The new list of a guild's emojis.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildEmojisUpdate {
-    /// The `emojis` field.
+    /// Every custom emoji of the guild after the change, not only the changed ones.
     pub emojis: Vec<crate::guild::Emoji>,
-    /// The `guild_id` field.
+    /// The guild whose emojis changed.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3111,11 +3134,11 @@ impl<'de> serde_core::Deserialize<'de> for GuildEmojisUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildIntegrationsUpdate` object.
+/// The guild whose integrations changed.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildIntegrationsUpdate {
-    /// The `guild_id` field.
+    /// The guild whose integrations changed; fetch them to see what changed.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3181,7 +3204,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildIntegrationsUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildMemberAdd` object.
+/// A new guild member.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildMemberAdd {
@@ -3222,7 +3245,7 @@ pub struct GuildMemberAdd {
     pub roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
     /// The user this member is.
     pub user: crate::user::User,
-    /// The `guild_id` field.
+    /// The guild the member joined.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// When the user joined the guild; `None` when Discord sends `null`, as it
     /// does for a member invited as a guest (for example in the member of a
@@ -3404,13 +3427,13 @@ impl<'de> serde_core::Deserialize<'de> for GuildMemberAdd {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildMemberRemove` object.
+/// A user who left a guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildMemberRemove {
-    /// The `guild_id` field.
+    /// The guild the user left, was kicked from or was banned from.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `user` field.
+    /// The user who is no longer a member.
     pub user: crate::user::User,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3482,7 +3505,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildMemberRemove {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildMemberUpdate` object.
+/// A changed guild member.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildMemberUpdate {
@@ -3519,7 +3542,7 @@ pub struct GuildMemberUpdate {
     /// The member's flags as a raw bit set; `None` when the update leaves them
     /// out, which does not mean that no flags are set.
     pub flags: Option<i64>,
-    /// The `guild_id` field.
+    /// The guild the member is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// When the user joined the guild; `None` when Discord sends `null`, as it
     /// does for a member invited as a guest.
@@ -3714,19 +3737,19 @@ impl<'de> serde_core::Deserialize<'de> for GuildMemberUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildMembersChunk` object.
+/// A part of the members a guild member request asked for.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildMembersChunk {
-    /// The `chunk_count` field.
+    /// How many chunks the answer has in total.
     pub chunk_count: i64,
-    /// The `chunk_index` field.
+    /// The position of this chunk among the chunks of the answer, from 0 to `chunk_count - 1`.
     pub chunk_index: i64,
-    /// The `guild_id` field.
+    /// The guild the members belong to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `members` field.
+    /// The members in this chunk.
     pub members: Vec<crate::guild::GuildMember>,
-    /// The `nonce` field.
+    /// The nonce the request was sent with, to match chunks to their request; `None` when it had none.
     pub nonce: Option<crate::message::Nonce>,
     /// The user IDs from the request's `user_ids` that are not members of the
     /// guild; `None` when Discord leaves the key out.
@@ -3735,7 +3758,7 @@ pub struct GuildMembersChunk {
     /// sent as a JSON number comes back as a number; both forms read as user
     /// IDs.
     pub not_found: Option<Vec<crate::id::Id<crate::id::marker::UserMarker>>>,
-    /// The `presences` field.
+    /// The presences of the members in this chunk; set only when the request asked for presences.
     pub presences: Option<Vec<crate::gateway::Presence>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3856,13 +3879,13 @@ impl<'de> serde_core::Deserialize<'de> for GuildMembersChunk {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildRoleDelete` object.
+/// A deleted role.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildRoleDelete {
-    /// The `guild_id` field.
+    /// The guild the role belonged to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `role_id` field.
+    /// The ID of the deleted role.
     pub role_id: crate::id::Id<crate::id::marker::RoleMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3934,13 +3957,13 @@ impl<'de> serde_core::Deserialize<'de> for GuildRoleDelete {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildRoleEvent` object.
+/// A created or changed role.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildRoleEvent {
-    /// The `guild_id` field.
+    /// The guild the role belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `role` field.
+    /// The role as it is after being created or changed.
     pub role: crate::guild::GuildRole,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4012,15 +4035,15 @@ impl<'de> serde_core::Deserialize<'de> for GuildRoleEvent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildScheduledEventUser` object.
+/// A user subscribing to or unsubscribing from a scheduled event.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildScheduledEventUser {
-    /// The `guild_id` field.
+    /// The guild the scheduled event is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `guild_scheduled_event_id` field.
+    /// The scheduled event the user subscribed to or unsubscribed from.
     pub guild_scheduled_event_id: crate::id::Id<crate::id::marker::ScheduledEventMarker>,
-    /// The `user_id` field.
+    /// The user who subscribed or unsubscribed.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4106,13 +4129,13 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventUser {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildSoundboardSoundDelete` object.
+/// A deleted soundboard sound.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildSoundboardSoundDelete {
-    /// The `guild_id` field.
+    /// The guild the sound was in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `sound_id` field.
+    /// The ID of the deleted sound.
     pub sound_id: crate::id::Id<crate::id::marker::SoundboardSoundMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4188,13 +4211,13 @@ impl<'de> serde_core::Deserialize<'de> for GuildSoundboardSoundDelete {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildSoundboardSounds` object.
+/// Soundboard sounds of a guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildSoundboardSounds {
-    /// The `guild_id` field.
+    /// The guild the sounds belong to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `soundboard_sounds` field.
+    /// The guild's soundboard sounds.
     pub soundboard_sounds: Vec<crate::guild::SoundboardSound>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4268,13 +4291,13 @@ impl<'de> serde_core::Deserialize<'de> for GuildSoundboardSounds {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildStickersUpdate` object.
+/// The new list of a guild's stickers.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildStickersUpdate {
-    /// The `guild_id` field.
+    /// The guild whose stickers changed.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `stickers` field.
+    /// Every sticker of the guild after the change, not only the changed ones.
     pub stickers: Vec<crate::guild::GuildSticker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4348,15 +4371,15 @@ impl<'de> serde_core::Deserialize<'de> for GuildStickersUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `IntegrationDelete` object.
+/// A removed integration.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct IntegrationDelete {
-    /// The `application_id` field.
+    /// The bot or OAuth2 application of the integration; set only for a Discord application integration.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// The `guild_id` field.
+    /// The guild the integration was removed from.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the removed integration.
     pub id: crate::id::Id<crate::id::marker::IntegrationMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4444,40 +4467,41 @@ impl<'de> serde_core::Deserialize<'de> for IntegrationDelete {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `InviteCreate` object.
+/// A new invite.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct InviteCreate {
-    /// The `channel_id` field.
+    /// The channel the invite leads to.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `code` field.
+    /// The invite code, as used in `discord.gg/<code>`.
     pub code: crate::str::Str,
-    /// The `created_at` field.
+    /// When the invite was created.
     pub created_at: crate::timestamp::Timestamp,
-    /// The `expires_at` field.
+    /// When the invite expires; `None` when it never does.
     pub expires_at: Option<crate::timestamp::Timestamp>,
-    /// The `guild_id` field.
+    /// The guild the invite is for; `None` for an invite that is not to a guild channel.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `inviter` field.
+    /// The user who created the invite; `None` when Discord does not say.
     pub inviter: Option<crate::user::User>,
-    /// The `max_age` field.
+    /// How many seconds the invite stays valid after it was created; 0 means it never expires.
     pub max_age: i64,
-    /// The `max_uses` field.
+    /// How many times the invite can be used; 0 means without limit.
     pub max_uses: i64,
-    /// The `role_ids` field.
+    /// The roles that users who accept the invite are given; `None` when it gives none.
     pub role_ids: Option<Vec<crate::id::Id<crate::id::marker::RoleMarker>>>,
     /// The application whose embedded activity the invite opens, with the fields
     /// Discord chose to include; set when
     /// [`target_type`](Self::target_type) is
     /// [`EmbeddedApplication`](crate::invite::InviteTargetType::EmbeddedApplication).
     pub target_application: Option<crate::gateway::PartialApplication>,
-    /// The `target_type` field.
+    /// What a voice channel invite opens: a user's stream or an embedded application; `None` for an ordinary invite.
     pub target_type: Option<crate::invite::InviteTargetType>,
-    /// The `target_user` field.
+    /// The user whose stream a stream invite shows.
     pub target_user: Option<crate::user::User>,
-    /// The `temporary` field.
+    /// Whether the invite grants temporary membership: users who joined through
+    /// it are removed when they disconnect, unless they were given a role.
     pub temporary: bool,
-    /// The `uses` field.
+    /// How many times the invite has been used; always 0 for a new invite.
     pub uses: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4659,15 +4683,15 @@ impl<'de> serde_core::Deserialize<'de> for InviteCreate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `InviteDelete` object.
+/// A deleted invite.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct InviteDelete {
-    /// The `channel_id` field.
+    /// The channel the invite led to.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `code` field.
+    /// The code of the deleted invite.
     pub code: crate::str::Str,
-    /// The `guild_id` field.
+    /// The guild the invite was for; `None` for an invite that was not to a guild channel.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4753,7 +4777,7 @@ impl<'de> serde_core::Deserialize<'de> for InviteDelete {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageCreate` object.
+/// A message as the gateway sends it, with the author's member data and the guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageCreate {
@@ -4888,11 +4912,12 @@ pub struct MessageCreate {
     pub kind: crate::message::MessageType,
     /// The ID of the webhook that sent the message; `None` for messages not sent by a webhook.
     pub webhook_id: Option<crate::id::Id<crate::id::marker::WebhookMarker>>,
-    /// The `channel_type` field.
+    /// The kind of channel the message was sent in.
     pub channel_type: Option<crate::channel::ChannelType>,
-    /// The `guild_id` field.
+    /// The guild the message was sent in; `None` in DMs and for ephemeral messages.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `member` field.
+    /// The author's member data in the guild, without its user; `None` in DMs,
+    /// for ephemeral messages and for messages sent by webhooks.
     pub member: Option<crate::gateway::PartialMember>,
     /// The users mentioned by name in the message.
     pub mentions: Vec<crate::gateway::UserWithMember>,
@@ -5346,15 +5371,15 @@ impl<'de> serde_core::Deserialize<'de> for MessageCreate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageDelete` object.
+/// A deleted message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageDelete {
-    /// The `channel_id` field.
+    /// The channel the message was in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `guild_id` field.
+    /// The guild the channel is in; `None` in DMs.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `id` field.
+    /// The ID of the deleted message.
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5442,15 +5467,15 @@ impl<'de> serde_core::Deserialize<'de> for MessageDelete {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageDeleteBulk` object.
+/// Several deleted messages.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageDeleteBulk {
-    /// The `channel_id` field.
+    /// The channel the messages were in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `guild_id` field.
+    /// The guild the channel is in; `None` in DMs.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `ids` field.
+    /// The IDs of the deleted messages.
     pub ids: Vec<crate::id::Id<crate::id::marker::MessageMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5538,19 +5563,20 @@ impl<'de> serde_core::Deserialize<'de> for MessageDeleteBulk {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessagePollVote` object.
+/// A poll vote being added or removed.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessagePollVote {
-    /// The `answer_id` field.
+    /// The ID of the answer the vote is for. A vote for several answers of a
+    /// multi-select poll sends one event per answer.
     pub answer_id: i64,
-    /// The `channel_id` field.
+    /// The channel the poll's message is in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `guild_id` field.
+    /// The guild the channel is in; `None` in DMs.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `message_id` field.
+    /// The message the poll belongs to.
     pub message_id: crate::id::Id<crate::id::marker::MessageMarker>,
-    /// The `user_id` field.
+    /// The user who voted or took the vote back.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5654,29 +5680,29 @@ impl<'de> serde_core::Deserialize<'de> for MessagePollVote {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageReactionAdd` object.
+/// A reaction added to a message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageReactionAdd {
-    /// The `burst` field.
+    /// Whether the reaction is a super reaction.
     pub burst: bool,
-    /// The `burst_colors` field.
+    /// The colors of a super reaction's animation, as `#rrggbb` strings.
     pub burst_colors: Option<Vec<crate::str::Str>>,
-    /// The `channel_id` field.
+    /// The channel the message is in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `emoji` field.
+    /// The emoji of the reaction: a Unicode emoji (no ID) or a custom emoji.
     pub emoji: crate::message::MessageReactionEmoji,
-    /// The `guild_id` field.
+    /// The guild the channel is in; `None` in DMs.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `member` field.
+    /// The member data of the user who reacted; `None` outside guilds.
     pub member: Option<crate::guild::GuildMember>,
-    /// The `message_author_id` field.
+    /// The author of the message that got the reaction; `None` when Discord leaves it out.
     pub message_author_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
-    /// The `message_id` field.
+    /// The message the reaction is on.
     pub message_id: crate::id::Id<crate::id::marker::MessageMarker>,
-    /// The `type` field.
+    /// Whether this is a normal reaction or a super reaction.
     pub kind: crate::message::ReactionType,
-    /// The `user_id` field.
+    /// The user who reacted or removed their reaction.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5821,23 +5847,23 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionAdd {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageReactionRemove` object.
+/// A reaction removed from a message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageReactionRemove {
-    /// The `burst` field.
+    /// Whether the removed reaction was a super reaction.
     pub burst: bool,
-    /// The `channel_id` field.
+    /// The channel the message is in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `emoji` field.
+    /// The emoji of the removed reaction: a Unicode emoji (no ID) or a custom emoji.
     pub emoji: crate::message::MessageReactionEmoji,
-    /// The `guild_id` field.
+    /// The guild the channel is in; `None` in DMs.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `message_id` field.
+    /// The message the reaction is on.
     pub message_id: crate::id::Id<crate::id::marker::MessageMarker>,
-    /// The `type` field.
+    /// Whether this is a normal reaction or a super reaction.
     pub kind: crate::message::ReactionType,
-    /// The `user_id` field.
+    /// The user who reacted or removed their reaction.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -5951,15 +5977,15 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionRemove {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageReactionRemoveAll` object.
+/// All reactions removed from a message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageReactionRemoveAll {
-    /// The `channel_id` field.
+    /// The channel the message is in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `guild_id` field.
+    /// The guild the channel is in; `None` in DMs.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `message_id` field.
+    /// The message the reaction is on.
     pub message_id: crate::id::Id<crate::id::marker::MessageMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -6049,17 +6075,17 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionRemoveAll {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageReactionRemoveEmoji` object.
+/// All reactions with one emoji removed from a message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageReactionRemoveEmoji {
-    /// The `channel_id` field.
+    /// The channel the message is in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `emoji` field.
+    /// The emoji whose reactions were all removed.
     pub emoji: crate::message::MessageReactionEmoji,
-    /// The `guild_id` field.
+    /// The guild the channel is in; `None` in DMs.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `message_id` field.
+    /// The message the reaction is on.
     pub message_id: crate::id::Id<crate::id::marker::MessageMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -6155,7 +6181,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionRemoveEmoji {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PartialApplication` object.
+/// Some fields of an application, as an invite to its embedded activity names it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PartialApplication {
@@ -6405,7 +6431,7 @@ impl<'de> serde_core::Deserialize<'de> for PartialApplication {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PartialMember` object.
+/// A guild member without its user, as messages carry it for their author and mentions.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PartialMember {
@@ -6608,19 +6634,20 @@ impl<'de> serde_core::Deserialize<'de> for PartialMember {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `Presence` object.
+/// A user's status, activities and per-platform status.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Presence {
-    /// The `activities` field.
+    /// What the user is doing, such as playing a game or a custom status; `None` when the list was not sent.
     pub activities: Option<Vec<crate::gateway::Activity>>,
-    /// The `client_status` field.
+    /// The user's status on each kind of client (desktop, mobile, web, VR); `None` when it was not sent.
     pub client_status: Option<crate::gateway::ClientStatus>,
-    /// The `guild_id` field.
+    /// The guild the presence was seen in; `None` when Discord leaves it out.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `status` field.
+    /// The user's overall status; `None` when it was not sent.
     pub status: Option<crate::gateway::PresenceStatus>,
-    /// The `user` field.
+    /// The user the presence belongs to. Only its ID is sure to be set; the other
+    /// fields come only when they changed or Discord chose to include them.
     pub user: crate::gateway::PresenceUser,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -6726,21 +6753,21 @@ impl<'de> serde_core::Deserialize<'de> for Presence {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PresenceUser` object.
+/// The user of a presence: only `id` is always sent.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PresenceUser {
-    /// The `avatar` field.
+    /// The hash of the user's avatar; `None` when it was not sent or the user has the default avatar.
     pub avatar: Option<crate::image_hash::ImageHash>,
-    /// The `bot` field.
+    /// Whether the user is a bot; `None` when it was not sent.
     pub bot: Option<bool>,
-    /// The `discriminator` field.
+    /// The user's legacy four-digit tag (`0` for users who moved to the new usernames); `None` when it was not sent.
     pub discriminator: Option<crate::str::Str>,
-    /// The `global_name` field.
+    /// The user's display name; `None` when it was not sent or the user has none.
     pub global_name: Option<crate::str::Str>,
-    /// The `id` field.
+    /// The ID of the user; the only field that is always sent.
     pub id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `username` field.
+    /// The user's username; `None` when it was not sent.
     pub username: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -6842,7 +6869,7 @@ impl<'de> serde_core::Deserialize<'de> for PresenceUser {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `RateLimited` object.
+/// A rate-limited gateway request.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RateLimited {
@@ -6932,23 +6959,27 @@ impl<'de> serde_core::Deserialize<'de> for RateLimited {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `Ready` object.
+/// The start of a session.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Ready {
-    /// The `application` field.
+    /// The ID and flags of the bot's application.
     pub application: crate::gateway::ReadyApplication,
-    /// The `guilds` field.
+    /// The guilds the bot is in (only those of this shard when sharding), all
+    /// marked unavailable at first. A `GUILD_CREATE` follows for each one as it
+    /// becomes available.
     pub guilds: Vec<crate::gateway::UnavailableGuild>,
-    /// The `resume_gateway_url` field.
+    /// The gateway URL to connect to when resuming this session; a resume should
+    /// use it instead of the URL the session was started on.
     pub resume_gateway_url: crate::str::Str,
-    /// The `session_id` field.
+    /// The ID of the new session, sent again in a Resume to continue it after a disconnect.
     pub session_id: crate::str::Str,
-    /// The `shard` field.
+    /// The shard this session is: `[shard_id, shard_count]`; `None` when the
+    /// Identify did not name a shard.
     pub shard: Option<Vec<i64>>,
-    /// The `user` field.
+    /// The bot's own user.
     pub user: crate::user::User,
-    /// The `v` field.
+    /// The gateway API version the session uses.
     pub v: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -7054,13 +7085,13 @@ impl<'de> serde_core::Deserialize<'de> for Ready {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ReadyApplication` object.
+/// The ID and flags of the bot's application.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ReadyApplication {
-    /// The `flags` field.
+    /// The application's public flags, as the integer bit set Discord sends.
     pub flags: i64,
-    /// The `id` field.
+    /// The ID of the bot's application.
     pub id: crate::id::Id<crate::id::marker::ApplicationMarker>,
     /// The application's full flag set as a decimal string, including bits above bit 30 that `flags` never carries; read both with [`all_flags`](Self::all_flags) (source: discord-api-docs developers/events/gateway-events.mdx, Ready; developers/resources/application.mdx, Application Object).
     pub flags_new: Option<crate::str::Str>,
@@ -7141,7 +7172,7 @@ impl<'de> serde_core::Deserialize<'de> for ReadyApplication {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `RequestGuildMembersRateLimit` object.
+/// The metadata of a refused Request Guild Members.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RequestGuildMembersRateLimit {
@@ -7223,7 +7254,7 @@ impl<'de> serde_core::Deserialize<'de> for RequestGuildMembersRateLimit {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadCreate` object.
+/// A created thread.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadCreate {
@@ -7283,7 +7314,8 @@ pub struct ThreadCreate {
     /// The camera video quality; Discord's thread schema lists it, but it
     /// describes voice channels, so threads normally leave it out.
     pub video_quality_mode: Option<crate::channel::VideoQualityMode>,
-    /// The `newly_created` field.
+    /// `Some(true)` when the thread was just created; `None` when the event was
+    /// sent because the bot was added to an existing thread.
     pub newly_created: Option<bool>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -7521,17 +7553,17 @@ impl<'de> serde_core::Deserialize<'de> for ThreadCreate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadDelete` object.
+/// A deleted thread.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadDelete {
-    /// The `guild_id` field.
+    /// The guild the thread was in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the deleted thread.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `parent_id` field.
+    /// The channel the thread was created in.
     pub parent_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `type` field.
+    /// The kind of thread: announcement, public or private.
     pub kind: crate::channel::ChannelType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -7621,17 +7653,19 @@ impl<'de> serde_core::Deserialize<'de> for ThreadDelete {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadListSync` object.
+/// Active threads and the bot's memberships in them.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadListSync {
-    /// The `channel_ids` field.
+    /// The parent channels whose threads are synced; `None` when the sync covers
+    /// the whole guild. It may list channels with no active threads, so their
+    /// cached threads can be cleared.
     pub channel_ids: Option<Vec<crate::id::Id<crate::id::marker::ChannelMarker>>>,
-    /// The `guild_id` field.
+    /// The guild whose threads are synced.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `members` field.
+    /// The bot's thread memberships in the synced threads, showing which of them it has joined.
     pub members: Vec<crate::channel::ThreadMember>,
-    /// The `threads` field.
+    /// Every active thread in the synced channels that the bot can see.
     pub threads: Vec<crate::channel::Thread>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -7723,7 +7757,7 @@ impl<'de> serde_core::Deserialize<'de> for ThreadListSync {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadMemberUpdate` object.
+/// The bot's thread member object with the guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadMemberUpdate {
@@ -7738,7 +7772,7 @@ pub struct ThreadMemberUpdate {
     pub member: Option<crate::guild::GuildMember>,
     /// The ID of the user who joined the thread.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `guild_id` field.
+    /// The guild the thread is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -7842,7 +7876,7 @@ impl<'de> serde_core::Deserialize<'de> for ThreadMemberUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadMemberWithPresence` object.
+/// A user added to a thread, with their member data and presence.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadMemberWithPresence {
@@ -7856,7 +7890,7 @@ pub struct ThreadMemberWithPresence {
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// The guild member data of the user added to the thread.
     pub member: crate::guild::GuildMember,
-    /// The `presence` field.
+    /// The added user's presence; `None` when Discord sends `null` for it.
     pub presence: Option<crate::gateway::Presence>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -7958,19 +7992,19 @@ impl<'de> serde_core::Deserialize<'de> for ThreadMemberWithPresence {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadMembersUpdate` object.
+/// Users added to or removed from a thread.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadMembersUpdate {
-    /// The `added_members` field.
+    /// The users who were added to the thread, with their guild member data and presence; `None` when nobody was added.
     pub added_members: Option<Vec<crate::gateway::ThreadMemberWithPresence>>,
-    /// The `guild_id` field.
+    /// The guild the thread is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the thread.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `member_count` field.
+    /// About how many members the thread has; it stops counting at 50.
     pub member_count: i64,
-    /// The `removed_member_ids` field.
+    /// The IDs of the users who were removed from the thread; `None` when nobody was removed.
     pub removed_member_ids: Option<Vec<crate::id::Id<crate::id::marker::UserMarker>>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -8078,19 +8112,19 @@ impl<'de> serde_core::Deserialize<'de> for ThreadMembersUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `TypingStart` object.
+/// A user typing.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct TypingStart {
-    /// The `channel_id` field.
+    /// The channel the user is typing in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `guild_id` field.
+    /// The guild the channel is in; `None` in DMs.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `member` field.
+    /// The member data of the user; `None` outside guilds.
     pub member: Option<crate::guild::GuildMember>,
-    /// The `timestamp` field.
+    /// When the user started typing, as Unix seconds.
     pub timestamp: i64,
-    /// The `user_id` field.
+    /// The user who started typing.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -8194,13 +8228,14 @@ impl<'de> serde_core::Deserialize<'de> for TypingStart {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UnavailableGuild` object.
+/// A guild the bot cannot see right now, or one it left (`unavailable` missing).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UnavailableGuild {
-    /// The `id` field.
+    /// The ID of the guild.
     pub id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `unavailable` field.
+    /// `Some(true)` when the guild is unavailable (not loaded yet, or down in an
+    /// outage); `None` in a `GUILD_DELETE` means the bot left or was removed.
     pub unavailable: Option<bool>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -8271,7 +8306,7 @@ impl<'de> serde_core::Deserialize<'de> for UnavailableGuild {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserWithMember` object.
+/// A mentioned user with their member data in the guild, if any.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserWithMember {
@@ -8314,7 +8349,7 @@ pub struct UserWithMember {
     /// Discord staff or `1 << 16` verified bot; `None` when Discord leaves them
     /// out, which does not mean that no flags are set.
     pub flags: Option<i64>,
-    /// The `member` field.
+    /// The mentioned user's member data in the guild, without its user; `None` in DMs or when the user is not a member.
     pub member: Option<crate::gateway::PartialMember>,
     /// The flags of the user's account that are shown on their profile, as a
     /// raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
@@ -8509,19 +8544,20 @@ impl<'de> serde_core::Deserialize<'de> for UserWithMember {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `VoiceChannelEffectSend` object.
+/// An effect sent in a voice channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct VoiceChannelEffectSend {
-    /// The `animation_id` field.
+    /// The ID of the emoji animation, for an emoji reaction or soundboard effect.
     pub animation_id: Option<i64>,
-    /// The `animation_type` field.
+    /// The emoji animation: 0 for the premium animation of a Nitro subscriber,
+    /// 1 for the basic one; `None` when missing or `null`.
     pub animation_type: Option<i64>,
-    /// The `channel_id` field.
+    /// The voice channel the effect was sent in.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `emoji` field.
+    /// The emoji sent, for an emoji reaction or soundboard effect; `None` otherwise.
     pub emoji: Option<crate::message::MessageReactionEmoji>,
-    /// The `guild_id` field.
+    /// The guild the channel is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// The soundboard sound that was played, for a soundboard effect; `None` for
     /// an emoji reaction.
@@ -8530,9 +8566,9 @@ pub struct VoiceChannelEffectSend {
     /// have small IDs); both read as the same ID, which is written back as a
     /// string.
     pub sound_id: Option<crate::id::Id<crate::id::marker::SoundboardSoundMarker>>,
-    /// The `sound_volume` field.
+    /// The volume the soundboard sound was played at, from 0.0 to 1.0.
     pub sound_volume: Option<f64>,
-    /// The `user_id` field.
+    /// The user who sent the effect.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -8663,15 +8699,15 @@ impl<'de> serde_core::Deserialize<'de> for VoiceChannelEffectSend {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `VoiceChannelStartTimeUpdate` object.
+/// A changed call start of a voice channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct VoiceChannelStartTimeUpdate {
-    /// The `guild_id` field.
+    /// The guild the channel is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the voice channel.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `voice_start_time` field.
+    /// When the current call started, as Unix seconds; `None` when the call ended.
     pub voice_start_time: Option<i64>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -8752,15 +8788,15 @@ impl<'de> serde_core::Deserialize<'de> for VoiceChannelStartTimeUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `VoiceChannelStatusUpdate` object.
+/// A changed voice channel status.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct VoiceChannelStatusUpdate {
-    /// The `guild_id` field.
+    /// The guild the channel is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the voice channel.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `status` field.
+    /// The channel's new voice status text; `None` when it was cleared.
     pub status: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -8841,15 +8877,17 @@ impl<'de> serde_core::Deserialize<'de> for VoiceChannelStatusUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `VoiceServerUpdate` object.
+/// The voice server to connect to.
 #[derive(Clone, PartialEq)]
 #[non_exhaustive]
 pub struct VoiceServerUpdate {
-    /// The `endpoint` field.
+    /// The host of the voice server to connect to; `None` while the old server is
+    /// gone and a new one is being allocated. Disconnect then and wait for the
+    /// next update before connecting again.
     pub endpoint: Option<crate::str::Str>,
-    /// The `guild_id` field.
+    /// The guild the voice server is for.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `token` field.
+    /// The token to authenticate with on the voice server.
     pub token: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -8938,13 +8976,13 @@ impl<'de> serde_core::Deserialize<'de> for VoiceServerUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `WebhooksUpdate` object.
+/// A channel whose webhooks changed.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct WebhooksUpdate {
-    /// The `channel_id` field.
+    /// The channel whose webhooks were created, changed or deleted; fetch them to see what changed.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `guild_id` field.
+    /// The guild the channel is in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -9020,9 +9058,13 @@ impl<'de> serde_core::Deserialize<'de> for WebhooksUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// An integration as `INTEGRATION_CREATE` and `INTEGRATION_UPDATE` send it,
+/// chosen by its `type`: a Discord application
+/// ([`Discord`](Self::Discord)), a Twitch or YouTube connection
+/// ([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
+/// ([`GuildSubscription`](Self::GuildSubscription)).
 ///
-/// Used by `gateway union:GatewayIntegration`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

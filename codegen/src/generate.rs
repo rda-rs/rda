@@ -46,10 +46,11 @@ pub fn generate(
 
     let locations = locations(spec, overrides)?;
     let unions = unions::discover(spec, &locations, overrides)?;
-    check_entries(spec, &locations, overrides)?;
+    check_entries(spec, &locations, &unions, overrides)?;
     let mut modules: BTreeMap<String, Vec<EnumDef>> = BTreeMap::new();
     let mut struct_modules: BTreeMap<String, Vec<StructDef>> = BTreeMap::new();
     let mut structs_by_name: BTreeMap<String, StructDef> = BTreeMap::new();
+    let mut variant_docs_used = BTreeSet::new();
     for (spec_name, schema) in &spec.schemas {
         let Some(Location { module, name }) = locations.get(spec_name).cloned() else {
             continue;
@@ -72,15 +73,23 @@ pub fn generate(
                     .name
                     .clone()
                     .ok_or_else(|| format!("`{spec_name}`: constant without a title"))?;
-                let name = match overrides.variant.get(&format!("{spec_name}.{title}")) {
+                let key = format!("{spec_name}.{title}");
+                let name = match overrides.variant.get(&key) {
                     Some(name) => name.clone(),
                     None => naming::variant_name(&title)?,
+                };
+                let description = match overrides.variant_doc.get(&key) {
+                    Some(doc) => {
+                        variant_docs_used.insert(key);
+                        Some(doc.clone())
+                    }
+                    None => v.description.clone(),
                 };
                 Ok(VariantDef {
                     name,
                     value: v.value.clone(),
                     title,
-                    description: v.description.clone(),
+                    description,
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -90,6 +99,16 @@ pub fn generate(
             .iter()
             .filter(|e| &e.schema == spec_name)
         {
+            if overrides
+                .variant_doc
+                .contains_key(&format!("{spec_name}.{}", extra.title))
+            {
+                return Err(format!(
+                    "[variant_doc] `{spec_name}.{}`: the value comes from [[extra_variant]], \
+                     which has its own description",
+                    extra.title
+                ));
+            }
             if variants.iter().any(|v| v.value == extra.value) {
                 return Err(format!(
                     "`{spec_name}` already has the value {} from overrides.toml; remove the \
@@ -111,6 +130,16 @@ pub fn generate(
             kind,
             variants,
         });
+    }
+
+    if let Some(key) = overrides
+        .variant_doc
+        .keys()
+        .find(|key| !variant_docs_used.contains(*key))
+    {
+        return Err(format!(
+            "[variant_doc] `{key}` is not a value of a generated enum"
+        ));
     }
 
     let mut union_modules: BTreeMap<String, Vec<(UnionDef, Vec<String>)>> = BTreeMap::new();
@@ -448,6 +477,7 @@ fn emit_samples(roots: &Roots, sampler: &Sampler<'_>) -> proc_macro2::TokenStrea
 fn check_entries(
     spec: &Spec,
     locations: &BTreeMap<String, Location>,
+    unions: &Unions,
     overrides: &Overrides,
 ) -> Result<(), String> {
     for schema in &overrides.tolerant {
@@ -456,8 +486,11 @@ fn check_entries(
         }
     }
     for schema in overrides.schema_doc.keys() {
-        if !locations.contains_key(schema) {
-            return Err(format!("[schema_doc] `{schema}` is not a generated schema"));
+        let is_union = unions.values().any(|u| &u.location.name == schema);
+        if !locations.contains_key(schema) && !is_union {
+            return Err(format!(
+                "[schema_doc] `{schema}` is neither a generated schema nor a union"
+            ));
         }
     }
     for entry in &overrides.extra_field {
@@ -832,7 +865,7 @@ mod tests {
         )
         .unwrap();
         let known = locations(&spec, &overrides).unwrap();
-        check_entries(&spec, &known, &overrides).unwrap();
+        check_entries(&spec, &known, &Unions::new(), &overrides).unwrap();
 
         let overrides: Overrides = toml::from_str(
             "[domain.exact]\nColorResponse = \"guild\"\n\
@@ -840,8 +873,28 @@ mod tests {
         )
         .unwrap();
         let known = locations(&spec, &overrides).unwrap();
-        let error = check_entries(&spec, &known, &overrides).unwrap_err();
+        let error = check_entries(&spec, &known, &Unions::new(), &overrides).unwrap_err();
         assert!(error.contains("[schema_doc] `ColourResponse`"), "{error}");
+
+        // A union is named by its Rust name.
+        let overrides: Overrides = toml::from_str(
+            "[domain.exact]\nColorResponse = \"guild\"\n\
+             [schema_doc]\nPalette = \"a palette\"\n",
+        )
+        .unwrap();
+        let mut unions = Unions::new();
+        unions.insert(
+            vec!["A".to_owned(), "B".to_owned()],
+            unions::UnionInfo {
+                location: Location {
+                    module: "guild".to_owned(),
+                    name: "Palette".to_owned(),
+                },
+                users: vec!["Owner.palette".to_owned()],
+            },
+        );
+        let known = locations(&spec, &overrides).unwrap();
+        check_entries(&spec, &known, &unions, &overrides).unwrap();
     }
 
     #[test]

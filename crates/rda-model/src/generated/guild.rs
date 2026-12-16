@@ -10,23 +10,23 @@ use crate::unknown::UnknownValue;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum AfkTimeout {
-    /// The `ONE_MINUTE` value.
+    /// One minute (60 seconds).
     ///
     /// Discord value: `60`.
     OneMinute,
-    /// The `FIVE_MINUTES` value.
+    /// Five minutes (300 seconds).
     ///
     /// Discord value: `300`.
     FiveMinutes,
-    /// The `FIFTEEN_MINUTES` value.
+    /// Fifteen minutes (900 seconds).
     ///
     /// Discord value: `900`.
     FifteenMinutes,
-    /// The `THIRTY_MINUTES` value.
+    /// Thirty minutes (1800 seconds).
     ///
     /// Discord value: `1800`.
     ThirtyMinutes,
-    /// The `ONE_HOUR` value.
+    /// One hour (3600 seconds).
     ///
     /// Discord value: `3600`.
     OneHour,
@@ -536,19 +536,19 @@ impl<'de> serde_core::Deserialize<'de> for GuildMfaLevel {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum GuildNsfwLevel {
-    /// The `DEFAULT` value.
+    /// No level was set for the guild.
     ///
     /// Discord value: `0`.
     Default,
-    /// The `EXPLICIT` value.
+    /// The guild has explicit content.
     ///
     /// Discord value: `1`.
     Explicit,
-    /// The `SAFE` value.
+    /// The guild is safe for all audiences.
     ///
     /// Discord value: `2`.
     Safe,
-    /// The `AGE_RESTRICTED` value.
+    /// The guild is only for adults.
     ///
     /// Discord value: `3`.
     AgeRestricted,
@@ -774,19 +774,19 @@ impl<'de> serde_core::Deserialize<'de> for IntegrationExpireGracePeriodType {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum IntegrationType {
-    /// The `DISCORD` value.
+    /// A Discord application, such as a bot.
     ///
     /// Discord value: `"discord"`.
     Discord,
-    /// The `TWITCH` value.
+    /// A Twitch channel, for subscriber roles.
     ///
     /// Discord value: `"twitch"`.
     Twitch,
-    /// The `YOUTUBE` value.
+    /// A YouTube channel, for member roles.
     ///
     /// Discord value: `"youtube"`.
     Youtube,
-    /// The `GUILD_SUBSCRIPTION` value.
+    /// The guild's role subscriptions.
     ///
     /// Discord value: `"guild_subscription"`.
     GuildSubscription,
@@ -838,11 +838,11 @@ impl<'de> serde_core::Deserialize<'de> for IntegrationType {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum NewMemberActionType {
-    /// The `VIEW` value.
+    /// The new member is asked to look at a channel.
     ///
     /// Discord value: `0`.
     View,
-    /// The `TALK` value.
+    /// The new member is asked to send a message in a channel.
     ///
     /// Discord value: `1`.
     Talk,
@@ -1082,7 +1082,7 @@ impl<'de> serde_core::Deserialize<'de> for WidgetImageStyle {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum WidgetUserDiscriminator {
-    /// The `ZEROES` value.
+    /// Widget members always carry the placeholder discriminator `0000`.
     ///
     /// Discord value: `"0000"`.
     Zeroes,
@@ -9511,9 +9511,11 @@ impl<'de> serde_core::Deserialize<'de> for WidgetSettings {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `kind` field.
+/// Where an embedded activity instance runs, chosen by its `kind`: a guild
+/// channel ([`GuildChannel`](Self::GuildChannel)) or a private channel
+/// ([`PrivateChannel`](Self::PrivateChannel)).
 ///
-/// Used by `EmbeddedActivityInstance.location`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -9685,9 +9687,12 @@ impl<'de> serde_core::Deserialize<'de> for ActivityLocation {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// An integration of a guild, chosen by its `type`: a Discord application
+/// ([`Discord`](Self::Discord)), a Twitch or YouTube connection
+/// ([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
+/// ([`GuildSubscription`](Self::GuildSubscription)).
 ///
-/// Used by `list_guild_integrations`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -10066,9 +10071,13 @@ impl<'de> serde_core::Deserialize<'de> for Integration {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// An integration with only its main fields, as an audit log lists it,
+/// chosen by its `type`: a Discord application
+/// ([`Discord`](Self::Discord)), a Twitch or YouTube connection
+/// ([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
+/// ([`GuildSubscription`](Self::GuildSubscription)).
 ///
-/// Used by `GuildAuditLogResponse.integrations`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -10269,9 +10278,11 @@ impl<'de> serde_core::Deserialize<'de> for PartialIntegration {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// A sticker, chosen by its `type`: a standard sticker from one of Discord's
+/// packs ([`Standard`](Self::Standard)) or one uploaded to a guild
+/// ([`Guild`](Self::Guild)).
 ///
-/// Used by `BasicMessageResponse.stickers`, `MessageCreate.stickers`, `MessageResponse.stickers`, `MinimalContentMessageResponse.stickers`, `SearchMessageResponse.stickers`, `get_sticker`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -10536,9 +10547,13 @@ impl<'de> serde_core::Deserialize<'de> for Sticker {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `field_type` field.
+/// A field of a guild's membership application form, with the applicant's
+/// answer if any, chosen by its `field_type`: rules to accept
+/// ([`Terms`](Self::Terms)), a short or long text answer
+/// ([`TextInput`](Self::TextInput), [`Paragraph`](Self::Paragraph)) or a
+/// multiple choice question ([`MultipleChoice`](Self::MultipleChoice)).
 ///
-/// Used by `GuildJoinRequestResponse.form_responses`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

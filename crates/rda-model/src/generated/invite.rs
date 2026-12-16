@@ -9,15 +9,15 @@ use crate::unknown::UnknownValue;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum InviteTargetType {
-    /// The `STREAM` value.
+    /// The invite shows a user's stream in the voice channel.
     ///
     /// Discord value: `1`.
     Stream,
-    /// The `EMBEDDED_APPLICATION` value.
+    /// The invite opens an embedded application (activity) in the voice channel.
     ///
     /// Discord value: `2`.
     EmbeddedApplication,
-    /// The `ROLE_SUBSCRIPTIONS_PURCHASE` value.
+    /// The invite leads to the guild's role subscription purchase; not documented by Discord.
     ///
     /// Discord value: `3`.
     RoleSubscriptionsPurchase,
@@ -67,15 +67,15 @@ impl<'de> serde_core::Deserialize<'de> for InviteTargetType {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum InviteType {
-    /// The `GUILD` value.
+    /// An invite to a guild channel.
     ///
     /// Discord value: `0`.
     Guild,
-    /// The `GROUP_DM` value.
+    /// An invite to a group DM.
     ///
     /// Discord value: `1`.
     GroupDm,
-    /// The `FRIEND` value.
+    /// A friend invite to add a user.
     ///
     /// Discord value: `2`.
     Friend,
@@ -1860,9 +1860,11 @@ impl<'de> serde_core::Deserialize<'de> for TargetUsersJobStatus {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// An invite, chosen by its `type`: to a guild ([`Guild`](Self::Guild)), to
+/// a group DM ([`GroupDm`](Self::GroupDm)) or a friend invite
+/// ([`Friend`](Self::Friend)).
 ///
-/// Used by `list_channel_invites`, `create_channel_invite`, `list_guild_invites`, `invite_resolve`, `invite_revoke`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

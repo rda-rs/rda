@@ -752,9 +752,14 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceGuild {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// A webhook, chosen by its `type`: one that posts messages through its token
+/// ([`GuildIncoming`](Self::GuildIncoming)), one that posts an announcement
+/// channel's messages into a following channel
+/// ([`ChannelFollower`](Self::ChannelFollower)) or one owned by an
+/// application for interactions
+/// ([`ApplicationIncoming`](Self::ApplicationIncoming)).
 ///
-/// Used by `GuildAuditLogResponse.webhooks`, `list_channel_webhooks`, `get_guild_webhooks`, `get_webhook`, `update_webhook`, `get_webhook_by_token`, `update_webhook_by_token`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

@@ -2697,6 +2697,341 @@ inactive. The status can change at any time within a period."""
 The ISO 3166-1 alpha-2 code of the country of the payment method used;
 `None` unless fetched with a private OAuth2 scope."""
 
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Ready
+# Event Fields"; developers/events/gateway.mdx, "Sharding".
+"Ready.v" = "The gateway API version the session uses."
+"Ready.user" = "The bot's own user."
+"Ready.guilds" = """
+The guilds the bot is in (only those of this shard when sharding), all
+marked unavailable at first. A `GUILD_CREATE` follows for each one as it
+becomes available."""
+"Ready.session_id" = "The ID of the new session, sent again in a Resume to continue it after a disconnect."
+"Ready.resume_gateway_url" = """
+The gateway URL to connect to when resuming this session; a resume should
+use it instead of the URL the session was started on."""
+"Ready.shard" = """
+The shard this session is: `[shard_id, shard_count]`; `None` when the
+Identify did not name a shard."""
+"Ready.application" = "The ID and flags of the bot's application."
+"ReadyApplication.id" = "The ID of the bot's application."
+"ReadyApplication.flags" = "The application's public flags, as the integer bit set Discord sends."
+
+# discord: discord-api-docs developers/events/gateway.mdx, "Get Gateway",
+# "Get Gateway Bot" and "Session Start Limit Object".
+"GatewayResponse.url" = "The WebSocket (`wss://`) URL to connect to the gateway with."
+"GatewayBotResponse.url" = "The WebSocket (`wss://`) URL to connect to the gateway with."
+"GatewayBotResponse.shards" = "How many shards Discord recommends the bot connects with."
+"GatewayBotResponse.session_start_limit" = "How many more sessions the bot may start before the limit resets."
+"GatewayBotSessionStartLimitResponse.total" = "How many sessions the bot may start in each limit window (usually a day)."
+"GatewayBotSessionStartLimitResponse.remaining" = "How many sessions the bot may still start before the limit resets."
+"GatewayBotSessionStartLimitResponse.reset_after" = "Milliseconds until the session start limit resets."
+"GatewayBotSessionStartLimitResponse.max_concurrency" = """
+How many shards may identify within the same 5-second window; shards are
+grouped into buckets by `shard_id % max_concurrency`."""
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Auto
+# Moderation Action Execution Event Fields".
+"AutoModerationActionExecution.guild_id" = "The guild the rule belongs to."
+"AutoModerationActionExecution.action" = "The action the rule took."
+"AutoModerationActionExecution.rule_id" = "The ID of the rule that matched."
+"AutoModerationActionExecution.rule_trigger_type" = "What kind of trigger the rule has, such as keywords or spam."
+"AutoModerationActionExecution.user_id" = "The user whose content matched the rule."
+"AutoModerationActionExecution.channel_id" = "The channel the content was posted in; `None` when the content was not posted in a channel."
+"AutoModerationActionExecution.message_id" = """
+The message the content belongs to; `None` when the message was blocked
+or the content was not part of a message."""
+"AutoModerationActionExecution.alert_system_message_id" = """
+The alert message Discord posted because of this action; set only for a
+send-alert-message action."""
+"AutoModerationActionExecution.content" = """
+The text the user wrote. Empty without the `MESSAGE_CONTENT` privileged
+intent."""
+"AutoModerationActionExecution.matched_keyword" = "The keyword or phrase of the rule that matched; `None` for rules without keywords."
+"AutoModerationActionExecution.matched_content" = """
+The part of [`content`](Self::content) that matched the rule; `None` when
+nothing specific matched, and empty without the `MESSAGE_CONTENT` intent."""
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Channel
+# Info", "Voice Channel Status Update", "Voice Channel Start Time Update",
+# "Channel Pins Update" and "Webhooks Update".
+"ChannelInfo.guild_id" = "The guild the channel information is about."
+"ChannelInfo.channels" = "The voice status and call start of the guild's channels."
+"ChannelInfoChannel.id" = "The ID of the channel."
+"ChannelInfoChannel.status" = "The channel's voice status text; `None` when none is set."
+"ChannelInfoChannel.voice_start_time" = "When the current call in the channel started, as Unix seconds; `None` when no call is running."
+"VoiceChannelStatusUpdate.id" = "The ID of the voice channel."
+"VoiceChannelStatusUpdate.guild_id" = "The guild the channel is in."
+"VoiceChannelStatusUpdate.status" = "The channel's new voice status text; `None` when it was cleared."
+"VoiceChannelStartTimeUpdate.id" = "The ID of the voice channel."
+"VoiceChannelStartTimeUpdate.guild_id" = "The guild the channel is in."
+"VoiceChannelStartTimeUpdate.voice_start_time" = "When the current call started, as Unix seconds; `None` when the call ended."
+"ChannelPinsUpdate.guild_id" = "The guild the channel is in; `None` for a DM channel."
+"ChannelPinsUpdate.channel_id" = "The channel whose pins changed."
+"ChannelPinsUpdate.last_pin_timestamp" = """
+When the newest pin that is still pinned was made; `None` when the channel
+has no pins left. Deleting a pinned message does not send this event."""
+"WebhooksUpdate.guild_id" = "The guild the channel is in."
+"WebhooksUpdate.channel_id" = "The channel whose webhooks were created, changed or deleted; fetch them to see what changed."
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Thread
+# Delete", "Thread List Sync", "Thread Member Update" and "Thread Members
+# Update".
+"ThreadCreate.newly_created" = """
+`Some(true)` when the thread was just created; `None` when the event was
+sent because the bot was added to an existing thread."""
+"ThreadDelete.id" = "The ID of the deleted thread."
+"ThreadDelete.guild_id" = "The guild the thread was in."
+"ThreadDelete.parent_id" = "The channel the thread was created in."
+"ThreadDelete.type" = "The kind of thread: announcement, public or private."
+"ThreadListSync.guild_id" = "The guild whose threads are synced."
+"ThreadListSync.channel_ids" = """
+The parent channels whose threads are synced; `None` when the sync covers
+the whole guild. It may list channels with no active threads, so their
+cached threads can be cleared."""
+"ThreadListSync.threads" = "Every active thread in the synced channels that the bot can see."
+"ThreadListSync.members" = "The bot's thread memberships in the synced threads, showing which of them it has joined."
+"ThreadMemberUpdate.guild_id" = "The guild the thread is in."
+"ThreadMembersUpdate.id" = "The ID of the thread."
+"ThreadMembersUpdate.guild_id" = "The guild the thread is in."
+"ThreadMembersUpdate.member_count" = "About how many members the thread has; it stops counting at 50."
+"ThreadMembersUpdate.added_members" = "The users who were added to the thread, with their guild member data and presence; `None` when nobody was added."
+"ThreadMembersUpdate.removed_member_ids" = "The IDs of the users who were removed from the thread; `None` when nobody was removed."
+"ThreadMemberWithPresence.presence" = "The added user's presence; `None` when Discord sends `null` for it."
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Guild
+# Create Extra Fields"; developers/resources/guild.mdx, "Unavailable Guild
+# Object".
+"AvailableGuild.joined_at" = "When the bot joined the guild."
+"AvailableGuild.large" = """
+Whether the guild counts as large: it has more members than the
+`large_threshold` the Identify set, so offline members are not sent."""
+"AvailableGuild.unavailable" = "`Some(true)` when the guild is unavailable because of an outage; usually `None` in this payload."
+"AvailableGuild.member_count" = "How many members the guild has in total."
+"AvailableGuild.voice_states" = "The voice states of the members in the guild's voice channels."
+"AvailableGuild.members" = """
+Members of the guild. Without the `GUILD_PRESENCES` intent, or in a guild
+with over 75,000 members, only the bot and members in voice channels."""
+"AvailableGuild.channels" = "The guild's channels, without its threads."
+"AvailableGuild.threads" = "The guild's active threads that the bot can see."
+"AvailableGuild.presences" = """
+Presences of the guild's members; only members who are not offline when
+the guild is large. Without the `GUILD_PRESENCES` intent, or in a guild
+with over 75,000 members, only the bot and members in voice channels."""
+"AvailableGuild.stage_instances" = "The live stage instances in the guild."
+"AvailableGuild.guild_scheduled_events" = "The guild's scheduled events."
+"AvailableGuild.soundboard_sounds" = "The guild's soundboard sounds."
+"UnavailableGuild.id" = "The ID of the guild."
+"UnavailableGuild.unavailable" = """
+`Some(true)` when the guild is unavailable (not loaded yet, or down in an
+outage); `None` in a `GUILD_DELETE` means the bot left or was removed."""
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Guild
+# Ban Add", "Guild Emojis Update", "Guild Stickers Update", "Guild
+# Integrations Update", "Guild Member Add/Remove/Update" and "Guild
+# Members Chunk".
+"GuildBanEvent.guild_id" = "The guild the ban is in."
+"GuildBanEvent.user" = "The user who was banned or unbanned."
+"GuildEmojisUpdate.guild_id" = "The guild whose emojis changed."
+"GuildEmojisUpdate.emojis" = "Every custom emoji of the guild after the change, not only the changed ones."
+"GuildStickersUpdate.guild_id" = "The guild whose stickers changed."
+"GuildStickersUpdate.stickers" = "Every sticker of the guild after the change, not only the changed ones."
+"GuildIntegrationsUpdate.guild_id" = "The guild whose integrations changed; fetch them to see what changed."
+"GuildMemberAdd.guild_id" = "The guild the member joined."
+"GuildMemberRemove.guild_id" = "The guild the user left, was kicked from or was banned from."
+"GuildMemberRemove.user" = "The user who is no longer a member."
+"GuildMemberUpdate.guild_id" = "The guild the member is in."
+"GuildMembersChunk.guild_id" = "The guild the members belong to."
+"GuildMembersChunk.members" = "The members in this chunk."
+"GuildMembersChunk.chunk_index" = "The position of this chunk among the chunks of the answer, from 0 to `chunk_count - 1`."
+"GuildMembersChunk.chunk_count" = "How many chunks the answer has in total."
+"GuildMembersChunk.presences" = "The presences of the members in this chunk; set only when the request asked for presences."
+"GuildMembersChunk.nonce" = "The nonce the request was sent with, to match chunks to their request; `None` when it had none."
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Guild
+# Role Create/Update/Delete", "Guild Scheduled Event User Add/Remove" and
+# the soundboard events.
+"GuildRoleEvent.guild_id" = "The guild the role belongs to."
+"GuildRoleEvent.role" = "The role as it is after being created or changed."
+"GuildRoleDelete.guild_id" = "The guild the role belonged to."
+"GuildRoleDelete.role_id" = "The ID of the deleted role."
+"GuildScheduledEventUser.guild_scheduled_event_id" = "The scheduled event the user subscribed to or unsubscribed from."
+"GuildScheduledEventUser.user_id" = "The user who subscribed or unsubscribed."
+"GuildScheduledEventUser.guild_id" = "The guild the scheduled event is in."
+"GuildSoundboardSoundDelete.sound_id" = "The ID of the deleted sound."
+"GuildSoundboardSoundDelete.guild_id" = "The guild the sound was in."
+"GuildSoundboardSounds.soundboard_sounds" = "The guild's soundboard sounds."
+"GuildSoundboardSounds.guild_id" = "The guild the sounds belong to."
+
+# discord: discord-api-docs developers/events/gateway-events.mdx,
+# "Integration Create", "Integration Update" and "Integration Delete".
+"{GatewayDiscordIntegrationResponse,GatewayExternalConnectionIntegrationResponse,GatewayGuildSubscriptionIntegrationResponse}.guild_id" = "The guild the integration belongs to."
+"IntegrationDelete.id" = "The ID of the removed integration."
+"IntegrationDelete.guild_id" = "The guild the integration was removed from."
+"IntegrationDelete.application_id" = "The bot or OAuth2 application of the integration; set only for a Discord application integration."
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Invite
+# Create" and "Invite Delete"; developers/resources/invite.mdx.
+"InviteCreate.channel_id" = "The channel the invite leads to."
+"InviteCreate.code" = "The invite code, as used in `discord.gg/<code>`."
+"InviteCreate.created_at" = "When the invite was created."
+"InviteCreate.guild_id" = "The guild the invite is for; `None` for an invite that is not to a guild channel."
+"InviteCreate.inviter" = "The user who created the invite; `None` when Discord does not say."
+"InviteCreate.max_age" = "How many seconds the invite stays valid after it was created; 0 means it never expires."
+"InviteCreate.max_uses" = "How many times the invite can be used; 0 means without limit."
+"InviteCreate.target_type" = "What a voice channel invite opens: a user's stream or an embedded application; `None` for an ordinary invite."
+"InviteCreate.target_user" = "The user whose stream a stream invite shows."
+"InviteCreate.temporary" = """
+Whether the invite grants temporary membership: users who joined through
+it are removed when they disconnect, unless they were given a role."""
+"InviteCreate.uses" = "How many times the invite has been used; always 0 for a new invite."
+"InviteCreate.expires_at" = "When the invite expires; `None` when it never does."
+"InviteCreate.role_ids" = "The roles that users who accept the invite are given; `None` when it gives none."
+"InviteDelete.channel_id" = "The channel the invite led to."
+"InviteDelete.guild_id" = "The guild the invite was for; `None` for an invite that was not to a guild channel."
+"InviteDelete.code" = "The code of the deleted invite."
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Message
+# Create Extra Fields", "Message Delete", "Message Delete Bulk" and "Message
+# Poll Vote Add".
+"MessageCreate.guild_id" = "The guild the message was sent in; `None` in DMs and for ephemeral messages."
+"MessageCreate.member" = """
+The author's member data in the guild, without its user; `None` in DMs,
+for ephemeral messages and for messages sent by webhooks."""
+"MessageCreate.channel_type" = "The kind of channel the message was sent in."
+"UserWithMember.member" = "The mentioned user's member data in the guild, without its user; `None` in DMs or when the user is not a member."
+"MessageDelete.id" = "The ID of the deleted message."
+"MessageDelete.channel_id" = "The channel the message was in."
+"MessageDelete.guild_id" = "The guild the channel is in; `None` in DMs."
+"MessageDeleteBulk.ids" = "The IDs of the deleted messages."
+"MessageDeleteBulk.channel_id" = "The channel the messages were in."
+"MessageDeleteBulk.guild_id" = "The guild the channel is in; `None` in DMs."
+"MessagePollVote.user_id" = "The user who voted or took the vote back."
+"MessagePollVote.channel_id" = "The channel the poll's message is in."
+"MessagePollVote.message_id" = "The message the poll belongs to."
+"MessagePollVote.guild_id" = "The guild the channel is in; `None` in DMs."
+"MessagePollVote.answer_id" = """
+The ID of the answer the vote is for. A vote for several answers of a
+multi-select poll sends one event per answer."""
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Message
+# Reaction Add/Remove/Remove All/Remove Emoji"; developers/resources/
+# message.mdx, "Reaction Types".
+"{MessageReactionAdd,MessageReactionRemove}.user_id" = "The user who reacted or removed their reaction."
+"{MessageReactionAdd,MessageReactionRemove,MessageReactionRemoveAll,MessageReactionRemoveEmoji}.channel_id" = "The channel the message is in."
+"{MessageReactionAdd,MessageReactionRemove,MessageReactionRemoveAll,MessageReactionRemoveEmoji}.message_id" = "The message the reaction is on."
+"{MessageReactionAdd,MessageReactionRemove,MessageReactionRemoveAll,MessageReactionRemoveEmoji}.guild_id" = "The guild the channel is in; `None` in DMs."
+"MessageReactionAdd.member" = "The member data of the user who reacted; `None` outside guilds."
+"MessageReactionAdd.emoji" = "The emoji of the reaction: a Unicode emoji (no ID) or a custom emoji."
+"MessageReactionRemove.emoji" = "The emoji of the removed reaction: a Unicode emoji (no ID) or a custom emoji."
+"MessageReactionRemoveEmoji.emoji" = "The emoji whose reactions were all removed."
+"MessageReactionAdd.message_author_id" = "The author of the message that got the reaction; `None` when Discord leaves it out."
+"MessageReactionAdd.burst" = "Whether the reaction is a super reaction."
+"MessageReactionRemove.burst" = "Whether the removed reaction was a super reaction."
+"MessageReactionAdd.burst_colors" = "The colors of a super reaction's animation, as `#rrggbb` strings."
+"{MessageReactionAdd,MessageReactionRemove}.type" = "Whether this is a normal reaction or a super reaction."
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Presence
+# Update", "Client Status Object"; discord-api-types payloads/v10/gateway.ts.
+"Presence.user" = """
+The user the presence belongs to. Only its ID is sure to be set; the other
+fields come only when they changed or Discord chose to include them."""
+"Presence.guild_id" = "The guild the presence was seen in; `None` when Discord leaves it out."
+"Presence.status" = "The user's overall status; `None` when it was not sent."
+"Presence.activities" = "What the user is doing, such as playing a game or a custom status; `None` when the list was not sent."
+"Presence.client_status" = "The user's status on each kind of client (desktop, mobile, web, VR); `None` when it was not sent."
+"PresenceUser.id" = "The ID of the user; the only field that is always sent."
+"PresenceUser.username" = "The user's username; `None` when it was not sent."
+"PresenceUser.global_name" = "The user's display name; `None` when it was not sent or the user has none."
+"PresenceUser.avatar" = "The hash of the user's avatar; `None` when it was not sent or the user has the default avatar."
+"PresenceUser.discriminator" = "The user's legacy four-digit tag (`0` for users who moved to the new usernames); `None` when it was not sent."
+"PresenceUser.bot" = "Whether the user is a bot; `None` when it was not sent."
+"ClientStatus.desktop" = "The status of the user's desktop app session; `None` when they have none (or are offline or invisible)."
+"ClientStatus.mobile" = "The status of the user's mobile app session; `None` when they have none (or are offline or invisible)."
+"ClientStatus.web" = "The status of the user's browser session (bots count as web); `None` when they have none (or are offline or invisible)."
+"ClientStatus.vr" = "The status of the user's virtual reality session; `None` when they have none (or are offline or invisible)."
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Activity
+# Structure", "Activity Timestamps", "Activity Emoji", "Activity Party",
+# "Activity Assets", "Activity Asset Image", "Activity Secrets", "Activity
+# Flags" and "Status Display Types"; discord-api-types payloads/v10/
+# gateway.ts (`id`, `sync_id`, `platform`, `session_id`, marked unstable).
+"Activity.id" = "An ID Discord gives the activity; not documented by Discord and may change."
+"Activity.name" = "The activity's name, such as the name of the game being played."
+"Activity.type" = "What kind of activity it is, which decides how clients word it (\"Playing ...\", \"Listening to ...\")."
+"Activity.url" = "The stream URL of a streaming activity (only Twitch and YouTube URLs are accepted); `None` when missing or `null`."
+"Activity.created_at" = "When the activity was added to the user's session, as Unix milliseconds."
+"Activity.timestamps" = "When the activity started and ends, for showing elapsed or remaining time."
+"Activity.sync_id" = "The ID of the track being played, for a Spotify activity; not documented by Discord and may change."
+"Activity.platform" = "The platform the activity runs on, such as `desktop` or `xbox`; not documented by Discord and may change."
+"Activity.application_id" = "The application (game) the activity belongs to."
+"Activity.status_display_type" = """
+Which text clients show in the member list status: 0 for
+[`name`](Self::name), 1 for [`state`](Self::state), 2 for
+[`details`](Self::details); `None` when missing or `null`."""
+"Activity.details" = "What the user is doing right now, such as the level they are on; `None` when missing or `null`."
+"Activity.details_url" = "The URL opened when clicking the details text; `None` when missing or `null`."
+"Activity.state" = """
+The user's current party status, or the text of a custom status; `None`
+when missing or `null`."""
+"Activity.state_url" = "The URL opened when clicking the state text; `None` when missing or `null`."
+"Activity.emoji" = "The emoji of a custom status; `None` when missing or `null`."
+"Activity.session_id" = "The ID of the session the activity runs in; not documented by Discord and may change."
+"Activity.party" = "The party the user is in for the activity."
+"Activity.assets" = "The images of the activity and the texts shown when hovering over them."
+"Activity.secrets" = "Secrets for joining or spectating the activity through Rich Presence."
+"Activity.instance" = "Whether the activity is an instanced game session."
+"Activity.flags" = """
+What the activity supports, as a bit set: 1 instance, 2 join, 4 spectate,
+8 join request, 16 sync, 32 play, 64 party privacy for friends, 128 party
+privacy for voice channels, 256 embedded."""
+"ActivityTimestamps.start" = "When the activity started, as Unix milliseconds."
+"ActivityTimestamps.end" = "When the activity ends, as Unix milliseconds."
+"ActivityEmoji.name" = "The emoji's name: the Unicode character for a standard emoji, the custom name otherwise."
+"ActivityEmoji.id" = "The ID of a custom emoji; `None` for a Unicode emoji."
+"ActivityEmoji.animated" = "Whether the custom emoji is animated."
+"ActivityParty.id" = "The ID of the party."
+"ActivityParty.size" = "The party's current and maximum size, as `[current, max]`."
+"ActivityAssets.large_image" = """
+The large image: an application asset ID, or `mp:` followed by a media
+proxy image ID. The value is set by the user, so treat it as untrusted."""
+"ActivityAssets.large_text" = "The text shown when hovering over the large image."
+"ActivityAssets.large_url" = "The URL opened when clicking the large image."
+"ActivityAssets.small_image" = """
+The small image: an application asset ID, or `mp:` followed by a media
+proxy image ID. The value is set by the user, so treat it as untrusted."""
+"ActivityAssets.small_text" = "The text shown when hovering over the small image."
+"ActivityAssets.small_url" = "The URL opened when clicking the small image."
+"ActivityAssets.invite_cover_image" = """
+The banner image of a game invite, in the same form as
+[`large_image`](Self::large_image)."""
+"ActivitySecrets.join" = "The secret for joining the party."
+"ActivitySecrets.spectate" = "The secret for spectating the game."
+"ActivitySecrets.match" = "The secret for one instanced match."
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Typing
+# Start", "Voice Channel Effect Send" ("Animation Types") and "Voice Server
+# Update".
+"TypingStart.channel_id" = "The channel the user is typing in."
+"TypingStart.guild_id" = "The guild the channel is in; `None` in DMs."
+"TypingStart.user_id" = "The user who started typing."
+"TypingStart.timestamp" = "When the user started typing, as Unix seconds."
+"TypingStart.member" = "The member data of the user; `None` outside guilds."
+"VoiceChannelEffectSend.channel_id" = "The voice channel the effect was sent in."
+"VoiceChannelEffectSend.guild_id" = "The guild the channel is in."
+"VoiceChannelEffectSend.user_id" = "The user who sent the effect."
+"VoiceChannelEffectSend.emoji" = "The emoji sent, for an emoji reaction or soundboard effect; `None` otherwise."
+"VoiceChannelEffectSend.animation_type" = """
+The emoji animation: 0 for the premium animation of a Nitro subscriber,
+1 for the basic one; `None` when missing or `null`."""
+"VoiceChannelEffectSend.animation_id" = "The ID of the emoji animation, for an emoji reaction or soundboard effect."
+"VoiceChannelEffectSend.sound_volume" = "The volume the soundboard sound was played at, from 0.0 to 1.0."
+"VoiceServerUpdate.token" = "The token to authenticate with on the voice server."
+"VoiceServerUpdate.guild_id" = "The guild the voice server is for."
+"VoiceServerUpdate.endpoint" = """
+The host of the voice server to connect to; `None` while the old server is
+gone and a new one is being allocated. Disconnect then and wait for the
+next update before connecting again."""
+
 # Docs for generated structs and enums, by schema name, replacing the generic
 # "Discord's `X` object." line. Written for RDA, not copied from Discord's
 # documentation.
@@ -3096,6 +3431,452 @@ LobbyMemberResponse = "A member of a lobby, with the metadata and flags the appl
 LobbyMessageResponse = "A message sent in a lobby."
 EntitlementResponse = "An entitlement: a user's or guild's access to a premium offering (SKU) of an application."
 SubscriptionResponse = "A user's recurring subscription to one or more SKUs of an application."
+# discord: discord-api-docs developers/events/gateway.mdx, "Get Gateway",
+# "Get Gateway Bot"; developers/events/gateway-events.mdx, "Activity Types",
+# "Update Presence" ("Status Types") and "Integration Create".
+ActivityType = "The kind of an activity, which decides how clients word it."
+PresenceStatus = "A user's online status."
+GatewayResponse = "The URL to connect to the gateway with, as `GET /gateway` returns it."
+GatewayBotResponse = """
+What a bot needs to connect to the gateway, as `GET /gateway/bot` returns
+it: the URL, the recommended shard count and the session start limit."""
+GatewayBotSessionStartLimitResponse = """
+How many gateway sessions the bot may still start, and how many shards may
+identify at once."""
+GatewayDiscordIntegrationResponse = """
+A Discord application integration as `INTEGRATION_CREATE` and
+`INTEGRATION_UPDATE` send it: without its user, with the guild's ID."""
+GatewayExternalConnectionIntegrationResponse = """
+An external service integration as `INTEGRATION_CREATE` and
+`INTEGRATION_UPDATE` send it: without its user, with the guild's ID."""
+GatewayGuildSubscriptionIntegrationResponse = """
+A guild subscription integration as `INTEGRATION_CREATE` and
+`INTEGRATION_UPDATE` send it: without its user, with the guild's ID."""
+# Unions, keyed by their Rust name.
+# discord: discord-api-docs developers/resources/auto-moderation.mdx,
+# "Action Types" and "Trigger Types".
+AutoModerationAction = """
+An action an auto moderation rule takes, chosen by its `type`: block the
+message ([`BlockMessage`](Self::BlockMessage)), post an alert in a channel
+([`FlagToChannel`](Self::FlagToChannel)), time the user out
+([`UserCommunicationDisabled`](Self::UserCommunicationDisabled)) or keep
+them from interacting with the guild
+([`QuarantineUser`](Self::QuarantineUser))."""
+AutoModerationRule = """
+An auto moderation rule of a guild, chosen by its `trigger_type`: custom
+keywords ([`Keyword`](Self::Keyword)), spam detection
+([`MlSpam`](Self::MlSpam)), Discord's keyword presets
+([`DefaultKeywordList`](Self::DefaultKeywordList)), too many mentions
+([`MentionSpam`](Self::MentionSpam)) or member profile checks
+([`UserProfile`](Self::UserProfile))."""
+# discord: discord-api-docs developers/resources/channel.mdx, "Channel
+# Types".
+Channel = """
+Any channel, chosen by its `type`: a guild channel such as a text, voice,
+category, announcement, stage, forum or media channel
+([`Guild`](Self::Guild)), a thread ([`Thread`](Self::Thread)), a DM
+([`Dm`](Self::Dm)) or a group DM ([`GroupDm`](Self::GroupDm))."""
+DmChannel = """
+A private channel, chosen by its `type`: a DM with one user
+([`Dm`](Self::Dm)) or a group DM ([`GroupDm`](Self::GroupDm))."""
+# discord: discord-api-docs developers/components/reference.mdx, "Component
+# Types" and the layout component sections.
+ActionRowChild = """
+A component inside an action row, chosen by its `type`: a button, a text
+input, or a string, user, role, mentionable or channel select menu."""
+ContainerChild = """
+A component inside a container, chosen by its `type`: an action row, a
+section, a text display, a media gallery, a file or a separator."""
+MentionableDefaultValue = """
+A preselected value of a mentionable select menu, chosen by its `type`:
+a [`User`](Self::User) or a [`Role`](Self::Role)."""
+MessageComponent = """
+A top-level component of a message, chosen by its `type`: an action row of
+buttons or select menus, or one of the layout and content components
+(section, text display, media gallery, file, separator, container)."""
+SectionAccessory = """
+The component shown beside the text of a section, chosen by its `type`: a
+[`Button`](Self::Button) or a [`Thumbnail`](Self::Thumbnail)."""
+# discord: discord-api-docs developers/resources/guild.mdx, "Integration
+# Structure"; developers/events/gateway-events.mdx, "Integration Create".
+GatewayIntegration = """
+An integration as `INTEGRATION_CREATE` and `INTEGRATION_UPDATE` send it,
+chosen by its `type`: a Discord application
+([`Discord`](Self::Discord)), a Twitch or YouTube connection
+([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
+([`GuildSubscription`](Self::GuildSubscription))."""
+Integration = """
+An integration of a guild, chosen by its `type`: a Discord application
+([`Discord`](Self::Discord)), a Twitch or YouTube connection
+([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
+([`GuildSubscription`](Self::GuildSubscription))."""
+PartialIntegration = """
+An integration with only its main fields, as an audit log lists it,
+chosen by its `type`: a Discord application
+([`Discord`](Self::Discord)), a Twitch or YouTube connection
+([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
+([`GuildSubscription`](Self::GuildSubscription))."""
+# discord: discord-api-docs developers/resources/application.mdx,
+# "Activity Location Kind Enum".
+ActivityLocation = """
+Where an embedded activity instance runs, chosen by its `kind`: a guild
+channel ([`GuildChannel`](Self::GuildChannel)) or a private channel
+([`PrivateChannel`](Self::PrivateChannel))."""
+# discord: discord-api-docs developers/resources/sticker.mdx, "Sticker
+# Types".
+Sticker = """
+A sticker, chosen by its `type`: a standard sticker from one of Discord's
+packs ([`Standard`](Self::Standard)) or one uploaded to a guild
+([`Guild`](Self::Guild))."""
+# discord: discord-api-spec openapi.json (guild join request form fields).
+VerificationFormField = """
+A field of a guild's membership application form, with the applicant's
+answer if any, chosen by its `field_type`: rules to accept
+([`Terms`](Self::Terms)), a short or long text answer
+([`TextInput`](Self::TextInput), [`Paragraph`](Self::Paragraph)) or a
+multiple choice question ([`MultipleChoice`](Self::MultipleChoice))."""
+# discord: discord-api-docs developers/interactions/application-commands.mdx,
+# "Application Command Option Type".
+ApplicationCommandOption = """
+An option of an application command, chosen by its `type`: a subcommand,
+a subcommand group, or a value the user fills in (string, integer, number,
+boolean, user, channel, role, mentionable or attachment)."""
+SubcommandOption = """
+An option of a subcommand, chosen by its `type`: a value the user fills in
+(string, integer, number, boolean, user, channel, role, mentionable or
+attachment). Subcommands cannot nest further subcommands."""
+# discord: discord-api-docs developers/interactions/receiving-and-responding.mdx,
+# "Interaction Callback Type", "Interaction Callback Resource Object" and
+# "Message Interaction Metadata Object".
+InteractionCallbackResource = """
+What an interaction response created, chosen by the callback `type`: a new
+message ([`ChannelMessageWithSource`](Self::ChannelMessageWithSource)), an
+edited message ([`UpdateMessage`](Self::UpdateMessage)) or a launched
+activity ([`LaunchActivity`](Self::LaunchActivity))."""
+InteractionMetadata = """
+The interaction a message was sent in answer to, chosen by the interaction
+`type`: an application command, a message component or a modal
+submission."""
+TriggeringInteractionMetadata = """
+The interaction that opened a modal, chosen by its `type`: an application
+command ([`ApplicationCommand`](Self::ApplicationCommand)) or a message
+component ([`MessageComponent`](Self::MessageComponent))."""
+# discord: discord-api-docs developers/resources/invite.mdx, "Invite Types".
+Invite = """
+An invite, chosen by its `type`: to a guild ([`Guild`](Self::Guild)), to
+a group DM ([`GroupDm`](Self::GroupDm)) or a friend invite
+([`Friend`](Self::Friend))."""
+# discord: discord-api-docs developers/resources/guild-scheduled-event.mdx,
+# "Guild Scheduled Event Entity Types".
+AnyScheduledEvent = """
+A scheduled event of a guild, chosen by its `entity_type`: in a stage
+channel ([`StageInstance`](Self::StageInstance)), in a voice channel
+([`Voice`](Self::Voice)) or somewhere outside Discord
+([`External`](Self::External))."""
+# discord: discord-api-docs developers/resources/webhook.mdx, "Webhook
+# Types".
+Webhook = """
+A webhook, chosen by its `type`: one that posts messages through its token
+([`GuildIncoming`](Self::GuildIncoming)), one that posts an announcement
+channel's messages into a following channel
+([`ChannelFollower`](Self::ChannelFollower)) or one owned by an
+application for interactions
+([`ApplicationIncoming`](Self::ApplicationIncoming))."""
+
+# Docs for enum values, by `Schema.TITLE`, replacing the value's description
+# or the generic "The `X` value." line. Written for RDA, not copied from
+# Discord's documentation.
+[variant_doc]
+# discord: discord-api-docs developers/resources/audit-log.mdx, "Audit Log
+# Events"; discord-api-spec openapi.json (171, 172, 180 and 211 are only
+# listed there, without a description).
+"AuditLogActionTypes.GUILD_UPDATE" = "The guild's settings were changed."
+"AuditLogActionTypes.CHANNEL_CREATE" = "A channel was created."
+"AuditLogActionTypes.CHANNEL_UPDATE" = "A channel's settings were changed."
+"AuditLogActionTypes.CHANNEL_DELETE" = "A channel was deleted."
+"AuditLogActionTypes.CHANNEL_OVERWRITE_CREATE" = "A permission overwrite was added to a channel."
+"AuditLogActionTypes.CHANNEL_OVERWRITE_UPDATE" = "A permission overwrite of a channel was changed."
+"AuditLogActionTypes.CHANNEL_OVERWRITE_DELETE" = "A permission overwrite was removed from a channel."
+"AuditLogActionTypes.MEMBER_KICK" = "A member was kicked."
+"AuditLogActionTypes.MEMBER_PRUNE" = "Inactive members were pruned."
+"AuditLogActionTypes.MEMBER_BAN_ADD" = "A user was banned."
+"AuditLogActionTypes.MEMBER_BAN_REMOVE" = "A user's ban was lifted."
+"AuditLogActionTypes.MEMBER_UPDATE" = "A member was changed, for example their nickname or timeout."
+"AuditLogActionTypes.MEMBER_ROLE_UPDATE" = "A member was given or lost roles."
+"AuditLogActionTypes.MEMBER_MOVE" = "Members were moved to another voice channel."
+"AuditLogActionTypes.MEMBER_DISCONNECT" = "Members were disconnected from a voice channel."
+"AuditLogActionTypes.BOT_ADD" = "A bot was added to the guild."
+"AuditLogActionTypes.ROLE_CREATE" = "A role was created."
+"AuditLogActionTypes.ROLE_UPDATE" = "A role was changed."
+"AuditLogActionTypes.ROLE_DELETE" = "A role was deleted."
+"AuditLogActionTypes.INVITE_CREATE" = "An invite was created."
+"AuditLogActionTypes.INVITE_UPDATE" = "An invite was changed."
+"AuditLogActionTypes.INVITE_DELETE" = "An invite was deleted."
+"AuditLogActionTypes.WEBHOOK_CREATE" = "A webhook was created."
+"AuditLogActionTypes.WEBHOOK_UPDATE" = "A webhook's settings or channel were changed."
+"AuditLogActionTypes.WEBHOOK_DELETE" = "A webhook was deleted."
+"AuditLogActionTypes.EMOJI_CREATE" = "A custom emoji was created."
+"AuditLogActionTypes.EMOJI_UPDATE" = "A custom emoji was renamed."
+"AuditLogActionTypes.EMOJI_DELETE" = "A custom emoji was deleted."
+"AuditLogActionTypes.MESSAGE_DELETE" = "A message was deleted by someone other than its author."
+"AuditLogActionTypes.MESSAGE_BULK_DELETE" = "Several messages were deleted at once."
+"AuditLogActionTypes.MESSAGE_PIN" = "A message was pinned."
+"AuditLogActionTypes.MESSAGE_UNPIN" = "A message was unpinned."
+"AuditLogActionTypes.INTEGRATION_CREATE" = "An app or other integration was added to the guild."
+"AuditLogActionTypes.INTEGRATION_UPDATE" = "An integration was changed, for example its OAuth2 scopes."
+"AuditLogActionTypes.INTEGRATION_DELETE" = "An integration was removed from the guild."
+"AuditLogActionTypes.STAGE_INSTANCE_CREATE" = "A stage went live."
+"AuditLogActionTypes.STAGE_INSTANCE_UPDATE" = "A live stage's details were changed."
+"AuditLogActionTypes.STAGE_INSTANCE_DELETE" = "A stage was ended."
+"AuditLogActionTypes.STICKER_CREATE" = "A sticker was created."
+"AuditLogActionTypes.STICKER_UPDATE" = "A sticker was changed."
+"AuditLogActionTypes.STICKER_DELETE" = "A sticker was deleted."
+"AuditLogActionTypes.GUILD_SCHEDULED_EVENT_CREATE" = "A scheduled event was created."
+"AuditLogActionTypes.GUILD_SCHEDULED_EVENT_UPDATE" = "A scheduled event was changed."
+"AuditLogActionTypes.GUILD_SCHEDULED_EVENT_DELETE" = "A scheduled event was canceled."
+"AuditLogActionTypes.THREAD_CREATE" = "A thread was created."
+"AuditLogActionTypes.THREAD_UPDATE" = "A thread was changed."
+"AuditLogActionTypes.THREAD_DELETE" = "A thread was deleted."
+"AuditLogActionTypes.APPLICATION_COMMAND_PERMISSION_UPDATE" = "The permissions of an application command were changed."
+"AuditLogActionTypes.SOUNDBOARD_SOUND_CREATE" = "A soundboard sound was added."
+"AuditLogActionTypes.SOUNDBOARD_SOUND_UPDATE" = "A soundboard sound was changed."
+"AuditLogActionTypes.SOUNDBOARD_SOUND_DELETE" = "A soundboard sound was removed."
+"AuditLogActionTypes.AUTO_MODERATION_RULE_CREATE" = "An auto moderation rule was created."
+"AuditLogActionTypes.AUTO_MODERATION_RULE_UPDATE" = "An auto moderation rule was changed."
+"AuditLogActionTypes.AUTO_MODERATION_RULE_DELETE" = "An auto moderation rule was deleted."
+"AuditLogActionTypes.AUTO_MODERATION_BLOCK_MESSAGE" = "Auto moderation blocked a message."
+"AuditLogActionTypes.AUTO_MODERATION_FLAG_TO_CHANNEL" = "Auto moderation flagged a message in an alert channel."
+"AuditLogActionTypes.AUTO_MODERATION_USER_COMM_DISABLED" = "Auto moderation timed a member out."
+"AuditLogActionTypes.AUTO_MODERATION_QUARANTINE_USER" = "Auto moderation quarantined a member, keeping them from interacting with the guild."
+"AuditLogActionTypes.CREATOR_MONETIZATION_REQUEST_CREATED" = "A request to enable creator monetization was made."
+"AuditLogActionTypes.CREATOR_MONETIZATION_TERMS_ACCEPTED" = "The creator monetization terms were accepted."
+"AuditLogActionTypes.ONBOARDING_PROMPT_CREATE" = "An onboarding question was created."
+"AuditLogActionTypes.ONBOARDING_PROMPT_UPDATE" = "An onboarding question was changed."
+"AuditLogActionTypes.ONBOARDING_PROMPT_DELETE" = "An onboarding question was deleted."
+"AuditLogActionTypes.ONBOARDING_CREATE" = "Onboarding was set up for the guild."
+"AuditLogActionTypes.ONBOARDING_UPDATE" = "The guild's onboarding was changed."
+"AuditLogActionTypes.GUILD_HOME_FEATURE_ITEM" = "An item was featured in the guild's home; not documented by Discord."
+"AuditLogActionTypes.GUILD_HOME_REMOVE_ITEM" = "An item was removed from the guild's home; not documented by Discord."
+"AuditLogActionTypes.HARMFUL_LINKS_BLOCKED_MESSAGE" = "A message with a harmful link was blocked; not documented by Discord."
+"AuditLogActionTypes.HOME_SETTINGS_CREATE" = "The Server Guide was set up."
+"AuditLogActionTypes.HOME_SETTINGS_UPDATE" = "The Server Guide was changed."
+"AuditLogActionTypes.VOICE_CHANNEL_STATUS_CREATE" = "A user set a voice channel's status."
+"AuditLogActionTypes.VOICE_CHANNEL_STATUS_DELETE" = "A user cleared a voice channel's status."
+"AuditLogActionTypes.GUILD_PROFILE_UPDATE" = "The guild's profile was changed; not documented by Discord."
+
+# discord: discord-api-docs developers/resources/channel.mdx, "Overwrite
+# Structure"; discord-api-spec openapi.json (thread search `sort_by`).
+"ChannelPermissionOverwrites.ROLE" = "The overwrite applies to a role."
+"ChannelPermissionOverwrites.MEMBER" = "The overwrite applies to a single member."
+"ThreadSortingMode.RELEVANCE" = "Best match for the search query first."
+"ThreadSortingMode.CREATION_TIME" = "By when the thread was created."
+"ThreadSortingMode.LAST_MESSAGE_TIME" = "By when the last message was sent in the thread."
+"ThreadSortingMode.ARCHIVE_TIME" = "By when the thread was archived."
+
+# discord: discord-api-docs developers/components/reference.mdx, "Button
+# Styles" and "Select Default Value Structure".
+"ButtonStyleTypes.PRIMARY" = "A blurple button for the main or recommended action; needs a `custom_id`."
+"ButtonStyleTypes.SECONDARY" = "A grey button for an alternative or supporting action; needs a `custom_id`."
+"ButtonStyleTypes.SUCCESS" = "A green button for confirming or completing something; needs a `custom_id`."
+"ButtonStyleTypes.DANGER" = "A red button for an action that cannot be undone; needs a `custom_id`."
+"ButtonStyleTypes.LINK" = "A grey button that opens a URL and sends no interaction; needs a `url`."
+"ButtonStyleTypes.PREMIUM" = "A button that offers one of the application's SKUs for purchase; needs a `sku_id`."
+"SnowflakeSelectDefaultValueTypes.USER" = "The ID is a user's."
+"SnowflakeSelectDefaultValueTypes.ROLE" = "The ID is a role's."
+"SnowflakeSelectDefaultValueTypes.CHANNEL" = "The ID is a channel's."
+
+# discord: discord-api-docs developers/resources/guild.mdx (`afk_timeout`
+# in seconds, "Guild NSFW Level", "Integration Structure"); discord-api-spec
+# openapi.json (Server Guide new member actions, widget members).
+"AfkTimeouts.ONE_MINUTE" = "One minute (60 seconds)."
+"AfkTimeouts.FIVE_MINUTES" = "Five minutes (300 seconds)."
+"AfkTimeouts.FIFTEEN_MINUTES" = "Fifteen minutes (900 seconds)."
+"AfkTimeouts.THIRTY_MINUTES" = "Thirty minutes (1800 seconds)."
+"AfkTimeouts.ONE_HOUR" = "One hour (3600 seconds)."
+"GuildNSFWContentLevel.DEFAULT" = "No level was set for the guild."
+"GuildNSFWContentLevel.EXPLICIT" = "The guild has explicit content."
+"GuildNSFWContentLevel.SAFE" = "The guild is safe for all audiences."
+"GuildNSFWContentLevel.AGE_RESTRICTED" = "The guild is only for adults."
+"IntegrationTypes.DISCORD" = "A Discord application, such as a bot."
+"IntegrationTypes.TWITCH" = "A Twitch channel, for subscriber roles."
+"IntegrationTypes.YOUTUBE" = "A YouTube channel, for member roles."
+"IntegrationTypes.GUILD_SUBSCRIPTION" = "The guild's role subscriptions."
+"NewMemberActionType.VIEW" = "The new member is asked to look at a channel."
+"NewMemberActionType.TALK" = "The new member is asked to send a message in a channel."
+"WidgetUserDiscriminator.ZEROES" = "Widget members always carry the placeholder discriminator `0000`."
+
+# discord: discord-api-docs developers/interactions/receiving-and-responding.mdx,
+# "Interaction Callback Type"; discord-api-spec openapi.json (13 is only
+# listed there).
+"InteractionCallbackTypes.PONG" = "Acknowledges a ping, the check Discord sends to an interactions endpoint URL."
+"InteractionCallbackTypes.CHANNEL_MESSAGE_WITH_SOURCE" = "Answers with a message."
+"InteractionCallbackTypes.DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE" = """
+Acknowledges now and sends the message later by editing the response; the
+user sees a loading state meanwhile."""
+"InteractionCallbackTypes.DEFERRED_UPDATE_MESSAGE" = """
+For components and modals: acknowledges now and edits the original message
+later, without a loading state."""
+"InteractionCallbackTypes.UPDATE_MESSAGE" = "For components and modals: edits the message the component is on."
+"InteractionCallbackTypes.APPLICATION_COMMAND_AUTOCOMPLETE_RESULT" = "Answers an autocomplete interaction with suggested choices."
+"InteractionCallbackTypes.MODAL" = "Answers with a popup modal."
+"InteractionCallbackTypes.LAUNCH_ACTIVITY" = "Launches the application's activity; only for applications with activities enabled."
+"InteractionCallbackTypes.SOCIAL_LAYER_SKU_PURCHASE_ELIGIBILITY" = "Answers whether a SKU may be bought through the Social SDK; not documented by Discord."
+
+# discord: discord-api-docs developers/resources/invite.mdx, "Invite Types"
+# and "Invite Target Types"; discord-api-spec openapi.json (target type 3 is
+# only listed there).
+"InviteTargetTypes.STREAM" = "The invite shows a user's stream in the voice channel."
+"InviteTargetTypes.EMBEDDED_APPLICATION" = "The invite opens an embedded application (activity) in the voice channel."
+"InviteTargetTypes.ROLE_SUBSCRIPTIONS_PURCHASE" = "The invite leads to the guild's role subscription purchase; not documented by Discord."
+"InviteTypes.GUILD" = "An invite to a guild channel."
+"InviteTypes.GROUP_DM" = "An invite to a group DM."
+"InviteTypes.FRIEND" = "A friend invite to add a user."
+
+# discord: discord-api-docs developers/resources/message.mdx, "Message
+# Activity Types", "Search Guild Messages" (author, has, embed and sort
+# types); discord-api-spec openapi.json (purchase notifications).
+"ActivityActionTypes.JOIN" = "An invitation to join the sender's party."
+"ActivityActionTypes.SPECTATE" = "An invitation to spectate the sender's game."
+"ActivityActionTypes.LISTEN" = "An invitation to listen along with the sender."
+"ActivityActionTypes.JOIN_REQUEST" = "A request to join the sender's party."
+"ActivityActionTypes.STREAM_REQUEST" = "A request to watch the sender's stream."
+"AuthorType.USER" = "Messages sent by user accounts."
+"AuthorType.BOT" = "Messages sent by bots."
+"AuthorType.WEBHOOK" = "Messages sent by webhooks."
+"AuthorType.NO_USER" = "Leaves out messages sent by user accounts."
+"AuthorType.NO_BOT" = "Leaves out messages sent by bots."
+"AuthorType.NO_WEBHOOK" = "Leaves out messages sent by webhooks."
+"PurchaseType.GUILD_PRODUCT" = "The purchase of a guild product from the guild's shop."
+"HasOption.LINK" = "Messages with a link."
+"HasOption.EMBED" = "Messages with an embed."
+"HasOption.FILE" = "Messages with an attachment."
+"HasOption.IMAGE" = "Messages with an image."
+"HasOption.VIDEO" = "Messages with a video."
+"HasOption.SOUND" = "Messages with a sound attachment."
+"HasOption.STICKER" = "Messages with a sticker."
+"HasOption.POLL" = "Messages with a poll."
+"HasOption.SNAPSHOT" = "Messages that forward another message."
+"HasOption.NO_LINK" = "Messages without a link."
+"HasOption.NO_EMBED" = "Messages without an embed."
+"HasOption.NO_FILE" = "Messages without an attachment."
+"HasOption.NO_IMAGE" = "Messages without an image."
+"HasOption.NO_VIDEO" = "Messages without a video."
+"HasOption.NO_SOUND" = "Messages without a sound attachment."
+"HasOption.NO_STICKER" = "Messages without a sticker."
+"HasOption.NO_POLL" = "Messages without a poll."
+"HasOption.NO_SNAPSHOT" = "Messages that do not forward another message."
+"SortingMode.RELEVANCE" = "Best match for the search query first."
+"SortingMode.TIMESTAMP" = "By when the message was sent; the default."
+"SortingOrder.ASC" = "Oldest or lowest first."
+"SortingOrder.DESC" = "Newest or highest first; the default."
+"SearchableEmbedType.IMAGE" = "Messages with an image embed."
+"SearchableEmbedType.VIDEO" = "Messages with a video embed."
+"SearchableEmbedType.GIFV" = "Messages with an animated GIF (gifv) embed; older messages may not be indexed under it."
+"SearchableEmbedType.SOUND" = "Messages with a sound embed."
+"SearchableEmbedType.ARTICLE" = "Messages with an article embed."
+
+# discord: discord-api-docs developers/resources/sticker.mdx, "Sticker
+# Format Types".
+"StickerFormatTypes.PNG" = "A still PNG image."
+"StickerFormatTypes.APNG" = "An animated PNG image."
+"StickerFormatTypes.LOTTIE" = "A Lottie animation (JSON vector animation)."
+"StickerFormatTypes.GIF" = "An animated GIF image."
+
+# discord: discord-api-docs developers/resources/entitlement.mdx,
+# "Entitlement Types"; discord-api-spec openapi.json (fulfillment statuses
+# and the quest reward type are only listed there).
+"EntitlementTypes.APPLICATION_SUBSCRIPTION" = "Bought as a subscription to the application."
+"EntitlementTypes.QUEST_REWARD" = "Granted as the reward of a quest; not documented by Discord."
+"EntitlementTenantFulfillmentStatusResponse.UNKNOWN" = "The fulfillment state is not known."
+"EntitlementTenantFulfillmentStatusResponse.FULFILLMENT_NOT_NEEDED" = "Nothing has to be delivered for this entitlement."
+"EntitlementTenantFulfillmentStatusResponse.FULFILLMENT_NEEDED" = "The purchase still has to be delivered."
+"EntitlementTenantFulfillmentStatusResponse.FULFILLED" = "The purchase was delivered."
+"EntitlementTenantFulfillmentStatusResponse.FULFILLMENT_FAILED" = "Delivering the purchase failed."
+"EntitlementTenantFulfillmentStatusResponse.UNFULFILLMENT_NEEDED" = "A delivered purchase still has to be taken back, for example after a refund."
+"EntitlementTenantFulfillmentStatusResponse.UNFULFILLED" = "A delivered purchase was taken back."
+"EntitlementTenantFulfillmentStatusResponse.UNFULFILLMENT_FAILED" = "Taking a delivered purchase back failed."
+
+# discord: discord-api-docs developers/resources/guild-scheduled-event.mdx,
+# "Guild Scheduled Event Entity Types", "Guild Scheduled Event Status" and
+# "Guild Scheduled Event Recurrence Rule"; discord-api-spec openapi.json
+# (entity type 0 is only listed there).
+"GuildScheduledEventEntityTypes.NONE" = "No entity; not documented by Discord."
+"GuildScheduledEventEntityTypes.STAGE_INSTANCE" = "The event takes place in a stage channel."
+"GuildScheduledEventEntityTypes.VOICE" = "The event takes place in a voice channel."
+"GuildScheduledEventEntityTypes.EXTERNAL" = "The event takes place outside Discord, at the location given in its metadata."
+"GuildScheduledEventStatuses.SCHEDULED" = "The event has not started yet. It can move to active or canceled."
+"GuildScheduledEventStatuses.ACTIVE" = "The event is running. It can only move to completed."
+"GuildScheduledEventStatuses.COMPLETED" = "The event has ended."
+"GuildScheduledEventStatuses.CANCELED" = "The event was canceled before it started."
+"RecurrenceRuleFrequencies.YEARLY" = "The event repeats every year."
+"RecurrenceRuleFrequencies.MONTHLY" = "The event repeats every month."
+"RecurrenceRuleFrequencies.WEEKLY" = "The event repeats every week (or every few weeks, by the interval)."
+"RecurrenceRuleFrequencies.DAILY" = "The event repeats every day."
+"RecurrenceRuleMonths.JANUARY" = "January."
+"RecurrenceRuleMonths.FEBRUARY" = "February."
+"RecurrenceRuleMonths.MARCH" = "March."
+"RecurrenceRuleMonths.APRIL" = "April."
+"RecurrenceRuleMonths.MAY" = "May."
+"RecurrenceRuleMonths.JUNE" = "June."
+"RecurrenceRuleMonths.JULY" = "July."
+"RecurrenceRuleMonths.AUGUST" = "August."
+"RecurrenceRuleMonths.SEPTEMBER" = "September."
+"RecurrenceRuleMonths.OCTOBER" = "October."
+"RecurrenceRuleMonths.NOVEMBER" = "November."
+"RecurrenceRuleMonths.DECEMBER" = "December."
+"RecurrenceRuleWeekdays.MONDAY" = "Monday."
+"RecurrenceRuleWeekdays.TUESDAY" = "Tuesday."
+"RecurrenceRuleWeekdays.WEDNESDAY" = "Wednesday."
+"RecurrenceRuleWeekdays.THURSDAY" = "Thursday."
+"RecurrenceRuleWeekdays.FRIDAY" = "Friday."
+"RecurrenceRuleWeekdays.SATURDAY" = "Saturday."
+"RecurrenceRuleWeekdays.SUNDAY" = "Sunday."
+
+# discord: discord-api-docs developers/resources/user.mdx, "Services" and
+# "Visibility Types".
+"ConnectedAccountProviders.BLUESKY" = "A Bluesky account."
+"ConnectedAccountProviders.BUNGIE" = "A Bungie.net account."
+"ConnectedAccountProviders.EBAY" = "An eBay account."
+"ConnectedAccountProviders.EPIC_GAMES" = "An Epic Games account."
+"ConnectedAccountProviders.FACEBOOK" = "A Facebook account."
+"ConnectedAccountProviders.GITHUB" = "A GitHub account."
+"ConnectedAccountProviders.INSTAGRAM" = "An Instagram account."
+"ConnectedAccountProviders.LETTERBOXD" = "A Letterboxd account."
+"ConnectedAccountProviders.MASTODON" = "A Mastodon account."
+"ConnectedAccountProviders.PAYPAL" = "A PayPal account."
+"ConnectedAccountProviders.PLAYSTATION" = "A PlayStation Network account."
+"ConnectedAccountProviders.REDDIT" = "A Reddit account."
+"ConnectedAccountProviders.ROBLOX" = "A Roblox account."
+"ConnectedAccountProviders.SKYPE" = "A Skype account."
+"ConnectedAccountProviders.SPOTIFY" = "A Spotify account."
+"ConnectedAccountProviders.STEAM" = "A Steam account."
+"ConnectedAccountProviders.TIKTOK" = "A TikTok account."
+"ConnectedAccountProviders.TWITCH" = "A Twitch account."
+"ConnectedAccountProviders.TWITTER" = "An X (Twitter) account."
+"ConnectedAccountProviders.XBOX" = "An Xbox account."
+"ConnectedAccountProviders.YOUTUBE" = "A YouTube account."
+"ConnectedAccountProviders.DOMAIN" = "A website domain whose ownership the user verified."
+"ConnectedAccountVisibility.NONE" = "Only the user can see the connection."
+"ConnectedAccountVisibility.EVERYONE" = "Everyone can see the connection on the user's profile."
+
+# discord: discord-api-docs developers/discord-social-sdk/development-guides/
+# provisional-accounts/identity-providers.mdx, "External Auth Types";
+# developers/resources/application.mdx ("Application Types");
+# developers/events/gateway-events.mdx (soundboard and rate limit events).
+"ApplicationIdentityProviderAuthType.OIDC" = "An OpenID Connect ID token."
+"ApplicationIdentityProviderAuthType.EPIC_ONLINE_SERVICES_ACCESS_TOKEN" = "An Epic Online Services (EOS Auth) access token."
+"ApplicationIdentityProviderAuthType.EPIC_ONLINE_SERVICES_ID_TOKEN" = "An Epic Online Services ID token, from EOS Auth or EOS Connect."
+"ApplicationIdentityProviderAuthType.STEAM_SESSION_TICKET" = "A Steam web auth ticket generated with Discord as the identity."
+"ApplicationIdentityProviderAuthType.UNITY_SERVICES_ID_TOKEN" = "A Unity Services ID token."
+"ApplicationIdentityProviderAuthType.DISCORD_BOT_ISSUED_ACCESS_TOKEN" = "An access token for a user authenticated through the Social SDK bot token endpoint."
+"ApplicationIdentityProviderAuthType.APPLE_ID_TOKEN" = "A Sign in with Apple ID token."
+"ApplicationIdentityProviderAuthType.PLAYSTATION_NETWORK_ID_TOKEN" = "A PlayStation Network ID token."
+"ApplicationTypes.GUILD_ROLE_SUBSCRIPTIONS" = "An application that runs a guild's role subscriptions; not documented by Discord."
+"ActionTypes.GUILD_SOUNDBOARD_SOUNDS_UPDATE" = "Several soundboard sounds of a guild were changed at once."
+"ActionTypes.GUILD_SOUNDBOARD_SOUND_CREATE" = "A soundboard sound was added to a guild."
+"ActionTypes.GUILD_SOUNDBOARD_SOUND_UPDATE" = "A soundboard sound of a guild was changed."
+"ActionTypes.GUILD_SOUNDBOARD_SOUND_DELETE" = "A soundboard sound was removed from a guild."
+"ActionTypes.RATE_LIMITED" = "A gateway request was refused because of a rate limit."
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

@@ -10,91 +10,91 @@ use crate::unknown::UnknownValue;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ConnectedAccountProvider {
-    /// The `BLUESKY` value.
+    /// A Bluesky account.
     ///
     /// Discord value: `"bluesky"`.
     Bluesky,
-    /// The `BUNGIE` value.
+    /// A Bungie.net account.
     ///
     /// Discord value: `"bungie"`.
     Bungie,
-    /// The `EBAY` value.
+    /// An eBay account.
     ///
     /// Discord value: `"ebay"`.
     Ebay,
-    /// The `EPIC_GAMES` value.
+    /// An Epic Games account.
     ///
     /// Discord value: `"epicgames"`.
     EpicGames,
-    /// The `FACEBOOK` value.
+    /// A Facebook account.
     ///
     /// Discord value: `"facebook"`.
     Facebook,
-    /// The `GITHUB` value.
+    /// A GitHub account.
     ///
     /// Discord value: `"github"`.
     Github,
-    /// The `INSTAGRAM` value.
+    /// An Instagram account.
     ///
     /// Discord value: `"instagram"`.
     Instagram,
-    /// The `LETTERBOXD` value.
+    /// A Letterboxd account.
     ///
     /// Discord value: `"letterboxd"`.
     Letterboxd,
-    /// The `MASTODON` value.
+    /// A Mastodon account.
     ///
     /// Discord value: `"mastodon"`.
     Mastodon,
-    /// The `PAYPAL` value.
+    /// A PayPal account.
     ///
     /// Discord value: `"paypal"`.
     Paypal,
-    /// The `PLAYSTATION` value.
+    /// A PlayStation Network account.
     ///
     /// Discord value: `"playstation"`.
     Playstation,
-    /// The `REDDIT` value.
+    /// A Reddit account.
     ///
     /// Discord value: `"reddit"`.
     Reddit,
-    /// The `ROBLOX` value.
+    /// A Roblox account.
     ///
     /// Discord value: `"roblox"`.
     Roblox,
-    /// The `SKYPE` value.
+    /// A Skype account.
     ///
     /// Discord value: `"skype"`.
     Skype,
-    /// The `SPOTIFY` value.
+    /// A Spotify account.
     ///
     /// Discord value: `"spotify"`.
     Spotify,
-    /// The `STEAM` value.
+    /// A Steam account.
     ///
     /// Discord value: `"steam"`.
     Steam,
-    /// The `TIKTOK` value.
+    /// A TikTok account.
     ///
     /// Discord value: `"tiktok"`.
     Tiktok,
-    /// The `TWITCH` value.
+    /// A Twitch account.
     ///
     /// Discord value: `"twitch"`.
     Twitch,
-    /// The `TWITTER` value.
+    /// An X (Twitter) account.
     ///
     /// Discord value: `"twitter"`.
     Twitter,
-    /// The `XBOX` value.
+    /// An Xbox account.
     ///
     /// Discord value: `"xbox"`.
     Xbox,
-    /// The `YOUTUBE` value.
+    /// A YouTube account.
     ///
     /// Discord value: `"youtube"`.
     Youtube,
-    /// The `DOMAIN` value.
+    /// A website domain whose ownership the user verified.
     ///
     /// Discord value: `"domain"`.
     Domain,
@@ -182,11 +182,11 @@ impl<'de> serde_core::Deserialize<'de> for ConnectedAccountProvider {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ConnectedAccountVisibility {
-    /// The `NONE` value.
+    /// Only the user can see the connection.
     ///
     /// Discord value: `0`.
     None,
-    /// The `EVERYONE` value.
+    /// Everyone can see the connection on the user's profile.
     ///
     /// Discord value: `1`.
     Everyone,
