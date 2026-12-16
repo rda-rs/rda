@@ -1469,11 +1469,13 @@ mod tests {
     }
 
     /// Keeps every dispatched envelope.
+    #[cfg(feature = "cache")]
     #[derive(Default)]
     struct Keeps {
         envelopes: Mutex<Vec<Envelope>>,
     }
 
+    #[cfg(feature = "cache")]
     impl Dispatch for Keeps {
         fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
             self.envelopes.lock().unwrap().push(envelope);
