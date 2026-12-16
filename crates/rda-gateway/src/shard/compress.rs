@@ -13,9 +13,13 @@
 //! Output goes into one reused buffer and is handed out without copying. A
 //! message that decompresses to more than the limit is still decompressed
 //! (the stream state must stay valid) but its bytes are dropped and only its
-//! size is reported.
+//! size is reported. While they are dropped, a streaming scanner reads the
+//! message's event name and guild from them, which the shard reports with
+//! the drop, so a lost `GUILD_CREATE` can still be repaired.
 
 use bytes::{Bytes, BytesMut};
+
+use super::peek::StreamPeek;
 
 /// How much output space is added per decompression step.
 const CHUNK: usize = 32 * 1024;
@@ -110,6 +114,8 @@ pub struct Decompressor {
     backend: Backend,
     out: BytesMut,
     limit: usize,
+    /// What was read from the last message dropped as oversized.
+    dropped: Option<StreamPeek>,
 }
 
 impl Decompressor {
@@ -141,6 +147,7 @@ impl Decompressor {
             backend,
             out: BytesMut::new(),
             limit,
+            dropped: None,
         })
     }
 
@@ -150,7 +157,11 @@ impl Decompressor {
     ///
     /// [`DecompressError`] when the stream is corrupt.
     pub fn push(&mut self, message: &[u8]) -> Result<Inflated, DecompressError> {
-        match &mut self.backend {
+        self.dropped = None;
+        // Created only once a message passes the limit.
+        let mut dropped: Option<StreamPeek> = None;
+        let mut scan = |bytes: &[u8]| dropped.get_or_insert_with(StreamPeek::default).feed(bytes);
+        let size = match &mut self.backend {
             #[cfg(feature = "compress-zlib")]
             Backend::Zlib { stream, pending } => {
                 let input: &[u8] = if pending.is_empty() && message.ends_with(&ZLIB_SUFFIX) {
@@ -171,31 +182,60 @@ impl Decompressor {
                     }
                     pending
                 };
-                let size = drain(&mut self.out, self.limit, input, |input, output| {
-                    let (before_in, before_out) = (stream.total_in(), stream.total_out());
-                    stream
-                        .decompress(input, output, flate2::FlushDecompress::Sync)
-                        .map_err(boxed)?;
-                    Ok((
-                        delta(stream.total_in(), before_in),
-                        delta(stream.total_out(), before_out),
-                    ))
-                });
+                let size = drain(
+                    &mut self.out,
+                    self.limit,
+                    input,
+                    |input, output| {
+                        let (before_in, before_out) = (stream.total_in(), stream.total_out());
+                        stream
+                            .decompress(input, output, flate2::FlushDecompress::Sync)
+                            .map_err(boxed)?;
+                        Ok((
+                            delta(stream.total_in(), before_in),
+                            delta(stream.total_out(), before_out),
+                        ))
+                    },
+                    &mut scan,
+                );
                 pending.clear();
-                self.finish(size?)
+                size?
             }
             #[cfg(feature = "compress-zstd")]
             Backend::Zstd(decoder) => {
                 use zstd::stream::raw::{InBuffer, Operation, OutBuffer};
-                let size = drain(&mut self.out, self.limit, message, |input, output| {
-                    let mut input = InBuffer::around(input);
-                    let mut output = OutBuffer::around(output);
-                    decoder.run(&mut input, &mut output).map_err(boxed)?;
-                    Ok((input.pos(), output.pos()))
-                })?;
-                self.finish(size)
+                drain(
+                    &mut self.out,
+                    self.limit,
+                    message,
+                    |input, output| {
+                        let mut input = InBuffer::around(input);
+                        let mut output = OutBuffer::around(output);
+                        decoder.run(&mut input, &mut output).map_err(boxed)?;
+                        Ok((input.pos(), output.pos()))
+                    },
+                    &mut scan,
+                )?
             }
-        }
+        };
+        self.dropped = dropped;
+        self.finish(size)
+    }
+
+    /// The event name (`t`) and guild of the message the last
+    /// [`push`](Self::push) dropped as [`Inflated::Oversized`], as far as
+    /// they were read while it was decompressed; `None` after any other
+    /// result.
+    ///
+    /// The guild is `d.id` for `GUILD_CREATE`, `GUILD_UPDATE` and
+    /// `GUILD_DELETE` and `d.guild_id` otherwise, read wherever it is in the
+    /// message: the whole message passes a small scanner on its way to
+    /// being dropped, which keeps nothing but those two values, so a
+    /// dropped message costs no memory beyond the limit.
+    pub(crate) fn dropped_event(&self) -> Option<(Option<&[u8]>, Option<u64>)> {
+        self.dropped
+            .as_ref()
+            .map(|peek| (peek.event_name(), peek.guild_id()))
     }
 
     /// Clears the stream state for a new connection.
@@ -246,11 +286,14 @@ impl std::fmt::Debug for Decompressor {
 /// it is counted and dropped). Returns the decompressed size.
 ///
 /// `step(input, output)` returns how many bytes it consumed and produced.
+/// Once the output passes `limit`, `dropped` sees every byte of the message
+/// before it is dropped, from its first byte on.
 fn drain(
     out: &mut BytesMut,
     limit: usize,
     input: &[u8],
     mut step: impl FnMut(&[u8], &mut [u8]) -> Result<(usize, usize), DecompressError>,
+    dropped: &mut dyn FnMut(&[u8]),
 ) -> Result<usize, DecompressError> {
     let start = out.len();
     let mut consumed = 0;
@@ -266,7 +309,14 @@ fn drain(
             }
         };
         consumed += read;
+        let before = size;
         size += written;
+        if size > limit {
+            // The message's bytes kept so far go too when it first passes
+            // the limit; after that `out` holds only the new ones.
+            let from = if before > limit { filled } else { start };
+            dropped(&out[from..filled + written]);
+        }
         // Past the limit, keep decompressing but drop the bytes.
         let keep = if size > limit {
             start
@@ -376,6 +426,34 @@ mod tests {
             decompressor.push(&parts[1]).unwrap(),
             Inflated::Message(Bytes::from_static(b"after"))
         );
+    }
+
+    #[test]
+    fn the_event_and_guild_of_a_dropped_message_are_still_read() {
+        let members = "{\"user\":{\"id\":\"9\"}},".repeat(2000);
+        let big = format!(
+            r#"{{"t":"GUILD_CREATE","op":0,"d":{{"members":[{members}{{}}],"id":"41771983423143937"}},"s":4}}"#
+        );
+        let parts = zlib_stream(&[br#"{"op":11}"#, big.as_bytes(), b"after"]);
+        let mut decompressor = Decompressor::new(Scheme::Zlib, 1000).unwrap();
+        assert!(matches!(
+            decompressor.push(&parts[0]).unwrap(),
+            Inflated::Message(_)
+        ));
+        assert_eq!(decompressor.dropped_event(), None);
+        assert_eq!(
+            decompressor.push(&parts[1]).unwrap(),
+            Inflated::Oversized { size: big.len() }
+        );
+        assert_eq!(
+            decompressor.dropped_event(),
+            Some((Some(&b"GUILD_CREATE"[..]), Some(41_771_983_423_143_937)))
+        );
+        assert!(matches!(
+            decompressor.push(&parts[2]).unwrap(),
+            Inflated::Message(_)
+        ));
+        assert_eq!(decompressor.dropped_event(), None, "only the last message");
     }
 
     #[test]

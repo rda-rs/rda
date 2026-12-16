@@ -356,6 +356,228 @@ struct GuildIds {
     guild_id: Option<serde_json::Value>,
 }
 
+/// The longest string `StreamPeek` keeps: event names and snowflakes are
+/// far shorter.
+#[cfg_attr(
+    not(any(feature = "compress-zlib", feature = "compress-zstd")),
+    allow(dead_code)
+)]
+const CAPTURE: usize = 64;
+
+/// Which value [`StreamPeek`] is about to read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(
+    not(any(feature = "compress-zlib", feature = "compress-zstd")),
+    allow(dead_code)
+)]
+enum Field {
+    /// None of interest.
+    #[default]
+    Other,
+    /// The top-level `t`.
+    Event,
+    /// The top-level `d`.
+    Data,
+    /// `d.id`.
+    Id,
+    /// `d.guild_id`.
+    GuildId,
+}
+
+/// Reads the event name (`t`) and the guild (`d.id`, `d.guild_id`) of one
+/// gateway message that arrives in pieces, without keeping the message:
+/// for a message too large to keep, whose event and guild are still
+/// wanted. Unlike a fixed-size prefix it finds the fields wherever they are,
+/// since Discord does not promise an order of keys (a `GUILD_CREATE`'s `id`
+/// may follow megabytes of members and channels).
+///
+/// It tracks only what it needs: whether it is inside a string, the
+/// nesting depth, and keys at the first two levels. Memory stays constant
+/// whatever the message's size. Input that is not valid JSON gives
+/// meaningless results but never a panic; a string with escapes is never
+/// taken for one of the wanted keys or values. The first occurrence of a
+/// key wins.
+#[derive(Clone, Debug)]
+#[cfg_attr(
+    not(any(feature = "compress-zlib", feature = "compress-zstd")),
+    allow(dead_code)
+)]
+pub(crate) struct StreamPeek {
+    /// The nesting depth: 1 inside the top-level object.
+    depth: usize,
+    /// Whether depths 1 and 2 are objects (rather than arrays).
+    objects: [bool; 2],
+    /// Inside a string.
+    in_string: bool,
+    /// The previous byte was a backslash inside a string.
+    escaped: bool,
+    /// The next string at this depth is a key.
+    expect_key: bool,
+    /// The string being read is a key.
+    string_is_key: bool,
+    /// The value the current key announced.
+    field: Field,
+    /// Inside the object that is `d`.
+    in_data: bool,
+    /// The string being read, while it may be wanted.
+    capture: [u8; CAPTURE],
+    /// Bytes in `capture`; `None` once the string can no longer be wanted
+    /// (too long, escaped, or not of interest).
+    captured: Option<usize>,
+    event: Option<([u8; CAPTURE], usize)>,
+    id: Option<u64>,
+    guild_id: Option<u64>,
+}
+
+impl Default for StreamPeek {
+    fn default() -> Self {
+        Self {
+            depth: 0,
+            objects: [false; 2],
+            in_string: false,
+            escaped: false,
+            expect_key: false,
+            string_is_key: false,
+            field: Field::Other,
+            in_data: false,
+            capture: [0; CAPTURE],
+            captured: None,
+            event: None,
+            id: None,
+            guild_id: None,
+        }
+    }
+}
+
+#[cfg_attr(
+    not(any(feature = "compress-zlib", feature = "compress-zstd")),
+    allow(dead_code)
+)]
+impl StreamPeek {
+    /// Reads the next piece of the message.
+    pub(crate) fn feed(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.byte(byte);
+        }
+    }
+
+    fn byte(&mut self, byte: u8) {
+        if self.in_string {
+            if self.escaped {
+                self.escaped = false;
+            } else if byte == b'\\' {
+                self.escaped = true;
+                self.captured = None;
+            } else if byte == b'"' {
+                self.in_string = false;
+                self.string_end();
+            } else if let Some(len) = self.captured {
+                if len < CAPTURE {
+                    self.capture[len] = byte;
+                    self.captured = Some(len + 1);
+                } else {
+                    self.captured = None;
+                }
+            }
+            return;
+        }
+        let shallow = (1..=2).contains(&self.depth);
+        match byte {
+            b'"' => {
+                self.in_string = true;
+                self.string_is_key = shallow && self.expect_key;
+                let wanted = self.string_is_key
+                    || matches!(self.field, Field::Event | Field::Id | Field::GuildId);
+                self.captured = wanted.then_some(0);
+            }
+            b'{' | b'[' => {
+                let object = byte == b'{';
+                self.depth += 1;
+                if self.depth == 2 {
+                    self.in_data = object && self.field == Field::Data;
+                }
+                if let Some(slot) = self
+                    .depth
+                    .checked_sub(1)
+                    .and_then(|at| self.objects.get_mut(at))
+                {
+                    *slot = object;
+                }
+                self.expect_key = object;
+                self.field = Field::Other;
+            }
+            b'}' | b']' => {
+                if self.depth == 2 {
+                    self.in_data = false;
+                }
+                self.depth = self.depth.saturating_sub(1);
+                self.expect_key = false;
+                self.field = Field::Other;
+            }
+            b':' if shallow => self.expect_key = false,
+            b',' if shallow => {
+                self.expect_key = self.objects[self.depth - 1];
+                self.field = Field::Other;
+            }
+            byte if byte.is_ascii_whitespace() => {}
+            // A number, `true`, `false` or `null`: never a wanted value.
+            _ => self.field = Field::Other,
+        }
+    }
+
+    /// Handles the end of a string at depth 1 or 2 (or deeper, ignored).
+    fn string_end(&mut self) {
+        let text = self.captured.map(|len| &self.capture[..len]);
+        self.captured = None;
+        if self.string_is_key {
+            self.string_is_key = false;
+            self.field = match (self.depth, self.in_data, text) {
+                (1, _, Some(b"t")) => Field::Event,
+                (1, _, Some(b"d")) => Field::Data,
+                (2, true, Some(b"id")) => Field::Id,
+                (2, true, Some(b"guild_id")) => Field::GuildId,
+                _ => Field::Other,
+            };
+            return;
+        }
+        let field = std::mem::take(&mut self.field);
+        let Some(text) = text else { return };
+        // discord: reference.mdx, "Snowflakes": IDs are strings in JSON.
+        let id = || {
+            std::str::from_utf8(text)
+                .ok()?
+                .parse::<u64>()
+                .ok()
+                .filter(|&id| id != 0)
+        };
+        match field {
+            Field::Event if self.event.is_none() => {
+                self.event = Some((self.capture, text.len()));
+            }
+            Field::Id if self.id.is_none() => self.id = id(),
+            Field::GuildId if self.guild_id.is_none() => self.guild_id = id(),
+            _ => {}
+        }
+    }
+
+    /// The event name (`t`), if it was read.
+    pub(crate) fn event_name(&self) -> Option<&[u8]> {
+        self.event.as_ref().map(|(name, len)| &name[..*len])
+    }
+
+    /// The guild the message belongs to, as [`guild_id`] reads it from a
+    /// whole message: `d.id` for `GUILD_CREATE`, `GUILD_UPDATE` and
+    /// `GUILD_DELETE`, `d.guild_id` otherwise.
+    pub(crate) fn guild_id(&self) -> Option<u64> {
+        // discord: topics/gateway-events.mdx, "Guild Create", "Guild Update"
+        // and "Guild Delete": `d` is the guild (or an unavailable guild).
+        match self.event_name()? {
+            b"GUILD_CREATE" | b"GUILD_UPDATE" | b"GUILD_DELETE" => self.id,
+            _ => self.guild_id,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,5 +695,81 @@ mod tests {
             assert!(peek(&message[..end]).is_err(), "prefix of {end} bytes");
         }
         assert!(peek(message).is_ok());
+    }
+
+    /// What a [`StreamPeek`] reads from `message`, fed at once and split at
+    /// every byte (the answers must agree).
+    fn stream(message: &str) -> (Option<String>, Option<u64>) {
+        let read = |peek: &StreamPeek| {
+            (
+                peek.event_name()
+                    .map(|name| String::from_utf8(name.to_vec()).unwrap()),
+                peek.guild_id(),
+            )
+        };
+        let mut whole = StreamPeek::default();
+        whole.feed(message.as_bytes());
+        for split in 0..message.len() {
+            let mut parts = StreamPeek::default();
+            parts.feed(&message.as_bytes()[..split]);
+            parts.feed(&message.as_bytes()[split..]);
+            assert_eq!(read(&parts), read(&whole), "split at {split}");
+        }
+        read(&whole)
+    }
+
+    #[test]
+    fn a_streamed_message_gives_its_event_and_guild_wherever_they_are() {
+        let some = |name: &str, id: u64| (Some(name.to_owned()), Some(id));
+        assert_eq!(
+            stream(
+                r#"{"t":"GUILD_CREATE","s":2,"op":0,"d":{"channels":[{"id":"7","guild_id":"8"}],"name":"x","id":"41771983423143937"}}"#
+            ),
+            some("GUILD_CREATE", 41_771_983_423_143_937)
+        );
+        // `d` before `t`, keys and values that only look like the wanted
+        // ones, escapes, whitespace and nesting.
+        assert_eq!(
+            stream(
+                r#"{ "op" : 0 , "d" : { "nested" : { "id" : "1", "t" : "X" }, "list" : ["id", "guild_id", "t"], "id" : "2", "name" : "{\"id\":\"3\"}", "guild_id" : "5" , "id" : "6" } , "s" : 9 , "t" : "CHANNEL_UPDATE" }"#
+            ),
+            some("CHANNEL_UPDATE", 5)
+        );
+        assert_eq!(
+            stream(r#"{"t":"GUILD_DELETE","op":0,"d":{"id":"6","guild_id":"5"}}"#),
+            some("GUILD_DELETE", 6)
+        );
+        // No guild, or an ID that is not a snowflake string.
+        assert_eq!(
+            stream(r#"{"t":"TYPING_START","op":0,"d":{"guild_id":5}}"#),
+            (Some("TYPING_START".to_owned()), None)
+        );
+        assert_eq!(
+            stream(r#"{"t":"GUILD_CREATE","op":0,"d":{"id":"0"}}"#),
+            (Some("GUILD_CREATE".to_owned()), None)
+        );
+        // A top-level `id` is not the guild's.
+        assert_eq!(
+            stream(r#"{"t":"GUILD_CREATE","id":"4","op":0,"d":[]}"#),
+            (Some("GUILD_CREATE".to_owned()), None)
+        );
+        assert_eq!(stream(r#"{"op":11}"#), (None, None));
+    }
+
+    #[test]
+    fn garbage_streamed_in_never_panics() {
+        for garbage in [
+            &b"}}}]]]\"\\"[..],
+            b"{\"t\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+            b"[[[[{\"d\":{\"id\":\"1\"}}]]]]",
+            &[0xFF, b'"', 0xFE, b'"', b':', b','],
+        ] {
+            let mut peek = StreamPeek::default();
+            peek.feed(garbage);
+            assert_eq!(peek.guild_id(), None);
+        }
+        let mut long = StreamPeek::default();
+        long.feed(format!(r#"{{"t":"{}"}}"#, "A".repeat(100)).as_bytes());
+        assert_eq!(long.event_name(), None, "too long to be an event name");
     }
 }

@@ -385,10 +385,11 @@ is a guild's `GUILD_CREATE`, the guild is marked `Suspect` even if the
 cache did not know it yet, so a guild the bot just joined is fetched as
 well; REST has no voice states, presences or member list, so those stay
 empty until the next `GUILD_CREATE` or member chunks fill them. The
-same happens to a `GUILD_CREATE` larger than the shard's message limit
-when the connection is uncompressed: the guild ID is read from the
-dropped message before it is discarded. A compressed message over the
-limit is discarded while it is decompressed, so its guild is unknown and
+same happens to a `GUILD_CREATE` larger than the shard's message limit:
+the guild ID is read from the dropped message before it is discarded.
+A compressed message is never kept whole; its event name and guild are
+read while it is decompressed and dropped. Only an uncompressed message
+so large that the WebSocket layer refuses it stays unread, and its guild
 waits for its next `GUILD_CREATE`; raise the limit if that happens.
 When an event that does not parse is not even valid JSON, no guild can
 be read and nothing is marked.

@@ -30,8 +30,12 @@ All crates in the workspace share one version and one changelog.
   size). For an uncompressed `GUILD_CREATE` the guild ID is read from the
   dropped message and the guild is marked for a REST refetch
   (`Cache::mark_for_refetch`), in the client and in the gateway proxy. A
-  compressed message is discarded while it is decompressed, so its event
-  and guild stay unknown and nothing is refetched.
+  compressed message is discarded while it is decompressed, but its bytes
+  pass a constant-memory scanner on the way that reads `t` and the guild
+  (`d.id` or `d.guild_id`) wherever they are in the message, so an
+  oversized compressed `GUILD_CREATE` is refetched the same way and the
+  `rda_gateway_oversized_total` metric names its event. Only an
+  uncompressed message too large for the WebSocket layer stays unread.
 - The bot client repairs suspect cached guilds by itself. A guild the
   cache marked `Suspect` (applying an event to it panicked) is fetched
   again over REST with `helpers::refresh_guild` until it is `Ready`, is

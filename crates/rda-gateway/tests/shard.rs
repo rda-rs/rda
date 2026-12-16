@@ -635,9 +635,71 @@ async fn an_oversized_compressed_dispatch_is_counted_and_later_ones_still_arrive
     }
     assert_eq!(seqs, [1, 3], "the oversized dispatch was dropped");
     assert_eq!(
-        registry.value(metrics::GATEWAY_OVERSIZED_TOTAL, &["unknown"]),
-        Some(1.0)
+        registry.value(metrics::GATEWAY_OVERSIZED_TOTAL, &["MESSAGE_CREATE"]),
+        Some(1.0),
+        "its event name was read while it was decompressed"
     );
+    harness.cancel.cancel();
+    timeout(LIMIT, harness.shard).await.unwrap().unwrap();
+}
+
+/// A compressed message is never kept whole, but its guild is still read.
+#[cfg(feature = "compress-zlib")]
+#[tokio::test]
+async fn a_dropped_compressed_guild_create_reports_its_guild() {
+    use std::io::Write as _;
+
+    use rda_gateway::shard::task::OversizedMessage;
+    use rda_model::gateway::EventKind;
+    use rda_model::id::GuildId;
+
+    let mut harness = start_with(|options| {
+        options.compression = Some(rda_gateway::shard::compress::Scheme::Zlib);
+        options.max_message = 1024;
+    })
+    .await;
+    let mut server = accept(&harness.listener).await;
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    let mut compressed = |text: &str| {
+        encoder.write_all(text.as_bytes()).unwrap();
+        encoder.flush().unwrap();
+        Message::binary(std::mem::take(encoder.get_mut()))
+    };
+    send(&mut server, compressed(HELLO)).await;
+    receive(&mut server).await;
+    let ready = r#"{"op":0,"s":1,"t":"READY","d":{"session_id":"abc","resume_gateway_url":"","guilds":[]}}"#;
+    send(&mut server, compressed(ready)).await;
+    // The guild's ID comes after channels with IDs of their own, far past
+    // the limit.
+    let channels = (0..200)
+        .map(|n| format!(r#"{{"id":"{}","name":"channel-{n}"}}"#, 1000 + n))
+        .collect::<Vec<_>>()
+        .join(",");
+    let big = format!(
+        r#"{{"t":"GUILD_CREATE","s":2,"op":0,"d":{{"channels":[{channels}],"id":"41771983423143937"}}}}"#
+    );
+    let size = big.len();
+    send(&mut server, compressed(&big)).await;
+    let dropped = loop {
+        match timeout(LIMIT, harness.events.recv())
+            .await
+            .unwrap()
+            .unwrap()
+        {
+            ShardEvent::Oversized(dropped) => break dropped,
+            ShardEvent::Dispatch { .. } => {}
+            other => panic!("unexpected {other:?}"),
+        }
+    };
+    let OversizedMessage {
+        event,
+        guild_id,
+        bytes,
+        ..
+    } = dropped;
+    assert_eq!(event, Some(EventKind::GuildCreate));
+    assert_eq!(guild_id, GuildId::new(41_771_983_423_143_937));
+    assert_eq!(bytes, size);
     harness.cancel.cancel();
     timeout(LIMIT, harness.shard).await.unwrap().unwrap();
 }

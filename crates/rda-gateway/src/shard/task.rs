@@ -242,8 +242,11 @@ pub enum ShardEvent {
 /// uncompressed message is received whole before it is dropped, so its
 /// event name is read, and for a `GUILD_CREATE` the guild ID too: with
 /// the cache, that guild is then fetched over REST instead. A compressed
-/// message is discarded while it is decompressed, and one too large for
-/// the WebSocket layer is never read, so for those both are `None`.
+/// message is discarded while it is decompressed, but its bytes pass a
+/// small scanner on the way, which reads the same two fields wherever they
+/// are in the message, so a compressed `GUILD_CREATE` is refetched as
+/// well. A message too large for the WebSocket layer (uncompressed, over
+/// the limit by itself) is never read, so for it both are `None`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OversizedMessage {
@@ -983,19 +986,35 @@ impl Shard {
                 Some(Ok(Inflated::Message(bytes))) => bytes,
                 Some(Ok(Inflated::Partial)) => return Ok(Step::None),
                 Some(Ok(Inflated::Oversized { size })) => {
-                    // Its contents were not kept, so its sequence number and
-                    // event are unknown.
+                    // Its contents were not kept; the event name and guild
+                    // were read while it was decompressed.
+                    let (name, guild) = self
+                        .decompressor
+                        .as_ref()
+                        .and_then(Decompressor::dropped_event)
+                        .map(|(name, guild)| (name.map(<[u8]>::to_vec), guild))
+                        .unwrap_or_default();
                     tracing::warn!(
                         shard = self.number,
                         bytes = size,
                         limit = self.max_message,
+                        event = name.as_deref().map(String::from_utf8_lossy).as_deref(),
                         "dropped a compressed gateway message larger than the limit; \
                          its event is lost (raise the message limit if this repeats)"
                     );
                     if let Some(metrics) = &self.metrics {
-                        metrics.oversized(None);
+                        metrics.oversized(name.as_deref());
                     }
-                    self.report_oversized(None, None, size);
+                    let event = name
+                        .as_deref()
+                        .and_then(|name| std::str::from_utf8(name).ok())
+                        .and_then(EventKind::from_name);
+                    // As for an uncompressed message, only a lost
+                    // GUILD_CREATE needs its guild.
+                    let guild_id = guild
+                        .filter(|_| event == Some(EventKind::GuildCreate))
+                        .and_then(rda_model::id::GuildId::new);
+                    self.report_oversized(event, guild_id, size);
                     return Ok(Step::None);
                 }
                 Some(Err(_)) => {
