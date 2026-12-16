@@ -42,6 +42,24 @@ pub struct DispatchParseError {
     pub error: JsonError,
 }
 
+impl DispatchParseError {
+    /// The guild the event belongs to, read from the raw frame: the
+    /// top-level `guild_id` of its payload, or `id` for `GUILD_CREATE`,
+    /// `GUILD_UPDATE` and `GUILD_DELETE`.
+    ///
+    /// Only those fields are read, so a field of the wrong type elsewhere
+    /// (the usual reason an event does not parse) does not hide the guild.
+    /// `None` for an event without a guild, and when the payload is not
+    /// valid JSON or the ID itself is malformed.
+    ///
+    /// With the cache (feature `cache`), the pipeline uses it to mark the
+    /// guild `Suspect`, so the update the cache missed is repaired (see
+    /// `Stages::cache`).
+    pub fn guild_id(&self) -> Option<rda_model::id::GuildId> {
+        crate::shard::peek::guild_id(&self.raw).and_then(rda_model::id::GuildId::new)
+    }
+}
+
 /// A connection-level event of a shard, delivered in order with its
 /// dispatches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

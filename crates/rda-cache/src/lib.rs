@@ -110,7 +110,8 @@ pub struct Cache {
     shard_total: AtomicU64,
     /// The last [`GuildCache::version`] handed out.
     versions: AtomicU64,
-    /// How often [`Cache::mark_suspect`] marked a known guild.
+    /// How often [`Cache::mark_suspect`] marked a known guild, plus the
+    /// calls of [`Cache::mark_for_refetch`].
     suspect_marks: AtomicU64,
     /// One command mailbox per shard.
     mailboxes: papaya::HashMap<u64, Arc<command::Mailbox>>,
@@ -187,8 +188,39 @@ impl Cache {
         }
     }
 
+    /// Marks guild `guild` [`Suspect`](GuildCacheState::Suspect) because the
+    /// payload that was to fill it was lost: its `GUILD_CREATE` did not
+    /// parse, or was too large to keep. Unlike
+    /// [`mark_suspect`](Self::mark_suspect), a guild the cache does not
+    /// know yet (one the bot just joined) is added as an empty `Suspect`
+    /// entry, so a task that repairs suspect guilds fetches it too.
+    ///
+    /// `Suspect` rather than `Stale`: a guild that is `Stale` or `Loading`
+    /// after a `READY` waits for its `GUILD_CREATE`, which is on its way,
+    /// whereas this guild's `GUILD_CREATE` has already come and gone. Its
+    /// data is missing or from an earlier session until a
+    /// [`CacheCommand::Refresh`] or a later `GUILD_CREATE` replaces it.
+    /// Counts in [`suspect_marks`](Self::suspect_marks) either way.
+    ///
+    /// A refresh restores what REST can return (see
+    /// [`CacheCommand::Refresh`]): voice states, presences, stage
+    /// instances, scheduled events and members other than the bot stay as
+    /// they were, which for a newly added guild means empty.
+    pub fn mark_for_refetch(&self, guild: GuildId) {
+        let guilds = self.guilds.pin();
+        let cache = guilds.get_or_insert_with(guild, || {
+            Arc::new(GuildCache::new(
+                GuildStructure::empty(guild),
+                GuildCacheState::Suspect,
+            ))
+        });
+        cache.set_state(GuildCacheState::Suspect);
+        self.suspect_marks.fetch_add(1, Ordering::AcqRel);
+    }
+
     /// How many times [`mark_suspect`](Self::mark_suspect) has marked a
-    /// guild the cache knows. The number only grows.
+    /// guild the cache knows, plus the calls of
+    /// [`mark_for_refetch`](Self::mark_for_refetch). The number only grows.
     ///
     /// For a task that repairs suspect guilds: it reads this cheaply on
     /// every tick and lists the guilds with

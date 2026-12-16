@@ -444,6 +444,7 @@ impl EventImpl for UnknownEvent {
 #[derive(Clone, Debug)]
 pub struct EventParseError {
     kind: EventKind,
+    guild: Option<rda_model::id::GuildId>,
     raw: Arc<str>,
     error: Arc<str>,
 }
@@ -457,6 +458,19 @@ impl EventParseError {
     /// The event's name (`t`), such as `GUILD_CREATE`.
     pub fn name(&self) -> &'static str {
         self.kind.name()
+    }
+
+    /// The guild the event belongs to, if its payload names one: read from
+    /// the raw frame's `guild_id` (`id` for `GUILD_CREATE`, `GUILD_UPDATE`
+    /// and `GUILD_DELETE`) even though the event as a whole did not parse.
+    ///
+    /// With the cache (feature `cache`), this guild is marked `Suspect`
+    /// before the event is dispatched, and the client fetches it again over
+    /// REST unless `ClientBuilder::cache_refresh(false)` turned that off.
+    /// `None` for events without a guild, and when the ID itself is
+    /// unreadable.
+    pub fn guild_id(&self) -> Option<rda_model::id::GuildId> {
+        self.guild
     }
 
     /// The whole gateway frame as Discord sent it (`op`, `t`, `s` and
@@ -486,6 +500,7 @@ impl EventImpl for EventParseError {
         match payload {
             Payload::ParseError(failed) => Some(Self {
                 kind: failed.kind,
+                guild: failed.guild_id(),
                 // Gateway frames are text, so this is valid UTF-8.
                 raw: String::from_utf8_lossy(&failed.raw).into(),
                 error: failed.error.to_string().into(),

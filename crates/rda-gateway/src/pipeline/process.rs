@@ -103,6 +103,13 @@ impl Stages {
     /// is marked [`Suspect`](rda_cache::GuildCacheState::Suspect) because
     /// its data may be torn, and the event is processed once more; a second
     /// panic [quarantines](crate::pipeline::quarantine) it.
+    ///
+    /// A known event that does not parse never reaches the cache, so the
+    /// cache misses whatever it changed. Its guild
+    /// ([`DispatchParseError::guild_id`]) is marked `Suspect` as well; for a
+    /// `GUILD_CREATE`, which was to fill the guild, with
+    /// [`Cache::mark_for_refetch`](rda_cache::Cache::mark_for_refetch), so
+    /// even a guild the cache did not know yet is fetched over REST.
     #[cfg(feature = "cache")]
     #[must_use]
     pub fn cache(mut self, cache: Arc<rda_cache::Cache>) -> Self {
@@ -197,6 +204,11 @@ impl Stages {
             return (payload, Old::default());
         }
         #[cfg(feature = "cache")]
+        if let (Some(cache), Payload::ParseError(failed)) = (&self.cache, &payload) {
+            mark_unparsed(cache, failed);
+            return (payload, Old::default());
+        }
+        #[cfg(feature = "cache")]
         if let (Some(cache), Payload::Event(event)) = (&self.cache, &payload) {
             // An external source's READY is applied by its control
             // envelopes, partition by partition (see `source::control`):
@@ -237,6 +249,28 @@ impl Stages {
         }
         let _ = seq;
         (payload, Old::default())
+    }
+}
+
+/// Marks the guild of the event `failed`, which did not parse, for a
+/// repair: the cache missed whatever the event changed. A `GUILD_CREATE`
+/// was to replace the guild's data whole, so its guild is fetched even if
+/// the cache did not know it.
+#[cfg(feature = "cache")]
+pub fn mark_unparsed(cache: &rda_cache::Cache, failed: &DispatchParseError) {
+    let Some(guild) = failed.guild_id() else {
+        return;
+    };
+    // The parse error itself is reported where it is dispatched.
+    tracing::debug!(
+        guild = guild.get(),
+        event = failed.kind.name(),
+        "an event did not parse; its guild is marked for a refresh"
+    );
+    if failed.kind == EventKind::GuildCreate {
+        cache.mark_for_refetch(guild);
+    } else {
+        cache.mark_suspect(guild);
     }
 }
 
@@ -1068,6 +1102,54 @@ mod tests {
             panic!("expected the old channel, got {old:?}");
         };
         assert_eq!(&*old.name, "first");
+    }
+
+    #[cfg(feature = "cache")]
+    #[test]
+    fn events_that_do_not_parse_mark_their_guild_for_a_refresh() {
+        use rda_cache::GuildCacheState;
+
+        let cache = Arc::new(rda_cache::Cache::new());
+        let stages = Stages::new().cache(Arc::clone(&cache));
+        let frame = |kind: &str, data: &str| {
+            Bytes::from(format!(r#"{{"op":0,"s":1,"t":"{kind}","d":{data}}}"#))
+        };
+        let state = |id: u64| {
+            cache
+                .guild(rda_model::id::GuildId::new(id).unwrap())
+                .map(|guild| guild.state())
+        };
+        let _ = stages.run(
+            parse(frame("GUILD_CREATE", r#"{"id":"1","unavailable":true}"#)),
+            None,
+        );
+        assert_eq!(state(1), Some(GuildCacheState::Unavailable));
+        // A channel with a type of the wrong kind: the event is lost, so
+        // the guild's channels may be out of date.
+        let (payload, _) = stages.run(
+            parse(frame(
+                "CHANNEL_UPDATE",
+                r#"{"id":"2","guild_id":"1","type":"text"}"#,
+            )),
+            None,
+        );
+        assert!(matches!(&payload, Payload::ParseError(failed)
+            if failed.guild_id() == rda_model::id::GuildId::new(1)));
+        assert_eq!(state(1), Some(GuildCacheState::Suspect));
+        assert_eq!(cache.suspect_marks(), 1);
+        // A guild the cache does not know gains nothing from a lost update.
+        let _ = stages.run(
+            parse(frame("CHANNEL_UPDATE", r#"{"id":"2","guild_id":"3"}"#)),
+            None,
+        );
+        assert_eq!(state(3), None);
+        // A lost GUILD_CREATE adds the guild, so it is fetched over REST.
+        let _ = stages.run(
+            parse(frame("GUILD_CREATE", r#"{"id":"4","roles":"none"}"#)),
+            None,
+        );
+        assert_eq!(state(4), Some(GuildCacheState::Suspect));
+        assert_eq!(cache.suspect_marks(), 2);
     }
 
     #[cfg(feature = "cache")]

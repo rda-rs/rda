@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- A known gateway event that does not parse now marks its guild for a
+  REST refresh instead of leaving the cache silently behind. The guild is
+  read from the raw payload's top-level `guild_id` (`id` for the guild
+  events) without parsing the rest, and marked `Suspect`, so the bot
+  client fetches it again like any suspect guild. A `GUILD_CREATE` that
+  does not parse uses the new `Cache::mark_for_refetch`, which also adds
+  a guild the cache did not know yet, so a guild the bot just joined is
+  still fetched. `DispatchParseError::guild_id` and
+  `EventParseError::guild_id` report the guild; the gateway proxy marks
+  its cache the same way.
 - The bot client repairs suspect cached guilds by itself. A guild the
   cache marked `Suspect` (applying an event to it panicked) is fetched
   again over REST with `helpers::refresh_guild` until it is `Ready`, is

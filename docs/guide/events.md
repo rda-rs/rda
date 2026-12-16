@@ -370,11 +370,22 @@ Every cached guild has a state, `cache.guild(id)?.state()`:
 | `Loading` | listed in `READY`; its `GUILD_CREATE` has not arrived yet |
 | `Ready` | complete and current |
 | `Stale` | from an earlier session; the new session's `GUILD_CREATE` replaces it |
-| `Suspect` | applying an event to it failed, so its data may be torn |
+| `Suspect` | applying an event to it failed, or an event for it did not parse, so its data may be torn or behind |
 | `Unavailable` | Discord cannot send it right now (an outage) |
 
 Only `Ready` data is complete: in every other state, permission checks
 against the cache answer `Unknown` and the resolver fetches instead.
+
+An event that RDA knows but cannot parse (Discord changed its shape)
+never reaches the cache, so the cache misses what it changed. Its guild,
+read from the payload's `guild_id` (or `id` for `GUILD_CREATE`,
+`GUILD_UPDATE` and `GUILD_DELETE`), is marked `Suspect`; the
+`EventParseError` event reports it as `guild_id()`. When the lost event
+is a guild's `GUILD_CREATE`, the guild is marked `Suspect` even if the
+cache did not know it yet, so a guild the bot just joined is fetched as
+well; REST has no voice states, presences or member list, so those stay
+empty until the next `GUILD_CREATE` or member chunks fill them. If the payload is not even valid JSON, no guild can be read and
+nothing is marked.
 
 `Loading` and `Stale` guilds fix themselves when their `GUILD_CREATE`
 arrives. A `Suspect` guild has no such event coming, so the client

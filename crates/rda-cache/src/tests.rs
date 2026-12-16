@@ -493,6 +493,23 @@ fn a_suspect_guild_has_unknown_permissions_until_its_next_guild_create() {
 }
 
 #[test]
+fn a_guild_whose_create_was_lost_is_suspect_even_if_it_was_unknown() {
+    let cache = bot_cache();
+    let new = GuildId::new(9).unwrap();
+    cache.mark_for_refetch(new);
+    cache.mark_for_refetch(guild_id());
+    assert_eq!(cache.suspect_marks(), 2);
+    assert_eq!(cache.guild(new).unwrap().state(), GuildCacheState::Suspect);
+    assert_eq!(
+        cache.guild(guild_id()).unwrap().state(),
+        GuildCacheState::Suspect
+    );
+    let mut suspect = cache.guilds_in_state(GuildCacheState::Suspect);
+    suspect.sort_unstable();
+    assert_eq!(suspect, vec![new, guild_id()]);
+}
+
+#[test]
 fn suspect_marks_count_only_known_guilds_and_states_can_be_listed() {
     let cache = bot_cache();
     assert_eq!(cache.suspect_marks(), 0);

@@ -360,6 +360,79 @@ mod tests {
         assert_eq!(discord.calls().len(), 6);
     }
 
+    /// Runs the dispatch frame of event `kind` with payload `data` through
+    /// the pipeline's handling of events that do not parse.
+    fn lose(cache: &Cache, kind: &str, data: &str) {
+        let frame = format!(r#"{{"op":0,"s":9,"t":"{kind}","d":{data}}}"#);
+        let rda_gateway::dispatch::Payload::ParseError(failed) =
+            rda_gateway::pipeline::process::parse(frame.into())
+        else {
+            panic!("{kind} parsed");
+        };
+        rda_gateway::pipeline::process::mark_unparsed(cache, &failed);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_guild_event_that_does_not_parse_has_its_guild_fetched() {
+        let (discord, cache) = setup();
+        let (_clock, registry, _stop) = start(&discord, &cache);
+        lose(
+            &cache,
+            "GUILD_ROLE_UPDATE",
+            r#"{"guild_id":"197038439483310086","role":{"id":"5","name":7}}"#,
+        );
+        assert_eq!(state(&cache), GuildCacheState::Suspect);
+        settle().await;
+        assert_eq!(discord.calls().len(), 4);
+        cache.run_commands(0);
+        assert_eq!(state(&cache), GuildCacheState::Ready);
+        assert_eq!(counted(&registry, "fetched"), 1.0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_guild_create_that_does_not_parse_is_fetched_over_rest() {
+        let (discord, _) = setup();
+        let cache = Arc::new(Cache::new());
+        let (clock, _registry, _stop) = start(&discord, &cache);
+        apply(&cache, EventKind::Ready, READY);
+        assert_eq!(state(&cache), GuildCacheState::Loading);
+        clock.advance(Duration::from_secs(3)).await;
+        settle().await;
+        assert!(discord.calls().is_empty(), "loading guilds are not fetched");
+        lose(
+            &cache,
+            "GUILD_CREATE",
+            r#"{"id":"197038439483310086","name":["not","a","name"]}"#,
+        );
+        // The refresher looks for new marks once a second.
+        clock.advance(INTERVAL).await;
+        settle().await;
+        assert_eq!(discord.calls().len(), 4);
+        cache.run_commands(0);
+        assert_eq!(state(&cache), GuildCacheState::Ready);
+        let cached = cache.guild(guild()).unwrap();
+        assert_eq!(cached.structure().name(), "Discord Testers");
+        assert!(cache.current_member(guild()).is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lost_guild_create_of_a_new_guild_is_fetched_as_well() {
+        let (discord, _) = setup();
+        let cache = Arc::new(Cache::new());
+        let ready = READY.replace(r#"{"id":"197038439483310086","unavailable":true}"#, "");
+        apply(&cache, EventKind::Ready, &ready);
+        let (_clock, _registry, _stop) = start(&discord, &cache);
+        lose(
+            &cache,
+            "GUILD_CREATE",
+            r#"{"id":"197038439483310086","roles":1}"#,
+        );
+        settle().await;
+        assert_eq!(discord.calls().len(), 4);
+        cache.run_commands(0);
+        assert_eq!(state(&cache), GuildCacheState::Ready);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn guilds_loading_or_stale_after_ready_are_not_fetched() {
         let discord = MockDiscord::new();

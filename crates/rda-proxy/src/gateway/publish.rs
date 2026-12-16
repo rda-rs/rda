@@ -24,7 +24,7 @@ use std::time::Duration;
 use rda_base::time::Clock;
 use rda_cache::{Cache, EventPosition};
 use rda_gateway::dispatch::Payload;
-use rda_gateway::pipeline::process::parse;
+use rda_gateway::pipeline::process::{mark_unparsed, parse};
 use rda_gateway::pipeline::watermark::SeqToken;
 use rda_gateway::shard::peek::peek;
 use rda_gateway::shard::task::ShardEvent;
@@ -330,8 +330,14 @@ fn controls(ready: &EventEnvelope, total: u32, partitions: u32) -> Vec<EventEnve
 /// Applies the stored event `envelope` to `cache` at its entry ID `id`;
 /// returns the parsed event.
 fn apply_to(cache: &Cache, envelope: &EventEnvelope, id: EntryId) -> Option<DispatchEvent> {
-    let Payload::Event(event) = parse(envelope.raw.clone()) else {
-        return None;
+    let event = match parse(envelope.raw.clone()) {
+        Payload::Event(event) => event,
+        // The cache misses what the event changed; its guild refills.
+        Payload::ParseError(failed) => {
+            mark_unparsed(cache, &failed);
+            return None;
+        }
+        _ => return None,
     };
     let at = EventPosition::new(id.millis, id.seq);
     let applied = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

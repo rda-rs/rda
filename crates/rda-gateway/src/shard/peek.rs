@@ -322,9 +322,68 @@ impl Scanner<'_> {
     }
 }
 
+/// The guild a dispatch frame `message` (a whole gateway message) belongs
+/// to, for repairing the cache when the event itself is lost: it failed to
+/// parse, or was too large to keep.
+///
+/// Reads the top-level `d.guild_id`; for `GUILD_CREATE`, `GUILD_UPDATE`
+/// and `GUILD_DELETE`, whose payload is the guild itself, `d.id`. Only
+/// those two fields are kept: every other value is stepped over without
+/// being built, and a field of the wrong type (the likely cause of a parse
+/// error) does not stop the search. `None` if the payload is not valid
+/// JSON, has no such ID, or repeats one of the two keys.
+pub(crate) fn guild_id(message: &[u8]) -> Option<u64> {
+    let envelope = peek(message).ok()?;
+    let data = envelope.data(message)?;
+    // discord: topics/gateway-events.mdx, "Guild Create", "Guild Update"
+    // and "Guild Delete": `d` is the guild (or an unavailable guild).
+    let is_guild = matches!(
+        envelope.event_name(message),
+        Some(b"GUILD_CREATE" | b"GUILD_UPDATE" | b"GUILD_DELETE")
+    );
+    let ids: GuildIds = serde_json::from_slice(data).ok()?;
+    let id = if is_guild { ids.id } else { ids.guild_id }?;
+    // discord: reference.mdx, "Snowflakes": IDs are strings in JSON.
+    id.as_str()?.parse().ok().filter(|&id| id != 0)
+}
+
+/// The two ID fields [`guild_id`] looks at, of any JSON type.
+#[derive(serde::Deserialize)]
+struct GuildIds {
+    #[serde(default)]
+    id: Option<serde_json::Value>,
+    #[serde(default)]
+    guild_id: Option<serde_json::Value>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_guild_of_a_broken_frame_is_found_without_parsing_it() {
+        let find = |frame: &str| guild_id(frame.as_bytes());
+        assert_eq!(
+            find(r#"{"op":0,"s":1,"t":"CHANNEL_UPDATE","d":{"id":"9","type":"x","guild_id":"5"}}"#),
+            Some(5)
+        );
+        assert_eq!(
+            find(r#"{"op":0,"s":1,"t":"GUILD_CREATE","d":{"guild_id":"5","roles":7,"id":"6"}}"#),
+            Some(6)
+        );
+        assert_eq!(
+            find(r#"{"op":0,"s":1,"t":"MESSAGE_CREATE","d":{"guild_id":null}}"#),
+            None
+        );
+        assert_eq!(
+            find(r#"{"op":0,"s":1,"t":"MESSAGE_CREATE","d":{"guild_id":5}}"#),
+            None
+        );
+        assert_eq!(
+            find(r#"{"op":0,"s":1,"t":"MESSAGE_CREATE","d":{"guild_id":"5","x":}}"#),
+            None
+        );
+    }
 
     type Parts<'m> = (u8, Option<u64>, Option<&'m [u8]>, Option<&'m [u8]>);
 
