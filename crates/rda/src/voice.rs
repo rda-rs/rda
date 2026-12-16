@@ -25,9 +25,11 @@
     doc = "[`ClientBuilder::lavalink`]: crate#feature-flags"
 )]
 
+use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use rda_base::time::Mono;
 use rda_gateway::dispatch::{Dispatch, Envelope, Lifecycle, Overflow, Payload};
 use rda_gateway::shard::command::VoiceStateRequest;
 use rda_gateway::shard::control::ShardHandle;
@@ -78,12 +80,26 @@ impl VoiceShardSender for ShardVoiceSender {
 }
 
 /// Hands voice events to the connector before passing every event on.
+///
+/// Each event reaches the connector once. A shard offers an event the
+/// dispatcher refused (it was full) again and again until it is taken;
+/// those repeats are not observed again, since the connector acts on
+/// every voice event it hears (a `READY` makes every call rejoin, a
+/// `VOICE_SERVER_UPDATE` starts a new voice connection).
 pub(crate) struct Observed {
     pub(crate) connector: Arc<dyn VoiceConnector>,
     /// The bot's user ID, from the first `READY`.
     pub(crate) user: Mutex<Option<UserId>>,
     pub(crate) inner: Arc<dyn Dispatch>,
+    /// Per shard, the envelope the inner dispatcher refused last, by its
+    /// sequence number and receive time: it was observed already.
+    pub(crate) refused: Mutex<HashMap<u32, EnvelopeKey>>,
 }
+
+/// Tells an envelope offered again apart from the next one of its shard:
+/// a shard offers its envelopes strictly in order, and repeats a refused
+/// one until it is taken.
+pub(crate) type EnvelopeKey = (Option<u64>, Mono);
 
 impl Observed {
     fn observe(&self, envelope: &Envelope) {
@@ -121,10 +137,25 @@ impl Observed {
 
 impl Dispatch for Observed {
     fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
-        // An event offered again after an overflow is observed again; the
-        // connector treats a repeated voice event like the first one.
-        self.observe(&envelope);
-        self.inner.try_dispatch(envelope)
+        let shard = envelope.shard;
+        let key = (envelope.seq, envelope.received_at);
+        let repeat = self
+            .refused
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&shard)
+            .is_some_and(|refused| refused == key);
+        if !repeat {
+            self.observe(&envelope);
+        }
+        let result = self.inner.try_dispatch(envelope);
+        if result.is_err() {
+            self.refused
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(shard, key);
+        }
+        result
     }
 
     fn abandon_heaviest_key(&self) -> usize {
@@ -191,6 +222,7 @@ mod tests {
             connector: Arc::clone(&recorder) as Arc<dyn VoiceConnector>,
             user: Mutex::new(None),
             inner: Arc::new(Sink),
+            refused: Mutex::default(),
         };
         let state = |user: &str| {
             event(
@@ -233,6 +265,97 @@ mod tests {
                 "state 42",
                 "server 7",
                 "0 Closed"
+            ]
+        );
+    }
+
+    /// Refuses the first `full` offers, like a dispatcher whose queue is
+    /// full, then takes every event.
+    struct Full {
+        full: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Dispatch for Full {
+        fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
+            let refuse = self
+                .full
+                .fetch_update(
+                    std::sync::atomic::Ordering::SeqCst,
+                    std::sync::atomic::Ordering::SeqCst,
+                    |left| left.checked_sub(1),
+                )
+                .is_ok();
+            if refuse {
+                Err(Overflow(envelope))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    #[test]
+    fn an_event_offered_again_after_an_overflow_is_observed_once() {
+        let recorder = Arc::new(Recorder::default());
+        let full = Arc::new(Full {
+            full: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let observed = Observed {
+            connector: Arc::clone(&recorder) as Arc<dyn VoiceConnector>,
+            user: Mutex::new(None),
+            inner: Arc::clone(&full) as Arc<dyn Dispatch>,
+            refused: Mutex::default(),
+        };
+        let set_full = |count| full.full.store(count, std::sync::atomic::Ordering::SeqCst);
+        let ready = || {
+            event(
+                EventKind::Ready,
+                serde_json::json!({
+                "v": 10, "session_id": "s", "resume_gateway_url": "wss://x", "guilds": [],
+                "user": {"id": "42", "username": "b", "discriminator": "0",
+                         "global_name": null, "avatar": null},
+                "application": {"id": "1", "flags": 0}}),
+            )
+        };
+        let server = || {
+            event(
+                EventKind::VoiceServerUpdate,
+                serde_json::json!({"token": "t", "guild_id": "7", "endpoint": "e"}),
+            )
+        };
+        // The shard offers each event until the dispatcher takes it, as
+        // the processing task does after an overflow.
+        let offer = |mut envelope: Envelope, refusals: usize| {
+            for _ in 0..refusals {
+                envelope = observed.try_dispatch(envelope).unwrap_err().0;
+            }
+            observed.try_dispatch(envelope).unwrap();
+        };
+        let mut seq = 0;
+        let mut sequenced = |payload| {
+            seq += 1;
+            let mut envelope = Envelope::new(0, rda_base::time::Mono::from_nanos(seq), payload);
+            envelope.seq = Some(seq);
+            envelope
+        };
+        let first = sequenced(ready());
+        let second = sequenced(server());
+        let third = sequenced(server());
+        set_full(5);
+        offer(first, 5);
+        set_full(3);
+        offer(second, 3);
+        // The next event is observed, even one just like the last.
+        offer(third, 0);
+        // Envelopes of external sources have no sequence number.
+        set_full(2);
+        offer(envelope(server()), 2);
+        assert_eq!(
+            *recorder.seen.lock().unwrap(),
+            [
+                "0 Reidentified { user_id: Id<UserMarker>(42) }",
+                "server 7",
+                "server 7",
+                "server 7"
             ]
         );
     }

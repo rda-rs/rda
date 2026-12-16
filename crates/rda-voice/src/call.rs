@@ -352,8 +352,11 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         server: None,
         fresh_server: false,
         connection: None,
+        connected_as: None,
+        awaiting_channel: true,
         waiting: None,
         shut_down: false,
+        failed_sessions: 0,
         #[cfg(feature = "receive")]
         receive,
         #[cfg(feature = "receive")]
@@ -375,23 +378,40 @@ struct Driver {
     state: watch::Sender<CallState>,
     events: broadcast::Sender<CallEvent>,
     channel: Option<ChannelId>,
+    /// The bot's voice session ID from the latest voice state; `None`
+    /// while a join or a new main gateway session waits for a new one.
     session_id: Option<String>,
-    /// Token and endpoint of the latest voice server.
+    /// Token and endpoint of the latest voice server; `None` while a move
+    /// to another channel waits for the new one.
     server: Option<(String, String)>,
     /// Whether `server` has not been connected to yet.
     fresh_server: bool,
     connection: Option<Connection>,
+    /// The session ID and channel `connection` was set up with.
+    connected_as: Option<(String, Option<ChannelId>)>,
+    /// Whether no voice state with a channel came since the last join to
+    /// another channel. Until one does, a state without a channel is the
+    /// late answer to an earlier leave, not a disconnect of this call.
+    awaiting_channel: bool,
     /// Waiting for a new voice server until then; the call ends with the
     /// reason if none comes.
     waiting: Option<(Mono, DisconnectReason)>,
     /// Whether the mixer thread was told to stop.
     shut_down: bool,
+    /// Connections that ended asking for a new session since the last
+    /// one that got ready or resumed.
+    failed_sessions: u32,
     #[cfg(feature = "receive")]
     receive: Option<Arc<receive::Shared>>,
     /// The receive task of the current session.
     #[cfg(feature = "receive")]
     receiving: Option<ReceiveTask>,
 }
+
+/// New sessions in a row (each a fresh join for new credentials) that may
+/// fail before the call ends with [`DisconnectReason::Unreachable`]; a
+/// session that gets ready or resumes starts the count again.
+const MAX_NEW_SESSIONS: u32 = 3;
 
 /// How long the end of a call waits for the mixer thread's closing
 /// silence before the voice gateway closes.
@@ -491,6 +511,17 @@ impl Driver {
         match control {
             Control::Join { channel, ack } => {
                 if self.channel != Some(channel) {
+                    // discord: voice-connections.mdx, "Retrieving Voice
+                    // Server Information": the answer is a voice state and
+                    // a voice server update, in either order, and the
+                    // library "must properly wait for both events". The
+                    // known ones belong to the old channel: wait for new
+                    // ones, so the first to arrive does not connect with
+                    // the other one's stale half.
+                    self.session_id = None;
+                    self.server = None;
+                    self.fresh_server = false;
+                    self.awaiting_channel = true;
                     let connected = *self.state.borrow() == CallState::Connected;
                     if connected {
                         self.reconnecting();
@@ -505,9 +536,27 @@ impl Driver {
                 session_id,
             } => {
                 let Some(channel) = channel else {
+                    if self.awaiting_channel {
+                        // The leave of a call that just ended (or of the
+                        // channel this call moves away from), delivered
+                        // after this join.
+                        tracing::debug!(guild = %self.settings.guild, "ignored a voice state without a channel while joining");
+                        return false;
+                    }
                     // Out of voice without a leave from us.
                     return self.finish(DisconnectReason::Kicked, false);
                 };
+                self.awaiting_channel = false;
+                // A connection set up before this state (the voice server
+                // update came first) used another session or channel: set
+                // it up again with this one.
+                let outdated = self.connection.is_some()
+                    && self.connected_as.as_ref().is_some_and(|(session, at)| {
+                        *session != session_id || *at != Some(channel)
+                    });
+                if outdated && self.server.is_some() {
+                    self.fresh_server = true;
+                }
                 self.channel = Some(channel);
                 self.session_id = Some(session_id);
                 self.connect();
@@ -517,6 +566,14 @@ impl Driver {
                 // Information" and the main gateway's Voice Server Update:
                 // a null endpoint means the server is being reallocated.
                 None => self.wait_for_server(DisconnectReason::ServerNotFound),
+                // The server the running connection already uses (an
+                // update heard twice): nothing to do.
+                Some(endpoint)
+                    if self.connection.is_some()
+                        && self
+                            .server
+                            .as_ref()
+                            .is_some_and(|(known, at)| *known == token && *at == endpoint) => {}
                 Some(endpoint) => {
                     self.server = Some((token, endpoint));
                     self.fresh_server = true;
@@ -524,6 +581,9 @@ impl Driver {
                 }
             },
             Control::Rejoin => {
+                // The new main gateway session gives the bot a new voice
+                // session ID: wait for it as well as for the server.
+                self.session_id = None;
                 self.fresh_server = false;
                 self.wait_for_server(DisconnectReason::Unreachable);
                 self.send_voice_state(self.channel);
@@ -558,6 +618,7 @@ impl Driver {
             plain: self.settings.plain,
         };
         self.fresh_server = false;
+        self.connected_as = Some((session_id.clone(), self.channel));
         self.waiting = None;
         self.disconnect_audio();
         #[cfg(feature = "receive")]
@@ -571,6 +632,7 @@ impl Driver {
     fn on_connection(&mut self, event: Event) -> bool {
         match event {
             Event::Ready(session) => {
+                self.failed_sessions = 0;
                 #[cfg(feature = "receive")]
                 self.start_receiving(&session);
                 let _ = self.mixer.send(mixer::Command::Connect(Box::new(session)));
@@ -589,6 +651,7 @@ impl Driver {
                 let _ = event;
             }
             Event::Resumed => {
+                self.failed_sessions = 0;
                 self.set_state(CallState::Connected);
                 self.emit(CallEvent::Connected);
                 // The resumed session needs the speaking state again.
@@ -600,6 +663,10 @@ impl Driver {
                 self.connection = None;
                 match action {
                     CloseAction::Resume | CloseAction::NewSession => {
+                        self.failed_sessions += 1;
+                        if self.failed_sessions > MAX_NEW_SESSIONS {
+                            return self.finish(DisconnectReason::Unreachable, true);
+                        }
                         // Fresh credentials come from the main gateway.
                         self.fresh_server = false;
                         self.wait_for_server(DisconnectReason::Unreachable);

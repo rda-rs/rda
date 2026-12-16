@@ -89,7 +89,9 @@ async fn setup(nodes: usize) -> Setup {
         let (address, fake) = net.start_node().await;
         builder = builder.node(
             NodeConfig::new(format!("node-{index}"), address, PASSWORD)
-                .reconnect_delays(Duration::from_millis(10), Duration::from_millis(50)),
+                .reconnect_delays(Duration::from_millis(10), Duration::from_millis(50))
+                // Players wait this long for a resume before they move.
+                .resume_timeout(Duration::from_millis(400)),
         );
         fakes.push(fake);
     }
@@ -226,6 +228,128 @@ async fn players_move_when_their_node_goes_down() {
     assert_eq!(player_on(&setup.nodes[other]).unwrap()["paused"], true);
 }
 
+/// The next player event, other events skipped.
+async fn next_player_event(events: &mut crate::Events) -> Event {
+    loop {
+        match events.recv().await {
+            Some(LavalinkEvent::Player(event)) => return event,
+            Some(_) => {}
+            None => panic!("events ended"),
+        }
+    }
+}
+
+fn track_end(title: &str, reason: &str) -> serde_json::Value {
+    json!({"op": "event", "type": "TrackEndEvent", "guildId": "7",
+        "track": crate::model::fixtures::track_json(title), "reason": reason})
+}
+
+#[tokio::test]
+async fn only_the_players_node_and_track_change_it() {
+    let setup = setup(2).await;
+    let mut events = setup.lavalink.events();
+    let player = join(&setup).await;
+    let first = setup
+        .nodes
+        .iter()
+        .position(|node| player_on(node).is_some())
+        .unwrap();
+    let (old, new) = (&setup.nodes[first], &setup.nodes[1 - first]);
+    let song = setup.lavalink.load("Song").await.unwrap();
+    player.play(song.first().unwrap()).await.unwrap();
+
+    // The node drops out long enough for the player to move, then
+    // resumes its session, which still runs the old copy of the player.
+    old.state().down = true;
+    old.drop_connection();
+    until("the player on the other node", || {
+        player_on(new).is_some_and(|p| !p["track"].is_null())
+    })
+    .await;
+    old.state().down = false;
+    until("the old node is back", || {
+        setup.lavalink.nodes()[first].connected && old.is_connected()
+    })
+    .await;
+    old.push(&json!({"op": "playerUpdate", "guildId": "7",
+        "state": {"time": 1, "position": 900_000, "connected": true, "ping": 3}}));
+    old.push(&track_end("Song", "cleanup"));
+    rda_rt::tokio::RealClock::new()
+        .sleep(Duration::from_millis(200))
+        .await;
+    new.push(
+        &json!({"op": "event", "type": "TrackStartEvent", "guildId": "7",
+        "track": crate::model::fixtures::track_json("Song")}),
+    );
+    assert!(matches!(
+        next_player_event(&mut events).await,
+        Event::TrackStart { .. }
+    ));
+    let snapshot = player.snapshot().unwrap();
+    assert_eq!(snapshot.track.unwrap().encoded, "enc-Song");
+    assert!(snapshot.position < Duration::from_secs(900));
+
+    // The end of a replaced track, reported after its successor started,
+    // leaves the successor.
+    let other = setup.lavalink.load("Other").await.unwrap();
+    player.play(other.first().unwrap()).await.unwrap();
+    new.push(&track_end("Song", "replaced"));
+    assert!(matches!(
+        next_player_event(&mut events).await,
+        Event::TrackEnd { .. }
+    ));
+    assert_eq!(
+        player.snapshot().unwrap().track.unwrap().encoded,
+        "enc-Other"
+    );
+    new.push(&track_end("Other", "finished"));
+    assert!(matches!(
+        next_player_event(&mut events).await,
+        Event::TrackEnd { .. }
+    ));
+    assert!(player.snapshot().unwrap().track.is_none());
+}
+
+#[tokio::test]
+async fn players_stay_on_a_node_that_resumes_after_a_short_drop() {
+    let setup = setup(2).await;
+    let mut events = setup.lavalink.events();
+    let player = join(&setup).await;
+    let first = setup
+        .nodes
+        .iter()
+        .position(|node| player_on(node).is_some())
+        .unwrap();
+    let track = setup.lavalink.load("Song").await.unwrap();
+    player.play(track.first().unwrap()).await.unwrap();
+    setup.nodes[first].drop_connection();
+    until("the resumed session", || {
+        setup.nodes[first].state().connections.len() == 2 && setup.lavalink.nodes()[first].connected
+    })
+    .await;
+    // Past the grace period the player is still where it was.
+    rda_rt::tokio::RealClock::new()
+        .sleep(Duration::from_millis(800))
+        .await;
+    assert_eq!(player.snapshot().unwrap().node, format!("node-{first}"));
+    assert!(player_on(&setup.nodes[1 - first]).is_none());
+    assert_eq!(
+        setup.nodes[first].state().connections[1]["session-id"],
+        "session-1"
+    );
+    loop {
+        tokio::select! {
+            event = events.recv() => {
+                assert!(
+                    !matches!(event, Some(LavalinkEvent::PlayerMoved { .. })),
+                    "the player moved: {event:?}"
+                );
+            }
+            () = rda_rt::tokio::RealClock::new().sleep(Duration::from_millis(50)) => break,
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_node_that_lost_its_session_gets_its_players_back() {
     let setup = setup(1).await;
@@ -303,6 +427,84 @@ async fn voice_events_keep_the_player_in_step() {
         player_on(&setup.nodes[0]).is_none()
     })
     .await;
+}
+
+/// The voice connections the node got, in order.
+fn voice_sent(node: &FakeNode) -> Vec<serde_json::Value> {
+    node.requests(&Method::PATCH, "/v4/sessions/")
+        .into_iter()
+        .filter(|request| request.path.contains("/players/") && !request.body["voice"].is_null())
+        .map(|request| request.body["voice"].clone())
+        .collect()
+}
+
+fn voice_server_with(token: &str) -> VoiceServerUpdate {
+    let mut server = voice_server();
+    server.token = token.into();
+    server
+}
+
+async fn pause_briefly() {
+    rda_rt::tokio::RealClock::new()
+        .sleep(Duration::from_millis(150))
+        .await;
+}
+
+#[tokio::test]
+async fn voice_connections_are_sent_once_and_never_stale() {
+    let setup = setup(1).await;
+    let _player = join(&setup).await;
+    let fake = &setup.nodes[0];
+    let lavalink = &setup.lavalink;
+    assert_eq!(voice_sent(fake).len(), 1);
+
+    // Mute and the same server again change nothing for the node.
+    let mut muted = voice_state(Some("9"));
+    muted.self_mute = true;
+    lavalink.on_voice_state(&muted);
+    lavalink.on_voice_server(&voice_server());
+    lavalink.on_voice_server(&voice_server_with("token-2"));
+    until("the new token", || voice_sent(fake).len() == 2).await;
+    pause_briefly().await;
+    assert_eq!(voice_sent(fake).len(), 2);
+    assert_eq!(voice_sent(fake)[1]["token"], "token-2");
+
+    // A move: the new channel's state alone is not sent with the old
+    // channel's token.
+    let moving = tokio::spawn({
+        let lavalink = lavalink.clone();
+        async move { lavalink.join(guild(), ChannelId::new(10).unwrap()).await }
+    });
+    until("the move", || setup.sender.sent().len() == 2).await;
+    lavalink.on_voice_state(&voice_state(Some("10")));
+    pause_briefly().await;
+    assert_eq!(voice_sent(fake).len(), 2);
+    assert!(!moving.is_finished());
+    lavalink.on_voice_server(&voice_server_with("token-3"));
+    moving.await.unwrap().unwrap();
+    let sent = voice_sent(fake);
+    assert_eq!(sent.len(), 3);
+    assert_eq!(sent[2]["token"], "token-3");
+    assert_eq!(sent[2]["channelId"], "10");
+
+    // A new gateway session: the state with the new session ID waits for
+    // the new server.
+    lavalink.on_shard_session(
+        0,
+        ShardSessionChange::Reidentified {
+            user_id: UserId::new(42).unwrap(),
+        },
+    );
+    let mut rejoined = voice_state(Some("10"));
+    rejoined.session_id = "voice-session-2".into();
+    lavalink.on_voice_state(&rejoined);
+    pause_briefly().await;
+    assert_eq!(voice_sent(fake).len(), 3);
+    lavalink.on_voice_server(&voice_server_with("token-4"));
+    until("the voice connection", || voice_sent(fake).len() == 4).await;
+    let sent = voice_sent(fake);
+    assert_eq!(sent[3]["token"], "token-4");
+    assert_eq!(sent[3]["sessionId"], "voice-session-2");
 }
 
 #[tokio::test]

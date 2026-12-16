@@ -34,9 +34,14 @@ pub(crate) fn channel(id: u64) -> ChannelId {
 }
 
 pub(crate) fn voice_state(channel: Option<u64>) -> VoiceState {
+    voice_state_in_session(channel, "voice-session")
+}
+
+/// The bot's voice state with voice session ID `session`.
+pub(crate) fn voice_state_in_session(channel: Option<u64>, session: &str) -> VoiceState {
     serde_json::from_value(json!({
         "guild_id": GUILD.to_string(), "channel_id": channel.map(|c| c.to_string()),
-        "user_id": USER.to_string(), "session_id": "voice-session",
+        "user_id": USER.to_string(), "session_id": session,
         "deaf": false, "mute": false, "self_deaf": true, "self_mute": false,
         "self_video": false, "suppress": false, "request_to_speak_timestamp": null}))
     .unwrap()
@@ -273,6 +278,125 @@ async fn a_move_reconnects_with_a_fresh_session() {
 }
 
 #[tokio::test]
+async fn a_voice_server_heard_again_keeps_the_connection() {
+    let Setup { fake, voice, .. } = setup(Duration::from_secs(5)).await;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let mut events = call.events();
+    // The same update again (for example offered twice by a busy shard)
+    // changes nothing; a new token connects again.
+    for _ in 0..5 {
+        voice.on_voice_server(&voice_server("token-0", Some(&fake.endpoint)));
+        voice.on_voice_state(&voice_state(Some(CHANNEL)));
+    }
+    let clock = RealClock::new();
+    tokio::select! {
+        event = events.next() => panic!("unexpected call event {event:?}"),
+        () = clock.sleep(Duration::from_millis(300)) => {}
+    }
+    assert_eq!(fake.state().connections, 1, "no new voice connection");
+    assert_eq!(call.state(), CallState::Connected);
+    voice.on_voice_server(&voice_server("token-new", Some(&fake.endpoint)));
+    assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+    assert_eq!(next(&mut events).await, CallEvent::Connected);
+    let identifies = fake.sent(0);
+    assert_eq!(identifies.len(), 2);
+    assert_eq!(identifies[1]["d"]["token"], "token-new");
+}
+
+/// The session ID and token of the latest Identify.
+fn last_identify(fake: &FakeVoice) -> (String, String) {
+    let identifies = fake.sent(0);
+    let identify = &identifies.last().expect("an identify")["d"];
+    (
+        identify["session_id"].as_str().unwrap().to_owned(),
+        identify["token"].as_str().unwrap().to_owned(),
+    )
+}
+
+/// Joins without the fake main gateway's answer; the test sends the
+/// voice events.
+async fn join_unanswered(
+    setup: &Setup,
+    channel_id: u64,
+) -> tokio::task::JoinHandle<Result<crate::Call, VoiceError>> {
+    setup.gateway.answer.store(false, Ordering::SeqCst);
+    let sent = setup.gateway.sent.lock().unwrap().len();
+    let voice = Arc::clone(&setup.voice);
+    let joining = tokio::spawn(async move { voice.join(guild(), channel(channel_id)).await });
+    until("the join", || {
+        setup.gateway.sent.lock().unwrap().len() > sent
+    })
+    .await;
+    joining
+}
+
+#[tokio::test]
+async fn connects_with_the_session_of_the_voice_state_in_either_order() {
+    let setup = setup(Duration::from_secs(5)).await;
+    let (fake, voice) = (&setup.fake, &setup.voice);
+    // The voice server update first, then the voice state.
+    let joining = join_unanswered(&setup, CHANNEL).await;
+    voice.on_voice_server(&voice_server("token-a", Some(&fake.endpoint)));
+    voice.on_voice_state(&voice_state_in_session(Some(CHANNEL), "session-a"));
+    let call = joining.await.unwrap().unwrap();
+    assert_eq!(last_identify(fake), ("session-a".into(), "token-a".into()));
+    let mut events = call.events();
+
+    // A new main gateway session: the server update comes before the
+    // state with the new session ID, and the call waits for both.
+    voice.on_shard_session(
+        0,
+        ShardSessionChange::Reidentified {
+            user_id: UserId::new(USER).unwrap(),
+        },
+    );
+    assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+    voice.on_voice_server(&voice_server("token-b", Some(&fake.endpoint)));
+    voice.on_voice_state(&voice_state_in_session(Some(CHANNEL), "session-b"));
+    assert_eq!(next(&mut events).await, CallEvent::Connected);
+    assert_eq!(last_identify(fake), ("session-b".into(), "token-b".into()));
+
+    // The other order after the next one.
+    voice.on_shard_session(
+        0,
+        ShardSessionChange::Reidentified {
+            user_id: UserId::new(USER).unwrap(),
+        },
+    );
+    assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+    voice.on_voice_state(&voice_state_in_session(Some(CHANNEL), "session-c"));
+    voice.on_voice_server(&voice_server("token-c", Some(&fake.endpoint)));
+    assert_eq!(next(&mut events).await, CallEvent::Connected);
+    assert_eq!(last_identify(fake), ("session-c".into(), "token-c".into()));
+    let identifies = fake.sent(0).len();
+
+    // A move: the server update of the new channel comes first.
+    let moving = join_unanswered(&setup, CHANNEL + 1).await;
+    voice.on_voice_server(&voice_server("token-d", Some(&fake.endpoint)));
+    voice.on_voice_state(&voice_state_in_session(Some(CHANNEL + 1), "session-c"));
+    moving.await.unwrap().unwrap();
+    until("the new connection", || fake.sent(0).len() > identifies).await;
+    assert_eq!(last_identify(fake), ("session-c".into(), "token-d".into()));
+    // A move the other way round: the old server is not used for it.
+    let identifies = fake.sent(0).len();
+    let moving = join_unanswered(&setup, CHANNEL).await;
+    voice.on_voice_state(&voice_state_in_session(Some(CHANNEL), "session-c"));
+    voice.on_voice_server(&voice_server("token-e", Some(&fake.endpoint)));
+    moving.await.unwrap().unwrap();
+    until("the new connection", || fake.sent(0).len() > identifies).await;
+    assert_eq!(fake.sent(0).len(), identifies + 1, "one new connection");
+    assert_eq!(last_identify(fake), ("session-c".into(), "token-e".into()));
+
+    // Moved by someone else, with the server update first: the call
+    // connects with it, then again with the session of the new state.
+    voice.on_voice_server(&voice_server("token-f", Some(&fake.endpoint)));
+    until("the new token", || last_identify(fake).1 == "token-f").await;
+    voice.on_voice_state(&voice_state_in_session(Some(CHANNEL + 2), "session-f"));
+    until("the new session", || last_identify(fake).0 == "session-f").await;
+    assert_eq!(last_identify(fake).1, "token-f");
+}
+
+#[tokio::test]
 async fn a_resume_keeps_playing() {
     let Setup { fake, voice, .. } = setup(Duration::from_secs(5)).await;
     let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
@@ -316,6 +440,62 @@ async fn a_resume_keeps_playing() {
         }
     );
     assert_eq!(track.ended().await, TrackEnd::Stopped);
+}
+
+#[tokio::test]
+async fn a_voice_server_that_keeps_failing_is_joined_again_a_few_times() {
+    let Setup {
+        fake,
+        gateway,
+        voice,
+    } = setup(Duration::from_secs(5)).await;
+    // Every connection is closed right after Identify with a resumable
+    // code: each session gives up after its retries and asks for a new
+    // one, until the call stops asking.
+    fake.state().on_identify = Some(4015);
+    assert_eq!(
+        voice.join(guild(), channel(CHANNEL)).await.unwrap_err(),
+        VoiceError::Disconnected {
+            guild: guild(),
+            reason: DisconnectReason::Unreachable
+        }
+    );
+    let join = Some(channel(CHANNEL));
+    assert_eq!(
+        *gateway.sent.lock().unwrap(),
+        [join, join, join, join, None],
+        "the join, three rejoins and the leave"
+    );
+    assert!(voice.call(guild()).is_none());
+}
+
+#[tokio::test]
+async fn a_late_leave_does_not_end_the_next_call() {
+    let setup = setup(Duration::from_secs(5)).await;
+    let (fake, voice) = (&setup.fake, &setup.voice);
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    // Leave and join again at once; the leave's voice state (no channel)
+    // arrives only after the new join was sent.
+    setup.gateway.answer.store(false, Ordering::SeqCst);
+    call.leave().await;
+    let joining = join_unanswered(&setup, CHANNEL).await;
+    voice.on_voice_state(&voice_state(None));
+    voice.on_voice_state(&voice_state_in_session(Some(CHANNEL), "session-new"));
+    voice.on_voice_server(&voice_server("token-new", Some(&fake.endpoint)));
+    let call = joining.await.unwrap().unwrap();
+    assert_eq!(call.state(), CallState::Connected);
+    assert_eq!(
+        last_identify(fake),
+        ("session-new".into(), "token-new".into())
+    );
+
+    // Once in the channel, a state without one is a disconnect.
+    let mut events = call.events();
+    voice.on_voice_state(&voice_state(None));
+    assert_eq!(
+        next(&mut events).await,
+        CallEvent::Disconnected(DisconnectReason::Kicked)
+    );
 }
 
 #[tokio::test]

@@ -70,12 +70,26 @@ pub(crate) fn connect(server: SocketAddr) -> io::Result<(UdpSocket, std::net::Ud
     Ok((UdpSocket::from_std(socket)?, sender))
 }
 
+/// Whether `error` is an ICMP error a connected UDP socket reports (on
+/// Windows as a reset, elsewhere as a refused connection): the answer to
+/// an earlier packet, such as one sent before the voice server listened,
+/// and no reason to stop waiting for the answer to the next one.
+fn is_icmp_error(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionRefused
+    )
+}
+
 /// Finds the external address and port of `socket` with IP discovery.
+///
+/// ICMP errors (see [`is_icmp_error`]) do not end it: it keeps sending and
+/// waiting until its attempts are used up.
 ///
 /// # Errors
 ///
-/// When sending fails, or no valid answer arrives after several
-/// attempts ([`io::ErrorKind::TimedOut`]).
+/// When sending fails for another reason, or no valid answer arrives
+/// after several attempts ([`io::ErrorKind::TimedOut`]).
 pub(crate) async fn discover(
     socket: &UdpSocket,
     ssrc: u32,
@@ -84,18 +98,30 @@ pub(crate) async fn discover(
     let request = discovery_request(ssrc);
     let mut buffer = [0; 2048];
     for _ in 0..DISCOVERY_ATTEMPTS {
-        socket.send(&request).await?;
+        match socket.send(&request).await {
+            Ok(_) => {}
+            Err(error) if is_icmp_error(&error) => {
+                tracing::trace!(%error, "IP discovery send reported an ICMP error");
+            }
+            Err(error) => return Err(error),
+        }
         let deadline = clock.sleep(DISCOVERY_WAIT);
         tokio::pin!(deadline);
         loop {
             tokio::select! {
                 () = &mut deadline => break,
-                received = socket.recv(&mut buffer) => {
+                received = socket.recv(&mut buffer) => match received {
                     // Anything else (a stray packet) is skipped.
-                    if let Some(found) = parse_discovery(&buffer[..received?]) {
-                        return Ok(found);
+                    Ok(len) => {
+                        if let Some(found) = parse_discovery(&buffer[..len]) {
+                            return Ok(found);
+                        }
                     }
-                }
+                    Err(error) if is_icmp_error(&error) => {
+                        tracing::trace!(%error, "IP discovery received an ICMP error");
+                    }
+                    Err(error) => return Err(error),
+                },
             }
         }
     }
@@ -124,6 +150,42 @@ mod tests {
         let mut unterminated = response;
         unterminated[8..72].fill(b'1');
         assert_eq!(parse_discovery(&unterminated), None);
+    }
+
+    #[tokio::test]
+    async fn keeps_waiting_after_an_icmp_error() {
+        // Nothing listens at first: the first request comes back as an
+        // ICMP "port unreachable", which the socket reports on receive.
+        let closed = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let address = closed.local_addr().unwrap();
+        drop(closed);
+        let (socket, _) = connect(address).unwrap();
+        let clock = rda_rt::tokio::RealClock::new();
+        let local = socket.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let clock = rda_rt::tokio::RealClock::new();
+            clock.sleep(Duration::from_millis(300)).await;
+            let mut attempts = 0;
+            let server = loop {
+                match UdpSocket::bind(address).await {
+                    Ok(server) => break server,
+                    Err(error) => {
+                        attempts += 1;
+                        assert!(attempts < 50, "could not listen again: {error}");
+                        clock.sleep(Duration::from_millis(20)).await;
+                    }
+                }
+            };
+            let mut buffer = [0; 128];
+            let (len, from) = server.recv_from(&mut buffer).await.unwrap();
+            server
+                .send_to(&answer(&buffer[..len], from), from)
+                .await
+                .unwrap();
+        });
+        let found = discover(&socket, 7, &clock).await.unwrap();
+        assert_eq!(found.1, local.port());
+        server.await.unwrap();
     }
 
     #[tokio::test]

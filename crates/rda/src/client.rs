@@ -2701,6 +2701,7 @@ impl Client {
                             connector: Arc::clone(connector),
                             user: std::sync::Mutex::new(None),
                             inner: inner_dispatch,
+                            refused: std::sync::Mutex::default(),
                         })
                     },
                 )

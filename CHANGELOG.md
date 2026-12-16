@@ -3333,6 +3333,82 @@ All crates in the workspace share one version and one changelog.
 - The built-in HTTP server of `http_mode` and `webhook_events` no longer
   sends `Content-Length` with a `204 No Content` (or another status
   without a body), which RFC 9110 forbids and strict proxies refuse.
+- Received audio of a member whose client starts its RTP sequence
+  numbers anew on the same SSRC (for example after a restart) is no
+  longer dropped for good. The jitter buffer took every packet of the
+  new count for a late one; after ten such packets in a row it now
+  releases what it holds and follows the new sequence numbers.
+
+- `rda-voice` IP discovery no longer gives up on an ICMP error. A
+  connected UDP socket reports a stray ICMP "port unreachable" as a
+  reset (Windows) or refused connection on its next receive, which
+  ended the discovery and with it the voice connection attempt; it now
+  keeps sending and waiting until its attempts are used up.
+
+- An `rda-voice` connection no longer panics on a voice server Hello
+  with an absurd heartbeat interval (huge or infinite). The interval is
+  kept between one second and five minutes, and one that is not a
+  number uses the usual 41.25 seconds.
+
+- Lavalink players stay on a node whose connection drops for a moment.
+  The client moved a node's players to another node as soon as its
+  websocket dropped, although the node keeps them playing and a resumed
+  session would have kept them, so every short drop restarted their
+  tracks elsewhere. Players now wait for a grace period (the node's
+  resume timeout, at most five seconds) and move only if the node has
+  not come back by then; a zero resume timeout moves them at once as
+  before.
+
+- Leaving voice and joining again at once with `rda-voice` no longer
+  ends the new call as `Kicked`. The voice state of the leave (no
+  channel) could arrive after the new join and was taken as a
+  disconnect of the new call. A call now ignores voice states without a
+  channel until it has seen one with a channel since its join.
+
+- An `rda-voice` call whose voice session cannot be resumed joins again
+  for a new session instead of ending. After five failed resume
+  attempts the call ended with `DisconnectReason::Unreachable`, although
+  a fresh join (which may name another voice server) usually works. Now
+  the call rejoins its channel and waits for new credentials within the
+  join timeout; it ends with `Unreachable` only after three new sessions
+  in a row failed without getting ready.
+
+- The Lavalink client no longer sends a node a stale voice connection.
+  After a join to another channel or a new main gateway session it
+  waits for the new voice session and server before it sends them (it
+  sent the new channel's voice state with the old token), sends of one
+  guild take turns so an older one can no longer land after a newer one,
+  and a voice event that changes nothing for the node (such as a mute or
+  deafen change) no longer sends the voice connection again.
+
+- A Lavalink player that moved to another node is no longer changed by
+  the node it left. When that node came back and resumed its session,
+  its `playerUpdate`s and track events for the old copy of the player
+  overwrote the position and track of the player on its new node, and
+  its events reached `Lavalink::events` (and queues) as if they were the
+  player's. Messages are now taken only from the player's own node. A
+  `TrackEnd` also clears the player's track only when it is about that
+  track, so the end of a replaced track no longer forgets the track that
+  replaced it.
+
+- `rda-voice` calls wait for both halves of Discord's answer before they
+  connect. When the `VOICE_SERVER_UPDATE` came before the
+  `VOICE_STATE_UPDATE` after a new main gateway session or a move to
+  another channel, the call connected with the old voice session ID (or
+  the old channel's server) and stayed on it, since the later voice
+  state did not trigger a new connection. A join to another channel and
+  a new gateway session now forget the old session ID and server, and a
+  voice state whose session or channel differs from the running
+  connection's sets the connection up again.
+
+- Voice backends hear each voice event once. When the event dispatcher
+  was full, a shard offered the same event again every 10 ms, and the
+  client handed it to the voice connector each time: a `READY` made every
+  call (and every Lavalink player) rejoin its channel every 10 ms, and a
+  `VOICE_SERVER_UPDATE` restarted the voice connection every 10 ms until
+  the dispatcher took the event. `rda-voice` calls also ignore a voice
+  server update for the server their connection already uses.
+
 - Jobs time everything they compare with or write to the store on the
   store's clock, so a host whose wall clock is off by minutes from the
   Redis or PostgreSQL server no longer mistimes jobs. Lateness (for

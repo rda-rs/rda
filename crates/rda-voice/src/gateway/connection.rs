@@ -51,8 +51,45 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 // An estimate: long enough for the welcome from a member, short enough
 // for a join into an empty channel.
 const DAVE_READY_WAIT: Duration = Duration::from_secs(2);
-/// Consecutive failed connection attempts before the call gives up.
+/// Consecutive failed attempts to resume (or to set up) a session before
+/// the connection asks its driver for a new one.
 const MAX_FAILURES: u32 = 5;
+/// The wait before the first retry; it doubles with each failure (0.5 s,
+/// 1 s, 2 s, ...). Tests retry at once.
+const RETRY_BASE: Duration = if cfg!(test) {
+    Duration::from_millis(1)
+} else {
+    Duration::from_millis(250)
+};
+
+/// The shortest heartbeat interval followed, whatever Hello says (the
+/// tests' fake server asks for a few milliseconds).
+const MIN_HEARTBEAT: Duration = if cfg!(test) {
+    Duration::from_millis(10)
+} else {
+    Duration::from_secs(1)
+};
+/// The longest heartbeat interval followed.
+const MAX_HEARTBEAT: Duration = Duration::from_secs(300);
+/// The interval for a Hello whose interval is not a number.
+// discord: voice-connections.mdx, "Heartbeating": the example Hello
+// announces 41250 ms.
+const DEFAULT_HEARTBEAT: Duration = Duration::from_millis(41_250);
+
+/// The heartbeat interval of Hello's `heartbeat_interval` (milliseconds,
+/// possibly fractional), kept between [`MIN_HEARTBEAT`] and
+/// [`MAX_HEARTBEAT`]: a broken or hostile value (negative, huge, infinite
+/// or not a number) can neither panic nor flood the voice server.
+fn heartbeat_interval(millis: f64) -> Duration {
+    if millis.is_nan() {
+        return DEFAULT_HEARTBEAT;
+    }
+    match Duration::try_from_secs_f64(millis / 1000.0) {
+        Ok(interval) => interval.clamp(MIN_HEARTBEAT, MAX_HEARTBEAT),
+        Err(_) if millis > 0.0 => MAX_HEARTBEAT,
+        Err(_) => MIN_HEARTBEAT,
+    }
+}
 
 /// Where and as whom to connect.
 #[derive(Clone, Debug)]
@@ -240,17 +277,19 @@ impl Task {
             }
             self.failures += 1;
             if self.failures > MAX_FAILURES {
-                let _ = self.events.send(Event::Closed(CloseAction::End(
-                    DisconnectReason::Unreachable,
-                )));
+                // The session cannot be resumed (or this voice server not
+                // reached): the driver joins again for fresh credentials,
+                // which may name another voice server. It bounds how often
+                // in a row it does so.
+                tracing::debug!("the voice session could not be resumed; asking for a new one");
+                let _ = self.events.send(Event::Closed(CloseAction::NewSession));
                 return;
             }
             if self.ssrc.is_some() {
                 let _ = self.events.send(Event::Resuming);
             }
-            // 0.5 s, 1 s, 2 s, ...: the first retry is quick, as most
-            // drops are one-off.
-            let delay = Duration::from_millis(250) * (1 << self.failures.min(6));
+            // The first retry is quick, as most drops are one-off.
+            let delay = RETRY_BASE * (1 << self.failures.min(6));
             tokio::select! {
                 () = self.cancel.cancelled() => return,
                 () = self.clock.sleep(delay) => {}
@@ -396,7 +435,7 @@ impl Task {
             let incoming = parsed.incoming;
             match incoming {
                 Incoming::Hello { heartbeat_interval } => {
-                    let interval = Duration::from_secs_f64(heartbeat_interval.max(1.0) / 1000.0);
+                    let interval = self::heartbeat_interval(heartbeat_interval);
                     heartbeat = Some((interval, self.clock.mono() + interval));
                 }
                 Incoming::HeartbeatAck => awaiting_ack = false,
@@ -743,6 +782,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn resumes_that_keep_failing_ask_for_a_new_session() {
+        let fake = FakeVoice::start().await;
+        // Every resume is closed again with a resumable code.
+        fake.state().on_resume = OnResume::Close(4015);
+        let (mut connection, _session) = ready(&fake).await;
+        fake.close(4015);
+        let mut resuming = 0;
+        let action = loop {
+            match next(&mut connection).await {
+                Event::Resuming => resuming += 1,
+                Event::Closed(action) => break action,
+                event => panic!("unexpected {event:?}"),
+            }
+        };
+        assert_eq!(action, CloseAction::NewSession);
+        assert_eq!(resuming, MAX_FAILURES);
+        assert_eq!(fake.sent(7).len(), usize::try_from(MAX_FAILURES).unwrap());
+        assert!(connection.events.recv().await.is_none(), "the task ended");
+    }
+
+    #[tokio::test]
     async fn non_resumable_closes_end_the_connection() {
         let fake = FakeVoice::start().await;
         let (mut connection, _session) = ready(&fake).await;
@@ -820,6 +880,21 @@ mod tests {
         let mut dave = session.dave.lock().unwrap();
         assert!(!dave.ready_to_send());
         assert_eq!(dave.encrypt(b"opus", &mut Vec::new()), Frame::Drop);
+    }
+
+    #[test]
+    fn heartbeat_intervals_stay_in_range() {
+        assert_eq!(heartbeat_interval(41_250.0), Duration::from_millis(41_250));
+        assert_eq!(
+            heartbeat_interval(13_750.5),
+            Duration::from_micros(13_750_500)
+        );
+        assert_eq!(heartbeat_interval(0.0), MIN_HEARTBEAT);
+        assert_eq!(heartbeat_interval(-5.0), MIN_HEARTBEAT);
+        assert_eq!(heartbeat_interval(f64::NEG_INFINITY), MIN_HEARTBEAT);
+        assert_eq!(heartbeat_interval(1e300), MAX_HEARTBEAT);
+        assert_eq!(heartbeat_interval(f64::INFINITY), MAX_HEARTBEAT);
+        assert_eq!(heartbeat_interval(f64::NAN), DEFAULT_HEARTBEAT);
     }
 
     #[test]

@@ -44,7 +44,10 @@ pub enum LavalinkEvent {
         resumed: bool,
     },
     /// A node's connection dropped; it reconnects on its own. Its players
-    /// moved to other nodes when one was connected.
+    /// stay on it for a short grace period (see
+    /// [`NodeConfig::resume_timeout`]) and move to other nodes, when one
+    /// is connected, only if the node has not resumed its session by
+    /// then.
     NodeDown {
         /// The node's name.
         node: String,
@@ -164,7 +167,7 @@ impl LavalinkBuilder {
             Some(transport) => transport,
             None => Arc::new(ReqwestTransport::new(&TransportConfig::default())?),
         };
-        let nodes = self
+        let nodes: Vec<Arc<Node>> = self
             .nodes
             .into_iter()
             .enumerate()
@@ -179,6 +182,7 @@ impl LavalinkBuilder {
             .collect();
         let (events, _) = broadcast::channel(EVENT_BUFFER);
         let (signal_sender, signals) = mpsc::unbounded_channel();
+        let count = nodes.len();
         Ok(Lavalink {
             inner: Arc::new(Inner {
                 nodes,
@@ -193,6 +197,8 @@ impl LavalinkBuilder {
                 state: Mutex::new(State {
                     user_id: self.user_id,
                     signals: Some(signals),
+                    node_drops: vec![0; count],
+                    grace_over: vec![false; count],
                     ..State::default()
                 }),
             }),
@@ -211,6 +217,16 @@ pub(crate) struct Slot {
     server: Option<(String, String)>,
     /// Counts voice updates the node accepted; a join waits for a change.
     pub(crate) voice_sent: watch::Sender<u64>,
+    /// The node and voice connection last sent there (or being sent):
+    /// the same again is not sent twice.
+    voice_latest: Option<(usize, VoiceServer)>,
+    /// Whether the send of `voice_latest` has not finished yet.
+    voice_pending: bool,
+    /// Numbers the voice sends; a send that is no longer the latest when
+    /// its turn comes is dropped.
+    voice_generation: u64,
+    /// Voice sends take turns: an older one never lands after a newer one.
+    voice_turn: Arc<tokio::sync::Mutex<()>>,
     pub(crate) self_deaf: bool,
     /// What plays, to restore the player on another node.
     pub(crate) track: Option<Track>,
@@ -230,6 +246,10 @@ impl Slot {
             voice_session: None,
             server: None,
             voice_sent: watch::Sender::new(0),
+            voice_latest: None,
+            voice_pending: false,
+            voice_generation: 0,
+            voice_turn: Arc::default(),
             self_deaf: true,
             track: None,
             paused: false,
@@ -248,6 +268,16 @@ impl Slot {
             self.voice_session.clone()?,
             self.channel.map(|channel| channel.to_string()),
         ))
+    }
+
+    /// Forgets the voice session and server, so the voice connection is
+    /// sent again only once both new halves arrived: after a join to
+    /// another channel or a new main gateway session, the known ones are
+    /// stale.
+    fn forget_voice(&mut self) {
+        self.voice_session = None;
+        self.server = None;
+        self.voice_latest = None;
     }
 
     /// Takes the node's view of the player after an update.
@@ -278,6 +308,12 @@ struct State {
     /// Players moved away from a node while it was down: if it resumes
     /// its session they would play twice, so they are destroyed there.
     left_behind: Vec<(usize, GuildId)>,
+    /// Per node, counts its drops and returns: a grace period that ends
+    /// after the node came back (or dropped again) is stale.
+    node_drops: Vec<u64>,
+    /// Per node, whether it is down past its grace period: its players
+    /// may move.
+    grace_over: Vec<bool>,
 }
 
 pub(crate) struct Inner {
@@ -412,6 +448,9 @@ impl Lavalink {
                 .players
                 .get_mut(&guild)
                 .ok_or(Error::NoPlayer { guild })?;
+            if slot.channel != Some(channel) {
+                slot.forget_voice();
+            }
             slot.channel = Some(channel);
             let sent = slot.voice_sent.subscribe();
             (sender, sent)
@@ -567,37 +606,84 @@ impl Lavalink {
     }
 
     /// Sends the voice connection to the player's node once both halves
-    /// are known.
+    /// are known, unless the node has it already (a voice state that only
+    /// changed mute or deafen, or an event heard twice).
+    ///
+    /// Sends take turns per guild, and one that is no longer the latest
+    /// when its turn comes is dropped, so the node never ends up with an
+    /// older voice connection than the newest one.
     fn send_voice(&self, guild: GuildId) {
-        let Some((node, voice)) = self
-            .state()
-            .players
-            .get(&guild)
-            .and_then(|slot| Some((slot.node, slot.voice()?)))
-        else {
-            return;
+        let (node, voice, generation, turn) = {
+            let mut state = self.state();
+            let Some(slot) = state.players.get_mut(&guild) else {
+                return;
+            };
+            let Some(voice) = slot.voice() else {
+                return;
+            };
+            if slot
+                .voice_latest
+                .as_ref()
+                .is_some_and(|(node, latest)| *node == slot.node && *latest == voice)
+            {
+                // Accepted already: a join waiting for it is done. Still
+                // on its way: its answer counts.
+                if !slot.voice_pending {
+                    slot.voice_sent.send_modify(|count| *count += 1);
+                }
+                return;
+            }
+            slot.voice_generation += 1;
+            slot.voice_pending = true;
+            slot.voice_latest = Some((slot.node, voice.clone()));
+            (
+                slot.node,
+                voice,
+                slot.voice_generation,
+                Arc::clone(&slot.voice_turn),
+            )
         };
         let client = self.clone();
         tokio::spawn(async move {
+            let _turn = turn.lock().await;
+            let latest = |client: &Lavalink| {
+                client
+                    .state()
+                    .players
+                    .get(&guild)
+                    .is_some_and(|slot| slot.voice_generation == generation)
+            };
+            if !latest(&client) {
+                return;
+            }
             let node = &client.inner.nodes[node];
-            let Some(session) = node.session() else {
+            let result = match node.session() {
+                Some(session) => {
+                    let update = PlayerUpdate {
+                        voice: Some(voice),
+                        ..PlayerUpdate::default()
+                    };
+                    node.rest
+                        .update_player(&session, guild, &update, false)
+                        .await
+                        .map(drop)
+                }
+                None => Err(Error::NoSession),
+            };
+            let mut state = client.state();
+            let Some(slot) = state
+                .players
+                .get_mut(&guild)
+                .filter(|slot| slot.voice_generation == generation)
+            else {
                 return;
             };
-            let update = PlayerUpdate {
-                voice: Some(voice),
-                ..PlayerUpdate::default()
-            };
-            match node
-                .rest
-                .update_player(&session, guild, &update, false)
-                .await
-            {
-                Ok(_) => {
-                    if let Some(slot) = client.state().players.get(&guild) {
-                        slot.voice_sent.send_modify(|count| *count += 1);
-                    }
-                }
+            slot.voice_pending = false;
+            match result {
+                Ok(()) => slot.voice_sent.send_modify(|count| *count += 1),
                 Err(error) => {
+                    // Sent again with the next voice event.
+                    slot.voice_latest = None;
                     tracing::warn!(node = node.config.name(), %guild, %error, "could not send the voice connection to Lavalink");
                 }
             }
@@ -613,6 +699,11 @@ impl Lavalink {
                 return;
             };
             let from = std::mem::replace(&mut slot.node, to);
+            // The restore carries the voice connection: it is the latest
+            // one sent.
+            slot.voice_generation += 1;
+            slot.voice_pending = false;
+            slot.voice_latest = slot.voice().map(|voice| (to, voice));
             if from != to {
                 state.left_behind.push((from, guild));
             }
@@ -634,6 +725,9 @@ impl Lavalink {
             (from, update)
         };
         if let Err(error) = self.update(guild, update).await {
+            if let Some(slot) = self.state().players.get_mut(&guild) {
+                slot.voice_latest = None;
+            }
             tracing::warn!(node = self.node_name(to), %guild, %error, "could not restore a Lavalink player");
             return;
         }
@@ -646,7 +740,8 @@ impl Lavalink {
         }
     }
 
-    /// Moves the players of nodes that are not connected to `best_node`.
+    /// Moves the players of nodes that are down past their grace period
+    /// to `best_node`.
     async fn rehome(&self, only: Option<usize>) {
         let orphans: Vec<GuildId> = {
             let state = self.state();
@@ -655,6 +750,7 @@ impl Lavalink {
                 .iter()
                 .filter(|(_, slot)| {
                     only.is_none_or(|node| slot.node == node)
+                        && state.grace_over[slot.node]
                         && !self.inner.nodes[slot.node].status().connected
                 })
                 .map(|(guild, _)| *guild)
@@ -679,6 +775,9 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
             Signal::Ready { node, resumed } => {
                 let left_behind: Vec<GuildId> = {
                     let mut state = client.state();
+                    // Back: a grace period still running is over.
+                    state.node_drops[node] += 1;
+                    state.grace_over[node] = false;
                     let (here, elsewhere) = std::mem::take(&mut state.left_behind)
                         .into_iter()
                         .partition(|(from, _)| *from == node);
@@ -715,21 +814,80 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
                 let _ = client.inner.events.send(LavalinkEvent::NodeDown {
                     node: client.node_name(node).to_owned(),
                 });
-                client.rehome(Some(node)).await;
+                // A short drop is resumed and the node's players keep
+                // playing there: they move only if it stays down.
+                let grace = client.inner.nodes[node].config.rehome_grace();
+                let down = {
+                    let mut state = client.state();
+                    state.node_drops[node] += 1;
+                    state.grace_over[node] = grace.is_zero();
+                    state.node_drops[node]
+                };
+                if grace.is_zero() {
+                    client.rehome(Some(node)).await;
+                } else {
+                    let clock = Arc::clone(&client.inner.clock);
+                    let cancel = client.inner.cancel.clone();
+                    let signals = client.inner.signal_sender.clone();
+                    tokio::spawn(async move {
+                        tokio::select! {
+                            () = cancel.cancelled() => {}
+                            () = clock.sleep(grace) => {
+                                let _ = signals.send(Signal::GraceOver { node, down });
+                            }
+                        }
+                    });
+                }
             }
-            Signal::Message { message, .. } => match message {
+            Signal::GraceOver { node, down } => {
+                let current = {
+                    let mut state = client.state();
+                    let current = state.node_drops[node] == down;
+                    if current {
+                        state.grace_over[node] = true;
+                    }
+                    current
+                };
+                if current {
+                    client.rehome(Some(node)).await;
+                }
+            }
+            Signal::Message { node, message } => match message {
                 Incoming::PlayerUpdate(update) => {
                     let now = client.inner.clock.mono();
-                    if let Some(slot) = client.state().players.get_mut(&update.guild_id) {
+                    // Only the player's own node reports on it: a node it
+                    // moved away from may still run a copy until that copy
+                    // is destroyed.
+                    if let Some(slot) = client.state().players.get_mut(&update.guild_id)
+                        && slot.node == node
+                    {
                         slot.state = update.state;
                         slot.state_at = Some(now);
                     }
                 }
                 Incoming::Event(event) => {
-                    if let Event::TrackEnd { guild_id, .. } = &event
-                        && let Some(slot) = client.state().players.get_mut(guild_id)
                     {
-                        slot.track = None;
+                        let mut state = client.state();
+                        let slot = event
+                            .guild_id()
+                            .and_then(|guild| state.players.get_mut(&guild));
+                        match slot {
+                            // An event of a copy left on another node.
+                            Some(slot) if slot.node != node => continue,
+                            Some(slot) => {
+                                // A track that ended after the next one was
+                                // stored (`replaced`) leaves that one.
+                                if let Event::TrackEnd { track, .. } = &event
+                                    && slot
+                                        .track
+                                        .as_ref()
+                                        .is_some_and(|current| current.encoded == track.encoded)
+                                {
+                                    slot.track = None;
+                                }
+                            }
+                            None => {}
+                        }
                     }
                     let _ = client.inner.events.send(LavalinkEvent::Player(event));
                 }
@@ -814,11 +972,15 @@ impl VoiceConnector for Lavalink {
             };
             // A new main gateway session ends the voice connections of the
             // old one: join the channels again to get new ones.
+            // The rejoin brings a new voice session and server.
             let rejoin: Vec<(GuildId, ChannelId, bool)> = state
                 .players
-                .iter()
+                .iter_mut()
                 .filter(|(guild, _)| sender.shard_of(**guild).is_none_or(|of| of == shard))
-                .filter_map(|(guild, slot)| Some((*guild, slot.channel?, slot.self_deaf)))
+                .filter_map(|(guild, slot)| {
+                    slot.forget_voice();
+                    Some((*guild, slot.channel?, slot.self_deaf))
+                })
                 .collect();
             (sender, rejoin)
         };

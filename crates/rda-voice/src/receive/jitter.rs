@@ -6,7 +6,9 @@
 //! packet whose successors have arrived is released as a gap, which the
 //! decoder fills with loss concealment; a long gap is a break in the
 //! stream (the sender paused) and is not concealed. Packets older than
-//! the last one released are dropped.
+//! the last one released are dropped, unless [`RESYNC_AFTER`] of them come
+//! in a row: then the sender started counting anew (a client restart on
+//! the same SSRC) and the buffer starts over from its packets.
 //!
 //! When the sender stops (no packet for a while), [`JitterBuffer::flush`]
 //! releases what is left.
@@ -18,6 +20,9 @@ pub(crate) const DEPTH: usize = 3;
 /// The longest run of missing packets that is concealed; longer gaps are
 /// breaks.
 pub(crate) const MAX_CONCEALED: u16 = 5;
+/// Packets in a row older than the last one released after which the
+/// buffer follows the sender's new sequence numbers (200 ms of audio).
+pub(crate) const RESYNC_AFTER: u32 = 10;
 
 /// A packet waiting in the buffer.
 #[derive(Debug)]
@@ -58,6 +63,8 @@ pub(crate) struct JitterBuffer {
     last_timestamp: u32,
     /// Packets dropped because they came too late or twice.
     pub(crate) dropped: u64,
+    /// Packets in a row older than `next`.
+    too_old: u32,
 }
 
 impl JitterBuffer {
@@ -73,9 +80,17 @@ impl JitterBuffer {
             .next
             .is_some_and(|next| distance(next, sequence).is_none())
         {
-            self.dropped += 1;
-            return;
+            self.too_old += 1;
+            if self.too_old < RESYNC_AFTER {
+                self.dropped += 1;
+                return;
+            }
+            // Not late packets but a new count (late ones would not keep
+            // coming): release what waits and start over from this one.
+            self.release(0, out);
+            self.next = None;
         }
+        self.too_old = 0;
         // Insert in order, counted from the oldest waiting packet (or the
         // expected one).
         let base = self
@@ -233,6 +248,38 @@ mod tests {
             sequences(&out),
             [(5, true), (6, true), (7, true), (100, true)]
         );
+    }
+
+    #[test]
+    fn follows_a_sender_that_counts_anew() {
+        let mut buffer = JitterBuffer::default();
+        let mut out = Vec::new();
+        for sequence in 1000..1010 {
+            push(&mut buffer, sequence, &mut out);
+        }
+        // The sender restarts at 10: a few packets are taken for late
+        // ones, then the buffer follows.
+        out.clear();
+        for sequence in 10..10 + u16::try_from(RESYNC_AFTER).unwrap() + 5 {
+            push(&mut buffer, sequence, &mut out);
+        }
+        buffer.flush(&mut out);
+        let played: Vec<u16> = sequences(&out).iter().map(|(s, _)| *s).collect();
+        let first = 10 + u16::try_from(RESYNC_AFTER).unwrap() - 1;
+        let mut expected = vec![1007, 1008, 1009];
+        expected.extend(first..first + 6);
+        assert_eq!(played, expected);
+        assert_eq!(buffer.dropped, u64::from(RESYNC_AFTER) - 1);
+
+        // A late packet now and then is still dropped.
+        let mut buffer = JitterBuffer::default();
+        let mut out = Vec::new();
+        for sequence in [1, 2, 3, 4, 5, 6, 2, 7, 3, 8] {
+            push(&mut buffer, sequence, &mut out);
+        }
+        buffer.flush(&mut out);
+        let played: Vec<u16> = sequences(&out).iter().map(|(s, _)| *s).collect();
+        assert_eq!(played, [1, 2, 3, 4, 5, 6, 7, 8]);
     }
 
     #[test]
