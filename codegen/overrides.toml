@@ -1884,6 +1884,163 @@ member is in [`users`](Self::users) under the same key."""
 The channels referred to, keyed by channel ID; `None` when there are none.
 They are partial: only the ID, name, type, permissions, parent, thread
 metadata and a few other fields are filled in."""
+# discord: discord-api-docs developers/components/reference.mdx, "Anatomy of a
+# Component", "Action Row", "Section", "Text Display", "Thumbnail", "Media
+# Gallery", "File", "Separator" and "Container".
+"{ActionRowComponentResponse,ButtonComponentResponse,ContainerComponentResponse,FileComponentResponse,MediaGalleryComponentResponse,MentionableSelectComponentResponse,RoleSelectComponentResponse,SectionComponentResponse,SeparatorComponentResponse,StringSelectComponentResponse,TextDisplayComponentResponse,TextInputComponentResponse,ThumbnailComponentResponse}.id" = """
+The numeric identifier of the component, unique within the message or
+modal. Discord numbers components in order when the sender gave none."""
+"ActionRowComponentResponse.type" = "The component type; always the action row (1)."
+"ActionRowComponentResponse.components" = "The components in the row: up to five buttons or a single select menu."
+"SectionComponentResponse.type" = "The component type; always the section (9)."
+"SectionComponentResponse.components" = """
+The text shown next to the accessory: one to three text displays. Discord
+may allow other kinds of components here later."""
+"SectionComponentResponse.accessory" = "The component shown beside the text: a button or a thumbnail."
+"TextDisplayComponentResponse.type" = "The component type; always the text display (10)."
+"TextDisplayComponentResponse.content" = """
+The Markdown text shown, with mentions and emojis (at most 4000
+characters; all text displays of a message share that limit)."""
+"ThumbnailComponentResponse.type" = "The component type; always the thumbnail (11)."
+"ThumbnailComponentResponse.media" = "The image shown: an uploaded attachment or an external URL. Videos are not supported."
+"ThumbnailComponentResponse.description" = "The alt text of the image (at most 1024 characters); `None` when there is none."
+"ThumbnailComponentResponse.spoiler" = "Whether the image is blurred until the user reveals it."
+"MediaGalleryComponentResponse.type" = "The component type; always the media gallery (12)."
+"MediaGalleryComponentResponse.items" = "The media shown in the gallery (1 to 10 items)."
+"MediaGalleryItemResponse.media" = "The image or video shown: an uploaded attachment or an external URL."
+"MediaGalleryItemResponse.description" = "The alt text of the media (at most 1024 characters); `None` when there is none."
+"MediaGalleryItemResponse.spoiler" = "Whether the media is blurred until the user reveals it."
+"FileComponentResponse.type" = "The component type; always the file (13)."
+"FileComponentResponse.file" = """
+The file shown. It always refers to an attachment of the message (an
+`attachment://` URL when sending), never to an external URL."""
+"FileComponentResponse.name" = "The name of the file, filled in by Discord; `None` when Discord does not know it."
+"FileComponentResponse.size" = "The size of the file in bytes, filled in by Discord; `None` when Discord does not know it."
+"FileComponentResponse.spoiler" = "Whether the file is blurred until the user reveals it."
+"SeparatorComponentResponse.type" = "The component type; always the separator (14)."
+"SeparatorComponentResponse.divider" = "Whether a dividing line is drawn; without it the separator only adds space."
+"SeparatorComponentResponse.spacing" = "How much vertical space the separator adds: small or large."
+"ContainerComponentResponse.type" = "The component type; always the container (17)."
+"ContainerComponentResponse.components" = """
+The components grouped in the container: action rows, text displays,
+sections, media galleries, separators and files."""
+"ContainerComponentResponse.accent_color" = """
+The color of the bar along the container's edge, as an RGB integer
+(`0xRRGGBB`); `None` when it has no accent color."""
+"ContainerComponentResponse.spoiler" = "Whether the container's content is blurred until the user reveals it."
+
+# discord: discord-api-docs developers/components/reference.mdx, "Button",
+# "Button Styles" and "Custom ID".
+"ButtonComponentResponse.type" = "The component type; always the button (2)."
+"ButtonComponentResponse.style" = """
+How the button looks and acts: one of the colored styles that send an
+interaction, a link, or a premium (purchase) button."""
+"ButtonComponentResponse.label" = "The text on the button (at most 80 characters); `None` when it has none."
+"ButtonComponentResponse.emoji" = "The emoji on the button; `None` when it has none. Premium buttons have neither label nor emoji."
+"ButtonComponentResponse.custom_id" = """
+The developer-defined ID sent back when the button is clicked (1 to 100
+characters); `None` for link and premium buttons, which send no
+interaction."""
+"ButtonComponentResponse.sku_id" = "The ID of the SKU a premium button lets the user buy; `None` for every other style."
+"ButtonComponentResponse.url" = "The URL a link button opens (at most 512 characters); `None` for every other style."
+"ButtonComponentResponse.disabled" = "Whether the button is disabled; `None` means it is not."
+
+# discord: discord-api-docs developers/components/reference.mdx, "Button" and
+# "Select Option Structure" (partial emoji).
+"ComponentEmojiResponse.id" = "The ID of a custom emoji; `None` for a Unicode emoji."
+"ComponentEmojiResponse.name" = "The name of a custom emoji, or the Unicode emoji itself."
+"ComponentEmojiResponse.animated" = "Whether a custom emoji is animated; `None` means it is not."
+
+# discord: discord-api-docs developers/components/reference.mdx, "String
+# Select", "Role Select", "Mentionable Select" and "Select Default Value
+# Structure".
+"{MentionableSelectComponentResponse,RoleSelectComponentResponse,StringSelectComponentResponse}.custom_id" = """
+The developer-defined ID of the select menu (1 to 100 characters), sent
+back with every interaction."""
+"{MentionableSelectComponentResponse,RoleSelectComponentResponse,StringSelectComponentResponse}.placeholder" = "The text shown while nothing is selected (at most 150 characters)."
+"{MentionableSelectComponentResponse,RoleSelectComponentResponse,StringSelectComponentResponse}.disabled" = "Whether the select menu is disabled; `None` means it is not."
+"StringSelectComponentResponse.type" = "The component type; always the string select (3)."
+"StringSelectComponentResponse.options" = "The choices the menu offers (at most 25)."
+"StringSelectComponentResponse.min_values" = "The fewest options that must be chosen (0 to 25)."
+"StringSelectComponentResponse.max_values" = "The most options that can be chosen (1 to 25)."
+"StringSelectOptionResponse.label" = "The name of the option shown to the user (at most 100 characters)."
+"StringSelectOptionResponse.value" = "The developer-defined value sent back when the option is chosen (at most 100 characters)."
+"StringSelectOptionResponse.description" = "The extra text shown under the label (at most 100 characters); `None` when there is none."
+"StringSelectOptionResponse.emoji" = "The emoji shown with the option; `None` when it has none."
+"StringSelectOptionResponse.default" = "Whether the option is selected when the menu is shown; `None` means it is not."
+"RoleSelectComponentResponse.type" = "The component type; always the role select (6)."
+"RoleSelectComponentResponse.min_values" = "The fewest roles that must be chosen (0 to 25)."
+"RoleSelectComponentResponse.max_values" = "The most roles that can be chosen (1 to 25)."
+"RoleSelectComponentResponse.default_values" = "The roles selected when the menu is shown; `None` when there are none."
+"RoleSelectDefaultValueResponse.id" = "The ID of the role selected by default."
+"RoleSelectDefaultValueResponse.type" = "The kind of value; always a role here."
+"MentionableSelectComponentResponse.type" = "The component type; always the mentionable select (7)."
+"MentionableSelectComponentResponse.min_values" = "The fewest users or roles that must be chosen (0 to 25)."
+"MentionableSelectComponentResponse.max_values" = "The most users or roles that can be chosen (1 to 25)."
+"MentionableSelectComponentResponse.default_values" = "The users and roles selected when the menu is shown; `None` when there are none."
+
+# discord: discord-api-docs developers/components/reference.mdx, "Text Input"
+# and "Text Input Styles".
+"TextInputComponentResponse.type" = "The component type; always the text input (4)."
+"TextInputComponentResponse.custom_id" = """
+The developer-defined ID of the input (1 to 100 characters), sent back
+with the modal submission."""
+"TextInputComponentResponse.style" = "Whether the input is a single line or a multi-line paragraph."
+"TextInputComponentResponse.label" = """
+The label shown above the input; `None` when it has none. Inputs placed
+in a label component take their label from there instead."""
+"TextInputComponentResponse.min_length" = "The fewest characters the user must enter (0 to 4000); `None` when there is no minimum."
+"TextInputComponentResponse.max_length" = "The most characters the user may enter (1 to 4000); `None` when there is no maximum."
+"TextInputComponentResponse.required" = "Whether the user must fill in the input; `None` means they must."
+"TextInputComponentResponse.value" = "The text the input starts with (at most 4000 characters); `None` when it starts empty."
+"TextInputComponentResponse.placeholder" = "The text shown while the input is empty (at most 100 characters); `None` when there is none."
+
+# discord: discord-api-spec, TextInputFormFieldResponse (a guild join form
+# field; not described in discord-api-docs).
+"TextInputFormFieldResponse.field_type" = "The kind of form field; always a text input here."
+"TextInputFormFieldResponse.label" = "The label shown above the field; `None` when Discord leaves it out."
+"TextInputFormFieldResponse.description" = "The help text shown below the label; `None` when there is none."
+"TextInputFormFieldResponse.required" = "Whether the applicant must fill in the field; `None` when Discord leaves it out."
+"TextInputFormFieldResponse.placeholder" = "The text shown while the input is empty; `None` when there is none."
+"TextInputFormFieldResponse.response" = "The text the applicant wrote; `None` when they gave no answer."
+
+# discord: discord-api-docs developers/components/reference.mdx, "Unfurled
+# Media Item", "Unfurled Media Item Flags" and "Content Scan Metadata".
+"UnfurledMediaResponse.id" = "The ID Discord gave the media item."
+"UnfurledMediaResponse.url" = """
+The URL of the media: an external URL, or the attachment's URL for an
+uploaded file (sent as `attachment://<filename>`). It is the only field a
+sender sets; Discord fills in the rest."""
+"UnfurledMediaResponse.proxy_url" = "The URL of the media through Discord's media proxy; `None` when Discord gives none."
+"UnfurledMediaResponse.width" = "The width of an image or video in pixels; `None` for other media or when unknown."
+"UnfurledMediaResponse.height" = "The height of an image or video in pixels; `None` for other media or when unknown."
+"UnfurledMediaResponse.placeholder" = """
+A [ThumbHash](https://evanw.github.io/thumbhash/) of an image or video,
+for showing a blurred preview while it loads; `None` for other media."""
+"UnfurledMediaResponse.placeholder_version" = "The version of the [`placeholder`](Self::placeholder) format; `None` when there is no placeholder."
+"UnfurledMediaResponse.content_type" = "The media type of the content, such as `image/png`; `None` when unknown."
+"UnfurledMediaResponse.flags" = """
+The raw flag bits of the media item; bit 0 (`IS_ANIMATED`) marks an
+animated image. `None` when no flags are set."""
+"UnfurledMediaResponse.content_scan_metadata" = """
+The result of Discord's content scan of the media; `None` when it was not
+scanned yet. A scan can finish after sending, and its result then arrives
+in a later message update."""
+"UnfurledMediaResponse.attachment_id" = "The ID of the attachment; `None` unless the media was uploaded as an attachment."
+
+# discord: discord-api-docs developers/resources/message.mdx, "Message
+# Component Interaction Metadata Structure".
+"MessageComponentInteractionMetadataResponse.id" = "The ID of the interaction."
+"MessageComponentInteractionMetadataResponse.type" = "The kind of interaction; always a component interaction here."
+"MessageComponentInteractionMetadataResponse.user" = "The user who triggered the interaction; `None` when Discord leaves it out."
+"MessageComponentInteractionMetadataResponse.authorizing_integration_owners" = """
+The installations of the app that authorized the interaction: the guild
+and the user that installed it, where they apply. With a user install,
+that user may differ from the one who clicked the component."""
+"MessageComponentInteractionMetadataResponse.original_response_message_id" = """
+The ID of the first response message to the interaction; only set on
+follow-up messages, `None` on the first response itself."""
+"MessageComponentInteractionMetadataResponse.interacted_message_id" = "The ID of the message that holds the component the user used."
 
 # Docs for generated structs and enums, by schema name, replacing the generic
 # "Discord's `X` object." line. Written for RDA, not copied from Discord's
@@ -2124,6 +2281,35 @@ LaunchActivityInteractionCallbackResponse = "The Activity an interaction respons
 ModalSubmitInteractionMetadataResponse = "What a message records about the modal submission it answers, including the interaction that opened the modal."
 ResolvedObjectsResponse = "The full users, members, roles and channels behind IDs a message refers to, such as the values picked in a select menu, keyed by ID."
 UpdateMessageInteractionCallbackResponse = "The message an interaction response updated, as returned after responding."
+# discord: discord-api-docs developers/components/reference.mdx (component
+# sections and enum tables); developers/resources/message.mdx ("Message
+# Component Interaction Metadata Structure"); discord-api-spec for
+# TextInputFormFieldResponse.
+ButtonStyleTypes = "How a button looks and acts: one of the colored styles that send an interaction, a link, or a premium (purchase) button."
+MessageComponentSeparatorSpacingSize = "How much vertical space a separator component adds."
+MessageComponentTypes = "The kind of a component, such as an action row, a button, a select menu, a text input or a layout or content component."
+SnowflakeSelectDefaultValueTypes = "What the ID of a select menu's default value refers to: a user, a role or a channel."
+TextInputStyleTypes = "Whether a text input is a single line or a multi-line paragraph."
+ActionRowComponentResponse = "A row of interactive components: up to five buttons or a single select menu."
+ButtonComponentResponse = "A button in a message, which sends an interaction when clicked unless it is a link or premium button."
+ComponentEmojiResponse = "An emoji shown on a button or a select menu option: a custom emoji or a Unicode emoji."
+ContainerComponentResponse = "A component that groups other components in a box, optionally with an accent color bar."
+FileComponentResponse = "A component that shows one file attached to the message."
+MediaGalleryComponentResponse = "A component that shows 1 to 10 images or videos as a gallery."
+MediaGalleryItemResponse = "One image or video in a media gallery component."
+MentionableSelectComponentResponse = "A select menu in a message that lets the user choose users and roles."
+MessageComponentInteractionMetadataResponse = "What a message records about the component interaction it answers, such as who used the component and on which message."
+RoleSelectComponentResponse = "A select menu in a message that lets the user choose roles."
+RoleSelectDefaultValueResponse = "A role a role or mentionable select menu has selected when it is shown."
+SectionComponentResponse = "A component that shows one to three text displays next to an accessory: a button or a thumbnail."
+SeparatorComponentResponse = "A component that adds vertical space, optionally with a dividing line, between other components."
+StringSelectComponentResponse = "A select menu in a message that lets the user choose from options the app defined."
+StringSelectOptionResponse = "One choice of a string select menu."
+TextDisplayComponentResponse = "A component that shows Markdown text, much like a message's content."
+TextInputComponentResponse = "A text input: a field in a modal where the user types text."
+TextInputFormFieldResponse = "A field of a guild's join form where the applicant writes a short text."
+ThumbnailComponentResponse = "A small image, shown as the accessory of a section component."
+UnfurledMediaResponse = "A piece of media used by a component: an uploaded attachment or an external URL, with the details Discord fills in."
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

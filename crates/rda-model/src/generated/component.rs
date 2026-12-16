@@ -3,7 +3,7 @@
 
 use crate::str::Str;
 use crate::unknown::UnknownValue;
-/// Discord's `ButtonStyleTypes` values.
+/// How a button looks and acts: one of the colored styles that send an interaction, a link, or a premium (purchase) button.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -79,7 +79,7 @@ impl<'de> serde_core::Deserialize<'de> for ButtonStyleType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `MessageComponentSeparatorSpacingSize` values.
+/// How much vertical space a separator component adds.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -131,7 +131,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageComponentSeparatorSpacingSize 
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `MessageComponentTypes` values.
+/// The kind of a component, such as an action row, a button, a select menu, a text input or a layout or content component.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -291,7 +291,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageComponentType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `SnowflakeSelectDefaultValueTypes` values.
+/// What the ID of a select menu's default value refers to: a user, a role or a channel.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -349,7 +349,7 @@ impl<'de> serde_core::Deserialize<'de> for SnowflakeSelectDefaultValueType {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `TextInputStyleTypes` values.
+/// Whether a text input is a single line or a multi-line paragraph.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -401,15 +401,16 @@ impl<'de> serde_core::Deserialize<'de> for TextInputStyleType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ActionRowComponentResponse` object.
+/// A row of interactive components: up to five buttons or a single select menu.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActionRowComponent {
-    /// The `components` field.
+    /// The components in the row: up to five buttons or a single select menu.
     pub components: Vec<crate::component::ActionRowChild>,
-    /// The `id` field.
+    /// The numeric identifier of the component, unique within the message or
+    /// modal. Discord numbers components in order when the sender gave none.
     pub id: i64,
-    /// The `type` field.
+    /// The component type; always the action row (1).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -487,27 +488,31 @@ impl<'de> serde_core::Deserialize<'de> for ActionRowComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ButtonComponentResponse` object.
+/// A button in a message, which sends an interaction when clicked unless it is a link or premium button.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ButtonComponent {
-    /// The `custom_id` field.
+    /// The developer-defined ID sent back when the button is clicked (1 to 100
+    /// characters); `None` for link and premium buttons, which send no
+    /// interaction.
     pub custom_id: Option<crate::str::Str>,
-    /// The `disabled` field.
+    /// Whether the button is disabled; `None` means it is not.
     pub disabled: Option<bool>,
-    /// The `emoji` field.
+    /// The emoji on the button; `None` when it has none. Premium buttons have neither label nor emoji.
     pub emoji: Option<crate::component::ComponentEmoji>,
-    /// The `id` field.
+    /// The numeric identifier of the component, unique within the message or
+    /// modal. Discord numbers components in order when the sender gave none.
     pub id: i64,
-    /// The `label` field.
+    /// The text on the button (at most 80 characters); `None` when it has none.
     pub label: Option<crate::str::Str>,
-    /// The `sku_id` field.
+    /// The ID of the SKU a premium button lets the user buy; `None` for every other style.
     pub sku_id: Option<crate::id::Id<crate::id::marker::SkuMarker>>,
-    /// The `style` field.
+    /// How the button looks and acts: one of the colored styles that send an
+    /// interaction, a link, or a premium (purchase) button.
     pub style: crate::component::ButtonStyleType,
-    /// The `type` field.
+    /// The component type; always the button (2).
     pub kind: crate::component::MessageComponentType,
-    /// The `url` field.
+    /// The URL a link button opens (at most 512 characters); `None` for every other style.
     pub url: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -633,15 +638,15 @@ impl<'de> serde_core::Deserialize<'de> for ButtonComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ComponentEmojiResponse` object.
+/// An emoji shown on a button or a select menu option: a custom emoji or a Unicode emoji.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ComponentEmoji {
-    /// The `animated` field.
+    /// Whether a custom emoji is animated; `None` means it is not.
     pub animated: Option<bool>,
-    /// The `id` field.
+    /// The ID of a custom emoji; `None` for a Unicode emoji.
     pub id: Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
-    /// The `name` field.
+    /// The name of a custom emoji, or the Unicode emoji itself.
     pub name: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -724,19 +729,22 @@ impl<'de> serde_core::Deserialize<'de> for ComponentEmoji {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ContainerComponentResponse` object.
+/// A component that groups other components in a box, optionally with an accent color bar.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ContainerComponent {
-    /// The `accent_color` field.
+    /// The color of the bar along the container's edge, as an RGB integer
+    /// (`0xRRGGBB`); `None` when it has no accent color.
     pub accent_color: Option<i64>,
-    /// The `components` field.
+    /// The components grouped in the container: action rows, text displays,
+    /// sections, media galleries, separators and files.
     pub components: Vec<crate::component::ContainerChild>,
-    /// The `id` field.
+    /// The numeric identifier of the component, unique within the message or
+    /// modal. Discord numbers components in order when the sender gave none.
     pub id: i64,
-    /// The `spoiler` field.
+    /// Whether the container's content is blurred until the user reveals it.
     pub spoiler: bool,
-    /// The `type` field.
+    /// The component type; always the container (17).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -827,21 +835,23 @@ impl<'de> serde_core::Deserialize<'de> for ContainerComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `FileComponentResponse` object.
+/// A component that shows one file attached to the message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct FileComponent {
-    /// The `file` field.
+    /// The file shown. It always refers to an attachment of the message (an
+    /// `attachment://` URL when sending), never to an external URL.
     pub file: crate::component::UnfurledMedia,
-    /// The `id` field.
+    /// The numeric identifier of the component, unique within the message or
+    /// modal. Discord numbers components in order when the sender gave none.
     pub id: i64,
-    /// The `name` field.
+    /// The name of the file, filled in by Discord; `None` when Discord does not know it.
     pub name: Option<crate::str::Str>,
-    /// The `size` field.
+    /// The size of the file in bytes, filled in by Discord; `None` when Discord does not know it.
     pub size: Option<i64>,
-    /// The `spoiler` field.
+    /// Whether the file is blurred until the user reveals it.
     pub spoiler: bool,
-    /// The `type` field.
+    /// The component type; always the file (13).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -937,15 +947,16 @@ impl<'de> serde_core::Deserialize<'de> for FileComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MediaGalleryComponentResponse` object.
+/// A component that shows 1 to 10 images or videos as a gallery.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MediaGalleryComponent {
-    /// The `id` field.
+    /// The numeric identifier of the component, unique within the message or
+    /// modal. Discord numbers components in order when the sender gave none.
     pub id: i64,
-    /// The `items` field.
+    /// The media shown in the gallery (1 to 10 items).
     pub items: Vec<crate::component::MediaGalleryItem>,
-    /// The `type` field.
+    /// The component type; always the media gallery (12).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1021,15 +1032,15 @@ impl<'de> serde_core::Deserialize<'de> for MediaGalleryComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MediaGalleryItemResponse` object.
+/// One image or video in a media gallery component.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MediaGalleryItem {
-    /// The `description` field.
+    /// The alt text of the media (at most 1024 characters); `None` when there is none.
     pub description: Option<crate::str::Str>,
-    /// The `media` field.
+    /// The image or video shown: an uploaded attachment or an external URL.
     pub media: crate::component::UnfurledMedia,
-    /// The `spoiler` field.
+    /// Whether the media is blurred until the user reveals it.
     pub spoiler: bool,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1106,25 +1117,27 @@ impl<'de> serde_core::Deserialize<'de> for MediaGalleryItem {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MentionableSelectComponentResponse` object.
+/// A select menu in a message that lets the user choose users and roles.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MentionableSelectComponent {
-    /// The `custom_id` field.
+    /// The developer-defined ID of the select menu (1 to 100 characters), sent
+    /// back with every interaction.
     pub custom_id: crate::str::Str,
-    /// The `default_values` field.
+    /// The users and roles selected when the menu is shown; `None` when there are none.
     pub default_values: Option<Vec<crate::component::MentionableDefaultValue>>,
-    /// The `disabled` field.
+    /// Whether the select menu is disabled; `None` means it is not.
     pub disabled: Option<bool>,
-    /// The `id` field.
+    /// The numeric identifier of the component, unique within the message or
+    /// modal. Discord numbers components in order when the sender gave none.
     pub id: i64,
-    /// The `max_values` field.
+    /// The most users or roles that can be chosen (1 to 25).
     pub max_values: i64,
-    /// The `min_values` field.
+    /// The fewest users or roles that must be chosen (0 to 25).
     pub min_values: i64,
-    /// The `placeholder` field.
+    /// The text shown while nothing is selected (at most 150 characters).
     pub placeholder: Option<crate::str::Str>,
-    /// The `type` field.
+    /// The component type; always the mentionable select (7).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1246,23 +1259,26 @@ impl<'de> serde_core::Deserialize<'de> for MentionableSelectComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageComponentInteractionMetadataResponse` object.
+/// What a message records about the component interaction it answers, such as who used the component and on which message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageComponentInteractionMetadata {
-    /// The `authorizing_integration_owners` field.
+    /// The installations of the app that authorized the interaction: the guild
+    /// and the user that installed it, where they apply. With a user install,
+    /// that user may differ from the one who clicked the component.
     pub authorizing_integration_owners: crate::interaction::AuthorizingIntegrationOwners,
-    /// The `id` field.
+    /// The ID of the interaction.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `interacted_message_id` field.
+    /// The ID of the message that holds the component the user used.
     pub interacted_message_id: crate::id::Id<crate::id::marker::MessageMarker>,
-    /// The `original_response_message_id` field.
+    /// The ID of the first response message to the interaction; only set on
+    /// follow-up messages, `None` on the first response itself.
     pub original_response_message_id: Option<
         crate::id::Id<crate::id::marker::MessageMarker>,
     >,
-    /// The `type` field.
+    /// The kind of interaction; always a component interaction here.
     pub kind: crate::interaction::InteractionType,
-    /// The `user` field.
+    /// The user who triggered the interaction; `None` when Discord leaves it out.
     pub user: Option<crate::user::User>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1379,25 +1395,27 @@ impl<'de> serde_core::Deserialize<'de> for MessageComponentInteractionMetadata {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `RoleSelectComponentResponse` object.
+/// A select menu in a message that lets the user choose roles.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RoleSelectComponent {
-    /// The `custom_id` field.
+    /// The developer-defined ID of the select menu (1 to 100 characters), sent
+    /// back with every interaction.
     pub custom_id: crate::str::Str,
-    /// The `default_values` field.
+    /// The roles selected when the menu is shown; `None` when there are none.
     pub default_values: Option<Vec<crate::component::RoleSelectDefaultValue>>,
-    /// The `disabled` field.
+    /// Whether the select menu is disabled; `None` means it is not.
     pub disabled: Option<bool>,
-    /// The `id` field.
+    /// The numeric identifier of the component, unique within the message or
+    /// modal. Discord numbers components in order when the sender gave none.
     pub id: i64,
-    /// The `max_values` field.
+    /// The most roles that can be chosen (1 to 25).
     pub max_values: i64,
-    /// The `min_values` field.
+    /// The fewest roles that must be chosen (0 to 25).
     pub min_values: i64,
-    /// The `placeholder` field.
+    /// The text shown while nothing is selected (at most 150 characters).
     pub placeholder: Option<crate::str::Str>,
-    /// The `type` field.
+    /// The component type; always the role select (6).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1517,13 +1535,13 @@ impl<'de> serde_core::Deserialize<'de> for RoleSelectComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `RoleSelectDefaultValueResponse` object.
+/// A role a role or mentionable select menu has selected when it is shown.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RoleSelectDefaultValue {
-    /// The `id` field.
+    /// The ID of the role selected by default.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `type` field.
+    /// The kind of value; always a role here.
     pub kind: crate::component::SnowflakeSelectDefaultValueType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1597,17 +1615,19 @@ impl<'de> serde_core::Deserialize<'de> for RoleSelectDefaultValue {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `SectionComponentResponse` object.
+/// A component that shows one to three text displays next to an accessory: a button or a thumbnail.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct SectionComponent {
-    /// The `accessory` field.
+    /// The component shown beside the text: a button or a thumbnail.
     pub accessory: crate::component::SectionAccessory,
-    /// The `components` field.
+    /// The text shown next to the accessory: one to three text displays. Discord
+    /// may allow other kinds of components here later.
     pub components: Vec<crate::component::TextDisplayComponent>,
-    /// The `id` field.
+    /// The numeric identifier of the component, unique within the message or
+    /// modal. Discord numbers components in order when the sender gave none.
     pub id: i64,
-    /// The `type` field.
+    /// The component type; always the section (9).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1693,17 +1713,18 @@ impl<'de> serde_core::Deserialize<'de> for SectionComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `SeparatorComponentResponse` object.
+/// A component that adds vertical space, optionally with a dividing line, between other components.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct SeparatorComponent {
-    /// The `divider` field.
+    /// Whether a dividing line is drawn; without it the separator only adds space.
     pub divider: bool,
-    /// The `id` field.
+    /// The numeric identifier of the component, unique within the message or
+    /// modal. Discord numbers components in order when the sender gave none.
     pub id: i64,
-    /// The `spacing` field.
+    /// How much vertical space the separator adds: small or large.
     pub spacing: crate::component::MessageComponentSeparatorSpacingSize,
-    /// The `type` field.
+    /// The component type; always the separator (14).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1787,25 +1808,27 @@ impl<'de> serde_core::Deserialize<'de> for SeparatorComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `StringSelectComponentResponse` object.
+/// A select menu in a message that lets the user choose from options the app defined.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct StringSelectComponent {
-    /// The `custom_id` field.
+    /// The developer-defined ID of the select menu (1 to 100 characters), sent
+    /// back with every interaction.
     pub custom_id: crate::str::Str,
-    /// The `disabled` field.
+    /// Whether the select menu is disabled; `None` means it is not.
     pub disabled: Option<bool>,
-    /// The `id` field.
+    /// The numeric identifier of the component, unique within the message or
+    /// modal. Discord numbers components in order when the sender gave none.
     pub id: i64,
-    /// The `max_values` field.
+    /// The most options that can be chosen (1 to 25).
     pub max_values: i64,
-    /// The `min_values` field.
+    /// The fewest options that must be chosen (0 to 25).
     pub min_values: i64,
-    /// The `options` field.
+    /// The choices the menu offers (at most 25).
     pub options: Vec<crate::component::StringSelectOption>,
-    /// The `placeholder` field.
+    /// The text shown while nothing is selected (at most 150 characters).
     pub placeholder: Option<crate::str::Str>,
-    /// The `type` field.
+    /// The component type; always the string select (3).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1919,19 +1942,19 @@ impl<'de> serde_core::Deserialize<'de> for StringSelectComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `StringSelectOptionResponse` object.
+/// One choice of a string select menu.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct StringSelectOption {
-    /// The `default` field.
+    /// Whether the option is selected when the menu is shown; `None` means it is not.
     pub default: Option<bool>,
-    /// The `description` field.
+    /// The extra text shown under the label (at most 100 characters); `None` when there is none.
     pub description: Option<crate::str::Str>,
-    /// The `emoji` field.
+    /// The emoji shown with the option; `None` when it has none.
     pub emoji: Option<crate::component::ComponentEmoji>,
-    /// The `label` field.
+    /// The name of the option shown to the user (at most 100 characters).
     pub label: crate::str::Str,
-    /// The `value` field.
+    /// The developer-defined value sent back when the option is chosen (at most 100 characters).
     pub value: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2025,15 +2048,17 @@ impl<'de> serde_core::Deserialize<'de> for StringSelectOption {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `TextDisplayComponentResponse` object.
+/// A component that shows Markdown text, much like a message's content.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct TextDisplayComponent {
-    /// The `content` field.
+    /// The Markdown text shown, with mentions and emojis (at most 4000
+    /// characters; all text displays of a message share that limit).
     pub content: crate::str::Str,
-    /// The `id` field.
+    /// The numeric identifier of the component, unique within the message or
+    /// modal. Discord numbers components in order when the sender gave none.
     pub id: i64,
-    /// The `type` field.
+    /// The component type; always the text display (10).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2109,29 +2134,32 @@ impl<'de> serde_core::Deserialize<'de> for TextDisplayComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `TextInputComponentResponse` object.
+/// A text input: a field in a modal where the user types text.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct TextInputComponent {
-    /// The `custom_id` field.
+    /// The developer-defined ID of the input (1 to 100 characters), sent back
+    /// with the modal submission.
     pub custom_id: crate::str::Str,
-    /// The `id` field.
+    /// The numeric identifier of the component, unique within the message or
+    /// modal. Discord numbers components in order when the sender gave none.
     pub id: i64,
-    /// The `label` field.
+    /// The label shown above the input; `None` when it has none. Inputs placed
+    /// in a label component take their label from there instead.
     pub label: Option<crate::str::Str>,
-    /// The `max_length` field.
+    /// The most characters the user may enter (1 to 4000); `None` when there is no maximum.
     pub max_length: Option<i64>,
-    /// The `min_length` field.
+    /// The fewest characters the user must enter (0 to 4000); `None` when there is no minimum.
     pub min_length: Option<i64>,
-    /// The `placeholder` field.
+    /// The text shown while the input is empty (at most 100 characters); `None` when there is none.
     pub placeholder: Option<crate::str::Str>,
-    /// The `required` field.
+    /// Whether the user must fill in the input; `None` means they must.
     pub required: Option<bool>,
-    /// The `style` field.
+    /// Whether the input is a single line or a multi-line paragraph.
     pub style: crate::component::TextInputStyleType,
-    /// The `type` field.
+    /// The component type; always the text input (4).
     pub kind: crate::component::MessageComponentType,
-    /// The `value` field.
+    /// The text the input starts with (at most 4000 characters); `None` when it starts empty.
     pub value: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2257,21 +2285,21 @@ impl<'de> serde_core::Deserialize<'de> for TextInputComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `TextInputFormFieldResponse` object.
+/// A field of a guild's join form where the applicant writes a short text.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct TextInputFormField {
-    /// The `description` field.
+    /// The help text shown below the label; `None` when there is none.
     pub description: Option<crate::str::Str>,
-    /// The `field_type` field.
+    /// The kind of form field; always a text input here.
     pub field_type: crate::guild::GuildMemberVerificationFormFieldType,
-    /// The `label` field.
+    /// The label shown above the field; `None` when Discord leaves it out.
     pub label: Option<crate::str::Str>,
-    /// The `placeholder` field.
+    /// The text shown while the input is empty; `None` when there is none.
     pub placeholder: Option<crate::str::Str>,
-    /// The `required` field.
+    /// Whether the applicant must fill in the field; `None` when Discord leaves it out.
     pub required: Option<bool>,
-    /// The `response` field.
+    /// The text the applicant wrote; `None` when they gave no answer.
     pub response: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2374,19 +2402,20 @@ impl<'de> serde_core::Deserialize<'de> for TextInputFormField {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThumbnailComponentResponse` object.
+/// A small image, shown as the accessory of a section component.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThumbnailComponent {
-    /// The `description` field.
+    /// The alt text of the image (at most 1024 characters); `None` when there is none.
     pub description: Option<crate::str::Str>,
-    /// The `id` field.
+    /// The numeric identifier of the component, unique within the message or
+    /// modal. Discord numbers components in order when the sender gave none.
     pub id: i64,
-    /// The `media` field.
+    /// The image shown: an uploaded attachment or an external URL. Videos are not supported.
     pub media: crate::component::UnfurledMedia,
-    /// The `spoiler` field.
+    /// Whether the image is blurred until the user reveals it.
     pub spoiler: bool,
-    /// The `type` field.
+    /// The component type; always the thumbnail (11).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2475,31 +2504,37 @@ impl<'de> serde_core::Deserialize<'de> for ThumbnailComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UnfurledMediaResponse` object.
+/// A piece of media used by a component: an uploaded attachment or an external URL, with the details Discord fills in.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UnfurledMedia {
-    /// The `attachment_id` field.
+    /// The ID of the attachment; `None` unless the media was uploaded as an attachment.
     pub attachment_id: Option<crate::id::Id<crate::id::marker::AttachmentMarker>>,
-    /// The `content_scan_metadata` field.
+    /// The result of Discord's content scan of the media; `None` when it was not
+    /// scanned yet. A scan can finish after sending, and its result then arrives
+    /// in a later message update.
     pub content_scan_metadata: Option<crate::message::ContentScanMetadata>,
-    /// The `content_type` field.
+    /// The media type of the content, such as `image/png`; `None` when unknown.
     pub content_type: Option<crate::str::Str>,
-    /// The `flags` field.
+    /// The raw flag bits of the media item; bit 0 (`IS_ANIMATED`) marks an
+    /// animated image. `None` when no flags are set.
     pub flags: Option<i64>,
-    /// The `height` field.
+    /// The height of an image or video in pixels; `None` for other media or when unknown.
     pub height: Option<i64>,
-    /// The `id` field.
+    /// The ID Discord gave the media item.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `placeholder` field.
+    /// A [ThumbHash](https://evanw.github.io/thumbhash/) of an image or video,
+    /// for showing a blurred preview while it loads; `None` for other media.
     pub placeholder: Option<crate::str::Str>,
-    /// The `placeholder_version` field.
+    /// The version of the [`placeholder`](Self::placeholder) format; `None` when there is no placeholder.
     pub placeholder_version: Option<i64>,
-    /// The `proxy_url` field.
+    /// The URL of the media through Discord's media proxy; `None` when Discord gives none.
     pub proxy_url: Option<crate::str::Str>,
-    /// The `url` field.
+    /// The URL of the media: an external URL, or the attachment's URL for an
+    /// uploaded file (sent as `attachment://<filename>`). It is the only field a
+    /// sender sets; Discord fills in the rest.
     pub url: crate::str::Str,
-    /// The `width` field.
+    /// The width of an image or video in pixels; `None` for other media or when unknown.
     pub width: Option<i64>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
