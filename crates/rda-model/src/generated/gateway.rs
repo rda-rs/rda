@@ -3235,7 +3235,9 @@ pub struct GuildMemberAdd {
     /// The member's nickname in the guild; `None` when they have none.
     pub nick: Option<crate::str::Str>,
     /// Whether the member has not yet passed the guild's Membership Screening;
-    /// such members cannot act in the guild until they do.
+    /// such members cannot act in the guild until they do. Reads as `false` when
+    /// Discord leaves it out, as it does outside GUILD_ events, where only
+    /// members who passed screening appear.
     pub pending: bool,
     /// When the member started boosting the guild; `None` when they do not boost
     /// it.
@@ -6462,7 +6464,9 @@ pub struct PartialMember {
     /// The member's nickname in the guild; `None` when they have none.
     pub nick: Option<crate::str::Str>,
     /// Whether the member has not yet passed the guild's Membership Screening;
-    /// such members cannot act in the guild until they do.
+    /// such members cannot act in the guild until they do. Reads as `false` when
+    /// Discord leaves it out, as it does outside GUILD_ events, where only
+    /// members who passed screening appear.
     pub pending: bool,
     /// When the member started boosting the guild; `None` when they do not boost
     /// it.

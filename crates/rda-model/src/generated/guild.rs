@@ -1228,8 +1228,9 @@ pub struct BasicGuildMember {
     /// The member's nickname in the guild; `None` when they have none.
     pub nick: Option<crate::str::Str>,
     /// Whether the member has not yet passed the guild's Membership Screening;
-    /// such members cannot act in the guild until they do.
-    pub pending: bool,
+    /// such members cannot act in the guild until they do. `None` when Discord
+    /// leaves it out, which does not say either way.
+    pub pending: Option<bool>,
     /// When the member started boosting the guild; `None` when they do not boost
     /// it.
     pub premium_since: Option<crate::timestamp::Timestamp>,
@@ -1271,7 +1272,9 @@ impl serde_core::Serialize for BasicGuildMember {
         if let Some(value) = &self.nick {
             state.serialize_entry("nick", value)?;
         }
-        state.serialize_entry("pending", &self.pending)?;
+        if let Some(value) = &self.pending {
+            state.serialize_entry("pending", value)?;
+        }
         if let Some(value) = &self.premium_since {
             state.serialize_entry("premium_since", value)?;
         }
@@ -1358,7 +1361,7 @@ impl<'de> serde_core::Deserialize<'de> for BasicGuildMember {
                                 .next_value::<Option<crate::timestamp::Timestamp>>()?;
                         }
                         7u16 => field_7 = map.next_value::<Option<crate::str::Str>>()?,
-                        8u16 => field_8 = Some(map.next_value()?),
+                        8u16 => field_8 = map.next_value::<Option<bool>>()?,
                         9u16 => {
                             field_9 = map
                                 .next_value::<Option<crate::timestamp::Timestamp>>()?;
@@ -1377,8 +1380,7 @@ impl<'de> serde_core::Deserialize<'de> for BasicGuildMember {
                         .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
                     joined_at: field_6,
                     nick: field_7,
-                    pending: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field("pending"))?,
+                    pending: field_8,
                     premium_since: field_9,
                     roles: field_10
                         .ok_or_else(|| serde_core::de::Error::missing_field("roles"))?,
@@ -3497,7 +3499,9 @@ pub struct GuildMember {
     /// The member's nickname in the guild; `None` when they have none.
     pub nick: Option<crate::str::Str>,
     /// Whether the member has not yet passed the guild's Membership Screening;
-    /// such members cannot act in the guild until they do.
+    /// such members cannot act in the guild until they do. Reads as `false` when
+    /// Discord leaves it out, as it does outside GUILD_ events, where only
+    /// members who passed screening appear.
     pub pending: bool,
     /// When the member started boosting the guild; `None` when they do not boost
     /// it.
@@ -8056,8 +8060,9 @@ pub struct PrivateGuildMember {
     /// The member's nickname in the guild; `None` when they have none.
     pub nick: Option<crate::str::Str>,
     /// Whether the member has not yet passed the guild's Membership Screening;
-    /// such members cannot act in the guild until they do.
-    pub pending: bool,
+    /// such members cannot act in the guild until they do. `None` when Discord
+    /// leaves it out, which does not say either way.
+    pub pending: Option<bool>,
     /// The member's computed permissions as a bit set; `None` when Discord
     /// leaves it out.
     pub permissions: Option<crate::permissions::Permissions>,
@@ -8106,7 +8111,9 @@ impl serde_core::Serialize for PrivateGuildMember {
         if let Some(value) = &self.nick {
             state.serialize_entry("nick", value)?;
         }
-        state.serialize_entry("pending", &self.pending)?;
+        if let Some(value) = &self.pending {
+            state.serialize_entry("pending", value)?;
+        }
         if let Some(value) = &self.permissions {
             state.serialize_entry("permissions", value)?;
         }
@@ -8207,7 +8214,7 @@ impl<'de> serde_core::Deserialize<'de> for PrivateGuildMember {
                         }
                         8u16 => field_8 = Some(map.next_value()?),
                         9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
-                        10u16 => field_10 = Some(map.next_value()?),
+                        10u16 => field_10 = map.next_value::<Option<bool>>()?,
                         11u16 => {
                             field_11 = map
                                 .next_value::<Option<crate::permissions::Permissions>>()?;
@@ -8235,8 +8242,7 @@ impl<'de> serde_core::Deserialize<'de> for PrivateGuildMember {
                     mute: field_8
                         .ok_or_else(|| serde_core::de::Error::missing_field("mute"))?,
                     nick: field_9,
-                    pending: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field("pending"))?,
+                    pending: field_10,
                     permissions: field_11,
                     premium_since: field_12,
                     roles: field_13

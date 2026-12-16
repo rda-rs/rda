@@ -608,3 +608,40 @@ fn message_create_reads_a_reference_without_a_type() {
         rda_model::message::MessageReferenceType::Forward
     );
 }
+
+#[test]
+fn invites_read_a_guild_without_its_boost_count_or_nsfw_flag() {
+    // discord: discord-api-docs developers/resources/invite.mdx, "Example
+    // Invite Object" leaves out the guild's `nsfw`; developers/resources/
+    // guild.mdx, "Guild Structure": `premium_subscription_count?`.
+    let json = r#"{"type": 0, "code": "0vCdhLbwjZZTWZLD", "expires_at": null,
+        "guild_id": "165176875973476352",
+        "guild": {"id": "165176875973476352", "name": "CS:GO Fraggers Only",
+            "splash": null, "banner": null, "description": "Very good description",
+            "icon": null, "features": ["NEWS", "DISCOVERABLE"], "verification_level": 2,
+            "vanity_url_code": null, "nsfw_level": 0},
+        "channel": {"id": "165176875973476352", "name": "illuminati", "type": 0}}"#;
+    let invite: rda_model::invite::GuildInvite = serde_json::from_str(json).unwrap();
+    assert_eq!(invite.guild.premium_subscription_count, None);
+    assert_eq!(invite.guild.nsfw, None);
+
+    let json = json.replace(
+        r#""nsfw_level": 0}"#,
+        r#""nsfw_level": 0, "premium_subscription_count": 5}"#,
+    );
+    let invite: rda_model::invite::GuildInvite = serde_json::from_str(&json).unwrap();
+    assert_eq!(invite.guild.premium_subscription_count, Some(5));
+}
+
+#[test]
+fn the_current_member_reads_without_pending() {
+    // discord: discord-api-docs developers/resources/guild.mdx, "Guild
+    // Member Structure": `pending?`.
+    let json = r#"{"user": {"id": "80351110224678912", "username": "nelly",
+            "discriminator": "0", "avatar": null, "global_name": null},
+        "nick": null, "avatar": null, "banner": null, "roles": [],
+        "joined_at": "2015-04-26T06:26:56.936000+00:00", "premium_since": null,
+        "deaf": false, "mute": false, "flags": 0, "communication_disabled_until": null}"#;
+    let member: rda_model::guild::PrivateGuildMember = serde_json::from_str(json).unwrap();
+    assert_eq!(member.pending, None);
+}

@@ -1442,8 +1442,8 @@ pub struct InviteGuild {
     pub nsfw: Option<bool>,
     /// The guild's age-restriction level; `None` when Discord sends `null`.
     pub nsfw_level: Option<crate::guild::GuildNsfwLevel>,
-    /// How many boosts the guild has right now.
-    pub premium_subscription_count: i64,
+    /// How many boosts the guild has right now; `None` when Discord leaves it out.
+    pub premium_subscription_count: Option<i64>,
     /// The hash of the guild's invite splash image; `None` when it has none.
     pub splash: Option<crate::image_hash::ImageHash>,
     /// The code of the guild's vanity invite URL; `None` when it has none.
@@ -1482,11 +1482,9 @@ impl serde_core::Serialize for InviteGuild {
         if let Some(value) = &self.nsfw_level {
             state.serialize_entry("nsfw_level", value)?;
         }
-        state
-            .serialize_entry(
-                "premium_subscription_count",
-                &self.premium_subscription_count,
-            )?;
+        if let Some(value) = &self.premium_subscription_count {
+            state.serialize_entry("premium_subscription_count", value)?;
+        }
         if let Some(value) = &self.splash {
             state.serialize_entry("splash", value)?;
         }
@@ -1569,7 +1567,7 @@ impl<'de> serde_core::Deserialize<'de> for InviteGuild {
                             field_7 = map
                                 .next_value::<Option<crate::guild::GuildNsfwLevel>>()?;
                         }
-                        8u16 => field_8 = Some(map.next_value()?),
+                        8u16 => field_8 = map.next_value::<Option<i64>>()?,
                         9u16 => {
                             field_9 = map
                                 .next_value::<Option<crate::image_hash::ImageHash>>()?;
@@ -1596,10 +1594,7 @@ impl<'de> serde_core::Deserialize<'de> for InviteGuild {
                         .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
                     nsfw: field_6,
                     nsfw_level: field_7,
-                    premium_subscription_count: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "premium_subscription_count",
-                        ))?,
+                    premium_subscription_count: field_8,
                     splash: field_9,
                     vanity_url_code: field_10,
                     verification_level: field_11,

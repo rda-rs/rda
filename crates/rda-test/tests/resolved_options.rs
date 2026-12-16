@@ -34,7 +34,10 @@ async fn nick(ctx: Ctx, #[option(desc = "Who")] member: Member) -> rda::Result {
     ctx.reply(format!(
         "{} {}",
         member.display_name(),
-        member.member.joined_at
+        member
+            .member
+            .joined_at
+            .map_or_else(|| "no join time".to_owned(), |joined| joined.to_string())
     ))
     .await?;
     Ok(())

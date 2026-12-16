@@ -3087,6 +3087,16 @@ All crates in the workspace share one version and one changelog.
   and a reference without it failed the whole message. Migration: use
   the new `MessageReference::reference_type`, which reads a missing type
   as `MessageReferenceType::Default`.
+- **Breaking:** `rda_model::invite::InviteGuild::premium_subscription_count`
+  is now `Option<i64>` (was `i64`), and `pending` of
+  `rda_model::guild::BasicGuildMember` and `guild::PrivateGuildMember`
+  is now `Option<bool>` (was `bool`). Discord documents the boost count
+  and `pending` as optional and leaves `pending` out outside `GUILD_`
+  events; an invite guild without the count failed the whole invite, and
+  a member without `pending` failed the current member response and read
+  a resolved interaction member as missing. Migration:
+  `guild.premium_subscription_count.unwrap_or(0)` and
+  `member.pending.unwrap_or(false)` where a plain value is needed.
 
 - **Breaking:** `rda_model::gateway::GuildMemberUpdate::deaf`, `mute`,
   `pending` (now `Option<bool>`) and `flags` (now `Option<i64>`) are

@@ -354,6 +354,20 @@ mod tests {
     }
 
     #[test]
+    fn a_member_is_read_without_pending() {
+        // discord: developers/resources/guild.mdx, "Guild Member
+        // Structure": `pending?`, left out outside GUILD_ events.
+        let member = RESOLVED.replace(r#""pending": false, "#, "");
+        assert_ne!(member, RESOLVED);
+        let mut reader = Reader::default();
+        let resolved = ResolvedData::read(&mut reader, Some(raw(&member)));
+        assert_eq!(reader.unparsed, 0);
+        let user_id: UserId = "53908232506183680".parse().unwrap();
+        let member = resolved.members[&user_id].value().unwrap();
+        assert_eq!(member.member.pending, None);
+    }
+
+    #[test]
     fn a_malformed_entry_is_kept_raw_and_the_rest_is_read() {
         let mut reader = Reader::default();
         let resolved = ResolvedData::read(

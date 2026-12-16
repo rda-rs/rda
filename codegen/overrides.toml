@@ -68,11 +68,18 @@ secret = [
 # message and is written back as left out. A message reference may leave out
 # its type, which then means a plain reference (discord:
 # developers/resources/message.mdx, "Message Reference Structure": `type?`,
-# and the note below it).
+# and the note below it). A partial guild of an invite may leave out its boost
+# count, as the guild object does (discord: developers/resources/guild.mdx,
+# "Guild Structure": `premium_subscription_count?`); `None` keeps that from
+# failing the invite. A member may come without `pending` outside GUILD_
+# events (discord: developers/resources/guild.mdx, "Guild Member Structure":
+# `pending?`, and the note below it); an interaction's resolved member and
+# the current user's member object read that as unknown instead of failing.
 nullable = [
     "ApplicationIncomingWebhookResponse.name",
     "AuditLogEntryResponse.action_type",
     "BasicGuildMemberResponse.joined_at",
+    "BasicGuildMemberResponse.pending",
     "ChannelFollowerWebhookResponse.name",
     "EntitlementResponse.user_id",
     "GroupDMInviteResponse.channel",
@@ -92,6 +99,7 @@ nullable = [
     "GuildWithCountsResponse.premium_subscription_count",
     "GuildWithCountsResponse.region",
     "GuildWithCountsResponse.widget_enabled",
+    "InviteGuildResponse.premium_subscription_count",
     "LobbyMemberResponse.flags",
     "MessageEmbedFieldResponse.inline",
     "MessageEmbedProviderResponse.name",
@@ -101,6 +109,7 @@ nullable = [
     "PollResponse.expiry",
     "PollResponse.results",
     "PrivateGuildMemberResponse.joined_at",
+    "PrivateGuildMemberResponse.pending",
     "ThreadMemberResponse.id",
     "ThreadMemberResponse.user_id",
     "UserPIIResponse.flags",
@@ -1119,9 +1128,17 @@ it."""
 The member's flags as a raw bit set, `0` when none are set: for example
 `1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
 bypasses verification and `1 << 4` a guest."""
-"{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.pending" = """
+"GuildMemberResponse.pending" = """
 Whether the member has not yet passed the guild's Membership Screening;
-such members cannot act in the guild until they do."""
+such members cannot act in the guild until they do. Reads as `false` when
+Discord leaves it out, as it does outside GUILD_ events, where only
+members who passed screening appear."""
+# discord: discord-api-docs developers/resources/guild.mdx, "Guild Member
+# Structure": `pending?`.
+"{BasicGuildMemberResponse,PrivateGuildMemberResponse}.pending" = """
+Whether the member has not yet passed the guild's Membership Screening;
+such members cannot act in the guild until they do. `None` when Discord
+leaves it out, which does not say either way."""
 "{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.communication_disabled_until" = """
 When the member's timeout ends; `None` (or a time in the past) when they
 are not timed out. A timed-out member cannot send messages, react or join
@@ -2239,7 +2256,7 @@ verify their email; `None` when Discord sends `null`."""
 "InviteGuildResponse.vanity_url_code" = "The code of the guild's vanity invite URL; `None` when it has none."
 "InviteGuildResponse.nsfw_level" = "The guild's age-restriction level; `None` when Discord sends `null`."
 "InviteGuildResponse.nsfw" = "Whether the guild is marked as age-restricted; `None` when Discord sends `null`."
-"InviteGuildResponse.premium_subscription_count" = "How many boosts the guild has right now."
+"InviteGuildResponse.premium_subscription_count" = "How many boosts the guild has right now; `None` when Discord leaves it out."
 
 # discord: discord-api-docs developers/topics/permissions.mdx, "Role
 # Object" (the partial role of an invite: id, name, position, color,
