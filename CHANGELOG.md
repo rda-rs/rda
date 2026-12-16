@@ -3251,6 +3251,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Gateway: a message dropped for being larger than the message limit is
+  now counted in `rda_gateway_oversized_total{event}` (the metric was
+  declared but never recorded), and its warning gives its size and, when
+  the message was not compressed, its sequence number and event, and
+  says that the event is lost.
+
 - Gateway: with `zlib-stream` compression, compressed data that keeps
   arriving without the end-of-message marker is no longer buffered
   without bound; past the message size limit (plus room for deflate's

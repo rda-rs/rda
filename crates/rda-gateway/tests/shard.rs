@@ -447,3 +447,58 @@ async fn an_open_overlap_drops_repeated_dispatches_and_epochs_start_at_the_base(
     );
     harness.cancel.cancel();
 }
+
+/// Discord's oversized messages arrive compressed: an uncompressed one is
+/// refused by the WebSocket layer itself, which enforces the same limit.
+#[cfg(feature = "compress-zlib")]
+#[tokio::test]
+async fn an_oversized_compressed_dispatch_is_counted_and_later_ones_still_arrive() {
+    use std::io::Write as _;
+
+    use rda_base::metrics::{self, MetricsSink, Registry};
+
+    let registry = Arc::new(Registry::new());
+    let mut harness = start_with(|options| {
+        options.compression = Some(rda_gateway::shard::compress::Scheme::Zlib);
+        options.max_message = 1024;
+        options.metrics = Some(Arc::clone(&registry) as Arc<dyn MetricsSink>);
+    })
+    .await;
+    let mut server = accept(&harness.listener).await;
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    let mut compressed = |text: &str| {
+        encoder.write_all(text.as_bytes()).unwrap();
+        encoder.flush().unwrap();
+        Message::binary(std::mem::take(encoder.get_mut()))
+    };
+    send(&mut server, compressed(HELLO)).await;
+    receive(&mut server).await;
+    let ready = r#"{"op":0,"s":1,"t":"READY","d":{"session_id":"abc","resume_gateway_url":"","guilds":[]}}"#;
+    send(&mut server, compressed(ready)).await;
+    let big = format!(
+        r#"{{"t":"MESSAGE_CREATE","s":2,"op":0,"d":{{"content":"{}"}}}}"#,
+        "a".repeat(4000)
+    );
+    send(&mut server, compressed(&big)).await;
+    let after = r#"{"t":"TYPING_START","s":3,"op":0,"d":{}}"#;
+    send(&mut server, compressed(after)).await;
+    let mut seqs = Vec::new();
+    while seqs.last() != Some(&3) {
+        match timeout(LIMIT, harness.events.recv())
+            .await
+            .unwrap()
+            .unwrap()
+        {
+            ShardEvent::Dispatch { seq: Some(seq), .. } => seqs.push(seq.seq()),
+            ShardEvent::Disconnected { .. } => panic!("the shard reconnected"),
+            _ => {}
+        }
+    }
+    assert_eq!(seqs, [1, 3], "the oversized dispatch was dropped");
+    assert_eq!(
+        registry.value(metrics::GATEWAY_OVERSIZED_TOTAL, &["unknown"]),
+        Some(1.0)
+    );
+    harness.cancel.cancel();
+    timeout(LIMIT, harness.shard).await.unwrap().unwrap();
+}

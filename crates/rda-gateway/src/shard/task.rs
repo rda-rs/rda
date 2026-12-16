@@ -499,6 +499,18 @@ impl ShardMetrics {
         );
     }
 
+    /// A message larger than the limit was dropped: counts it by its event
+    /// name (`unknown` when the name is not known, or was not kept).
+    fn oversized(&self, event: Option<&[u8]>) {
+        let kind = event
+            .and_then(|name| std::str::from_utf8(name).ok())
+            .and_then(EventKind::from_name);
+        self.sink.increment(
+            metrics::GATEWAY_OVERSIZED_TOTAL,
+            &[kind.map_or("unknown", EventKind::name)],
+        );
+    }
+
     /// A frame arrived: counts a dispatch by its event name, and records
     /// the latency a heartbeat acknowledgement measured.
     fn frame(&self, op: u8, event: Option<&[u8]>, session: &Session) {
@@ -844,12 +856,19 @@ impl Shard {
             {
                 Some(Ok(Inflated::Message(bytes))) => bytes,
                 Some(Ok(Inflated::Partial)) => return Ok(Step::None),
-                Some(Ok(Inflated::Oversized { .. })) => {
+                Some(Ok(Inflated::Oversized { size })) => {
+                    // Its contents were not kept, so its sequence number and
+                    // event are unknown.
                     tracing::warn!(
                         shard = self.number,
+                        bytes = size,
                         limit = self.max_message,
-                        "dropped a compressed gateway message larger than the limit"
+                        "dropped a compressed gateway message larger than the limit; \
+                         its event is lost (raise the message limit if this repeats)"
                     );
+                    if let Some(metrics) = &self.metrics {
+                        metrics.oversized(None);
+                    }
                     return Ok(Step::None);
                 }
                 Some(Err(_)) => {
@@ -868,12 +887,24 @@ impl Shard {
             return Ok(Step::None);
         };
         if frame.len() > self.max_message {
+            // The envelope is read only to say which event is lost; the
+            // session does not see the frame, as for any dropped frame.
+            let envelope = peek(&frame).ok();
+            let event = envelope
+                .as_ref()
+                .and_then(|envelope| envelope.event_name(&frame));
             tracing::warn!(
                 shard = self.number,
                 bytes = frame.len(),
                 limit = self.max_message,
-                "dropped a gateway message larger than the limit"
+                seq = envelope.as_ref().and_then(|envelope| envelope.seq),
+                event = event.map(String::from_utf8_lossy).as_deref(),
+                "dropped a gateway message larger than the limit; \
+                 its event is lost (raise the message limit if this repeats)"
             );
+            if let Some(metrics) = &self.metrics {
+                metrics.oversized(event);
+            }
             return Ok(Step::None);
         }
         let Ok(envelope) = peek(&frame) else {
