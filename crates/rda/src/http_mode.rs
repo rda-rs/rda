@@ -475,10 +475,14 @@ impl HttpBot {
         Arc::clone(&self.clock)
     }
 
-    /// Serves interactions on `address` until `shutdown` resolves, then
-    /// waits up to ten seconds for running handlers. Every answer after
-    /// the first one is sent with a REST client built for `token`, the
-    /// app's bot token.
+    /// Serves interactions on `address` until `shutdown` resolves. Every
+    /// answer after the first one is sent with a REST client built for
+    /// `token`, the app's bot token.
+    ///
+    /// On shutdown the server stops accepting connections and closes the
+    /// idle ones; requests already being received or answered still get
+    /// their answer (for up to five seconds), and then the running
+    /// handlers get up to ten seconds to finish.
     ///
     /// Native targets only; on wasm32 use
     /// [`into_handler`](Self::into_handler).

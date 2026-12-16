@@ -15,7 +15,8 @@
 //!    it), and must arrive within [`BODY_TIMEOUT`].
 //!
 //! At most [`MAX_CONNECTIONS`] connections are served at once; further
-//! ones are closed at once. Connections stay open between requests
+//! ones are closed at once. When the server shuts down, idle connections
+//! close at once and the requests in flight are answered first. Connections stay open between requests
 //! (HTTP/1.1 keep-alive) unless the client asks to close or a request was
 //! refused before its body was read. Nothing a client sends is echoed back.
 
@@ -53,6 +54,11 @@ pub(crate) const BODY_TIMEOUT: Duration = Duration::from_secs(10);
 /// How many connections are served at once.
 pub(crate) const MAX_CONNECTIONS: usize = 256;
 
+/// How long a connection in the middle of a request may take to finish it
+/// once the server shuts down: enough to answer an interaction within
+/// Discord's three seconds and to write the answer.
+pub(crate) const DRAIN_ALLOWANCE: Duration = Duration::from_secs(5);
+
 /// How long to wait after a failed accept before accepting again.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
@@ -88,9 +94,16 @@ impl Response {
     }
 }
 
-/// Serves `routes` on `listener` until `shutdown` resolves, then stops
-/// accepting, closes the connections and gives the tasks of `tracker`
-/// (handlers still running) up to [`SHUTDOWN_ALLOWANCE`] to finish.
+/// Serves `routes` on `listener` until `shutdown` resolves, then shuts
+/// down in order:
+///
+/// 1. It stops accepting connections and closes the idle ones.
+/// 2. Connections that are receiving or answering a request finish it
+///    (Discord fails an interaction whose answer does not arrive within
+///    three seconds), for up to [`DRAIN_ALLOWANCE`], and then close.
+/// 3. The tasks of `tracker` (handlers still running) are cancelled and
+///    get up to [`SHUTDOWN_ALLOWANCE`] to finish. Only now, so the
+///    automatic defers of the requests answered in step 2 still run.
 ///
 /// # Errors
 ///
@@ -106,16 +119,33 @@ pub(crate) async fn serve_until(
     listener.set_nonblocking(true)?;
     let listener = TcpListener::from_std(listener)?;
     let stop = tracker.cancellation().child();
+    // Apart from `tracker`: the connections drain before the handlers'
+    // tasks are cancelled.
+    let connections = TaskTracker::new();
     let server = run(
         listener,
         Arc::new(routes),
         Arc::clone(&clock),
-        tracker.clone(),
+        connections.clone(),
         stop.clone(),
     );
     tokio::select! {
         () = server => {}
-        () = shutdown => stop.cancel(),
+        () = shutdown => {}
+    }
+    // The listener is gone with `server`; this closes idle connections
+    // and lets the others finish their request.
+    stop.cancel();
+    // Each connection stops by itself within `DRAIN_ALLOWANCE`; the
+    // longer wait here only guards against a stuck task.
+    if connections
+        .shutdown(&*clock, SHUTDOWN_ALLOWANCE)
+        .await
+        .is_err()
+    {
+        tracing::warn!(
+            "connections were still open {SHUTDOWN_ALLOWANCE:?} after the HTTP server stopped"
+        );
     }
     if tracker.shutdown(&*clock, SHUTDOWN_ALLOWANCE).await.is_err() {
         tracing::warn!(
@@ -126,7 +156,9 @@ pub(crate) async fn serve_until(
 }
 
 /// Serves `routes` on `listener` until `cancel` fires. Connection tasks
-/// run in `tracker` and end with `cancel` too.
+/// run in `tracker`; once `cancel` fires, an idle connection closes at
+/// once and one in the middle of a request finishes it first, for at
+/// most [`DRAIN_ALLOWANCE`].
 pub(crate) async fn run(
     listener: TcpListener,
     routes: Arc<Routes>,
@@ -158,9 +190,15 @@ pub(crate) async fn run(
                 stream,
                 buffer: Vec::new(),
             };
-            cancel
-                .run_until_cancelled(connection.serve(&routes, &*clock))
-                .await;
+            let serving = connection.serve(&routes, &*clock, &cancel);
+            let cut_off = async {
+                cancel.cancelled().await;
+                clock.sleep(DRAIN_ALLOWANCE).await;
+            };
+            tokio::select! {
+                () = serving => {}
+                () = cut_off => {}
+            }
         });
     }
 }
@@ -215,11 +253,13 @@ struct Connection {
 }
 
 impl Connection {
-    /// Serves requests until the client closes, a request is refused, or a
-    /// timeout passes.
-    async fn serve(&mut self, routes: &Routes, clock: &dyn Clock) {
+    /// Serves requests until the client closes, a request is refused, a
+    /// timeout passes, or `cancel` fires: then the request being received
+    /// or answered is finished first, with `Connection: close`.
+    async fn serve(&mut self, routes: &Routes, clock: &dyn Clock, cancel: &Cancellation) {
         loop {
-            let (request, endpoint, keep_alive) = match self.read_request(routes, clock).await {
+            let read = self.read_request(routes, clock, cancel).await;
+            let (request, endpoint, keep_alive) = match read {
                 Ok(read) => read,
                 Err(ReadError::Gone) => return,
                 Err(ReadError::Refused(response)) => {
@@ -228,6 +268,7 @@ impl Connection {
                 }
             };
             let response = answer(endpoint, request).await;
+            let keep_alive = keep_alive && !cancel.is_cancelled();
             if self
                 .write(&response.encode(keep_alive), clock)
                 .await
@@ -240,11 +281,13 @@ impl Connection {
     }
 
     /// Reads one request for a registered endpoint; also whether the
-    /// connection may stay open after it.
+    /// connection may stay open after it. While no byte of the request
+    /// has arrived the connection is idle, and `cancel` closes it.
     async fn read_request(
         &mut self,
         routes: &Routes,
         clock: &dyn Clock,
+        cancel: &Cancellation,
     ) -> Result<(Request, Arc<dyn Endpoint>, bool), ReadError> {
         let head_deadline = clock.mono().saturating_add(HEADER_TIMEOUT);
         let mut received_at = (!self.buffer.is_empty()).then(|| clock.mono());
@@ -252,7 +295,14 @@ impl Connection {
             if let Some(end) = complete_head(&self.buffer).map_err(ReadError::Refused)? {
                 break end;
             }
-            self.fill(head_deadline, clock).await?;
+            if self.buffer.is_empty() {
+                tokio::select! {
+                    () = cancel.cancelled() => return Err(ReadError::Gone),
+                    filled = self.fill(head_deadline, clock) => filled?,
+                }
+            } else {
+                self.fill(head_deadline, clock).await?;
+            }
             received_at.get_or_insert_with(|| clock.mono());
         };
         let received_at = received_at.unwrap_or_else(|| clock.mono());

@@ -186,6 +186,50 @@ async fn a_slow_command_is_deferred_in_the_body_and_answers_over_rest() {
 }
 
 #[tokio::test]
+async fn shutdown_answers_the_requests_in_flight_and_closes_idle_connections() {
+    use std::io::Read;
+
+    let signer = Signer::new();
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Patch, ORIGINAL, MockResponse::json(500, "{}"));
+    let (address, stop, server) = start(&signer, &discord);
+    let clock = RealClock::new();
+
+    let idle = std::net::TcpStream::connect(address).unwrap();
+    let body = command(31, "slow");
+    let request = tokio::spawn(send(
+        address,
+        post_request("/interactions", &signer.headers(&body), &body),
+    ));
+    // Shut down while the request waits for its answer.
+    clock.sleep(Duration::from_millis(300)).await;
+    let stopped_at = clock.mono();
+    stop.send(()).unwrap();
+
+    // The connection without a request closes at once.
+    let closed = tokio::task::spawn_blocking(move || {
+        let mut idle = idle;
+        idle.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut rest = Vec::new();
+        idle.read_to_end(&mut rest).map(|_| rest)
+    })
+    .await
+    .unwrap();
+    assert_eq!(closed.unwrap(), b"", "the idle connection was not closed");
+    assert!(
+        clock.mono().saturating_duration_since(stopped_at) < Duration::from_secs(1),
+        "the idle connection stayed open"
+    );
+
+    // The request in flight still gets its answer: the automatic defer.
+    let reply = request.await.unwrap();
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(reply.body, r#"{"type":5}"#);
+    assert!(reply.head.contains("Connection: close"), "{reply:?}");
+    server.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn without_the_automatic_defer_the_server_defers_at_the_budget() {
     let signer = Signer::new();
     let discord = MockDiscord::new();

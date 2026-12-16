@@ -3293,6 +3293,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Shutting down the built-in HTTP server (`HttpBot::serve`,
+  `WebhookEvents::serve`) no longer drops the requests it is answering.
+  It stops accepting, closes idle keep-alive connections at once, lets
+  each request in flight get its answer (with `Connection: close`, for
+  up to five seconds) and only then cancels the running handlers.
+  Interactions that arrived just before a shutdown used to fail for the
+  user, and their automatic defers were cancelled.
 - A panic in an interaction or webhook event endpoint of the built-in
   HTTP server is answered with `500 Internal Server Error` instead of
   closing the connection without a word, and no longer leaks one of the

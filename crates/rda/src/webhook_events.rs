@@ -504,8 +504,9 @@ impl WebhookEvents {
     }
 
     /// Serves the events on `address`, at the [path](Self::path), until
-    /// `shutdown` resolves, then waits up to ten seconds for running
-    /// handlers.
+    /// `shutdown` resolves. Then it stops accepting connections, closes
+    /// the idle ones, lets requests in flight get their answer (for up to
+    /// five seconds) and waits up to ten seconds for running handlers.
     ///
     /// # Errors
     ///
