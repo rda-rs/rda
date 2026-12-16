@@ -3301,6 +3301,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The REST client remembers sublimits. A 429 without rate limit headers
+  (a sublimit, such as two channel renames per ten minutes) used to be
+  forgotten after its retry, so every later request of the same kind
+  was sent and answered with another 429, each counted toward the
+  invalid request limit. Its reset is now remembered per route, major
+  parameter and request shape: later requests with the same shape wait
+  for it within their `max_wait` or fail with `HttpError::RateLimited`
+  without being sent, while other requests on the route go as before.
+  `PATCH /channels/{channel_id}` has two shapes (the body changes `name`
+  or `topic`, or neither); on every other route a sublimit holds the
+  whole route for that channel, guild or webhook until it resets.
 - A guild removed from the cache because a REST refresh showed the bot
   is no longer in it (its `GUILD_DELETE` did not parse) is now announced
   like a real removal: the gateway pipeline dispatches a `GUILD_DELETE`

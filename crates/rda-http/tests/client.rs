@@ -725,3 +725,129 @@ async fn invalid_raw_paths_and_managed_headers_are_refused_without_sending() {
     assert!(matches!(error, HttpError::InvalidRequest { .. }), "{error}");
     assert!(script.seen.lock().unwrap().is_empty());
 }
+
+/// `PATCH /channels/1`, whose `name` and `topic` edits have a sublimit.
+fn channel_patch() -> Route {
+    Route::new(
+        Method::Patch,
+        "/channels/{channel_id}",
+        Major::Channel(1),
+        RouteKind::Standard,
+        "/channels/1".to_owned(),
+    )
+}
+
+fn channel_sublimit() -> Reply {
+    response(
+        429,
+        &[("via", "1.1 google")],
+        r#"{"message": "You are being rate limited.", "retry_after": 600, "global": false}"#,
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_remembered_sublimit_refuses_the_same_shape_without_a_request() {
+    let script = Script::new([
+        channel_sublimit(),
+        response(200, &[], "{}"),
+        response(200, &[], "{}"),
+    ]);
+    let (http, clock) = client(&script);
+    let rename = || Some(Body::json(&br#"{"name": "general"}"#[..]));
+    let error = http
+        .request(&channel_patch(), rename(), secs(5))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, HttpError::RateLimited { retry_after, .. } if retry_after == secs(600)),
+        "{error}"
+    );
+    assert_eq!(script.seen.lock().unwrap().len(), 1);
+
+    clock.advance(secs(100)).await;
+    // A topic edit has the same shape: refused at once, nothing sent.
+    let error = http
+        .request(
+            &channel_patch(),
+            Some(Body::json(&br#"{"topic": null}"#[..])),
+            secs(5),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, HttpError::RateLimited { retry_after, .. } if retry_after == secs(500)),
+        "{error}"
+    );
+    assert_eq!(script.seen.lock().unwrap().len(), 1, "no request was sent");
+
+    // Another shape on the same channel is not held.
+    http.request(
+        &channel_patch(),
+        Some(Body::json(&br#"{"position": 3}"#[..])),
+        secs(5),
+    )
+    .await
+    .unwrap();
+    assert_eq!(script.seen.lock().unwrap().len(), 2);
+
+    // Once the sublimit resets, the shape goes again.
+    clock.advance(secs(500)).await;
+    http.request(&channel_patch(), rename(), secs(5))
+        .await
+        .unwrap();
+    assert_eq!(script.seen.lock().unwrap().len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_remembered_sublimit_is_waited_out_within_max_wait() {
+    let script = Script::new([
+        channel_sublimit(),
+        response(200, &[], "{}"),
+        response(200, &[], "{}"),
+    ]);
+    let (http, clock) = client(&script);
+    let rename = || Some(Body::json(&br#"{"name": "general"}"#[..]));
+    let start = clock.mono();
+    // The first request waits out its own 429 and is retried.
+    http.request(&channel_patch(), rename(), secs(700))
+        .await
+        .unwrap();
+    assert_eq!(clock.mono() - start, secs(600));
+    assert_eq!(script.seen.lock().unwrap().len(), 2);
+    // A sublimit is remembered for its key only: another channel is free.
+    let other = Route::new(
+        Method::Patch,
+        "/channels/{channel_id}",
+        Major::Channel(2),
+        RouteKind::Standard,
+        "/channels/2".to_owned(),
+    );
+    http.request(&other, rename(), secs(1)).await.unwrap();
+    assert_eq!(clock.mono() - start, secs(600));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sublimit_on_another_route_holds_the_whole_route() {
+    let sublimit = response(
+        429,
+        &[("via", "1.1 google")],
+        r#"{"message": "You are being rate limited.", "retry_after": 30, "global": false}"#,
+    );
+    let script = Script::new([sublimit, response(200, &[], "{}")]);
+    let (http, clock) = client(&script);
+    let error = http
+        .request(&route(Method::Patch, RouteKind::Standard), None, secs(1))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, HttpError::RateLimited { .. }), "{error}");
+    let start = clock.mono();
+    http.request(
+        &route(Method::Patch, RouteKind::Standard),
+        Some(Body::json(&br#"{"content": "hello"}"#[..])),
+        secs(60),
+    )
+    .await
+    .unwrap();
+    assert_eq!(clock.mono() - start, secs(30), "waited for the reset first");
+    assert_eq!(script.seen.lock().unwrap().len(), 2);
+}

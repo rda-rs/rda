@@ -95,7 +95,9 @@ pub enum TooManyKind {
     /// A limit shared by all users of the resource; not an invalid request.
     Shared,
     /// A limit without bucket headers (for example renaming a channel), keyed by
-    /// the route and the shape of the body.
+    /// the route and the shape of the body. The client remembers when it
+    /// resets and holds later requests of the same shape until then; other
+    /// requests on the route are not held.
     Sublimit,
     /// Cloudflare blocked the IP: all non-interaction traffic stops.
     Cloudflare,
