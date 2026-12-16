@@ -2261,6 +2261,168 @@ for yearly events, together with [`by_month`](Self::by_month), one day."""
 "ByNWeekdayResponse.n" = "The week of the month, from 1 to 5, where 5 means the last week."
 "ByNWeekdayResponse.day" = "The day of that week the event takes place on."
 
+# discord: discord-api-docs developers/resources/application.mdx,
+# "Application Structure", "Application Flags", "Application Event
+# Webhook Status" and "Install Params Structure"; discord-api-spec for
+# the fields the docs leave out (max_participants, explicit_content_filter,
+# eligible_oauth2_scopes, conjure_project_id, vibegrations_project_id).
+"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.id" = "The ID of the application, which is also its OAuth2 client ID."
+"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.name" = "The name of the application."
+"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.icon" = "The hash of the application's icon; `None` when it has none."
+"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.description" = "The description of the application, possibly empty."
+"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.type" = "The kind of application; `None` for an ordinary application."
+"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.cover_image" = "The hash of the application's default Rich Presence invite cover image; `None` when it has none."
+"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.primary_sku_id" = "The ID of the application's game SKU, for a game sold on Discord; `None` otherwise."
+"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.flags" = """
+The application's public flags as a bit set, in the legacy integer form
+that holds no bits above 30. Among them are the privileged intents the
+application may use and badges such as for global commands."""
+"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.flags_new" = """
+The application's public flags as a decimal string holding every bit,
+including those above 30 that [`flags`](Self::flags) cannot carry."""
+"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.bot" = "The application's bot user, as a partial user; `None` when it has no bot or Discord leaves it out."
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.slug" = "The URL slug of the application's store page, for a game sold on Discord; `None` otherwise."
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.conjure_project_id" = """
+The ID of a project linked to the application; Discord does not document
+it. `None` when left out."""
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.vibegrations_project_id" = """
+The ID of a project linked to the application; Discord does not document
+it. `None` when left out."""
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.guild_id" = "The ID of the guild linked to the application, such as its support server; `None` when there is none."
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.rpc_origins" = "The RPC origin URLs the application allows; `None` unless RPC is turned on."
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.bot_public" = """
+Whether anyone, not only the owner, can add the application's bot to a
+guild; `None` when Discord leaves it out."""
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.bot_require_code_grant" = """
+Whether the application's bot joins a guild only after the full OAuth2
+code grant flow is completed; `None` when Discord leaves it out."""
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.terms_of_service_url" = "The URL of the application's terms of service; `None` when it has none."
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.privacy_policy_url" = "The URL of the application's privacy policy; `None` when it has none."
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.custom_install_url" = """
+The custom URL the application's "Add App" button leads to; `None` unless
+the application uses a custom install link."""
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.install_params" = """
+The scopes and permissions of the application's default in-app install
+link; `None` unless that link is turned on."""
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.integration_types_config" = """
+The default install settings for each installation context the
+application supports, keyed by the context's value as a string: `"0"`
+for guild install, `"1"` for user install. `None` when left out."""
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.verify_key" = """
+The application's public key, hex-encoded, used to check the Ed25519
+signature of interactions Discord sends to an interactions endpoint."""
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.max_participants" = "The most participants the application's embedded Activity allows; `None` when not set."
+"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.tags" = "Tags that describe the application's content and features (at most five, each at most 20 characters); `None` when it has none."
+"PrivateApplicationResponse.redirect_uris" = "The redirect URIs allowed in the application's OAuth2 flows."
+"PrivateApplicationResponse.interactions_endpoint_url" = """
+The URL Discord sends interactions to over HTTP; `None` when the
+application receives them over the gateway."""
+"PrivateApplicationResponse.role_connections_verification_url" = "The URL users visit to link their account for role connections; `None` when not set."
+"PrivateApplicationResponse.owner" = "The user who owns the application, as a partial user."
+"PrivateApplicationResponse.approximate_guild_count" = "About how many guilds the application has been added to."
+"PrivateApplicationResponse.approximate_user_install_count" = "About how many users have installed the application to their account."
+"PrivateApplicationResponse.approximate_user_authorization_count" = "About how many users have an OAuth2 authorization for the application."
+"PrivateApplicationResponse.event_webhooks_url" = "The URL Discord sends webhook events to; `None` when not set."
+"PrivateApplicationResponse.event_webhooks_status" = """
+Whether webhook events are turned on: disabled by the developer (the
+default), enabled, or disabled by Discord. `None` when left out."""
+"PrivateApplicationResponse.event_webhooks_types" = "The webhook event types the application subscribes to; `None` when Discord leaves them out."
+"PrivateApplicationResponse.explicit_content_filter" = """
+Whether Discord scans the content of the application's interactions:
+always, or as the guild's explicit content filter is set."""
+"PrivateApplicationResponse.team" = "The team that owns the application, with its members; `None` when a single user owns it."
+"PrivateApplicationResponse.eligible_oauth2_scopes" = """
+The OAuth2 scopes the application is allowed to request, as the field
+name suggests; not documented by Discord."""
+
+"ApplicationIntegrationTypeConfigurationResponse.oauth2_install_params" = """
+The scopes and permissions the default in-app install link asks for in
+this installation context; `None` when not set."""
+"ApplicationOAuth2InstallParamsResponse.scopes" = "The OAuth2 scopes the application is added with, such as `bot` and `applications.commands`."
+"ApplicationOAuth2InstallParamsResponse.permissions" = "The permissions the application's bot role asks for when it is added to a guild."
+
+# discord: discord-api-docs developers/resources/application-role-connection-metadata.mdx,
+# "Application Role Connection Metadata Structure"; developers/resources/user.mdx,
+# "Application Role Connection Structure".
+"ApplicationRoleConnectionsMetadataItemResponse.type" = "How the user's value is compared with the value a guild sets in a linked role's requirement."
+"ApplicationRoleConnectionsMetadataItemResponse.key" = """
+The key of the metadata field in a user's role connection (1 to 50
+characters of `a-z`, `0-9` and `_`)."""
+"ApplicationRoleConnectionsMetadataItemResponse.name" = "The name of the metadata field (1 to 100 characters)."
+"ApplicationRoleConnectionsMetadataItemResponse.name_localizations" = "The name in other languages, keyed by locale; `None` when there are none."
+"ApplicationRoleConnectionsMetadataItemResponse.description" = "The description of the metadata field (1 to 200 characters)."
+"ApplicationRoleConnectionsMetadataItemResponse.description_localizations" = "The description in other languages, keyed by locale; `None` when there are none."
+"ApplicationUserRoleConnectionResponse.platform_name" = "The name of the platform the user's account is linked from (at most 50 characters); `None` when not set."
+"ApplicationUserRoleConnectionResponse.platform_username" = "The user's name on that platform (at most 100 characters); `None` when not set."
+"ApplicationUserRoleConnectionResponse.metadata" = """
+The user's values on the platform, keyed by the metadata keys the
+application registered; each value is a string of at most 100
+characters. `None` when there are none."""
+
+# discord: discord-api-spec, ActivitiesAttachmentResponse and
+# ListApplicationEmojisResponse; developers/resources/emoji.mdx, "List
+# Application Emojis".
+"ActivitiesAttachmentResponse.attachment" = "The file uploaded for the application's Activity."
+"ListApplicationEmojisResponse.items" = "The application's emojis."
+
+# discord: discord-api-docs developers/topics/teams.mdx, "Team Object",
+# "Team Member Object", "Membership State Enum" and "Team Member Role
+# Types".
+"TeamResponse.id" = "The ID of the team."
+"TeamResponse.icon" = "The hash of the team's icon; `None` when it has none."
+"TeamResponse.name" = "The name of the team."
+"TeamResponse.owner_user_id" = """
+The ID of the user who owns the team. A team has one owner, and the owner
+role appears only here, not in the member's role."""
+"TeamResponse.members" = "The members of the team, including those who were invited but have not accepted yet."
+"TeamMemberResponse.user" = "The team member's user, as a partial user."
+"TeamMemberResponse.team_id" = "The ID of the team the member belongs to."
+"TeamMemberResponse.membership_state" = "Whether the member was only invited or has joined the team."
+"TeamMemberResponse.role" = """
+What the member may do with the team and its applications: admin,
+developer or read-only. The owner holds the admin role here too."""
+"TeamMemberResponse.permissions" = """
+The member's permissions in the legacy form, always `["*"]`; deprecated
+by Discord in favor of [`role`](Self::role)."""
+
+# discord: discord-api-docs developers/topics/oauth2.mdx, "Get Current
+# Authorization Information"; discord-api-spec for the OpenID Connect,
+# key set and provisional token shapes; developers/discord-social-sdk
+# development-guides (provisional accounts, token responses).
+"OAuth2GetAuthorizationResponse.application" = "The application the access token belongs to."
+"OAuth2GetAuthorizationResponse.scopes" = "The scopes the user authorized the application for."
+"OAuth2GetAuthorizationResponse.expires" = "When the access token expires."
+"OAuth2GetAuthorizationResponse.user" = "The user who authorized the application; `None` unless the token has the `identify` scope."
+"OAuth2GetKeys.keys" = "The public keys Discord signs its OpenID Connect ID tokens with, as a JSON Web Key Set."
+"OAuth2Key.kty" = "The key type, as a JSON Web Key `kty` value such as `RSA`."
+"OAuth2Key.use" = "What the key is used for, as a JSON Web Key `use` value; `sig` for signing."
+"OAuth2Key.kid" = "The ID of the key; the `kid` header of an ID token names the key that signed it."
+"OAuth2Key.n" = "The modulus of the RSA public key, base64url-encoded."
+"OAuth2Key.e" = "The exponent of the RSA public key, base64url-encoded."
+"OAuth2Key.alg" = "The signing algorithm the key is used with, such as `RS256`."
+"OAuth2GetOpenIDConnectUserInfoResponse.sub" = "The subject of the token: the ID of the user, as a string."
+"OAuth2GetOpenIDConnectUserInfoResponse.email" = """
+The user's email address; `None` without the `email` scope or when the
+account has no email."""
+"OAuth2GetOpenIDConnectUserInfoResponse.email_verified" = "Whether the user's email address is verified; `None` without the `email` scope."
+"OAuth2GetOpenIDConnectUserInfoResponse.preferred_username" = "The OpenID Connect `preferred_username` claim, the user's username; `None` when Discord leaves it out."
+"OAuth2GetOpenIDConnectUserInfoResponse.nickname" = "The OpenID Connect `nickname` claim, a display name of the user; `None` when they have none."
+"OAuth2GetOpenIDConnectUserInfoResponse.picture" = "The OpenID Connect `picture` claim, the URL of the user's avatar; `None` when Discord leaves it out."
+"OAuth2GetOpenIDConnectUserInfoResponse.locale" = "The OpenID Connect `locale` claim, the language the user chose, such as `en-US`; `None` when Discord leaves it out."
+"ProvisionalTokenResponse.token_type" = "The kind of token; always `Bearer`."
+"ProvisionalTokenResponse.access_token" = "The access token for the provisional account, sent as a bearer token."
+"ProvisionalTokenResponse.expires_in" = "How long the access token is valid, in seconds."
+"ProvisionalTokenResponse.scope" = "The scopes of the token, separated by spaces, such as `sdk.social_layer`."
+"ProvisionalTokenResponse.id_token" = "An OpenID Connect ID token that identifies the provisional account."
+"ProvisionalTokenResponse.refresh_token" = """
+A refresh token; `None` unless Discord sends one, which it may with an
+OpenID Connect provider. Refreshing with it is deprecated: exchange a new
+provider token instead."""
+"ProvisionalTokenResponse.scopes" = "The scopes of the token as a list; `None` when Discord leaves it out."
+"ProvisionalTokenResponse.expires_at_s" = """
+When the access token expires, as Unix time in seconds, judging by the
+field name; not documented by Discord. `None` when left out."""
+
 # Docs for generated structs and enums, by schema name, replacing the generic
 # "Discord's `X` object." line. Written for RDA, not copied from Discord's
 # documentation.
@@ -2572,6 +2734,43 @@ ScheduledEventUserResponse = "A user's RSVP to a scheduled event, as listed by t
 ScheduledEventUserCountResponse = "How many users are subscribed to a scheduled event and to each changed occurrence of it."
 StageScheduledEventResponse = "A scheduled event that takes place in a stage channel."
 VoiceScheduledEventResponse = "A scheduled event that takes place in a voice channel."
+# discord: discord-api-docs developers/resources/application.mdx (object
+# and enum tables), application-role-connection-metadata.mdx,
+# developers/topics/teams.mdx and developers/topics/oauth2.mdx;
+# developers/discord-social-sdk (provisional accounts, external auth
+# types); discord-api-spec for the shapes the docs leave out.
+ApplicationEventWebhooksStatus = "Whether an application's webhook events are turned on, and by whom they were turned off."
+ApplicationExplicitContentFilterTypes = "Whether Discord scans the content of an application's interactions always or as each guild's filter is set."
+ApplicationIdentityProviderAuthType = "The kind of external credential a game exchanges for a provisional account's token, such as an OpenID Connect ID token or a Steam session ticket."
+ApplicationIntegrationType = "Where an application can be installed: to a guild or to a user's account."
+ApplicationTypes = "A special kind of application; ordinary applications have none."
+ActionTypes = "An event an application can receive or subscribe to, named as in the gateway, such as `MESSAGE_CREATE`."
+EmbeddedActivityLocationKind = "The kind of place an Activity instance runs in: a guild channel, a private channel such as a DM, or a party."
+MetadataItemTypes = "How a role connection metadata value of a user is compared with the value a guild sets for a linked role."
+OAuth2Scopes = "An OAuth2 scope: a permission a user or guild grants an application, such as `identify` or `bot`."
+TeamMemberRoles = "What a team member may do with the team and its applications."
+TeamMembershipStates = "Whether a team member was only invited or has joined the team."
+ActivitiesAttachmentResponse = "The result of uploading a file for an application's Activity."
+ApplicationResponse = "An application (app): the container for a bot, commands and the other platform features, as Discord shows it publicly."
+ApplicationIntegrationTypeConfigurationResponse = "An application's default install settings for one installation context."
+ApplicationOAuth2InstallParamsResponse = "The scopes and permissions an application's install link asks for."
+ApplicationRoleConnectionsMetadataItemResponse = """
+A metadata field an application registers for linked roles: a value
+each user has, which guilds can require for a role."""
+ApplicationUserRoleConnectionResponse = "The role connection an application stores for a user: the linked platform account and its metadata values."
+BasicApplicationResponseWithBot = "A short form of an application, with its bot user, as attached to a message tied to Rich Presence, such as an Activity invite."
+InviteApplicationResponse = "The embedded application (Activity) an invite opens, with its public details."
+ListApplicationEmojisResponse = "The emojis an application owns, as listed by the application emoji endpoint."
+PrivateApplicationResponse = """
+The current application as its owner sees it: the public fields plus
+settings, counts, the owner and the team."""
+TeamResponse = "A team: a group of developers that owns applications together."
+TeamMemberResponse = "A member of a team, with their role and membership state."
+OAuth2GetAuthorizationResponse = "What an OAuth2 access token grants: the application, the scopes, the expiry and, with `identify`, the user."
+OAuth2GetKeys = "The JSON Web Key Set Discord signs its OpenID Connect ID tokens with."
+OAuth2GetOpenIDConnectUserInfoResponse = "The OpenID Connect claims about the user an access token belongs to."
+OAuth2Key = "A public key of Discord's OpenID Connect key set, in JSON Web Key form."
+ProvisionalTokenResponse = "The tokens Discord issues for a provisional account of the Social SDK, which exists without a full Discord account."
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

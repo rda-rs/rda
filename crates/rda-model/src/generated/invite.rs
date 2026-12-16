@@ -835,64 +835,76 @@ impl<'de> serde_core::Deserialize<'de> for GuildInvite {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `InviteApplicationResponse` object.
+/// The embedded application (Activity) an invite opens, with its public details.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct InviteApplication {
-    /// The `bot` field.
+    /// The application's bot user, as a partial user; `None` when it has no bot or Discord leaves it out.
     pub bot: Option<crate::user::User>,
-    /// The `bot_public` field.
+    /// Whether anyone, not only the owner, can add the application's bot to a
+    /// guild; `None` when Discord leaves it out.
     pub bot_public: Option<bool>,
-    /// The `bot_require_code_grant` field.
+    /// Whether the application's bot joins a guild only after the full OAuth2
+    /// code grant flow is completed; `None` when Discord leaves it out.
     pub bot_require_code_grant: Option<bool>,
-    /// The `conjure_project_id` field.
+    /// The ID of a project linked to the application; Discord does not document
+    /// it. `None` when left out.
     pub conjure_project_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-    /// The `cover_image` field.
+    /// The hash of the application's default Rich Presence invite cover image; `None` when it has none.
     pub cover_image: Option<crate::image_hash::ImageHash>,
-    /// The `custom_install_url` field.
+    /// The custom URL the application's "Add App" button leads to; `None` unless
+    /// the application uses a custom install link.
     pub custom_install_url: Option<crate::str::Str>,
-    /// The `description` field.
+    /// The description of the application, possibly empty.
     pub description: crate::str::Str,
-    /// The `flags` field.
+    /// The application's public flags as a bit set, in the legacy integer form
+    /// that holds no bits above 30. Among them are the privileged intents the
+    /// application may use and badges such as for global commands.
     pub flags: i64,
-    /// The `flags_new` field.
+    /// The application's public flags as a decimal string holding every bit,
+    /// including those above 30 that [`flags`](Self::flags) cannot carry.
     pub flags_new: crate::str::Str,
-    /// The `guild_id` field.
+    /// The ID of the guild linked to the application, such as its support server; `None` when there is none.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `icon` field.
+    /// The hash of the application's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
-    /// The `id` field.
+    /// The ID of the application, which is also its OAuth2 client ID.
     pub id: crate::id::Id<crate::id::marker::ApplicationMarker>,
-    /// The `install_params` field.
+    /// The scopes and permissions of the application's default in-app install
+    /// link; `None` unless that link is turned on.
     pub install_params: Option<crate::application::ApplicationOAuth2InstallParams>,
-    /// The `integration_types_config` field.
+    /// The default install settings for each installation context the
+    /// application supports, keyed by the context's value as a string: `"0"`
+    /// for guild install, `"1"` for user install. `None` when left out.
     pub integration_types_config: Option<
         std::collections::BTreeMap<
             crate::str::Str,
             crate::application::ApplicationIntegrationTypeConfiguration,
         >,
     >,
-    /// The `max_participants` field.
+    /// The most participants the application's embedded Activity allows; `None` when not set.
     pub max_participants: Option<i64>,
-    /// The `name` field.
+    /// The name of the application.
     pub name: crate::str::Str,
-    /// The `primary_sku_id` field.
+    /// The ID of the application's game SKU, for a game sold on Discord; `None` otherwise.
     pub primary_sku_id: Option<crate::id::Id<crate::id::marker::SkuMarker>>,
-    /// The `privacy_policy_url` field.
+    /// The URL of the application's privacy policy; `None` when it has none.
     pub privacy_policy_url: Option<crate::str::Str>,
-    /// The `rpc_origins` field.
+    /// The RPC origin URLs the application allows; `None` unless RPC is turned on.
     pub rpc_origins: Option<Vec<crate::str::Str>>,
-    /// The `slug` field.
+    /// The URL slug of the application's store page, for a game sold on Discord; `None` otherwise.
     pub slug: Option<crate::str::Str>,
-    /// The `tags` field.
+    /// Tags that describe the application's content and features (at most five, each at most 20 characters); `None` when it has none.
     pub tags: Option<Vec<crate::str::Str>>,
-    /// The `terms_of_service_url` field.
+    /// The URL of the application's terms of service; `None` when it has none.
     pub terms_of_service_url: Option<crate::str::Str>,
-    /// The `type` field.
+    /// The kind of application; `None` for an ordinary application.
     pub kind: Option<crate::application::ApplicationType>,
-    /// The `verify_key` field.
+    /// The application's public key, hex-encoded, used to check the Ed25519
+    /// signature of interactions Discord sends to an interactions endpoint.
     pub verify_key: crate::str::Str,
-    /// The `vibegrations_project_id` field.
+    /// The ID of a project linked to the application; Discord does not document
+    /// it. `None` when left out.
     pub vibegrations_project_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of

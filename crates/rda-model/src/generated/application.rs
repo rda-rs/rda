@@ -3,7 +3,7 @@
 
 use crate::str::Str;
 use crate::unknown::UnknownValue;
-/// Discord's `ApplicationEventWebhooksStatus` values.
+/// Whether an application's webhook events are turned on, and by whom they were turned off.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -61,7 +61,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationEventWebhooksStatus {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ApplicationExplicitContentFilterTypes` values.
+/// Whether Discord scans the content of an application's interactions always or as each guild's filter is set.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -113,7 +113,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationExplicitContentFilterType 
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ApplicationIdentityProviderAuthType` values.
+/// The kind of external credential a game exchanges for a provisional account's token, such as an OpenID Connect ID token or a Steam session ticket.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -201,7 +201,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIdentityProviderAuthType {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `ApplicationIntegrationType` values.
+/// Where an application can be installed: to a guild or to a user's account.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -253,7 +253,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIntegrationType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ApplicationTypes` values.
+/// A special kind of application; ordinary applications have none.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -299,7 +299,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ActionTypes` values.
+/// An event an application can receive or subscribe to, named as in the gateway, such as `MESSAGE_CREATE`.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -817,7 +817,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationWebhookEventType {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `EmbeddedActivityLocationKind` values.
+/// The kind of place an Activity instance runs in: a guild channel, a private channel such as a DM, or a party.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -875,7 +875,7 @@ impl<'de> serde_core::Deserialize<'de> for EmbeddedActivityLocationKind {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `MetadataItemTypes` values.
+/// How a role connection metadata value of a user is compared with the value a guild sets for a linked role.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -963,7 +963,7 @@ impl<'de> serde_core::Deserialize<'de> for MetadataItemType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `OAuth2Scopes` values.
+/// An OAuth2 scope: a permission a user or guild grants an application, such as `identify` or `bot`.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -1217,7 +1217,7 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2Scope {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `TeamMemberRoles` values.
+/// What a team member may do with the team and its applications.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -1275,7 +1275,7 @@ impl<'de> serde_core::Deserialize<'de> for TeamMemberRole {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `TeamMembershipStates` values.
+/// Whether a team member was only invited or has joined the team.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -1327,11 +1327,11 @@ impl<'de> serde_core::Deserialize<'de> for TeamMembershipState {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ActivitiesAttachmentResponse` object.
+/// The result of uploading a file for an application's Activity.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActivitiesAttachment {
-    /// The `attachment` field.
+    /// The file uploaded for the application's Activity.
     pub attachment: crate::message::Attachment,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1397,64 +1397,76 @@ impl<'de> serde_core::Deserialize<'de> for ActivitiesAttachment {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationResponse` object.
+/// An application (app): the container for a bot, commands and the other platform features, as Discord shows it publicly.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Application {
-    /// The `bot` field.
+    /// The application's bot user, as a partial user; `None` when it has no bot or Discord leaves it out.
     pub bot: Option<crate::user::User>,
-    /// The `bot_public` field.
+    /// Whether anyone, not only the owner, can add the application's bot to a
+    /// guild; `None` when Discord leaves it out.
     pub bot_public: Option<bool>,
-    /// The `bot_require_code_grant` field.
+    /// Whether the application's bot joins a guild only after the full OAuth2
+    /// code grant flow is completed; `None` when Discord leaves it out.
     pub bot_require_code_grant: Option<bool>,
-    /// The `conjure_project_id` field.
+    /// The ID of a project linked to the application; Discord does not document
+    /// it. `None` when left out.
     pub conjure_project_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-    /// The `cover_image` field.
+    /// The hash of the application's default Rich Presence invite cover image; `None` when it has none.
     pub cover_image: Option<crate::image_hash::ImageHash>,
-    /// The `custom_install_url` field.
+    /// The custom URL the application's "Add App" button leads to; `None` unless
+    /// the application uses a custom install link.
     pub custom_install_url: Option<crate::str::Str>,
-    /// The `description` field.
+    /// The description of the application, possibly empty.
     pub description: crate::str::Str,
-    /// The `flags` field.
+    /// The application's public flags as a bit set, in the legacy integer form
+    /// that holds no bits above 30. Among them are the privileged intents the
+    /// application may use and badges such as for global commands.
     pub flags: i64,
-    /// The `flags_new` field.
+    /// The application's public flags as a decimal string holding every bit,
+    /// including those above 30 that [`flags`](Self::flags) cannot carry.
     pub flags_new: crate::str::Str,
-    /// The `guild_id` field.
+    /// The ID of the guild linked to the application, such as its support server; `None` when there is none.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `icon` field.
+    /// The hash of the application's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
-    /// The `id` field.
+    /// The ID of the application, which is also its OAuth2 client ID.
     pub id: crate::id::Id<crate::id::marker::ApplicationMarker>,
-    /// The `install_params` field.
+    /// The scopes and permissions of the application's default in-app install
+    /// link; `None` unless that link is turned on.
     pub install_params: Option<crate::application::ApplicationOAuth2InstallParams>,
-    /// The `integration_types_config` field.
+    /// The default install settings for each installation context the
+    /// application supports, keyed by the context's value as a string: `"0"`
+    /// for guild install, `"1"` for user install. `None` when left out.
     pub integration_types_config: Option<
         std::collections::BTreeMap<
             crate::str::Str,
             crate::application::ApplicationIntegrationTypeConfiguration,
         >,
     >,
-    /// The `max_participants` field.
+    /// The most participants the application's embedded Activity allows; `None` when not set.
     pub max_participants: Option<i64>,
-    /// The `name` field.
+    /// The name of the application.
     pub name: crate::str::Str,
-    /// The `primary_sku_id` field.
+    /// The ID of the application's game SKU, for a game sold on Discord; `None` otherwise.
     pub primary_sku_id: Option<crate::id::Id<crate::id::marker::SkuMarker>>,
-    /// The `privacy_policy_url` field.
+    /// The URL of the application's privacy policy; `None` when it has none.
     pub privacy_policy_url: Option<crate::str::Str>,
-    /// The `rpc_origins` field.
+    /// The RPC origin URLs the application allows; `None` unless RPC is turned on.
     pub rpc_origins: Option<Vec<crate::str::Str>>,
-    /// The `slug` field.
+    /// The URL slug of the application's store page, for a game sold on Discord; `None` otherwise.
     pub slug: Option<crate::str::Str>,
-    /// The `tags` field.
+    /// Tags that describe the application's content and features (at most five, each at most 20 characters); `None` when it has none.
     pub tags: Option<Vec<crate::str::Str>>,
-    /// The `terms_of_service_url` field.
+    /// The URL of the application's terms of service; `None` when it has none.
     pub terms_of_service_url: Option<crate::str::Str>,
-    /// The `type` field.
+    /// The kind of application; `None` for an ordinary application.
     pub kind: Option<crate::application::ApplicationType>,
-    /// The `verify_key` field.
+    /// The application's public key, hex-encoded, used to check the Ed25519
+    /// signature of interactions Discord sends to an interactions endpoint.
     pub verify_key: crate::str::Str,
-    /// The `vibegrations_project_id` field.
+    /// The ID of a project linked to the application; Discord does not document
+    /// it. `None` when left out.
     pub vibegrations_project_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1750,11 +1762,12 @@ impl<'de> serde_core::Deserialize<'de> for Application {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationIntegrationTypeConfigurationResponse` object.
+/// An application's default install settings for one installation context.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationIntegrationTypeConfiguration {
-    /// The `oauth2_install_params` field.
+    /// The scopes and permissions the default in-app install link asks for in
+    /// this installation context; `None` when not set.
     pub oauth2_install_params: Option<
         crate::application::ApplicationOAuth2InstallParams,
     >,
@@ -1828,13 +1841,13 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIntegrationTypeConfigurati
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationOAuth2InstallParamsResponse` object.
+/// The scopes and permissions an application's install link asks for.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationOAuth2InstallParams {
-    /// The `permissions` field.
+    /// The permissions the application's bot role asks for when it is added to a guild.
     pub permissions: crate::permissions::Permissions,
-    /// The `scopes` field.
+    /// The OAuth2 scopes the application is added with, such as `bot` and `applications.commands`.
     pub scopes: Vec<crate::application::OAuth2Scope>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1906,25 +1919,27 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationOAuth2InstallParams {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationRoleConnectionsMetadataItemResponse` object.
+/// A metadata field an application registers for linked roles: a value
+/// each user has, which guilds can require for a role.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationRoleConnectionsMetadataItem {
-    /// The `description` field.
+    /// The description of the metadata field (1 to 200 characters).
     pub description: crate::str::Str,
-    /// The `description_localizations` field.
+    /// The description in other languages, keyed by locale; `None` when there are none.
     pub description_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `key` field.
+    /// The key of the metadata field in a user's role connection (1 to 50
+    /// characters of `a-z`, `0-9` and `_`).
     pub key: crate::str::Str,
-    /// The `name` field.
+    /// The name of the metadata field (1 to 100 characters).
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name in other languages, keyed by locale; `None` when there are none.
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `type` field.
+    /// How the user's value is compared with the value a guild sets in a linked role's requirement.
     pub kind: crate::application::MetadataItemType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2040,15 +2055,17 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationRoleConnectionsMetadataIte
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationUserRoleConnectionResponse` object.
+/// The role connection an application stores for a user: the linked platform account and its metadata values.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationUserRoleConnection {
-    /// The `metadata` field.
+    /// The user's values on the platform, keyed by the metadata keys the
+    /// application registered; each value is a string of at most 100
+    /// characters. `None` when there are none.
     pub metadata: Option<std::collections::BTreeMap<crate::str::Str, crate::str::Str>>,
-    /// The `platform_name` field.
+    /// The name of the platform the user's account is linked from (at most 50 characters); `None` when not set.
     pub platform_name: Option<crate::str::Str>,
-    /// The `platform_username` field.
+    /// The user's name on that platform (at most 100 characters); `None` when not set.
     pub platform_username: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2136,29 +2153,32 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationUserRoleConnection {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `BasicApplicationResponseWithBot` object.
+/// A short form of an application, with its bot user, as attached to a message tied to Rich Presence, such as an Activity invite.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct BasicApplicationResponseWithBot {
-    /// The `bot` field.
+    /// The application's bot user, as a partial user; `None` when it has no bot or Discord leaves it out.
     pub bot: Option<crate::user::User>,
-    /// The `cover_image` field.
+    /// The hash of the application's default Rich Presence invite cover image; `None` when it has none.
     pub cover_image: Option<crate::image_hash::ImageHash>,
-    /// The `description` field.
+    /// The description of the application, possibly empty.
     pub description: crate::str::Str,
-    /// The `flags` field.
+    /// The application's public flags as a bit set, in the legacy integer form
+    /// that holds no bits above 30. Among them are the privileged intents the
+    /// application may use and badges such as for global commands.
     pub flags: i64,
-    /// The `flags_new` field.
+    /// The application's public flags as a decimal string holding every bit,
+    /// including those above 30 that [`flags`](Self::flags) cannot carry.
     pub flags_new: crate::str::Str,
-    /// The `icon` field.
+    /// The hash of the application's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
-    /// The `id` field.
+    /// The ID of the application, which is also its OAuth2 client ID.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `name` field.
+    /// The name of the application.
     pub name: crate::str::Str,
-    /// The `primary_sku_id` field.
+    /// The ID of the application's game SKU, for a game sold on Discord; `None` otherwise.
     pub primary_sku_id: Option<crate::id::Id<crate::id::marker::SkuMarker>>,
-    /// The `type` field.
+    /// The kind of application; `None` for an ordinary application.
     pub kind: Option<crate::application::ApplicationType>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2303,11 +2323,11 @@ impl<'de> serde_core::Deserialize<'de> for BasicApplicationResponseWithBot {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ListApplicationEmojisResponse` object.
+/// The emojis an application owns, as listed by the application emoji endpoint.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ListApplicationEmojis {
-    /// The `items` field.
+    /// The application's emojis.
     pub items: Vec<crate::guild::Emoji>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2371,94 +2391,111 @@ impl<'de> serde_core::Deserialize<'de> for ListApplicationEmojis {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PrivateApplicationResponse` object.
+/// The current application as its owner sees it: the public fields plus
+/// settings, counts, the owner and the team.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PrivateApplication {
-    /// The `approximate_guild_count` field.
+    /// About how many guilds the application has been added to.
     pub approximate_guild_count: i64,
-    /// The `approximate_user_authorization_count` field.
+    /// About how many users have an OAuth2 authorization for the application.
     pub approximate_user_authorization_count: i64,
-    /// The `approximate_user_install_count` field.
+    /// About how many users have installed the application to their account.
     pub approximate_user_install_count: i64,
-    /// The `bot` field.
+    /// The application's bot user, as a partial user; `None` when it has no bot or Discord leaves it out.
     pub bot: Option<crate::user::User>,
-    /// The `bot_public` field.
+    /// Whether anyone, not only the owner, can add the application's bot to a
+    /// guild; `None` when Discord leaves it out.
     pub bot_public: Option<bool>,
-    /// The `bot_require_code_grant` field.
+    /// Whether the application's bot joins a guild only after the full OAuth2
+    /// code grant flow is completed; `None` when Discord leaves it out.
     pub bot_require_code_grant: Option<bool>,
-    /// The `conjure_project_id` field.
+    /// The ID of a project linked to the application; Discord does not document
+    /// it. `None` when left out.
     pub conjure_project_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-    /// The `cover_image` field.
+    /// The hash of the application's default Rich Presence invite cover image; `None` when it has none.
     pub cover_image: Option<crate::image_hash::ImageHash>,
-    /// The `custom_install_url` field.
+    /// The custom URL the application's "Add App" button leads to; `None` unless
+    /// the application uses a custom install link.
     pub custom_install_url: Option<crate::str::Str>,
-    /// The `description` field.
+    /// The description of the application, possibly empty.
     pub description: crate::str::Str,
-    /// The `eligible_oauth2_scopes` field.
+    /// The OAuth2 scopes the application is allowed to request, as the field
+    /// name suggests; not documented by Discord.
     pub eligible_oauth2_scopes: Vec<crate::application::OAuth2Scope>,
-    /// The `event_webhooks_status` field.
+    /// Whether webhook events are turned on: disabled by the developer (the
+    /// default), enabled, or disabled by Discord. `None` when left out.
     pub event_webhooks_status: Option<
         crate::application::ApplicationEventWebhooksStatus,
     >,
-    /// The `event_webhooks_types` field.
+    /// The webhook event types the application subscribes to; `None` when Discord leaves them out.
     pub event_webhooks_types: Option<
         Vec<crate::application::ApplicationWebhookEventType>,
     >,
-    /// The `event_webhooks_url` field.
+    /// The URL Discord sends webhook events to; `None` when not set.
     pub event_webhooks_url: Option<crate::str::Str>,
-    /// The `explicit_content_filter` field.
+    /// Whether Discord scans the content of the application's interactions:
+    /// always, or as the guild's explicit content filter is set.
     pub explicit_content_filter: crate::application::ApplicationExplicitContentFilterType,
-    /// The `flags` field.
+    /// The application's public flags as a bit set, in the legacy integer form
+    /// that holds no bits above 30. Among them are the privileged intents the
+    /// application may use and badges such as for global commands.
     pub flags: i64,
-    /// The `flags_new` field.
+    /// The application's public flags as a decimal string holding every bit,
+    /// including those above 30 that [`flags`](Self::flags) cannot carry.
     pub flags_new: crate::str::Str,
-    /// The `guild_id` field.
+    /// The ID of the guild linked to the application, such as its support server; `None` when there is none.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `icon` field.
+    /// The hash of the application's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
-    /// The `id` field.
+    /// The ID of the application, which is also its OAuth2 client ID.
     pub id: crate::id::Id<crate::id::marker::ApplicationMarker>,
-    /// The `install_params` field.
+    /// The scopes and permissions of the application's default in-app install
+    /// link; `None` unless that link is turned on.
     pub install_params: Option<crate::application::ApplicationOAuth2InstallParams>,
-    /// The `integration_types_config` field.
+    /// The default install settings for each installation context the
+    /// application supports, keyed by the context's value as a string: `"0"`
+    /// for guild install, `"1"` for user install. `None` when left out.
     pub integration_types_config: Option<
         std::collections::BTreeMap<
             crate::str::Str,
             crate::application::ApplicationIntegrationTypeConfiguration,
         >,
     >,
-    /// The `interactions_endpoint_url` field.
+    /// The URL Discord sends interactions to over HTTP; `None` when the
+    /// application receives them over the gateway.
     pub interactions_endpoint_url: Option<crate::str::Str>,
-    /// The `max_participants` field.
+    /// The most participants the application's embedded Activity allows; `None` when not set.
     pub max_participants: Option<i64>,
-    /// The `name` field.
+    /// The name of the application.
     pub name: crate::str::Str,
-    /// The `owner` field.
+    /// The user who owns the application, as a partial user.
     pub owner: crate::user::User,
-    /// The `primary_sku_id` field.
+    /// The ID of the application's game SKU, for a game sold on Discord; `None` otherwise.
     pub primary_sku_id: Option<crate::id::Id<crate::id::marker::SkuMarker>>,
-    /// The `privacy_policy_url` field.
+    /// The URL of the application's privacy policy; `None` when it has none.
     pub privacy_policy_url: Option<crate::str::Str>,
-    /// The `redirect_uris` field.
+    /// The redirect URIs allowed in the application's OAuth2 flows.
     pub redirect_uris: Vec<crate::str::Str>,
-    /// The `role_connections_verification_url` field.
+    /// The URL users visit to link their account for role connections; `None` when not set.
     pub role_connections_verification_url: Option<crate::str::Str>,
-    /// The `rpc_origins` field.
+    /// The RPC origin URLs the application allows; `None` unless RPC is turned on.
     pub rpc_origins: Option<Vec<crate::str::Str>>,
-    /// The `slug` field.
+    /// The URL slug of the application's store page, for a game sold on Discord; `None` otherwise.
     pub slug: Option<crate::str::Str>,
-    /// The `tags` field.
+    /// Tags that describe the application's content and features (at most five, each at most 20 characters); `None` when it has none.
     pub tags: Option<Vec<crate::str::Str>>,
-    /// The `team` field.
+    /// The team that owns the application, with its members; `None` when a single user owns it.
     pub team: Option<crate::application::Team>,
-    /// The `terms_of_service_url` field.
+    /// The URL of the application's terms of service; `None` when it has none.
     pub terms_of_service_url: Option<crate::str::Str>,
-    /// The `type` field.
+    /// The kind of application; `None` for an ordinary application.
     pub kind: Option<crate::application::ApplicationType>,
-    /// The `verify_key` field.
+    /// The application's public key, hex-encoded, used to check the Ed25519
+    /// signature of interactions Discord sends to an interactions endpoint.
     pub verify_key: crate::str::Str,
-    /// The `vibegrations_project_id` field.
+    /// The ID of a project linked to the application; Discord does not document
+    /// it. `None` when left out.
     pub vibegrations_project_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2879,19 +2916,20 @@ impl<'de> serde_core::Deserialize<'de> for PrivateApplication {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `TeamResponse` object.
+/// A team: a group of developers that owns applications together.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Team {
-    /// The `icon` field.
+    /// The hash of the team's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
-    /// The `id` field.
+    /// The ID of the team.
     pub id: crate::id::Id<crate::id::marker::TeamMarker>,
-    /// The `members` field.
+    /// The members of the team, including those who were invited but have not accepted yet.
     pub members: Vec<crate::application::TeamMember>,
-    /// The `name` field.
+    /// The name of the team.
     pub name: crate::str::Str,
-    /// The `owner_user_id` field.
+    /// The ID of the user who owns the team. A team has one owner, and the owner
+    /// role appears only here, not in the member's role.
     pub owner_user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2985,19 +3023,21 @@ impl<'de> serde_core::Deserialize<'de> for Team {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `TeamMemberResponse` object.
+/// A member of a team, with their role and membership state.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct TeamMember {
-    /// The `membership_state` field.
+    /// Whether the member was only invited or has joined the team.
     pub membership_state: crate::application::TeamMembershipState,
-    /// The `permissions` field.
+    /// The member's permissions in the legacy form, always `["*"]`; deprecated
+    /// by Discord in favor of [`role`](Self::role).
     pub permissions: Vec<crate::str::Str>,
-    /// The `role` field.
+    /// What the member may do with the team and its applications: admin,
+    /// developer or read-only. The owner holds the admin role here too.
     pub role: crate::application::TeamMemberRole,
-    /// The `team_id` field.
+    /// The ID of the team the member belongs to.
     pub team_id: crate::id::Id<crate::id::marker::TeamMarker>,
-    /// The `user` field.
+    /// The team member's user, as a partial user.
     pub user: crate::user::User,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
