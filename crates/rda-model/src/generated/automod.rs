@@ -1912,9 +1912,14 @@ impl<'de> serde_core::Deserialize<'de> for UserProfileRule {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// An action an auto moderation rule takes, chosen by its `type`: block the
+/// message ([`BlockMessage`](Self::BlockMessage)), post an alert in a channel
+/// ([`FlagToChannel`](Self::FlagToChannel)), time the user out
+/// ([`UserCommunicationDisabled`](Self::UserCommunicationDisabled)) or keep
+/// them from interacting with the guild
+/// ([`QuarantineUser`](Self::QuarantineUser)).
 ///
-/// Used by `AutoModerationActionExecution.action`, `DefaultKeywordRuleResponse.actions`, `KeywordRuleResponse.actions`, `MLSpamRuleResponse.actions`, `MentionSpamRuleResponse.actions`, `UserProfileRuleResponse.actions`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -2082,9 +2087,14 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `trigger_type` field.
+/// An auto moderation rule of a guild, chosen by its `trigger_type`: custom
+/// keywords ([`Keyword`](Self::Keyword)), spam detection
+/// ([`MlSpam`](Self::MlSpam)), Discord's keyword presets
+/// ([`DefaultKeywordList`](Self::DefaultKeywordList)), too many mentions
+/// ([`MentionSpam`](Self::MentionSpam)) or member profile checks
+/// ([`UserProfile`](Self::UserProfile)).
 ///
-/// Used by `GuildAuditLogResponse.auto_moderation_rules`, `list_auto_moderation_rules`, `create_auto_moderation_rule`, `get_auto_moderation_rule`, `update_auto_moderation_rule`, `gateway union:AutoModerationRule`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

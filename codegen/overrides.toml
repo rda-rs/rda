@@ -3395,6 +3395,136 @@ An external service integration as `INTEGRATION_CREATE` and
 GatewayGuildSubscriptionIntegrationResponse = """
 A guild subscription integration as `INTEGRATION_CREATE` and
 `INTEGRATION_UPDATE` send it: without its user, with the guild's ID."""
+# Unions, keyed by their Rust name.
+# discord: discord-api-docs developers/resources/auto-moderation.mdx,
+# "Action Types" and "Trigger Types".
+AutoModerationAction = """
+An action an auto moderation rule takes, chosen by its `type`: block the
+message ([`BlockMessage`](Self::BlockMessage)), post an alert in a channel
+([`FlagToChannel`](Self::FlagToChannel)), time the user out
+([`UserCommunicationDisabled`](Self::UserCommunicationDisabled)) or keep
+them from interacting with the guild
+([`QuarantineUser`](Self::QuarantineUser))."""
+AutoModerationRule = """
+An auto moderation rule of a guild, chosen by its `trigger_type`: custom
+keywords ([`Keyword`](Self::Keyword)), spam detection
+([`MlSpam`](Self::MlSpam)), Discord's keyword presets
+([`DefaultKeywordList`](Self::DefaultKeywordList)), too many mentions
+([`MentionSpam`](Self::MentionSpam)) or member profile checks
+([`UserProfile`](Self::UserProfile))."""
+# discord: discord-api-docs developers/resources/channel.mdx, "Channel
+# Types".
+Channel = """
+Any channel, chosen by its `type`: a guild channel such as a text, voice,
+category, announcement, stage, forum or media channel
+([`Guild`](Self::Guild)), a thread ([`Thread`](Self::Thread)), a DM
+([`Dm`](Self::Dm)) or a group DM ([`GroupDm`](Self::GroupDm))."""
+DmChannel = """
+A private channel, chosen by its `type`: a DM with one user
+([`Dm`](Self::Dm)) or a group DM ([`GroupDm`](Self::GroupDm))."""
+# discord: discord-api-docs developers/components/reference.mdx, "Component
+# Types" and the layout component sections.
+ActionRowChild = """
+A component inside an action row, chosen by its `type`: a button, a text
+input, or a string, user, role, mentionable or channel select menu."""
+ContainerChild = """
+A component inside a container, chosen by its `type`: an action row, a
+section, a text display, a media gallery, a file or a separator."""
+MentionableDefaultValue = """
+A preselected value of a mentionable select menu, chosen by its `type`:
+a [`User`](Self::User) or a [`Role`](Self::Role)."""
+MessageComponent = """
+A top-level component of a message, chosen by its `type`: an action row of
+buttons or select menus, or one of the layout and content components
+(section, text display, media gallery, file, separator, container)."""
+SectionAccessory = """
+The component shown beside the text of a section, chosen by its `type`: a
+[`Button`](Self::Button) or a [`Thumbnail`](Self::Thumbnail)."""
+# discord: discord-api-docs developers/resources/guild.mdx, "Integration
+# Structure"; developers/events/gateway-events.mdx, "Integration Create".
+GatewayIntegration = """
+An integration as `INTEGRATION_CREATE` and `INTEGRATION_UPDATE` send it,
+chosen by its `type`: a Discord application
+([`Discord`](Self::Discord)), a Twitch or YouTube connection
+([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
+([`GuildSubscription`](Self::GuildSubscription))."""
+Integration = """
+An integration of a guild, chosen by its `type`: a Discord application
+([`Discord`](Self::Discord)), a Twitch or YouTube connection
+([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
+([`GuildSubscription`](Self::GuildSubscription))."""
+PartialIntegration = """
+An integration with only its main fields, as an audit log lists it,
+chosen by its `type`: a Discord application
+([`Discord`](Self::Discord)), a Twitch or YouTube connection
+([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
+([`GuildSubscription`](Self::GuildSubscription))."""
+# discord: discord-api-docs developers/resources/application.mdx,
+# "Activity Location Kind Enum".
+ActivityLocation = """
+Where an embedded activity instance runs, chosen by its `kind`: a guild
+channel ([`GuildChannel`](Self::GuildChannel)) or a private channel
+([`PrivateChannel`](Self::PrivateChannel))."""
+# discord: discord-api-docs developers/resources/sticker.mdx, "Sticker
+# Types".
+Sticker = """
+A sticker, chosen by its `type`: a standard sticker from one of Discord's
+packs ([`Standard`](Self::Standard)) or one uploaded to a guild
+([`Guild`](Self::Guild))."""
+# discord: discord-api-spec openapi.json (guild join request form fields).
+VerificationFormField = """
+A field of a guild's membership application form, with the applicant's
+answer if any, chosen by its `field_type`: rules to accept
+([`Terms`](Self::Terms)), a short or long text answer
+([`TextInput`](Self::TextInput), [`Paragraph`](Self::Paragraph)) or a
+multiple choice question ([`MultipleChoice`](Self::MultipleChoice))."""
+# discord: discord-api-docs developers/interactions/application-commands.mdx,
+# "Application Command Option Type".
+ApplicationCommandOption = """
+An option of an application command, chosen by its `type`: a subcommand,
+a subcommand group, or a value the user fills in (string, integer, number,
+boolean, user, channel, role, mentionable or attachment)."""
+SubcommandOption = """
+An option of a subcommand, chosen by its `type`: a value the user fills in
+(string, integer, number, boolean, user, channel, role, mentionable or
+attachment). Subcommands cannot nest further subcommands."""
+# discord: discord-api-docs developers/interactions/receiving-and-responding.mdx,
+# "Interaction Callback Type", "Interaction Callback Resource Object" and
+# "Message Interaction Metadata Object".
+InteractionCallbackResource = """
+What an interaction response created, chosen by the callback `type`: a new
+message ([`ChannelMessageWithSource`](Self::ChannelMessageWithSource)), an
+edited message ([`UpdateMessage`](Self::UpdateMessage)) or a launched
+activity ([`LaunchActivity`](Self::LaunchActivity))."""
+InteractionMetadata = """
+The interaction a message was sent in answer to, chosen by the interaction
+`type`: an application command, a message component or a modal
+submission."""
+TriggeringInteractionMetadata = """
+The interaction that opened a modal, chosen by its `type`: an application
+command ([`ApplicationCommand`](Self::ApplicationCommand)) or a message
+component ([`MessageComponent`](Self::MessageComponent))."""
+# discord: discord-api-docs developers/resources/invite.mdx, "Invite Types".
+Invite = """
+An invite, chosen by its `type`: to a guild ([`Guild`](Self::Guild)), to
+a group DM ([`GroupDm`](Self::GroupDm)) or a friend invite
+([`Friend`](Self::Friend))."""
+# discord: discord-api-docs developers/resources/guild-scheduled-event.mdx,
+# "Guild Scheduled Event Entity Types".
+AnyScheduledEvent = """
+A scheduled event of a guild, chosen by its `entity_type`: in a stage
+channel ([`StageInstance`](Self::StageInstance)), in a voice channel
+([`Voice`](Self::Voice)) or somewhere outside Discord
+([`External`](Self::External))."""
+# discord: discord-api-docs developers/resources/webhook.mdx, "Webhook
+# Types".
+Webhook = """
+A webhook, chosen by its `type`: one that posts messages through its token
+([`GuildIncoming`](Self::GuildIncoming)), one that posts an announcement
+channel's messages into a following channel
+([`ChannelFollower`](Self::ChannelFollower)) or one owned by an
+application for interactions
+([`ApplicationIncoming`](Self::ApplicationIncoming))."""
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

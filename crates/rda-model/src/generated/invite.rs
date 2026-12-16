@@ -1860,9 +1860,11 @@ impl<'de> serde_core::Deserialize<'de> for TargetUsersJobStatus {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// An invite, chosen by its `type`: to a guild ([`Guild`](Self::Guild)), to
+/// a group DM ([`GroupDm`](Self::GroupDm)) or a friend invite
+/// ([`Friend`](Self::Friend)).
 ///
-/// Used by `list_channel_invites`, `create_channel_invite`, `list_guild_invites`, `invite_resolve`, `invite_revoke`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

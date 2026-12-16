@@ -4469,9 +4469,11 @@ impl<'de> serde_core::Deserialize<'de> for UpdateMessageInteractionCallback {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// An option of an application command, chosen by its `type`: a subcommand,
+/// a subcommand group, or a value the user fills in (string, integer, number,
+/// boolean, user, channel, role, mentionable or attachment).
 ///
-/// Used by `ApplicationCommandResponse.options`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -5060,9 +5062,12 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOption {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// What an interaction response created, chosen by the callback `type`: a new
+/// message ([`ChannelMessageWithSource`](Self::ChannelMessageWithSource)), an
+/// edited message ([`UpdateMessage`](Self::UpdateMessage)) or a launched
+/// activity ([`LaunchActivity`](Self::LaunchActivity)).
 ///
-/// Used by `InteractionCallbackResponse.resource`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -5222,9 +5227,11 @@ impl<'de> serde_core::Deserialize<'de> for InteractionCallbackResource {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// The interaction a message was sent in answer to, chosen by the interaction
+/// `type`: an application command, a message component or a modal
+/// submission.
 ///
-/// Used by `BasicMessageResponse.interaction_metadata`, `MessageCreate.interaction_metadata`, `MessageResponse.interaction_metadata`, `SearchMessageResponse.interaction_metadata`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -5504,9 +5511,11 @@ impl<'de> serde_core::Deserialize<'de> for InteractionMetadata {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// An option of a subcommand, chosen by its `type`: a value the user fills in
+/// (string, integer, number, boolean, user, channel, role, mentionable or
+/// attachment). Subcommands cannot nest further subcommands.
 ///
-/// Used by `ApplicationCommandSubcommandOptionResponse.options`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -6029,9 +6038,11 @@ impl<'de> serde_core::Deserialize<'de> for SubcommandOption {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// The interaction that opened a modal, chosen by its `type`: an application
+/// command ([`ApplicationCommand`](Self::ApplicationCommand)) or a message
+/// component ([`MessageComponent`](Self::MessageComponent)).
 ///
-/// Used by `ModalSubmitInteractionMetadataResponse.triggering_interaction_metadata`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

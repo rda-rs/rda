@@ -9488,9 +9488,11 @@ impl<'de> serde_core::Deserialize<'de> for WidgetSettings {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `kind` field.
+/// Where an embedded activity instance runs, chosen by its `kind`: a guild
+/// channel ([`GuildChannel`](Self::GuildChannel)) or a private channel
+/// ([`PrivateChannel`](Self::PrivateChannel)).
 ///
-/// Used by `EmbeddedActivityInstance.location`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -9662,9 +9664,12 @@ impl<'de> serde_core::Deserialize<'de> for ActivityLocation {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// An integration of a guild, chosen by its `type`: a Discord application
+/// ([`Discord`](Self::Discord)), a Twitch or YouTube connection
+/// ([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
+/// ([`GuildSubscription`](Self::GuildSubscription)).
 ///
-/// Used by `list_guild_integrations`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -10043,9 +10048,13 @@ impl<'de> serde_core::Deserialize<'de> for Integration {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// An integration with only its main fields, as an audit log lists it,
+/// chosen by its `type`: a Discord application
+/// ([`Discord`](Self::Discord)), a Twitch or YouTube connection
+/// ([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
+/// ([`GuildSubscription`](Self::GuildSubscription)).
 ///
-/// Used by `GuildAuditLogResponse.integrations`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -10246,9 +10255,11 @@ impl<'de> serde_core::Deserialize<'de> for PartialIntegration {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// A sticker, chosen by its `type`: a standard sticker from one of Discord's
+/// packs ([`Standard`](Self::Standard)) or one uploaded to a guild
+/// ([`Guild`](Self::Guild)).
 ///
-/// Used by `BasicMessageResponse.stickers`, `MessageCreate.stickers`, `MessageResponse.stickers`, `MinimalContentMessageResponse.stickers`, `SearchMessageResponse.stickers`, `get_sticker`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -10513,9 +10524,13 @@ impl<'de> serde_core::Deserialize<'de> for Sticker {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `field_type` field.
+/// A field of a guild's membership application form, with the applicant's
+/// answer if any, chosen by its `field_type`: rules to accept
+/// ([`Terms`](Self::Terms)), a short or long text answer
+/// ([`TextInput`](Self::TextInput), [`Paragraph`](Self::Paragraph)) or a
+/// multiple choice question ([`MultipleChoice`](Self::MultipleChoice)).
 ///
-/// Used by `GuildJoinRequestResponse.form_responses`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

@@ -2681,9 +2681,10 @@ impl<'de> serde_core::Deserialize<'de> for UnfurledMedia {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// A component inside an action row, chosen by its `type`: a button, a text
+/// input, or a string, user, role, mentionable or channel select menu.
 ///
-/// Used by `ActionRowComponentResponse.components`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -3202,9 +3203,10 @@ impl<'de> serde_core::Deserialize<'de> for ActionRowChild {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// A component inside a container, chosen by its `type`: an action row, a
+/// section, a text display, a media gallery, a file or a separator.
 ///
-/// Used by `ContainerComponentResponse.components`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -3554,9 +3556,10 @@ impl<'de> serde_core::Deserialize<'de> for ContainerChild {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// A preselected value of a mentionable select menu, chosen by its `type`:
+/// a [`User`](Self::User) or a [`Role`](Self::Role).
 ///
-/// Used by `MentionableSelectComponentResponse.default_values`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -3689,9 +3692,11 @@ impl<'de> serde_core::Deserialize<'de> for MentionableDefaultValue {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// A top-level component of a message, chosen by its `type`: an action row of
+/// buttons or select menus, or one of the layout and content components
+/// (section, text display, media gallery, file, separator, container).
 ///
-/// Used by `BasicMessageResponse.components`, `MessageCreate.components`, `MessageResponse.components`, `MinimalContentMessageResponse.components`, `SearchMessageResponse.components`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -4077,9 +4082,10 @@ impl<'de> serde_core::Deserialize<'de> for MessageComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// The component shown beside the text of a section, chosen by its `type`: a
+/// [`Button`](Self::Button) or a [`Thumbnail`](Self::Thumbnail).
 ///
-/// Used by `SectionComponentResponse.accessory`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

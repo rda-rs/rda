@@ -2447,9 +2447,12 @@ impl<'de> serde_core::Deserialize<'de> for VoiceScheduledEvent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `entity_type` field.
+/// A scheduled event of a guild, chosen by its `entity_type`: in a stage
+/// channel ([`StageInstance`](Self::StageInstance)), in a voice channel
+/// ([`Voice`](Self::Voice)) or somewhere outside Discord
+/// ([`External`](Self::External)).
 ///
-/// Used by `AvailableGuild.guild_scheduled_events`, `GuildAuditLogResponse.guild_scheduled_events`, `list_guild_scheduled_events`, `create_guild_scheduled_event`, `get_guild_scheduled_event`, `update_guild_scheduled_event`, `gateway union:AnyScheduledEvent`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

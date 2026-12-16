@@ -9034,9 +9034,13 @@ impl<'de> serde_core::Deserialize<'de> for WebhooksUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// One of several object shapes, told apart by the `type` field.
+/// An integration as `INTEGRATION_CREATE` and `INTEGRATION_UPDATE` send it,
+/// chosen by its `type`: a Discord application
+/// ([`Discord`](Self::Discord)), a Twitch or YouTube connection
+/// ([`ExternalConnection`](Self::ExternalConnection)) or role subscriptions
+/// ([`GuildSubscription`](Self::GuildSubscription)).
 ///
-/// Used by `gateway union:GatewayIntegration`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
