@@ -670,6 +670,13 @@ impl GroupBuilder {
     }
 
     /// Adds a subcommand (or a nested group), named by its own definition.
+    ///
+    /// Its definition must not have settings only a top-level command can
+    /// have (default member permissions, contexts, installation types, the
+    /// age restriction): set them on the group with
+    /// [`from_spec`](Self::from_spec). A subcommand that has them makes the
+    /// group's definition invalid, which the client reports when it is
+    /// built.
     pub fn subcommand(mut self, command: impl Command) -> Self {
         let name = command.spec().name().to_owned();
         self.children.push((name, Arc::new(command)));
@@ -1012,6 +1019,32 @@ mod tests {
             .ephemeral_if(false);
         assert_eq!(off.settings.ephemeral, Some(false));
         assert!(!off.permissions.owners_only);
+    }
+
+    #[test]
+    fn a_subcommand_with_top_level_settings_makes_the_group_invalid() {
+        let handler = async |_: Ctx| Ok(());
+        let ban = CommandBuilder::from_spec(
+            CommandSpec::slash("ban", "Ban a member")
+                .default_member_permissions(Permissions::BAN_MEMBERS),
+        )
+        .handler(handler);
+        let moderation = GroupBuilder::new("mod", "Moderation")
+            .subcommand(ban)
+            .build();
+        let error = moderation.spec().validate().unwrap_err();
+        assert_eq!(error.path, "mod ban");
+        let mut problems = Vec::new();
+        crate::setup::check_commands(&[moderation.spec()], &mut problems);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+
+        let allowed = GroupBuilder::from_spec(
+            CommandSpec::slash("mod", "Moderation")
+                .default_member_permissions(Permissions::BAN_MEMBERS),
+        )
+        .subcommand(CommandBuilder::slash("ban", "Ban a member").handler(handler))
+        .build();
+        assert_eq!(allowed.spec().validate(), Ok(()));
     }
 
     #[test]

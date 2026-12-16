@@ -373,9 +373,12 @@ async fn tag_show(ctx: Ctx, #[option(desc = "The tag's name")] name: String) -> 
 
 Groups can nest one level (`/tag config reset`: a `#[group(name =
 "config", ..)]` inside the top group), which is as deep as Discord allows.
-Settings that only a top-level command can have, such as `guild_only` and
-`nsfw`, go on the top group; checks, cooldowns, `defer` and `ephemeral` on
-a group apply to all its subcommands. See the
+Settings that only a top-level command can have (`guild_only`, `nsfw`,
+`default_permissions`, `contexts` and `install`) go on the top group: a
+subcommand or nested group that sets one does not compile, and a
+`GroupBuilder` subcommand with one makes `build()` of the client fail.
+Checks, cooldowns, `defer` and `ephemeral` on a group apply to all its
+subcommands. See the
 [`groups_tags`](../../examples/examples/groups_tags.rs) example.
 
 ## Where a command shows up and who sees it

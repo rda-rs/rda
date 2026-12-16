@@ -155,6 +155,10 @@ pub struct CommandOption {
     max_value: Option<f64>,
     min_length: Option<u16>,
     max_length: Option<u16>,
+    /// Whether the command this option was made from (with
+    /// [`CommandSpec::into_option`]) had settings only a top-level command
+    /// can have; [`CommandSpec::validate`] reports it.
+    top_level_settings: bool,
 }
 
 impl CommandOption {
@@ -174,6 +178,7 @@ impl CommandOption {
             max_value: None,
             min_length: None,
             max_length: None,
+            top_level_settings: false,
         }
     }
 
@@ -539,12 +544,50 @@ impl CommandSpec {
         self
     }
 
+    /// Whether the command has settings that only a top-level command can
+    /// have: [default member permissions](Self::default_member_permissions),
+    /// [contexts](Self::contexts),
+    /// [installation types](Self::integration_types) or the
+    /// [age restriction](Self::nsfw). Discord applies them to a whole
+    /// command, never to one subcommand.
+    pub fn has_top_level_settings(&self) -> bool {
+        self.default_member_permissions.is_some()
+            || self.contexts.is_some()
+            || self.integration_types.is_some()
+            || self.nsfw
+    }
+
     /// This command as an option of a parent command: a subcommand, or a
-    /// subcommand group if its options are all subcommands. Settings only
-    /// a top-level command can have (default permissions, contexts,
-    /// installation types, age restriction) are dropped; set them on the
-    /// parent.
+    /// subcommand group if its options are all subcommands.
+    ///
+    /// Settings only a top-level command can have (see
+    /// [`has_top_level_settings`](Self::has_top_level_settings)) cannot
+    /// apply to a subcommand. They are not carried over, and
+    /// [`validate`](Self::validate) on the parent fails if the command had
+    /// any: a subcommand meant for moderators that silently loses its
+    /// default permissions would be shown to everyone. Set them on the
+    /// parent instead.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::command::CommandSpec;
+    /// use rda_model::permissions::Permissions;
+    ///
+    /// let ban = CommandSpec::slash("ban", "Ban a member");
+    /// let moderation = CommandSpec::slash("mod", "Moderation")
+    ///     .option(ban.clone().into_option())
+    ///     .default_member_permissions(Permissions::BAN_MEMBERS);
+    /// assert!(moderation.validate().is_ok());
+    ///
+    /// // The permissions belong on `mod`, not on its subcommand.
+    /// let misplaced = CommandSpec::slash("mod", "Moderation").option(
+    ///     ban.default_member_permissions(Permissions::BAN_MEMBERS).into_option(),
+    /// );
+    /// assert!(misplaced.validate().is_err());
+    /// ```
     pub fn into_option(self) -> CommandOption {
+        let top_level_settings = self.has_top_level_settings();
         let is_group = !self.options.is_empty()
             && self
                 .options
@@ -559,6 +602,7 @@ impl CommandSpec {
         option.name = self.name;
         option.description = self.description;
         option.options = self.options;
+        option.top_level_settings = top_level_settings;
         option
     }
 
@@ -944,6 +988,13 @@ fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(
                 "subcommands nest at most two levels",
             ));
         }
+        if option.top_level_settings {
+            return Err(CommandError::new(
+                &path,
+                "default permissions, contexts, installation types and the age restriction \
+                 apply to a whole command; set them on the top-level command, not on a subcommand",
+            ));
+        }
         if option.kind == OptionKind::SubCommandGroup
             && option
                 .options
@@ -1300,6 +1351,36 @@ mod tests {
         assert!(grouped.normalized().to_json().contains(r#""type":2"#));
         assert_ne!(renamed.normalized(), ban().normalized());
         assert_eq!(ban().normalized().name(), "ban");
+    }
+
+    #[test]
+    fn subcommands_cannot_carry_top_level_settings() {
+        let settings: [fn(CommandSpec) -> CommandSpec; 5] = [
+            |spec| spec.default_member_permissions(Permissions::BAN_MEMBERS),
+            |spec| spec.contexts([InteractionContextType::Guild]),
+            |spec| spec.integration_types([ApplicationIntegrationType::UserInstall]),
+            CommandSpec::nsfw,
+            |spec| spec.default_member_permissions(Permissions::empty()),
+        ];
+        for setting in settings {
+            let sub = setting(CommandSpec::slash("ban", "Ban a member"));
+            assert!(sub.has_top_level_settings());
+            let parent = CommandSpec::slash("mod", "Moderation").option(sub.clone().into_option());
+            let error = parent.validate().unwrap_err();
+            assert_eq!(error.path, "mod ban");
+            assert!(error.what.contains("top-level"), "{error}");
+            // Two levels down, inside a group, too.
+            let group = CommandSpec::slash("admin", "Admin").option(
+                CommandSpec::slash("mod", "Moderation")
+                    .option(sub.into_option())
+                    .into_option(),
+            );
+            assert_eq!(group.validate().unwrap_err().path, "admin mod ban");
+        }
+        let plain = CommandSpec::slash("mod", "Moderation")
+            .option(CommandSpec::slash("ban", "Ban a member").into_option())
+            .default_member_permissions(Permissions::BAN_MEMBERS);
+        assert_eq!(plain.validate(), Ok(()));
     }
 
     #[test]

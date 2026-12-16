@@ -2952,6 +2952,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** a subcommand can no longer carry settings that Discord
+  applies only to a whole command (default member permissions,
+  contexts, installation types, the age restriction). They used to be
+  dropped without a word when the command became a subcommand, so a
+  subcommand declared with `default_permissions = BAN_MEMBERS` was shown
+  to everyone. `#[group]` now fails to compile when a listed subcommand
+  or nested group sets `guild_only`, `nsfw`, `default_permissions`,
+  `contexts` or `install`, and `CommandSpec::validate` (run when the
+  client is built, so it covers `GroupBuilder`) rejects a definition
+  whose subcommand was made from a command with such settings. The new
+  `CommandSpec::has_top_level_settings` tells whether a command has
+  them. Move the settings to the top-level command.
 - **Breaking:** the `GatewayIntegration` variants that
   `INTEGRATION_CREATE` and `INTEGRATION_UPDATE` carry no longer have a
   `user` field. Discord leaves the user out of these events, and the

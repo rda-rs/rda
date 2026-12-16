@@ -688,6 +688,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     function.sig.ident = format_ident!("run", span = ident.span());
     function.vis = syn::parse_quote!(pub);
     let interaction_ty = interaction_ty.unwrap_or_else(|| syn::parse_quote!(()));
+    let settings_const = args.top.spec_settings_const();
 
     quote! {
         #(#docs)*
@@ -696,6 +697,8 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         #vis struct #ident;
 
         impl #ident {
+            #settings_const
+
             #function
         }
 

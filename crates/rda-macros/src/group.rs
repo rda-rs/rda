@@ -195,12 +195,40 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         quote!(let __checked = #private::Command::autocomplete_checks_at(self, &interaction, depth);)
     });
     let complete = dispatch(quote!(autocomplete_at), autocomplete_checks);
+    let settings_const = top.spec_settings_const();
+    // A listed subcommand (or nested group) with keys Discord applies only
+    // to a whole command fails to compile: they cannot be registered on a
+    // subcommand, and dropping them would, for example, show a
+    // `default_permissions = BAN_MEMBERS` subcommand to everyone. Commands
+    // made by the macros say so in an inherent constant, which takes
+    // precedence over the blanket trait's `false` for other commands.
+    let settings_checks = subcommands.iter().map(|subcommand| {
+        let shown = quote!(#subcommand).to_string().replace(' ', "");
+        let message = format!(
+            "subcommand `{shown}` of group `{group_name}` sets guild_only, nsfw, \
+             default_permissions, contexts or install; Discord applies these to a whole \
+             command, so move them to the top-level group"
+        );
+        quote! {
+            const _: () = {
+                #[allow(unused_imports)]
+                use #private::TopLevelSettings as _;
+                ::core::assert!(!<#subcommand>::__RDA_TOP_LEVEL_SETTINGS, #message);
+            };
+        }
+    });
 
     quote! {
         #(#attrs)*
         #[allow(non_camel_case_types)]
         #[derive(Clone, Copy, Debug)]
         #vis struct #ident;
+
+        impl #ident {
+            #settings_const
+        }
+
+        #( #settings_checks )*
 
         impl #private::Command for #ident {
             fn spec(&self) -> #private::CommandSpec {
