@@ -109,3 +109,24 @@ async fn snapshots_are_chunked_and_deleted() {
     clock.advance(KEEP).await;
     assert_eq!(snapshots.get(0, second).await.unwrap(), None, "expired");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_damaged_manifest_length_is_refused_without_allocating_it() {
+    use rda_store::kv::{Expect, Kv};
+
+    let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+    let memory = Arc::new(Memory::new(Arc::new(clock.clone())));
+    let snapshots = SnapshotStore::new(memory.clone());
+    let id = snapshots.put(0, b"small", KEEP).await.unwrap();
+    let key = format!("rda:snapshot:0:{id}");
+    let mut manifest = memory.get(&key).await.unwrap().unwrap().value;
+    // The length is the manifest's last field.
+    let at = manifest.len() - 8;
+    manifest[at..].copy_from_slice(&[0x7f, 0, 0, 0, 0, 0, 0, 0x7f]);
+    memory
+        .put(&key, manifest, Some(KEEP), Expect::Any)
+        .await
+        .unwrap();
+    let error = snapshots.get(0, id).await.unwrap_err();
+    assert_eq!(error.kind(), StoreErrorKind::Corrupt);
+}

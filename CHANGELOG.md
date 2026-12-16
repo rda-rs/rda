@@ -3532,6 +3532,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `SnapshotStore::get` no longer reserves memory for the length a
+  damaged manifest claims; a length larger than the manifest's chunks can
+  hold fails with `StoreErrorKind::Corrupt` instead of aborting the
+  process.
 - Restoring a cache snapshot whose header has a damaged body length no
   longer tries to allocate that length (which aborted the process): the
   length is checked against what the stored bytes can decompress to

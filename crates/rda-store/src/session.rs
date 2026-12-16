@@ -431,8 +431,9 @@ impl SnapshotStore {
     /// # Errors
     ///
     /// [`StoreError`] when the backend fails, or with
-    /// [`Corrupt`](StoreErrorKind::Corrupt) when a chunk is missing or the
-    /// length does not match the manifest.
+    /// [`Corrupt`](StoreErrorKind::Corrupt) when a chunk is missing, the
+    /// manifest's length is more than its chunks can hold, or the length
+    /// does not match the manifest.
     pub async fn get(&self, shard: u32, id: u64) -> Result<Option<Vec<u8>>, StoreError> {
         let Some(manifest) = self.kv.get(&Self::manifest_key(shard, id)).await? else {
             return Ok(None);
@@ -445,7 +446,17 @@ impl SnapshotStore {
         }
         let count = reader.u32()?;
         let len = reader.u64()?;
-        let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0));
+        // Checked before anything is reserved for it: a damaged manifest
+        // must not allocate more than its chunks can hold.
+        if len > u64::from(count).saturating_mul(SNAPSHOT_CHUNK_BYTES as u64) {
+            return Err(StoreError::corrupt(format!(
+                "the manifest of snapshot {id} of shard {shard} gives {len} bytes for {count} \
+                 chunks"
+            )));
+        }
+        let reserve =
+            usize::try_from(len).map_or(SNAPSHOT_CHUNK_BYTES, |len| len.min(SNAPSHOT_CHUNK_BYTES));
+        let mut bytes = Vec::with_capacity(reserve);
         for index in 0..count {
             let Some(chunk) = self.kv.get(&Self::chunk_key(shard, id, index)).await? else {
                 return Err(StoreError::corrupt(format!(
