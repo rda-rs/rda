@@ -811,10 +811,14 @@ doc = "The new list of a guild's stickers."
 fields.guild_id = "snowflake"
 fields.stickers = "[GuildStickerResponse]"
 
+# discord: discord-api-docs developers/events/gateway-events.mdx,
+# "Integration Create" / "Integration Update": an integration object with
+# `user` omitted and an additional `guild_id`.
 [schema.GatewayIntegration]
 doc = "An integration with the guild it belongs to."
 extends = "union:Integration"
 variant_prefix = "Gateway"
+exclude = ["user"]
 fields.guild_id = "snowflake"
 
 [schema.IntegrationDelete]

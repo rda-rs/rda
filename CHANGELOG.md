@@ -2952,6 +2952,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** the `GatewayIntegration` variants that
+  `INTEGRATION_CREATE` and `INTEGRATION_UPDATE` carry no longer have a
+  `user` field. Discord leaves the user out of these events, and the
+  external connection variant (Twitch, YouTube) required it, so such an
+  event failed to parse and was lost. Fetch the guild's integrations over
+  REST where the user who added one is needed.
 - **Breaking:** `rda_model::gateway::GuildMembersChunk::not_found` is
   now `Option<Vec<Id<UserMarker>>>` instead of
   `Option<Vec<RawValue>>`. IDs Discord echoes back as JSON numbers

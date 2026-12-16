@@ -269,3 +269,21 @@ fn message_reads_a_poll_without_results() {
     let written = serde_json::to_value(&*message).unwrap();
     assert!(written["poll"].get("results").is_none());
 }
+
+#[test]
+fn integration_create_reads_an_external_integration_without_its_user() {
+    let json = r#"{"id": "12345", "name": "Streams", "type": "twitch",
+        "enabled": true, "syncing": false, "role_id": "4", "enable_emoticons": true,
+        "expire_behavior": 0, "expire_grace_period": 1, "synced_at": "2026-01-02T03:04:05+00:00",
+        "subscriber_count": 3, "revoked": false,
+        "account": {"id": "account-1", "name": "streamer"}, "guild_id": "1"}"#;
+    let DispatchEvent::IntegrationCreate(integration) = parse("INTEGRATION_CREATE", json) else {
+        panic!("expected an integration");
+    };
+    let rda_model::gateway::GatewayIntegration::ExternalConnection(integration) = &*integration
+    else {
+        panic!("expected an external connection integration");
+    };
+    assert_eq!(integration.guild_id.get(), 1);
+    assert_eq!(&*integration.id, "12345");
+}

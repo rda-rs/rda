@@ -2311,8 +2311,6 @@ pub struct GatewayDiscordIntegration {
     pub scopes: Vec<crate::application::OAuth2Scope>,
     /// The `type` field.
     pub kind: crate::guild::IntegrationType,
-    /// The `user` field.
-    pub user: Option<crate::user::User>,
     /// The `guild_id` field.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -2337,9 +2335,6 @@ impl serde_core::Serialize for GatewayDiscordIntegration {
         }
         state.serialize_entry("scopes", &self.scopes)?;
         state.serialize_entry("type", &self.kind)?;
-        if let Some(value) = &self.user {
-            state.serialize_entry("user", value)?;
-        }
         state.serialize_entry("guild_id", &self.guild_id)?;
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -2362,8 +2357,7 @@ impl<'de> serde_core::Deserialize<'de> for GatewayDiscordIntegration {
                 "name" => 4u16,
                 "scopes" => 5u16,
                 "type" => 6u16,
-                "user" => 7u16,
-                "guild_id" => 8u16,
+                "guild_id" => 7u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
@@ -2386,8 +2380,7 @@ impl<'de> serde_core::Deserialize<'de> for GatewayDiscordIntegration {
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<Vec<crate::application::OAuth2Scope>> = None;
                 let mut field_6: Option<crate::guild::IntegrationType> = None;
-                let mut field_7: Option<crate::user::User> = None;
-                let mut field_8: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_7: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -2400,8 +2393,7 @@ impl<'de> serde_core::Deserialize<'de> for GatewayDiscordIntegration {
                         4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
                         5u16 => field_5 = Some(map.next_value()?),
                         6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = map.next_value::<Option<crate::user::User>>()?,
-                        8u16 => field_8 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -2421,8 +2413,7 @@ impl<'de> serde_core::Deserialize<'de> for GatewayDiscordIntegration {
                         .ok_or_else(|| serde_core::de::Error::missing_field("scopes"))?,
                     kind: field_6
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    user: field_7,
-                    guild_id: field_8
+                    guild_id: field_7
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "guild_id",
                         ))?,
@@ -2463,8 +2454,6 @@ pub struct GatewayExternalConnectionIntegration {
     pub syncing: Option<bool>,
     /// The `type` field.
     pub kind: crate::guild::IntegrationType,
-    /// The `user` field.
-    pub user: crate::user::User,
     /// The `guild_id` field.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -2511,7 +2500,6 @@ impl serde_core::Serialize for GatewayExternalConnectionIntegration {
             state.serialize_entry("syncing", value)?;
         }
         state.serialize_entry("type", &self.kind)?;
-        state.serialize_entry("user", &self.user)?;
         state.serialize_entry("guild_id", &self.guild_id)?;
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -2540,8 +2528,7 @@ impl<'de> serde_core::Deserialize<'de> for GatewayExternalConnectionIntegration 
                 "synced_at" => 10u16,
                 "syncing" => 11u16,
                 "type" => 12u16,
-                "user" => 13u16,
-                "guild_id" => 14u16,
+                "guild_id" => 13u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
@@ -2570,8 +2557,7 @@ impl<'de> serde_core::Deserialize<'de> for GatewayExternalConnectionIntegration 
                 let mut field_10: Option<crate::timestamp::Timestamp> = None;
                 let mut field_11: Option<bool> = None;
                 let mut field_12: Option<crate::guild::IntegrationType> = None;
-                let mut field_13: Option<crate::user::User> = None;
-                let mut field_14: Option<
+                let mut field_13: Option<
                     crate::id::Id<crate::id::marker::GuildMarker>,
                 > = None;
                 let mut extra = crate::de::Extra::default();
@@ -2611,7 +2597,6 @@ impl<'de> serde_core::Deserialize<'de> for GatewayExternalConnectionIntegration 
                         11u16 => field_11 = map.next_value::<Option<bool>>()?,
                         12u16 => field_12 = Some(map.next_value()?),
                         13u16 => field_13 = Some(map.next_value()?),
-                        14u16 => field_14 = Some(map.next_value()?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -2633,9 +2618,7 @@ impl<'de> serde_core::Deserialize<'de> for GatewayExternalConnectionIntegration 
                     syncing: field_11,
                     kind: field_12
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    user: field_13
-                        .ok_or_else(|| serde_core::de::Error::missing_field("user"))?,
-                    guild_id: field_14
+                    guild_id: field_13
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "guild_id",
                         ))?,
@@ -8973,16 +8956,15 @@ impl<'de> serde_core::Deserialize<'de> for GatewayIntegration {
                 "name" => 4u16,
                 "scopes" => 5u16,
                 "type" => 6u16,
-                "user" => 7u16,
-                "guild_id" => 8u16,
-                "enable_emoticons" => 9u16,
-                "expire_behavior" => 10u16,
-                "expire_grace_period" => 11u16,
-                "revoked" => 12u16,
-                "role_id" => 13u16,
-                "subscriber_count" => 14u16,
-                "synced_at" => 15u16,
-                "syncing" => 16u16,
+                "guild_id" => 7u16,
+                "enable_emoticons" => 8u16,
+                "expire_behavior" => 9u16,
+                "expire_grace_period" => 10u16,
+                "revoked" => 11u16,
+                "role_id" => 12u16,
+                "subscriber_count" => 13u16,
+                "synced_at" => 14u16,
+                "syncing" => 15u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
@@ -9003,18 +8985,17 @@ impl<'de> serde_core::Deserialize<'de> for GatewayIntegration {
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<Vec<crate::application::OAuth2Scope>> = None;
                 let mut field_6: Option<crate::guild::IntegrationType> = None;
-                let mut field_7: Option<crate::user::User> = None;
-                let mut field_8: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
-                let mut field_9: Option<bool> = None;
-                let mut field_10: Option<crate::guild::IntegrationExpireBehaviorType> = None;
-                let mut field_11: Option<
+                let mut field_7: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_8: Option<bool> = None;
+                let mut field_9: Option<crate::guild::IntegrationExpireBehaviorType> = None;
+                let mut field_10: Option<
                     crate::guild::IntegrationExpireGracePeriodType,
                 > = None;
-                let mut field_12: Option<bool> = None;
-                let mut field_13: Option<crate::id::Id<crate::id::marker::RoleMarker>> = None;
-                let mut field_14: Option<i64> = None;
-                let mut field_15: Option<crate::timestamp::Timestamp> = None;
-                let mut field_16: Option<bool> = None;
+                let mut field_11: Option<bool> = None;
+                let mut field_12: Option<crate::id::Id<crate::id::marker::RoleMarker>> = None;
+                let mut field_13: Option<i64> = None;
+                let mut field_14: Option<crate::timestamp::Timestamp> = None;
+                let mut field_15: Option<bool> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -9048,47 +9029,44 @@ impl<'de> serde_core::Deserialize<'de> for GatewayIntegration {
                                 .next_value::<Option<crate::guild::IntegrationType>>()?;
                         }
                         crate::de::UnionKey::Field(7u16) => {
-                            field_7 = map.next_value::<Option<crate::user::User>>()?;
-                        }
-                        crate::de::UnionKey::Field(8u16) => {
-                            field_8 = map
+                            field_7 = map
                                 .next_value::<
                                     Option<crate::id::Id<crate::id::marker::GuildMarker>>,
                                 >()?;
                         }
-                        crate::de::UnionKey::Field(9u16) => {
-                            field_9 = map.next_value::<Option<bool>>()?;
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map.next_value::<Option<bool>>()?;
                         }
-                        crate::de::UnionKey::Field(10u16) => {
-                            field_10 = map
+                        crate::de::UnionKey::Field(9u16) => {
+                            field_9 = map
                                 .next_value::<
                                     Option<crate::guild::IntegrationExpireBehaviorType>,
                                 >()?;
                         }
-                        crate::de::UnionKey::Field(11u16) => {
-                            field_11 = map
+                        crate::de::UnionKey::Field(10u16) => {
+                            field_10 = map
                                 .next_value::<
                                     Option<crate::guild::IntegrationExpireGracePeriodType>,
                                 >()?;
                         }
-                        crate::de::UnionKey::Field(12u16) => {
-                            field_12 = map.next_value::<Option<bool>>()?;
+                        crate::de::UnionKey::Field(11u16) => {
+                            field_11 = map.next_value::<Option<bool>>()?;
                         }
-                        crate::de::UnionKey::Field(13u16) => {
-                            field_13 = map
+                        crate::de::UnionKey::Field(12u16) => {
+                            field_12 = map
                                 .next_value::<
                                     Option<crate::id::Id<crate::id::marker::RoleMarker>>,
                                 >()?;
                         }
-                        crate::de::UnionKey::Field(14u16) => {
-                            field_14 = map.next_value::<Option<i64>>()?;
+                        crate::de::UnionKey::Field(13u16) => {
+                            field_13 = map.next_value::<Option<i64>>()?;
                         }
-                        crate::de::UnionKey::Field(15u16) => {
-                            field_15 = map
+                        crate::de::UnionKey::Field(14u16) => {
+                            field_14 = map
                                 .next_value::<Option<crate::timestamp::Timestamp>>()?;
                         }
-                        crate::de::UnionKey::Field(16u16) => {
-                            field_16 = map.next_value::<Option<bool>>()?;
+                        crate::de::UnionKey::Field(15u16) => {
+                            field_15 = map.next_value::<Option<bool>>()?;
                         }
                         crate::de::UnionKey::Field(_) => {
                             map.next_value::<serde_core::de::IgnoredAny>()?;
@@ -9133,8 +9111,7 @@ impl<'de> serde_core::Deserialize<'de> for GatewayIntegration {
                                         "scopes",
                                     ))?,
                                 kind: tag,
-                                user: field_7,
-                                guild_id: field_8
+                                guild_id: field_7
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "guild_id",
                                     ))?,
@@ -9147,30 +9124,26 @@ impl<'de> serde_core::Deserialize<'de> for GatewayIntegration {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "account",
                                     ))?,
-                                enable_emoticons: field_9,
+                                enable_emoticons: field_8,
                                 enabled: field_2
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "enabled",
                                     ))?,
-                                expire_behavior: field_10,
-                                expire_grace_period: field_11,
+                                expire_behavior: field_9,
+                                expire_grace_period: field_10,
                                 id: crate::de::from_raw::<
                                     crate::str::Str,
                                     A::Error,
                                 >(field_3)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_4,
-                                revoked: field_12,
-                                role_id: field_13,
-                                subscriber_count: field_14,
-                                synced_at: field_15,
-                                syncing: field_16,
+                                revoked: field_11,
+                                role_id: field_12,
+                                subscriber_count: field_13,
+                                synced_at: field_14,
+                                syncing: field_15,
                                 kind: tag,
-                                user: field_7
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "user",
-                                    ))?,
-                                guild_id: field_8
+                                guild_id: field_7
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "guild_id",
                                     ))?,
@@ -9194,7 +9167,7 @@ impl<'de> serde_core::Deserialize<'de> for GatewayIntegration {
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_4,
                                 kind: tag,
-                                guild_id: field_8
+                                guild_id: field_7
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "guild_id",
                                     ))?,
@@ -9202,7 +9175,7 @@ impl<'de> serde_core::Deserialize<'de> for GatewayIntegration {
                             })
                         }
                         _ => {
-                            let mut entries = Vec::with_capacity(17usize + other.len());
+                            let mut entries = Vec::with_capacity(16usize + other.len());
                             entries
                                 .push((
                                     crate::str::Str::new("type"),
@@ -9253,67 +9226,60 @@ impl<'de> serde_core::Deserialize<'de> for GatewayIntegration {
                             if let Some(value) = &field_7 {
                                 entries
                                     .push((
-                                        crate::str::Str::new("user"),
+                                        crate::str::Str::new("guild_id"),
                                         crate::de::to_raw::<_, A::Error>(value)?,
                                     ));
                             }
                             if let Some(value) = &field_8 {
                                 entries
                                     .push((
-                                        crate::str::Str::new("guild_id"),
+                                        crate::str::Str::new("enable_emoticons"),
                                         crate::de::to_raw::<_, A::Error>(value)?,
                                     ));
                             }
                             if let Some(value) = &field_9 {
                                 entries
                                     .push((
-                                        crate::str::Str::new("enable_emoticons"),
+                                        crate::str::Str::new("expire_behavior"),
                                         crate::de::to_raw::<_, A::Error>(value)?,
                                     ));
                             }
                             if let Some(value) = &field_10 {
                                 entries
                                     .push((
-                                        crate::str::Str::new("expire_behavior"),
+                                        crate::str::Str::new("expire_grace_period"),
                                         crate::de::to_raw::<_, A::Error>(value)?,
                                     ));
                             }
                             if let Some(value) = &field_11 {
                                 entries
                                     .push((
-                                        crate::str::Str::new("expire_grace_period"),
+                                        crate::str::Str::new("revoked"),
                                         crate::de::to_raw::<_, A::Error>(value)?,
                                     ));
                             }
                             if let Some(value) = &field_12 {
                                 entries
                                     .push((
-                                        crate::str::Str::new("revoked"),
+                                        crate::str::Str::new("role_id"),
                                         crate::de::to_raw::<_, A::Error>(value)?,
                                     ));
                             }
                             if let Some(value) = &field_13 {
                                 entries
                                     .push((
-                                        crate::str::Str::new("role_id"),
+                                        crate::str::Str::new("subscriber_count"),
                                         crate::de::to_raw::<_, A::Error>(value)?,
                                     ));
                             }
                             if let Some(value) = &field_14 {
                                 entries
                                     .push((
-                                        crate::str::Str::new("subscriber_count"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_15 {
-                                entries
-                                    .push((
                                         crate::str::Str::new("synced_at"),
                                         crate::de::to_raw::<_, A::Error>(value)?,
                                     ));
                             }
-                            if let Some(value) = &field_16 {
+                            if let Some(value) = &field_15 {
                                 entries
                                     .push((
                                         crate::str::Str::new("syncing"),

@@ -223,6 +223,25 @@ pub fn inject(events: &Events, spec: &mut Spec, overrides: &mut Overrides) -> Re
         let Schema::OneOf(members) = union_schema(spec, overrides, &extended_unions, base)? else {
             unreachable!("union_schema returns a oneOf");
         };
+        // An excluded field needs to exist in one member at least: the
+        // members of a union need not share every field.
+        for excluded in &def.exclude {
+            let present = members.iter().any(|member| {
+                let Schema::Ref(member) = member else {
+                    return false;
+                };
+                matches!(
+                    spec.schemas.get(member),
+                    Some(Schema::Object { properties, .. })
+                        if properties.iter().any(|(field, _)| field == excluded)
+                )
+            });
+            if !present {
+                return Err(format!(
+                    "events.toml: `{name}` excludes `{excluded}`, which no member of `{base}` has"
+                ));
+            }
+        }
         let mut extended = Vec::new();
         for member in members {
             let Schema::Ref(member) = member else {
@@ -238,6 +257,7 @@ pub fn inject(events: &Events, spec: &mut Spec, overrides: &mut Overrides) -> Re
                 &variant,
                 def,
                 Some(&member),
+                false,
             )?;
             insert(spec, overrides, &variant, object)?;
             inherit_markers(overrides, &variant, Some(&member), def);
@@ -264,6 +284,7 @@ pub fn inject(events: &Events, spec: &mut Spec, overrides: &mut Overrides) -> Re
             name,
             def,
             def.extends.as_deref(),
+            true,
         )?;
         insert(spec, overrides, name, object)?;
         inherit_markers(overrides, name, def.extends.as_deref(), def);
@@ -431,6 +452,10 @@ fn inherit_markers(overrides: &mut Overrides, name: &str, base: Option<&str>, de
 /// Builds the object schema of a gateway shape: the fields of `extends` (if
 /// any) without `exclude`, then the shape's own fields, which replace
 /// inherited ones of the same name.
+///
+/// With `strict_exclude`, an excluded field `extends` does not have is an
+/// error; a union variant passes `false`, since the union checks that some
+/// member has it.
 fn object(
     spec: &Spec,
     overrides: &Overrides,
@@ -438,6 +463,7 @@ fn object(
     name: &str,
     def: &SchemaDef,
     extends: Option<&str>,
+    strict_exclude: bool,
 ) -> Result<Schema, String> {
     let (mut properties, mut required) = match extends {
         Some(base) => match spec.schemas.get(base) {
@@ -455,7 +481,7 @@ fn object(
         None => (Vec::new(), Vec::new()),
     };
     for excluded in &def.exclude {
-        if !properties.iter().any(|(field, _)| field == excluded) {
+        if strict_exclude && !properties.iter().any(|(field, _)| field == excluded) {
             return Err(format!(
                 "events.toml: `{name}` excludes `{excluded}`, which it does not have"
             ));
