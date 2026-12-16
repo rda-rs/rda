@@ -3251,6 +3251,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- REST rate limiter: a request cancelled just after the limiter granted
+  it, before the grant reached it, now gives its slots back. Before, the
+  grant was lost: a route whose bucket was still unknown stayed blocked
+  until the client was rebuilt, and a known bucket and the global limit
+  each lost a slot.
+
 - REST rate limiter: a bucket whose window has passed now lets at most
   its limit of requests through until a response reports the new reset.
   Before, every request waiting on the bucket was let through at once

@@ -237,3 +237,24 @@ async fn a_contended_global_window_is_shared_by_priority() {
     );
     drop(held);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_grant_dropped_before_it_is_received_is_given_back() {
+    let (limiter, _clock, _tracker) = start();
+    let route = route();
+    // Ask once, let the limiter grant, then drop the future without
+    // polling it again: the grant is never received.
+    let mut asking = Box::pin(limiter.acquire(&route, Priority::Realtime, secs(10)));
+    let first = std::future::poll_fn(|cx| std::task::Poll::Ready(asking.as_mut().poll(cx))).await;
+    assert!(first.is_pending());
+    settle().await;
+    drop(asking);
+    settle().await;
+    // The unknown route is no longer waiting for a response that never
+    // comes: the next request goes without waiting.
+    limiter
+        .acquire(&route, Priority::Realtime, Duration::ZERO)
+        .await
+        .expect("the undelivered grant was given back")
+        .complete(Some(headers(1, "1")), None);
+}

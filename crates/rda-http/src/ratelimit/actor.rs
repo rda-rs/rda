@@ -52,8 +52,36 @@ impl fmt::Display for AcquireError {
 impl std::error::Error for AcquireError {}
 
 enum Reply {
-    Granted,
+    Granted(Grant),
     Rejected(Duration),
+}
+
+/// A grant on its way to the caller. If it is dropped undelivered (the
+/// caller's future went away between the grant and its next poll), its
+/// slots go back to the limiter: the request was never sent.
+struct Grant {
+    key: RouteKey,
+    kind: RouteKind,
+    mailbox: Option<Mailbox<Message>>,
+}
+
+impl Grant {
+    /// Takes the grant over: the caller will send the request.
+    fn accept(mut self) {
+        self.mailbox = None;
+    }
+}
+
+impl Drop for Grant {
+    fn drop(&mut self) {
+        if let Some(mailbox) = self.mailbox.take() {
+            // A closed mailbox means the limiter is gone; nothing to give back.
+            let _ = mailbox.push(Message::Refund {
+                key: self.key,
+                kind: self.kind,
+            });
+        }
+    }
 }
 
 enum Message {
@@ -69,6 +97,8 @@ enum Message {
         headers: Option<RateLimitHeaders>,
         too_many: Option<TooMany>,
     },
+    /// A grant was never delivered: give its slots back.
+    Refund { key: RouteKey, kind: RouteKind },
 }
 
 /// Hands out permits to send REST requests within Discord's rate limits.
@@ -138,10 +168,13 @@ impl RateLimiter {
             return Err(AcquireError::Unavailable);
         }
         match response.await {
-            Some(Reply::Granted) => Ok(Permit {
-                key: Some(route.key()),
-                mailbox: self.mailbox.clone(),
-            }),
+            Some(Reply::Granted(grant)) => {
+                grant.accept();
+                Ok(Permit {
+                    key: Some(route.key()),
+                    mailbox: self.mailbox.clone(),
+                })
+            }
             Some(Reply::Rejected(retry_after)) => Err(AcquireError::RateLimited { retry_after }),
             None => Err(AcquireError::Unavailable),
         }
@@ -304,6 +337,11 @@ impl Actor {
                     // A response can open the route, its bucket or the global gate.
                     due.extend(self.queues.keys().copied());
                 }
+                Some(Message::Refund { key, kind }) => {
+                    self.limiter.refund(key, kind);
+                    // The slot may be the route's, its bucket's or a global one.
+                    due.extend(self.queues.keys().copied());
+                }
                 None => {}
             }
             for key in &due {
@@ -377,10 +415,18 @@ impl Actor {
             match self.limiter.check(key, waiter.kind, now) {
                 Decision::Go => {
                     if let Some(waiter) = queue.pop_front() {
-                        if waiter.reply.send(Reply::Granted).is_err() {
-                            self.limiter.refund(key, waiter.kind);
-                        } else {
-                            granted = true;
+                        let grant = Grant {
+                            key,
+                            kind: waiter.kind,
+                            mailbox: Some(self.mailbox.clone()),
+                        };
+                        match waiter.reply.send(Reply::Granted(grant)) {
+                            Ok(()) => granted = true,
+                            Err(Reply::Granted(grant)) => {
+                                grant.accept();
+                                self.limiter.refund(key, waiter.kind);
+                            }
+                            Err(Reply::Rejected(_)) => {}
                         }
                     }
                     if granted {
