@@ -8,6 +8,7 @@ use core::fmt;
 /// Discord sends and takes colors as one integer, `0xRRGGBB`; this type
 /// keeps the lower 24 bits of it. Build one from that integer
 /// ([`Color::new`], or `From<u32>`), from its parts ([`Color::from_rgb`]),
+/// from hex text ([`Color::from_hex`]),
 /// or take one of the constants.
 ///
 /// # Examples
@@ -53,6 +54,31 @@ impl Color {
     /// `blue`.
     pub const fn from_rgb(red: u8, green: u8, blue: u8) -> Self {
         Self(((red as u32) << 16) | ((green as u32) << 8) | blue as u32)
+    }
+
+    /// The color written as six hexadecimal digits, `RRGGBB`, with or
+    /// without a leading `#`, as design tools and CSS show it. Upper and
+    /// lower case digits both work. Returns `None` for anything else, such
+    /// as the three-digit CSS shorthand (`#FFF`), an alpha part
+    /// (`#RRGGBBAA`) or surrounding spaces.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::color::Color;
+    ///
+    /// assert_eq!(Color::from_hex("#5865F2"), Some(Color::BLURPLE));
+    /// assert_eq!(Color::from_hex("5865f2"), Some(Color::BLURPLE));
+    /// assert_eq!(Color::from_hex("#FFF"), None);
+    /// assert_eq!(Color::from_hex("blurple"), None);
+    /// ```
+    pub fn from_hex(text: &str) -> Option<Self> {
+        let digits = text.strip_prefix('#').unwrap_or(text);
+        // `from_str_radix` takes a leading sign, so check the digits first.
+        if digits.len() != 6 || !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        u32::from_str_radix(digits, 16).ok().map(Self)
     }
 
     /// The color as the integer Discord uses, `0xRRGGBB`.
@@ -128,5 +154,22 @@ mod tests {
         );
         assert_eq!(Color::new(0xFF12_3456), color, "high bits are dropped");
         assert_eq!(color.to_string(), "#123456");
+    }
+
+    #[test]
+    fn hex_text_parses_only_six_digits() {
+        assert_eq!(Color::from_hex("#123456"), Some(Color::new(0x12_3456)));
+        assert_eq!(Color::from_hex("abcdef"), Some(Color::new(0xAB_CDEF)));
+        assert_eq!(
+            Color::from_hex(&Color::FUCHSIA.to_string()),
+            Some(Color::FUCHSIA),
+            "the Display form parses back"
+        );
+        for bad in [
+            "", "#", "#12345", "#1234567", "+12345", "#+12345", "0x1234", " 123456", "##123456",
+            "#12345g",
+        ] {
+            assert_eq!(Color::from_hex(bad), None, "{bad:?}");
+        }
     }
 }

@@ -10,6 +10,7 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Color::from_hex` reads a color written as `#RRGGBB` or `RRGGBB`.
 - `SessionPark::park` is public, so a shard loop of one's own (or a
   test of the code that saves sessions) can park a `ParkedSession`.
 - `EntitlementEvent::is_active` tells whether an entitlement change of
