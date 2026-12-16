@@ -2,7 +2,7 @@
 // Regenerate with `cargo run -p rda-codegen -- generate`.
 
 use crate::unknown::UnknownValue;
-/// Discord's `AutomodActionType` values.
+/// What an auto moderation action does: block the message, alert a channel, time the member out, or block the member's interactions.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -66,7 +66,7 @@ impl<'de> serde_core::Deserialize<'de> for AutomodActionType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `AutomodEventType` values.
+/// When an auto moderation rule is checked: on messages, or when a member joins or changes their profile.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -118,7 +118,7 @@ impl<'de> serde_core::Deserialize<'de> for AutomodEventType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `AutomodKeywordPresetType` values.
+/// A predefined word list of Discord an auto moderation rule can use.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -176,7 +176,7 @@ impl<'de> serde_core::Deserialize<'de> for AutomodKeywordPresetType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `AutomodTriggerType` values.
+/// What an auto moderation rule checks for, such as keywords, spam or too many mentions.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -246,13 +246,13 @@ impl<'de> serde_core::Deserialize<'de> for AutomodTriggerType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `BlockMessageActionResponse` object.
+/// An auto moderation action that blocks a member's message, optionally with an explanation.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct BlockMessageAction {
-    /// The `metadata` field.
+    /// The settings of the action: the explanation shown to the member.
     pub metadata: crate::automod::BlockMessageActionMetadata,
-    /// The `type` field.
+    /// The kind of action; always blocking the message here.
     pub kind: crate::automod::AutomodActionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -324,11 +324,12 @@ impl<'de> serde_core::Deserialize<'de> for BlockMessageAction {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `BlockMessageActionMetadataResponse` object.
+/// The settings of an auto moderation action that blocks messages.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct BlockMessageActionMetadata {
-    /// The `custom_message` field.
+    /// The explanation shown to a member whose message was blocked (at most 150
+    /// characters); `None` when Discord's default text is shown.
     pub custom_message: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -393,13 +394,13 @@ impl<'de> serde_core::Deserialize<'de> for BlockMessageActionMetadata {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `DefaultKeywordListTriggerMetadataResponse` object.
+/// The trigger settings of an auto moderation rule that uses Discord's predefined word lists.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct DefaultKeywordListTriggerMetadata {
-    /// The `allow_list` field.
+    /// The words or phrases that never trigger the rule (at most 1000, each at most 60 characters).
     pub allow_list: Vec<crate::str::Str>,
-    /// The `presets` field.
+    /// The predefined word lists the rule looks for: profanity, sexual content or slurs.
     pub presets: Vec<crate::automod::AutomodKeywordPresetType>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -471,31 +472,32 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordListTriggerMetadata {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `DefaultKeywordRuleResponse` object.
+/// An auto moderation rule that checks messages against Discord's predefined word lists. A guild can have one.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct DefaultKeywordRule {
-    /// The `actions` field.
+    /// What happens when the rule triggers, such as blocking the message or alerting a channel.
     pub actions: Vec<crate::automod::AutoModerationAction>,
-    /// The `creator_id` field.
+    /// The ID of the user who first created the rule.
     pub creator_id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `enabled` field.
+    /// Whether the rule is turned on.
     pub enabled: bool,
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or when
+    /// a member joins or changes their profile.
     pub event_type: crate::automod::AutomodEventType,
-    /// The `exempt_channels` field.
+    /// The IDs of the channels the rule ignores (at most 50).
     pub exempt_channels: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `exempt_roles` field.
+    /// The IDs of the roles whose members the rule ignores (at most 20).
     pub exempt_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
-    /// The `guild_id` field.
+    /// The ID of the guild the rule belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the rule.
     pub id: crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-    /// The `name` field.
+    /// The name of the rule.
     pub name: crate::str::Str,
-    /// The `trigger_metadata` field.
+    /// Which predefined word lists the rule uses and the words it never triggers on.
     pub trigger_metadata: crate::automod::DefaultKeywordListTriggerMetadata,
-    /// The `trigger_type` field.
+    /// What the rule checks for; always Discord's predefined word lists here.
     pub trigger_type: crate::automod::AutomodTriggerType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -641,13 +643,13 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordRule {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `FlagToChannelActionResponse` object.
+/// An auto moderation action that posts an alert with the member's content to a channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct FlagToChannelAction {
-    /// The `metadata` field.
+    /// The settings of the action: the channel the alert goes to.
     pub metadata: crate::automod::FlagToChannelActionMetadata,
-    /// The `type` field.
+    /// The kind of action; always posting an alert to a channel here.
     pub kind: crate::automod::AutomodActionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -719,11 +721,11 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelAction {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `FlagToChannelActionMetadataResponse` object.
+/// The settings of an auto moderation action that posts alerts to a channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct FlagToChannelActionMetadata {
-    /// The `channel_id` field.
+    /// The ID of the channel the alert with the member's content is posted to.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -791,31 +793,32 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelActionMetadata {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `KeywordRuleResponse` object.
+/// An auto moderation rule that checks messages against its own keywords and regular expressions. A guild can have six.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct KeywordRule {
-    /// The `actions` field.
+    /// What happens when the rule triggers, such as blocking the message or alerting a channel.
     pub actions: Vec<crate::automod::AutoModerationAction>,
-    /// The `creator_id` field.
+    /// The ID of the user who first created the rule.
     pub creator_id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `enabled` field.
+    /// Whether the rule is turned on.
     pub enabled: bool,
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or when
+    /// a member joins or changes their profile.
     pub event_type: crate::automod::AutomodEventType,
-    /// The `exempt_channels` field.
+    /// The IDs of the channels the rule ignores (at most 50).
     pub exempt_channels: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `exempt_roles` field.
+    /// The IDs of the roles whose members the rule ignores (at most 20).
     pub exempt_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
-    /// The `guild_id` field.
+    /// The ID of the guild the rule belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the rule.
     pub id: crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-    /// The `name` field.
+    /// The name of the rule.
     pub name: crate::str::Str,
-    /// The `trigger_metadata` field.
+    /// The keywords and regular expressions the rule looks for and the words it never triggers on.
     pub trigger_metadata: crate::automod::KeywordTriggerMetadata,
-    /// The `trigger_type` field.
+    /// What the rule checks for; always the rule's own keywords and patterns here.
     pub trigger_type: crate::automod::AutomodTriggerType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -959,15 +962,18 @@ impl<'de> serde_core::Deserialize<'de> for KeywordRule {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `KeywordTriggerMetadataResponse` object.
+/// The trigger settings of an auto moderation rule with its own keywords and regular expressions.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct KeywordTriggerMetadata {
-    /// The `allow_list` field.
+    /// The words or phrases that never trigger the rule (at most 100, each at most 60 characters).
     pub allow_list: Vec<crate::str::Str>,
-    /// The `keyword_filter` field.
+    /// The words or phrases that trigger the rule (at most 1000, each at most
+    /// 60 characters). Matching ignores case; a `*` at the start or end of a
+    /// keyword lets it match inside longer words.
     pub keyword_filter: Vec<crate::str::Str>,
-    /// The `regex_patterns` field.
+    /// Regular expressions, in Rust regex syntax, that trigger the rule when
+    /// they match (at most 10, each at most 260 characters).
     pub regex_patterns: Vec<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1049,31 +1055,32 @@ impl<'de> serde_core::Deserialize<'de> for KeywordTriggerMetadata {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MentionSpamRuleResponse` object.
+/// An auto moderation rule that checks messages for too many mentions. A guild can have one.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MentionSpamRule {
-    /// The `actions` field.
+    /// What happens when the rule triggers, such as blocking the message or alerting a channel.
     pub actions: Vec<crate::automod::AutoModerationAction>,
-    /// The `creator_id` field.
+    /// The ID of the user who first created the rule.
     pub creator_id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `enabled` field.
+    /// Whether the rule is turned on.
     pub enabled: bool,
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or when
+    /// a member joins or changes their profile.
     pub event_type: crate::automod::AutomodEventType,
-    /// The `exempt_channels` field.
+    /// The IDs of the channels the rule ignores (at most 50).
     pub exempt_channels: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `exempt_roles` field.
+    /// The IDs of the roles whose members the rule ignores (at most 20).
     pub exempt_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
-    /// The `guild_id` field.
+    /// The ID of the guild the rule belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the rule.
     pub id: crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-    /// The `name` field.
+    /// The name of the rule.
     pub name: crate::str::Str,
-    /// The `trigger_metadata` field.
+    /// How many mentions a message may have and whether mention raids are detected.
     pub trigger_metadata: crate::automod::MentionSpamTriggerMetadata,
-    /// The `trigger_type` field.
+    /// What the rule checks for; always too many mentions in one message here.
     pub trigger_type: crate::automod::AutomodTriggerType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1217,13 +1224,13 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamRule {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MentionSpamTriggerMetadataResponse` object.
+/// The trigger settings of an auto moderation rule that checks for too many mentions.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MentionSpamTriggerMetadata {
-    /// The `mention_raid_protection_enabled` field.
+    /// Whether the rule also detects mention raids on its own.
     pub mention_raid_protection_enabled: bool,
-    /// The `mention_total_limit` field.
+    /// How many unique user and role mentions a message may have before the rule triggers (at most 50).
     pub mention_total_limit: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1301,31 +1308,32 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamTriggerMetadata {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MLSpamRuleResponse` object.
+/// An auto moderation rule that checks messages with Discord's spam detection. A guild can have one.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MlSpamRule {
-    /// The `actions` field.
+    /// What happens when the rule triggers, such as blocking the message or alerting a channel.
     pub actions: Vec<crate::automod::AutoModerationAction>,
-    /// The `creator_id` field.
+    /// The ID of the user who first created the rule.
     pub creator_id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `enabled` field.
+    /// Whether the rule is turned on.
     pub enabled: bool,
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or when
+    /// a member joins or changes their profile.
     pub event_type: crate::automod::AutomodEventType,
-    /// The `exempt_channels` field.
+    /// The IDs of the channels the rule ignores (at most 50).
     pub exempt_channels: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `exempt_roles` field.
+    /// The IDs of the roles whose members the rule ignores (at most 20).
     pub exempt_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
-    /// The `guild_id` field.
+    /// The ID of the guild the rule belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the rule.
     pub id: crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-    /// The `name` field.
+    /// The name of the rule.
     pub name: crate::str::Str,
-    /// The `trigger_metadata` field.
+    /// The rule's trigger settings; spam rules have none.
     pub trigger_metadata: crate::automod::MlSpamTriggerMetadata,
-    /// The `trigger_type` field.
+    /// What the rule checks for; always messages Discord's spam detection flags here.
     pub trigger_type: crate::automod::AutomodTriggerType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1469,7 +1477,7 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamRule {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MLSpamTriggerMetadataResponse` object.
+/// The trigger settings of an auto moderation rule that checks for spam; Discord defines no fields for it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MlSpamTriggerMetadata {
@@ -1523,13 +1531,13 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamTriggerMetadata {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `QuarantineUserActionResponse` object.
+/// An auto moderation action that keeps a member from sending messages, joining voice and other interactions.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct QuarantineUserAction {
-    /// The `metadata` field.
+    /// The settings of the action; this action has none.
     pub metadata: crate::automod::QuarantineUserActionMetadata,
-    /// The `type` field.
+    /// The kind of action; always blocking the member's interactions here.
     pub kind: crate::automod::AutomodActionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1601,7 +1609,7 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserAction {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `QuarantineUserActionMetadataResponse` object.
+/// The settings of an auto moderation action that blocks a member's interactions; Discord defines no fields for it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct QuarantineUserActionMetadata {
@@ -1655,13 +1663,13 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserActionMetadata {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserCommunicationDisabledActionResponse` object.
+/// An auto moderation action that times the member out for a set duration.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserCommunicationDisabledAction {
-    /// The `metadata` field.
+    /// The settings of the action: how long the timeout lasts.
     pub metadata: crate::user::UserCommunicationDisabledActionMetadata,
-    /// The `type` field.
+    /// The kind of action; always a timeout here.
     pub kind: crate::automod::AutomodActionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1735,31 +1743,32 @@ impl<'de> serde_core::Deserialize<'de> for UserCommunicationDisabledAction {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserProfileRuleResponse` object.
+/// An auto moderation rule that checks member profiles against its own keywords and regular expressions. A guild can have one.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserProfileRule {
-    /// The `actions` field.
+    /// What happens when the rule triggers, such as blocking the message or alerting a channel.
     pub actions: Vec<crate::automod::AutoModerationAction>,
-    /// The `creator_id` field.
+    /// The ID of the user who first created the rule.
     pub creator_id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `enabled` field.
+    /// Whether the rule is turned on.
     pub enabled: bool,
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or when
+    /// a member joins or changes their profile.
     pub event_type: crate::automod::AutomodEventType,
-    /// The `exempt_channels` field.
+    /// The IDs of the channels the rule ignores (at most 50).
     pub exempt_channels: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `exempt_roles` field.
+    /// The IDs of the roles whose members the rule ignores (at most 20).
     pub exempt_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
-    /// The `guild_id` field.
+    /// The ID of the guild the rule belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the rule.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `name` field.
+    /// The name of the rule.
     pub name: crate::str::Str,
-    /// The `trigger_metadata` field.
+    /// The keywords and regular expressions the rule looks for in member profiles and the words it never triggers on.
     pub trigger_metadata: crate::user::UserProfileMetadata,
-    /// The `trigger_type` field.
+    /// What the rule checks for; always the rule's keywords and patterns in member profiles here.
     pub trigger_type: crate::automod::AutomodTriggerType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of

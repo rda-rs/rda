@@ -2,7 +2,7 @@
 // Regenerate with `cargo run -p rda-codegen -- generate`.
 
 use crate::unknown::UnknownValue;
-/// Discord's `AuditLogActionTypes` values.
+/// The kind of action an audit log entry records, such as a member ban, a channel update or an auto moderation action.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -510,23 +510,28 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogActionType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `AuditLogEntryResponse` object.
+/// One entry of a guild's audit log: an administrative action, who took it, what it changed and why.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct AuditLogEntry {
-    /// The `action_type` field.
+    /// What kind of action the entry records, such as a member ban or a channel
+    /// update; `None` when Discord sends `null`, which some entries do.
     pub action_type: Option<crate::audit_log::AuditLogActionType>,
-    /// The `changes` field.
+    /// The changes the action made, field by field; `None` when the entry records none.
     pub changes: Option<Vec<crate::audit_log::AuditLogObjectChange>>,
-    /// The `id` field.
+    /// The ID of the entry; entries with higher IDs are newer.
     pub id: crate::id::Id<crate::id::marker::AuditLogEntryMarker>,
-    /// The `options` field.
+    /// Extra details some kinds of entries carry, keyed by name, every value a
+    /// string: for example `channel_id` and `count` for deleted messages,
+    /// `delete_member_days` and `members_removed` for a prune, or `id`, `type`
+    /// and `role_name` for permission overwrites. `None` for other entries.
     pub options: Option<std::collections::BTreeMap<crate::str::Str, crate::str::Str>>,
-    /// The `reason` field.
+    /// The reason given for the action (1 to 512 characters); `None` when none was given.
     pub reason: Option<crate::str::Str>,
-    /// The `target_id` field.
+    /// The ID of what the action changed, such as a user, role, channel or
+    /// webhook; `None` when the action has no single target.
     pub target_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-    /// The `user_id` field.
+    /// The ID of the user or application that made the change; `None` when Discord gives none.
     pub user_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -665,7 +670,7 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogEntry {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `AuditLogObjectChangeResponse` object.
+/// One changed field of an audit log entry, with its value before and after the change.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct AuditLogObjectChange {
@@ -780,25 +785,28 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogObjectChange {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildAuditLogResponse` object.
+/// A page of a guild's audit log: the entries, with the users, webhooks, threads and other objects they refer to.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildAuditLog {
-    /// The `application_commands` field.
+    /// The application commands the entries refer to.
     pub application_commands: Vec<crate::interaction::ApplicationCommand>,
-    /// The `audit_log_entries` field.
+    /// The audit log entries, newest first.
     pub audit_log_entries: Vec<crate::audit_log::AuditLogEntry>,
-    /// The `auto_moderation_rules` field.
+    /// The auto moderation rules the entries refer to; an item is `None` where
+    /// Discord sends `null` in place of a rule.
     pub auto_moderation_rules: Vec<Option<crate::automod::AutoModerationRule>>,
-    /// The `guild_scheduled_events` field.
+    /// The scheduled events the entries refer to.
     pub guild_scheduled_events: Vec<crate::scheduled_event::AnyScheduledEvent>,
-    /// The `integrations` field.
+    /// The integrations the entries refer to, as partial integrations.
     pub integrations: Vec<crate::guild::PartialIntegration>,
-    /// The `threads` field.
+    /// The threads the entries refer to. Threads created or changed by an entry
+    /// are included because an archived thread may no longer be known to the
+    /// client.
     pub threads: Vec<crate::channel::Thread>,
-    /// The `users` field.
+    /// The users the entries refer to.
     pub users: Vec<crate::user::User>,
-    /// The `webhooks` field.
+    /// The webhooks the entries refer to.
     pub webhooks: Vec<crate::webhook::Webhook>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of

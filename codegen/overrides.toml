@@ -2423,6 +2423,93 @@ provider token instead."""
 When the access token expires, as Unix time in seconds, judging by the
 field name; not documented by Discord. `None` when left out."""
 
+# discord: discord-api-docs developers/resources/auto-moderation.mdx,
+# "Auto Moderation Rule Structure", "Trigger Types", "Trigger Metadata",
+# "Trigger Metadata Field Limits", "Keyword Matching Strategies", "Event
+# Types", "Auto Moderation Action Structure", "Action Types" and "Action
+# Metadata".
+"{DefaultKeywordRuleResponse,KeywordRuleResponse,MentionSpamRuleResponse,MLSpamRuleResponse,UserProfileRuleResponse}.id" = "The ID of the rule."
+"{DefaultKeywordRuleResponse,KeywordRuleResponse,MentionSpamRuleResponse,MLSpamRuleResponse,UserProfileRuleResponse}.guild_id" = "The ID of the guild the rule belongs to."
+"{DefaultKeywordRuleResponse,KeywordRuleResponse,MentionSpamRuleResponse,MLSpamRuleResponse,UserProfileRuleResponse}.name" = "The name of the rule."
+"{DefaultKeywordRuleResponse,KeywordRuleResponse,MentionSpamRuleResponse,MLSpamRuleResponse,UserProfileRuleResponse}.creator_id" = "The ID of the user who first created the rule."
+"{DefaultKeywordRuleResponse,KeywordRuleResponse,MentionSpamRuleResponse,MLSpamRuleResponse,UserProfileRuleResponse}.event_type" = """
+When the rule is checked: when a member sends or edits a message, or when
+a member joins or changes their profile."""
+"{DefaultKeywordRuleResponse,KeywordRuleResponse,MentionSpamRuleResponse,MLSpamRuleResponse,UserProfileRuleResponse}.enabled" = "Whether the rule is turned on."
+"{DefaultKeywordRuleResponse,KeywordRuleResponse,MentionSpamRuleResponse,MLSpamRuleResponse,UserProfileRuleResponse}.exempt_roles" = "The IDs of the roles whose members the rule ignores (at most 20)."
+"{DefaultKeywordRuleResponse,KeywordRuleResponse,MentionSpamRuleResponse,MLSpamRuleResponse,UserProfileRuleResponse}.exempt_channels" = "The IDs of the channels the rule ignores (at most 50)."
+"{DefaultKeywordRuleResponse,KeywordRuleResponse,MentionSpamRuleResponse,MLSpamRuleResponse,UserProfileRuleResponse}.actions" = "What happens when the rule triggers, such as blocking the message or alerting a channel."
+"DefaultKeywordRuleResponse.trigger_type" = "What the rule checks for; always Discord's predefined word lists here."
+"DefaultKeywordRuleResponse.trigger_metadata" = "Which predefined word lists the rule uses and the words it never triggers on."
+"KeywordRuleResponse.trigger_type" = "What the rule checks for; always the rule's own keywords and patterns here."
+"KeywordRuleResponse.trigger_metadata" = "The keywords and regular expressions the rule looks for and the words it never triggers on."
+"MentionSpamRuleResponse.trigger_type" = "What the rule checks for; always too many mentions in one message here."
+"MentionSpamRuleResponse.trigger_metadata" = "How many mentions a message may have and whether mention raids are detected."
+"MLSpamRuleResponse.trigger_type" = "What the rule checks for; always messages Discord's spam detection flags here."
+"MLSpamRuleResponse.trigger_metadata" = "The rule's trigger settings; spam rules have none."
+"UserProfileRuleResponse.trigger_type" = "What the rule checks for; always the rule's keywords and patterns in member profiles here."
+"UserProfileRuleResponse.trigger_metadata" = "The keywords and regular expressions the rule looks for in member profiles and the words it never triggers on."
+
+"KeywordTriggerMetadataResponse.keyword_filter" = """
+The words or phrases that trigger the rule (at most 1000, each at most
+60 characters). Matching ignores case; a `*` at the start or end of a
+keyword lets it match inside longer words."""
+"KeywordTriggerMetadataResponse.regex_patterns" = """
+Regular expressions, in Rust regex syntax, that trigger the rule when
+they match (at most 10, each at most 260 characters)."""
+"KeywordTriggerMetadataResponse.allow_list" = "The words or phrases that never trigger the rule (at most 100, each at most 60 characters)."
+"DefaultKeywordListTriggerMetadataResponse.presets" = "The predefined word lists the rule looks for: profanity, sexual content or slurs."
+"DefaultKeywordListTriggerMetadataResponse.allow_list" = "The words or phrases that never trigger the rule (at most 1000, each at most 60 characters)."
+"MentionSpamTriggerMetadataResponse.mention_total_limit" = "How many unique user and role mentions a message may have before the rule triggers (at most 50)."
+"MentionSpamTriggerMetadataResponse.mention_raid_protection_enabled" = "Whether the rule also detects mention raids on its own."
+
+"BlockMessageActionResponse.type" = "The kind of action; always blocking the message here."
+"BlockMessageActionResponse.metadata" = "The settings of the action: the explanation shown to the member."
+"BlockMessageActionMetadataResponse.custom_message" = """
+The explanation shown to a member whose message was blocked (at most 150
+characters); `None` when Discord's default text is shown."""
+"FlagToChannelActionResponse.type" = "The kind of action; always posting an alert to a channel here."
+"FlagToChannelActionResponse.metadata" = "The settings of the action: the channel the alert goes to."
+"FlagToChannelActionMetadataResponse.channel_id" = "The ID of the channel the alert with the member's content is posted to."
+"UserCommunicationDisabledActionResponse.type" = "The kind of action; always a timeout here."
+"UserCommunicationDisabledActionResponse.metadata" = "The settings of the action: how long the timeout lasts."
+"QuarantineUserActionResponse.type" = "The kind of action; always blocking the member's interactions here."
+"QuarantineUserActionResponse.metadata" = "The settings of the action; this action has none."
+
+# discord: discord-api-docs developers/resources/audit-log.mdx, "Audit Log
+# Structure", "Audit Log Entry Structure" and "Optional Audit Entry Info";
+# developers/events/gateway-events.mdx, "Guild Audit Log Entry Create".
+"AuditLogEntryResponse.id" = "The ID of the entry; entries with higher IDs are newer."
+"AuditLogEntryResponse.action_type" = """
+What kind of action the entry records, such as a member ban or a channel
+update; `None` when Discord sends `null`, which some entries do."""
+"GuildAuditLogEntryCreate.action_type" = "What kind of action the entry records, such as a member ban or a channel update."
+"AuditLogEntryResponse.user_id" = "The ID of the user or application that made the change; `None` when Discord gives none."
+"AuditLogEntryResponse.target_id" = """
+The ID of what the action changed, such as a user, role, channel or
+webhook; `None` when the action has no single target."""
+"AuditLogEntryResponse.changes" = "The changes the action made, field by field; `None` when the entry records none."
+"AuditLogEntryResponse.options" = """
+Extra details some kinds of entries carry, keyed by name, every value a
+string: for example `channel_id` and `count` for deleted messages,
+`delete_member_days` and `members_removed` for a prune, or `id`, `type`
+and `role_name` for permission overwrites. `None` for other entries."""
+"AuditLogEntryResponse.reason" = "The reason given for the action (1 to 512 characters); `None` when none was given."
+"GuildAuditLogEntryCreate.guild_id" = "The ID of the guild the entry belongs to."
+"GuildAuditLogResponse.audit_log_entries" = "The audit log entries, newest first."
+"GuildAuditLogResponse.users" = "The users the entries refer to."
+"GuildAuditLogResponse.integrations" = "The integrations the entries refer to, as partial integrations."
+"GuildAuditLogResponse.webhooks" = "The webhooks the entries refer to."
+"GuildAuditLogResponse.guild_scheduled_events" = "The scheduled events the entries refer to."
+"GuildAuditLogResponse.threads" = """
+The threads the entries refer to. Threads created or changed by an entry
+are included because an archived thread may no longer be known to the
+client."""
+"GuildAuditLogResponse.application_commands" = "The application commands the entries refer to."
+"GuildAuditLogResponse.auto_moderation_rules" = """
+The auto moderation rules the entries refer to; an item is `None` where
+Discord sends `null` in place of a rule."""
+
 # Docs for generated structs and enums, by schema name, replacing the generic
 # "Discord's `X` object." line. Written for RDA, not copied from Discord's
 # documentation.
@@ -2771,6 +2858,33 @@ OAuth2GetKeys = "The JSON Web Key Set Discord signs its OpenID Connect ID tokens
 OAuth2GetOpenIDConnectUserInfoResponse = "The OpenID Connect claims about the user an access token belongs to."
 OAuth2Key = "A public key of Discord's OpenID Connect key set, in JSON Web Key form."
 ProvisionalTokenResponse = "The tokens Discord issues for a provisional account of the Social SDK, which exists without a full Discord account."
+# discord: discord-api-docs developers/resources/auto-moderation.mdx (rule,
+# trigger metadata, action and enum tables) and audit-log.mdx (audit log,
+# entry, change and event tables).
+AutomodActionType = "What an auto moderation action does: block the message, alert a channel, time the member out, or block the member's interactions."
+AutomodEventType = "When an auto moderation rule is checked: on messages, or when a member joins or changes their profile."
+AutomodKeywordPresetType = "A predefined word list of Discord an auto moderation rule can use."
+AutomodTriggerType = "What an auto moderation rule checks for, such as keywords, spam or too many mentions."
+BlockMessageActionResponse = "An auto moderation action that blocks a member's message, optionally with an explanation."
+BlockMessageActionMetadataResponse = "The settings of an auto moderation action that blocks messages."
+DefaultKeywordListTriggerMetadataResponse = "The trigger settings of an auto moderation rule that uses Discord's predefined word lists."
+DefaultKeywordRuleResponse = "An auto moderation rule that checks messages against Discord's predefined word lists. A guild can have one."
+FlagToChannelActionResponse = "An auto moderation action that posts an alert with the member's content to a channel."
+FlagToChannelActionMetadataResponse = "The settings of an auto moderation action that posts alerts to a channel."
+KeywordRuleResponse = "An auto moderation rule that checks messages against its own keywords and regular expressions. A guild can have six."
+KeywordTriggerMetadataResponse = "The trigger settings of an auto moderation rule with its own keywords and regular expressions."
+MentionSpamRuleResponse = "An auto moderation rule that checks messages for too many mentions. A guild can have one."
+MentionSpamTriggerMetadataResponse = "The trigger settings of an auto moderation rule that checks for too many mentions."
+MLSpamRuleResponse = "An auto moderation rule that checks messages with Discord's spam detection. A guild can have one."
+MLSpamTriggerMetadataResponse = "The trigger settings of an auto moderation rule that checks for spam; Discord defines no fields for it."
+QuarantineUserActionResponse = "An auto moderation action that keeps a member from sending messages, joining voice and other interactions."
+QuarantineUserActionMetadataResponse = "The settings of an auto moderation action that blocks a member's interactions; Discord defines no fields for it."
+UserCommunicationDisabledActionResponse = "An auto moderation action that times the member out for a set duration."
+UserProfileRuleResponse = "An auto moderation rule that checks member profiles against its own keywords and regular expressions. A guild can have one."
+AuditLogActionTypes = "The kind of action an audit log entry records, such as a member ban, a channel update or an auto moderation action."
+AuditLogEntryResponse = "One entry of a guild's audit log: an administrative action, who took it, what it changed and why."
+AuditLogObjectChangeResponse = "One changed field of an audit log entry, with its value before and after the change."
+GuildAuditLogResponse = "A page of a guild's audit log: the entries, with the users, webhooks, threads and other objects they refer to."
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

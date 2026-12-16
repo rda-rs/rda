@@ -2784,21 +2784,25 @@ impl<'de> serde_core::Deserialize<'de> for GatewayGuildSubscriptionIntegration {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildAuditLogEntryCreate {
-    /// The `action_type` field.
+    /// What kind of action the entry records, such as a member ban or a channel update.
     pub action_type: crate::audit_log::AuditLogActionType,
-    /// The `changes` field.
+    /// The changes the action made, field by field; `None` when the entry records none.
     pub changes: Option<Vec<crate::audit_log::AuditLogObjectChange>>,
-    /// The `id` field.
+    /// The ID of the entry; entries with higher IDs are newer.
     pub id: crate::id::Id<crate::id::marker::AuditLogEntryMarker>,
-    /// The `options` field.
+    /// Extra details some kinds of entries carry, keyed by name, every value a
+    /// string: for example `channel_id` and `count` for deleted messages,
+    /// `delete_member_days` and `members_removed` for a prune, or `id`, `type`
+    /// and `role_name` for permission overwrites. `None` for other entries.
     pub options: Option<std::collections::BTreeMap<crate::str::Str, crate::str::Str>>,
-    /// The `reason` field.
+    /// The reason given for the action (1 to 512 characters); `None` when none was given.
     pub reason: Option<crate::str::Str>,
-    /// The `target_id` field.
+    /// The ID of what the action changed, such as a user, role, channel or
+    /// webhook; `None` when the action has no single target.
     pub target_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-    /// The `user_id` field.
+    /// The ID of the user or application that made the change; `None` when Discord gives none.
     pub user_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
-    /// The `guild_id` field.
+    /// The ID of the guild the entry belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
