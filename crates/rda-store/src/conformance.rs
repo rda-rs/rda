@@ -43,8 +43,9 @@ use crate::queue::{
 use crate::{StoreError, StoreErrorKind};
 
 /// Runs [`kv`], [`lease`], [`queue`], [`priorities`], [`dead_jobs`],
-/// [`inspection`] and [`signals`] against one store. It needs a backend with a dead set;
-/// one without runs the other suites one by one.
+/// [`inspection`], [`extreme_times`] and [`signals`] against one store. It
+/// needs a backend with a dead set; one without runs the other suites one
+/// by one.
 ///
 /// # Panics
 ///
@@ -61,6 +62,7 @@ where
     priorities(store, &advance).await;
     dead_jobs(store, &advance).await;
     inspection(store, &advance).await;
+    extreme_times(store).await;
     signals(store).await;
 }
 

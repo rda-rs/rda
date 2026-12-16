@@ -106,24 +106,6 @@ async fn passes_the_conformance_suite() {
 }
 
 #[tokio::test]
-async fn keeps_extreme_job_times() {
-    let Some(url) = url() else { return };
-    let prefix = prefix("extremes");
-    let clock = Arc::new(Frozen {
-        inner: TestClock::new(Wall::from_unix_millis(0)),
-        wall: AtomicI64::new(1_700_000_000_000),
-    });
-    let store = RedisStore::builder(&url)
-        .prefix(&prefix)
-        .clock(clock)
-        .connect()
-        .await
-        .unwrap();
-    conformance::extreme_times(&store).await;
-    cleanup(&url, &prefix).await;
-}
-
-#[tokio::test]
 async fn uses_the_server_time() {
     let Some(url) = url() else { return };
     let prefix = prefix("server-time");

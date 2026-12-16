@@ -116,15 +116,6 @@ async fn passes_the_conformance_suite() {
 }
 
 #[tokio::test]
-async fn keeps_extreme_job_times() {
-    let Some(url) = url() else { return };
-    let schema = schema("extremes");
-    let (store, _clock) = frozen_store(&url, &schema).await;
-    conformance::extreme_times(&store).await;
-    drop_schema(&url, &schema).await;
-}
-
-#[tokio::test]
 async fn one_of_several_processes_wins_a_lease() {
     let Some(url) = url() else { return };
     let schema = schema("lease_race");

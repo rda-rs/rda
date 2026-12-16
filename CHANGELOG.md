@@ -3306,8 +3306,9 @@ All crates in the workspace share one version and one changelog.
   and a claim returned a wrong lapse. Times now travel as decimal text,
   a lapse past `i64::MAX` ms saturates there as on the other backends,
   due times come from the job's record instead of its index score, and a
-  claim or listing of `usize::MAX` jobs no longer fails.
-  `conformance::extreme_times` checks the edges of the time range.
+  claim or listing of `usize::MAX` jobs no longer fails. The new
+  `conformance::extreme_times`, part of `conformance::all`, checks the
+  edges of the time range on every backend.
 - The bot client no longer retries a suspect guild the bot has left
   forever. When a refresh finds the bot is no longer in the guild
   (`Unknown Guild` from any of its requests, or `Missing Access` from
