@@ -10,6 +10,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `HttpError::body` gives the raw response body of a `Status` or `Json`
+  error; it may hold secrets.
 - `DispatchParseError::seq` and `EventParseError::seq` give the sequence
   number of a gateway event that did not parse, read from the raw frame,
   and the client's log line for such an event includes it, so the exact
@@ -3458,6 +3460,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `HttpError`'s `Debug` output no longer includes raw response bodies,
+  only their length: a failed OAuth2 token request or webhook request
+  could print access, refresh or webhook tokens into logs.
 - The `Debug` output of a generated union's `Unknown` variant hides the
   keys its known variants keep secret: a `Webhook` of an unknown type
   no longer prints its `token` and `url`.

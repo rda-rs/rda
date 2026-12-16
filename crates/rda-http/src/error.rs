@@ -57,7 +57,12 @@ impl DiscordError {
 /// Cloning is cheap (bodies and transport errors are shared). When several
 /// callers wait on one coalesced `GET`, each receives a clone of the same
 /// error.
-#[derive(Clone, Debug)]
+///
+/// The [`Debug`] output never includes a raw response body, only its
+/// length: a body can hold secrets (an OAuth2 token response, a webhook
+/// object with its token), and errors end up in logs. Read the body
+/// explicitly with [`HttpError::body`].
+#[derive(Clone)]
 #[non_exhaustive]
 pub enum HttpError {
     /// The request would have waited longer than its `max_wait` for the rate
@@ -146,7 +151,9 @@ pub enum HttpError {
         route: String,
         /// The parse error.
         source: rda_model::json::JsonError,
-        /// The raw response body.
+        /// The raw response body. It may hold secrets (an access token, a
+        /// webhook token), so it is left out of the [`Debug`] output; see
+        /// [`HttpError::body`].
         body: Bytes,
     },
     /// The webhook was deleted or its token is invalid: Discord said so
@@ -205,7 +212,8 @@ pub enum HttpError {
         status: u16,
         /// Discord's error code and message, if the body had them.
         error: Option<DiscordError>,
-        /// The raw response body.
+        /// The raw response body. It may hold secrets, so it is left out of
+        /// the [`Debug`] output; see [`HttpError::body`].
         body: Bytes,
     },
 }
@@ -226,6 +234,132 @@ impl HttpError {
                 error: Some(error), ..
             } => Some(error.code),
             _ => None,
+        }
+    }
+
+    /// The raw response body of a [`Status`](Self::Status) or
+    /// [`Json`](Self::Json) error; `None` for the other variants, which
+    /// carry no body.
+    ///
+    /// The body is exactly what Discord sent and **may contain secrets**:
+    /// the response to an OAuth2 token request holds the access and
+    /// refresh tokens, and webhook objects hold the webhook token. That is
+    /// why the [`Debug`] output shows only its length. Do not log the body
+    /// unless you know which route it came from.
+    pub fn body(&self) -> Option<&Bytes> {
+        match self {
+            Self::Status { body, .. } | Self::Json { body, .. } => Some(body),
+            _ => None,
+        }
+    }
+}
+
+/// Shows a response body as its length only, for [`HttpError`]'s `Debug`.
+struct RedactedBody(usize);
+
+impl fmt::Debug for RedactedBody {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "<{} bytes>", self.0)
+    }
+}
+
+impl fmt::Debug for HttpError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RateLimited { route, retry_after } => f
+                .debug_struct("RateLimited")
+                .field("route", route)
+                .field("retry_after", retry_after)
+                .finish(),
+            Self::CloudflareBan { retry_after } => f
+                .debug_struct("CloudflareBan")
+                .field("retry_after", retry_after)
+                .finish(),
+            Self::CircuitOpen {
+                route,
+                class,
+                retry_after,
+            } => f
+                .debug_struct("CircuitOpen")
+                .field("route", route)
+                .field("class", class)
+                .field("retry_after", retry_after)
+                .finish(),
+            Self::GuildForbidden {
+                route,
+                guild_id,
+                retry_after,
+            } => f
+                .debug_struct("GuildForbidden")
+                .field("route", route)
+                .field("guild_id", guild_id)
+                .field("retry_after", retry_after)
+                .finish(),
+            Self::RateLimiterUnavailable => f.write_str("RateLimiterUnavailable"),
+            Self::Unauthorized => f.write_str("Unauthorized"),
+            Self::InvalidRequestBrake { count } => f
+                .debug_struct("InvalidRequestBrake")
+                .field("count", count)
+                .finish(),
+            Self::Transport { route, source } => f
+                .debug_struct("Transport")
+                .field("route", route)
+                .field("source", source)
+                .finish(),
+            Self::InvalidBody { route, message } => f
+                .debug_struct("InvalidBody")
+                .field("route", route)
+                .field("message", message)
+                .finish(),
+            Self::InvalidRequest { route, message } => f
+                .debug_struct("InvalidRequest")
+                .field("route", route)
+                .field("message", message)
+                .finish(),
+            Self::Json {
+                route,
+                source,
+                body,
+            } => f
+                .debug_struct("Json")
+                .field("route", route)
+                .field("source", source)
+                .field("body", &RedactedBody(body.len()))
+                .finish(),
+            Self::WebhookGone { route } => {
+                f.debug_struct("WebhookGone").field("route", route).finish()
+            }
+            Self::MissingScope { route, scope } => f
+                .debug_struct("MissingScope")
+                .field("route", route)
+                .field("scope", scope)
+                .finish(),
+            Self::Reauthorize { route } => {
+                f.debug_struct("Reauthorize").field("route", route).finish()
+            }
+            Self::Proxy {
+                route,
+                refusal,
+                status,
+            } => f
+                .debug_struct("Proxy")
+                .field("route", route)
+                .field("refusal", refusal)
+                .field("status", status)
+                .finish(),
+            Self::DryRun { route } => f.debug_struct("DryRun").field("route", route).finish(),
+            Self::Status {
+                route,
+                status,
+                error,
+                body,
+            } => f
+                .debug_struct("Status")
+                .field("route", route)
+                .field("status", status)
+                .field("error", error)
+                .field("body", &RedactedBody(body.len()))
+                .finish(),
         }
     }
 }
@@ -489,6 +623,35 @@ mod tests {
         );
         assert_eq!(DiscordError::parse(b"<html>"), None);
         assert_eq!(DiscordError::parse(b"{}"), None);
+    }
+
+    #[test]
+    fn debug_output_leaves_response_bodies_out() {
+        let body = Bytes::from_static(br#"{"access_token": "secret-access", "expires_in": "x"}"#);
+        let source = rda_model::json::from_slice::<u32>(&mut b"\"x\"".to_vec()).unwrap_err();
+        let errors = [
+            HttpError::Status {
+                route: "POST /oauth2/token".to_owned(),
+                status: 400,
+                error: None,
+                body: body.clone(),
+            },
+            HttpError::Json {
+                route: "POST /oauth2/token".to_owned(),
+                source,
+                body: body.clone(),
+            },
+        ];
+        for error in errors {
+            let debug = format!("{error:?}");
+            assert!(!debug.contains("secret-access"), "{debug}");
+            assert!(
+                debug.contains(&format!("<{} bytes>", body.len())),
+                "{debug}"
+            );
+            assert_eq!(error.body(), Some(&body));
+        }
+        assert_eq!(HttpError::Unauthorized.body(), None);
     }
 
     fn status(status: u16) -> HttpError {
