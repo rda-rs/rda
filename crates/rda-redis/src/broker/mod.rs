@@ -33,6 +33,13 @@
 //! claim racing a slow worker) is acknowledged without running the
 //! handlers again.
 //!
+//! A partition's events are delivered in stream order, also when the
+//! partition moves to another worker: a worker gives a partition up only
+//! once no read of it is outstanding and its events were acknowledged,
+//! and the new owner delivers what the old one left pending before what
+//! it reads itself. See [`RedisConsumer`'s order section](RedisConsumer#order)
+//! for how, and for the one case left.
+//!
 //! # Gateway commands
 //!
 //! Workers have no gateway connection; their presence updates, voice
