@@ -226,6 +226,88 @@ async fn players_move_when_their_node_goes_down() {
     assert_eq!(player_on(&setup.nodes[other]).unwrap()["paused"], true);
 }
 
+/// The next player event, other events skipped.
+async fn next_player_event(events: &mut crate::Events) -> Event {
+    loop {
+        match events.recv().await {
+            Some(LavalinkEvent::Player(event)) => return event,
+            Some(_) => {}
+            None => panic!("events ended"),
+        }
+    }
+}
+
+fn track_end(title: &str, reason: &str) -> serde_json::Value {
+    json!({"op": "event", "type": "TrackEndEvent", "guildId": "7",
+        "track": crate::model::fixtures::track_json(title), "reason": reason})
+}
+
+#[tokio::test]
+async fn only_the_players_node_and_track_change_it() {
+    let setup = setup(2).await;
+    let mut events = setup.lavalink.events();
+    let player = join(&setup).await;
+    let first = setup
+        .nodes
+        .iter()
+        .position(|node| player_on(node).is_some())
+        .unwrap();
+    let (old, new) = (&setup.nodes[first], &setup.nodes[1 - first]);
+    let song = setup.lavalink.load("Song").await.unwrap();
+    player.play(song.first().unwrap()).await.unwrap();
+
+    // The node drops out long enough for the player to move, then
+    // resumes its session, which still runs the old copy of the player.
+    old.state().down = true;
+    old.drop_connection();
+    until("the player on the other node", || {
+        player_on(new).is_some_and(|p| !p["track"].is_null())
+    })
+    .await;
+    old.state().down = false;
+    until("the old node is back", || {
+        setup.lavalink.nodes()[first].connected && old.is_connected()
+    })
+    .await;
+    old.push(&json!({"op": "playerUpdate", "guildId": "7",
+        "state": {"time": 1, "position": 900_000, "connected": true, "ping": 3}}));
+    old.push(&track_end("Song", "cleanup"));
+    rda_rt::tokio::RealClock::new()
+        .sleep(Duration::from_millis(200))
+        .await;
+    new.push(
+        &json!({"op": "event", "type": "TrackStartEvent", "guildId": "7",
+        "track": crate::model::fixtures::track_json("Song")}),
+    );
+    assert!(matches!(
+        next_player_event(&mut events).await,
+        Event::TrackStart { .. }
+    ));
+    let snapshot = player.snapshot().unwrap();
+    assert_eq!(snapshot.track.unwrap().encoded, "enc-Song");
+    assert!(snapshot.position < Duration::from_secs(900));
+
+    // The end of a replaced track, reported after its successor started,
+    // leaves the successor.
+    let other = setup.lavalink.load("Other").await.unwrap();
+    player.play(other.first().unwrap()).await.unwrap();
+    new.push(&track_end("Song", "replaced"));
+    assert!(matches!(
+        next_player_event(&mut events).await,
+        Event::TrackEnd { .. }
+    ));
+    assert_eq!(
+        player.snapshot().unwrap().track.unwrap().encoded,
+        "enc-Other"
+    );
+    new.push(&track_end("Other", "finished"));
+    assert!(matches!(
+        next_player_event(&mut events).await,
+        Event::TrackEnd { .. }
+    ));
+    assert!(player.snapshot().unwrap().track.is_none());
+}
+
 #[tokio::test]
 async fn a_node_that_lost_its_session_gets_its_players_back() {
     let setup = setup(1).await;

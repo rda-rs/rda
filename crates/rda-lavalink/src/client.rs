@@ -717,19 +717,42 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
                 });
                 client.rehome(Some(node)).await;
             }
-            Signal::Message { message, .. } => match message {
+            Signal::Message { node, message } => match message {
                 Incoming::PlayerUpdate(update) => {
                     let now = client.inner.clock.mono();
-                    if let Some(slot) = client.state().players.get_mut(&update.guild_id) {
+                    // Only the player's own node reports on it: a node it
+                    // moved away from may still run a copy until that copy
+                    // is destroyed.
+                    if let Some(slot) = client.state().players.get_mut(&update.guild_id)
+                        && slot.node == node
+                    {
                         slot.state = update.state;
                         slot.state_at = Some(now);
                     }
                 }
                 Incoming::Event(event) => {
-                    if let Event::TrackEnd { guild_id, .. } = &event
-                        && let Some(slot) = client.state().players.get_mut(guild_id)
                     {
-                        slot.track = None;
+                        let mut state = client.state();
+                        let slot = event
+                            .guild_id()
+                            .and_then(|guild| state.players.get_mut(&guild));
+                        match slot {
+                            // An event of a copy left on another node.
+                            Some(slot) if slot.node != node => continue,
+                            Some(slot) => {
+                                // A track that ended after the next one was
+                                // stored (`replaced`) leaves that one.
+                                if let Event::TrackEnd { track, .. } = &event
+                                    && slot
+                                        .track
+                                        .as_ref()
+                                        .is_some_and(|current| current.encoded == track.encoded)
+                                {
+                                    slot.track = None;
+                                }
+                            }
+                            None => {}
+                        }
                     }
                     let _ = client.inner.events.send(LavalinkEvent::Player(event));
                 }

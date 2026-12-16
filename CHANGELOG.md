@@ -3293,6 +3293,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A Lavalink player that moved to another node is no longer changed by
+  the node it left. When that node came back and resumed its session,
+  its `playerUpdate`s and track events for the old copy of the player
+  overwrote the position and track of the player on its new node, and
+  its events reached `Lavalink::events` (and queues) as if they were the
+  player's. Messages are now taken only from the player's own node. A
+  `TrackEnd` also clears the player's track only when it is about that
+  track, so the end of a replaced track no longer forgets the track that
+  replaced it.
+
 - `rda-voice` calls wait for both halves of Discord's answer before they
   connect. When the `VOICE_SERVER_UPDATE` came before the
   `VOICE_STATE_UPDATE` after a new main gateway session or a move to

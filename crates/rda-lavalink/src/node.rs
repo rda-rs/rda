@@ -192,8 +192,8 @@ pub fn penalty(stats: Option<&Stats>) -> f64 {
 pub(crate) enum Signal {
     /// A session is ready; `resumed` says whether it kept the players.
     Ready { node: usize, resumed: bool },
-    /// A message other than `ready`.
-    Message { message: Incoming },
+    /// A message other than `ready` from node `node`.
+    Message { node: usize, message: Incoming },
     /// The connection dropped; the task reconnects.
     Down { node: usize },
 }
@@ -407,7 +407,10 @@ async fn read(
             }
             Incoming::Stats(stats) => node.set_stats(stats),
             message => {
-                let _ = signals.send(Signal::Message { message });
+                let _ = signals.send(Signal::Message {
+                    node: node.index,
+                    message,
+                });
             }
         }
     }
