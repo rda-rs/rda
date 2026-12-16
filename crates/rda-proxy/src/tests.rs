@@ -501,9 +501,10 @@ fn logs_never_show_tokens_or_secrets() {
         .with_max_level(tracing::Level::TRACE)
         .with_writer(writer)
         .finish();
-    // Global, so that interest cached by tests running in parallel cannot
-    // hide this test's events; their logs are checked as well.
-    tracing::subscriber::set_global_default(subscriber).unwrap();
+    // Scoped to this thread: the runtime below runs every task here. A
+    // global subscriber installed while other tests run would receive spans
+    // it never saw created and panic in those tests.
+    let _guard = tracing::subscriber::set_default(subscriber);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
