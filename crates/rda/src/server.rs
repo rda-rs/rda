@@ -29,6 +29,7 @@ use rda_base::time::{Clock, Mono};
 pub(crate) use crate::endpoint::{
     Endpoint, MAX_BODY, Request, Response, Routes, SHUTDOWN_ALLOWANCE,
 };
+use crate::unwind::CatchUnwind;
 use rda_rt::tokio::{Cancellation, TaskTracker};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -145,18 +146,14 @@ pub(crate) async fn run(
                 () = clock.sleep(ACCEPT_BACKOFF) => continue,
             }
         };
-        if open.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
-            open.fetch_sub(1, Ordering::AcqRel);
+        let Some(slot) = Slot::take(&open) else {
             continue;
-        }
-        let (open, routes, clock, cancel) = (
-            Arc::clone(&open),
-            Arc::clone(&routes),
-            Arc::clone(&clock),
-            cancel.clone(),
-        );
+        };
+        let (routes, clock, cancel) = (Arc::clone(&routes), Arc::clone(&clock), cancel.clone());
         // Tracked: shutdown waits for it, and it ends with `cancel`.
         let _ = tracker.spawn(async move {
+            // Given back however the task ends, a panic included.
+            let _slot = slot;
             let mut connection = Connection {
                 stream,
                 buffer: Vec::new(),
@@ -164,8 +161,41 @@ pub(crate) async fn run(
             cancel
                 .run_until_cancelled(connection.serve(&routes, &*clock))
                 .await;
-            open.fetch_sub(1, Ordering::AcqRel);
         });
+    }
+}
+
+/// One of the [`MAX_CONNECTIONS`] connection slots, given back when
+/// dropped: also when the connection's task panics or is aborted.
+struct Slot(Arc<AtomicUsize>);
+
+impl Slot {
+    /// A free slot of `open`, the count of slots taken; `None` when all
+    /// are taken.
+    fn take(open: &Arc<AtomicUsize>) -> Option<Self> {
+        let slot = Self(Arc::clone(open));
+        // Dropping the slot gives the count back when it was too high.
+        (open.fetch_add(1, Ordering::AcqRel) < MAX_CONNECTIONS).then_some(slot)
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Answers `request` with `endpoint`; a panic while answering (in
+/// `handle` itself or in the future it returns) becomes a `500`, so the
+/// client gets an answer and the connection carries on.
+async fn answer(endpoint: Arc<dyn Endpoint>, request: Request) -> Response {
+    let answering = Box::pin(async move { endpoint.handle(request).await });
+    match CatchUnwind(answering).await {
+        Ok(response) => response,
+        Err(()) => {
+            tracing::error!("an HTTP endpoint panicked while answering a request");
+            Response::text("500 Internal Server Error", "internal error")
+        }
     }
 }
 
@@ -197,7 +227,7 @@ impl Connection {
                     return;
                 }
             };
-            let response = endpoint.handle(request).await;
+            let response = answer(endpoint, request).await;
             if self
                 .write(&response.encode(keep_alive), clock)
                 .await
@@ -604,5 +634,80 @@ mod tests {
         let text = String::from_utf8(body).unwrap();
         assert!(text.starts_with("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"));
         assert!(text.ends_with("Connection: close\r\n\r\n{}"), "{text}");
+    }
+
+    /// Panics while answering, before and after its first poll.
+    struct Panicking;
+
+    impl Endpoint for Panicking {
+        fn handle(&self, request: Request) -> rda_base::rt::BoxFuture<'static, Response> {
+            if request.body == b"now" {
+                panic!("the endpoint failed at once");
+            }
+            Box::pin(async { panic!("the endpoint failed later") })
+        }
+    }
+
+    /// Answers `200 OK`.
+    struct Fine;
+
+    impl Endpoint for Fine {
+        fn handle(&self, _: Request) -> rda_base::rt::BoxFuture<'static, Response> {
+            Box::pin(async { Response::text("200 OK", "fine") })
+        }
+    }
+
+    /// Posts `body` to `path` on a new connection and reads the response
+    /// until the server closes it.
+    async fn post(address: std::net::SocketAddr, path: &str, body: &str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        let request = format!(
+            "POST {path} HTTP/1.1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = Vec::new();
+        let _ = stream.read_to_end(&mut response).await;
+        String::from_utf8_lossy(&response).into_owned()
+    }
+
+    fn routes() -> Arc<Routes> {
+        let panicking: Arc<dyn Endpoint> = Arc::new(Panicking);
+        let fine: Arc<dyn Endpoint> = Arc::new(Fine);
+        Arc::new(vec![
+            ("/panic".to_owned(), panicking),
+            ("/fine".to_owned(), fine),
+        ])
+    }
+
+    #[tokio::test]
+    async fn a_panicking_endpoint_answers_500_and_frees_its_connection_slot() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let tracker = TaskTracker::new();
+        let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+        let cancel = tracker.cancellation().child();
+        let server = tokio::spawn(run(
+            listener,
+            routes(),
+            clock,
+            tracker.clone(),
+            cancel.clone(),
+        ));
+        // More panics than there are connection slots: a leaked slot per
+        // panic would refuse the connections after them.
+        for round in 0..=MAX_CONNECTIONS {
+            let body = if round % 2 == 0 { "now" } else { "later" };
+            let response = post(address, "/panic", body).await;
+            assert!(
+                response.starts_with("HTTP/1.1 500 "),
+                "round {round}: {response:?}"
+            );
+        }
+        let response = post(address, "/fine", "").await;
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response:?}");
+        cancel.cancel();
+        server.await.unwrap();
     }
 }

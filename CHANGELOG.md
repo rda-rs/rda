@@ -3293,6 +3293,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A panic in an interaction or webhook event endpoint of the built-in
+  HTTP server is answered with `500 Internal Server Error` instead of
+  closing the connection without a word, and no longer leaks one of the
+  256 connection slots: enough panics used to make the server refuse
+  every connection.
 - The built-in HTTP server of `http_mode` and `webhook_events` no longer
   sends `Content-Length` with a `204 No Content` (or another status
   without a body), which RFC 9110 forbids and strict proxies refuse.
