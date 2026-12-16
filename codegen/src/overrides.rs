@@ -43,7 +43,7 @@ pub struct Overrides {
     pub extra_discriminator: BTreeMap<String, Vec<serde_json::Value>>,
     /// Hand-written types for fields, by field name (`nonce` =
     /// `message::Nonce`) or by `Schema.field` for one schema only; see
-    /// [`Overrides::custom_type`].
+    /// [`Overrides::custom_type`]. `[module::Type]` is a list of the type.
     #[serde(default)]
     pub custom_type: BTreeMap<String, String>,
     /// Hand-written bit set types for integer fields, by `Schema.field`

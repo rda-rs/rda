@@ -2950,6 +2950,12 @@ All crates in the workspace share one version and one changelog.
   (because the request sent them as numbers) read as user IDs too.
   `rda::members::MemberChunks::not_found` yields `UserId` values instead
   of `&RawValue`.
+- **Breaking:** `rda_model::gateway::Activity::buttons` is now
+  `Option<Vec<ActivityButton>>` instead of `Option<Vec<RawValue>>`.
+  The new `ActivityButton` reads the button labels Discord sends to bots
+  (`Label`), the `{label, url}` objects clients send (`Link`), and keeps
+  any other value as `Unknown`, so an unexpected shape never fails a
+  presence; `label()` and `url()` read either form.
 - **Breaking:** `rda_model::guild::Guild::stickers` is now
   `Option<Vec<GuildSticker>>`: `None` when the guild object has no
   `stickers` key, which Discord documents as optional, instead of an

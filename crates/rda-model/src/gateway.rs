@@ -16,8 +16,12 @@
 #[path = "gateway_voice.rs"]
 pub mod voice;
 
+#[path = "gateway_activity.rs"]
+mod activity;
+
 pub use crate::generated::gateway::*;
 pub use crate::generated::gateway_events::*;
+pub use activity::ActivityButton;
 
 use crate::id::{ChannelId, GuildId, Id, UserId};
 use crate::raw::RawValue;

@@ -630,12 +630,22 @@ fn struct_def(
             let (ty, nullable) = types::resolve(field_schema, &ctx)?;
             let ty = match overrides.custom_type(spec_name, json) {
                 Some(path) => {
-                    let (module, name) = path.split_once("::").ok_or_else(|| {
-                        format!("[custom_type] {json}: write the type as `module::Type`")
-                    })?;
-                    types::RustType::Named {
+                    let list = path.strip_prefix('[').and_then(|p| p.strip_suffix(']'));
+                    let (module, name) =
+                        list.unwrap_or(path).split_once("::").ok_or_else(|| {
+                            format!(
+                                "[custom_type] {json}: write the type as `module::Type` or \
+                                 `[module::Type]`"
+                            )
+                        })?;
+                    let named = types::RustType::Named {
                         module: module.to_owned(),
                         name: name.to_owned(),
+                    };
+                    if list.is_some() {
+                        types::RustType::Vec(Box::new(named))
+                    } else {
+                        named
                     }
                 }
                 None => match overrides.flags_type(spec_name, json)? {
@@ -768,5 +778,43 @@ mod tests {
         // A deliberate rename in overrides.toml beats the lock.
         assert_eq!(locations["ShapeResponse"].name, "Form");
         assert!(names_lock(&locations).contains("ColorResponse = \"Colour\"\n"));
+    }
+
+    #[test]
+    fn custom_types_may_be_lists() {
+        let text = Schema::Primitive {
+            types: vec!["string".to_owned()],
+            format: None,
+        };
+        let schema = Schema::Object {
+            properties: vec![
+                ("one".to_owned(), text.clone()),
+                ("many".to_owned(), Schema::Array(Box::new(text))),
+            ],
+            required: Vec::new(),
+            additional: None,
+        };
+        let overrides: Overrides = toml::from_str(
+            "[custom_type]\n\"Shape.one\" = \"a::One\"\n\"Shape.many\" = \"[b::Many]\"\n",
+        )
+        .unwrap();
+        let def = struct_def(
+            "Shape",
+            &schema,
+            "Shape".to_owned(),
+            &BTreeMap::new(),
+            &Unions::new(),
+            &overrides,
+        )
+        .unwrap();
+        let named = |module: &str, name: &str| types::RustType::Named {
+            module: module.to_owned(),
+            name: name.to_owned(),
+        };
+        assert_eq!(def.fields[0].ty, named("a", "One"));
+        assert_eq!(
+            def.fields[1].ty,
+            types::RustType::Vec(Box::new(named("b", "Many")))
+        );
     }
 }

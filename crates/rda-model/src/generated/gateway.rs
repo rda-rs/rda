@@ -157,8 +157,13 @@ pub struct Activity {
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
     /// The `assets` field.
     pub assets: Option<crate::gateway::ActivityAssets>,
-    /// The `buttons` field.
-    pub buttons: Option<Vec<crate::raw::RawValue>>,
+    /// The custom buttons of a Rich Presence activity (at most two); `None` when
+    /// the activity has none.
+    ///
+    /// Bots receive only each button's label, as
+    /// [`ActivityButton::Label`](crate::gateway::ActivityButton::Label): Discord
+    /// does not share the URLs the buttons open.
+    pub buttons: Option<Vec<crate::gateway::ActivityButton>>,
     /// The `created_at` field.
     pub created_at: i64,
     /// The `details` field.
@@ -323,7 +328,7 @@ impl<'de> serde_core::Deserialize<'de> for Activity {
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
                 let mut field_1: Option<crate::gateway::ActivityAssets> = None;
-                let mut field_2: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_2: Option<Vec<crate::gateway::ActivityButton>> = None;
                 let mut field_3: Option<i64> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<crate::str::Str> = None;
@@ -360,7 +365,9 @@ impl<'de> serde_core::Deserialize<'de> for Activity {
                         }
                         2u16 => {
                             field_2 = map
-                                .next_value::<Option<Vec<crate::raw::RawValue>>>()?;
+                                .next_value::<
+                                    Option<Vec<crate::gateway::ActivityButton>>,
+                                >()?;
                         }
                         3u16 => field_3 = Some(map.next_value()?),
                         4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,

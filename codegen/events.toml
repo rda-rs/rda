@@ -972,7 +972,8 @@ fields."assets?" = "ActivityAssets"
 fields."secrets?" = "ActivitySecrets"
 fields."instance?" = "boolean"
 fields."flags?" = "integer"
-fields."buttons?" = "[any]"
+# Received activities carry button labels; see [custom_type] in overrides.toml.
+fields."buttons?" = "[string]"
 
 [schema.ActivityTimestamps]
 doc = "Unix times in milliseconds of an activity's start and end."
