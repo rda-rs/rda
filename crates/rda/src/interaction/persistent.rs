@@ -426,6 +426,16 @@ impl PersistentViews {
                 other => return other.map_err(Failure::into_error),
             }
         }
+        let (id, expect) = match record {
+            Some((id, version)) => (id, Expect::Version(version)),
+            None => (new_record_id(), Expect::Absent),
+        };
+        // A record reference is the shortest form custom IDs take: when
+        // even it does not fit, an action name is too long. Found out
+        // before anything is written, so no record is left behind.
+        let reply = self
+            .sign_render(view, &format!("k{id}"))
+            .map_err(Failure::into_error)?;
         let store = self.store.as_ref().ok_or_else(|| {
             Error::internal(format!(
                 "the state of the persistent View `{}` does not fit a custom ID; give the \
@@ -433,10 +443,6 @@ impl PersistentViews {
                 T::NAME
             ))
         })?;
-        let (id, expect) = match record {
-            Some((id, version)) => (id, Expect::Version(version)),
-            None => (new_record_id(), Expect::Absent),
-        };
         let mut value = owner.map_or(0, UserId::get).to_be_bytes().to_vec();
         value.extend(rda_model::json::to_vec(view)?);
         let ttl = view.ttl().saturating_add(RECORD_GRACE);
@@ -444,8 +450,7 @@ impl PersistentViews {
             .kv()
             .put(&record_key::<T>(&id), value, Some(ttl), expect)
             .await?;
-        self.sign_render(view, &format!("k{id}"))
-            .map_err(Failure::into_error)
+        Ok(reply)
     }
 
     /// Renders `view` with custom IDs carrying `payload`.
@@ -506,8 +511,8 @@ enum Failure {
 impl Failure {
     fn into_error(self) -> Error {
         Error::internal(match self {
-            Self::TooLong => "a persistent View's action name is too long for a custom ID; \
-                              shorten it"
+            Self::TooLong => "a persistent View's action name is too long for a custom ID, \
+                              even with its state kept in the store; shorten it"
                 .to_owned(),
             Self::Action(action) => format!(
                 "`{action}` cannot name a persistent View action: names must be non-empty \
@@ -944,6 +949,61 @@ mod tests {
         assert_eq!(parse_body("P:wxyz:inc:neyJ9", "abcd"), None);
         assert_eq!(parse_body("P:abcd:inc", "abcd"), None);
         assert_eq!(parse_body("P:abcd:inc:zeyJ9", "abcd"), None);
+    }
+
+    /// A View whose only action name is far too long for a custom ID.
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct LongAction {
+        count: u32,
+    }
+
+    impl PersistentView for LongAction {
+        const NAME: &'static str = "long";
+
+        fn render(&self, ui: &mut Ui) {
+            ui.content(format!("Count: {}", self.count));
+            ui.buttons([("+1", "x".repeat(120).as_str())]);
+        }
+
+        fn on_action<'a>(
+            &'a mut self,
+            _action: &'a str,
+            _interaction: &'a IncomingInteraction,
+        ) -> BoxFuture<'a, Result> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn ttl(&self) -> Duration {
+            Duration::from_secs(60)
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_overlong_action_writes_no_record() {
+        let clock = rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(0));
+        let clock: Arc<dyn rda_base::time::Clock> = Arc::new(clock);
+        let key = rda_rt::crypto::SigningKey::new('A', &[7; 32]).unwrap();
+        let signer = CustomIdSigner::new(key, Arc::clone(&clock));
+        let application = ApplicationId::new(3).unwrap();
+
+        let without_store = PersistentViews::new(signer.clone(), application);
+        let error = without_store
+            .render(&LongAction { count: 0 }, None)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("action name"), "{error}");
+
+        let memory = rda_store::Memory::new(Arc::clone(&clock));
+        let views = PersistentViews::new(signer, application)
+            .store(Store::new(memory.clone(), Arc::clone(&clock)));
+        let error = views
+            .render(&LongAction { count: 0 }, None)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("action name"), "{error}");
+        // Past the record's lifetime, purging finds nothing it wrote.
+        tokio::time::advance(Duration::from_secs(2 * 60 * 60)).await;
+        assert_eq!(memory.purge_expired(), 0, "no record was written");
     }
 
     #[test]

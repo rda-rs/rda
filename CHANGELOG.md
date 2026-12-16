@@ -3533,6 +3533,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Rendering a persistent View with an action name too long for a custom
+  ID no longer writes a store record before failing, and reports the
+  action name instead of asking for a store when there is none.
 - In-memory View IDs start at a random value per store, so the IDs of a
   restarted bot no longer tend to match the IDs on its old messages. The
   start used to depend only on the monotonic clock and the process ID.
