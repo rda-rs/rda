@@ -3202,6 +3202,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Helm: `gatewayProxy.sessionStartReserve` set to `null` (or left
+  without a value) now means the built-in default, as `""` does,
+  instead of a reserve of 0.
+
 - `GuildState` no longer keeps a value for a guild the bot left when a
   handler that still runs for it (a queued event of the guild, or a
   handler of the leave itself) uses `GuildState` after the eviction:

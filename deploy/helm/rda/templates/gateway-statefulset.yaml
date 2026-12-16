@@ -76,9 +76,11 @@ spec:
             - name: RDA_PROXY_ALLOW_MASS_IDENTIFY
               value: "on"
             {{- end }}
-            {{- if ne (toString .Values.gatewayProxy.sessionStartReserve) "" }}
+            {{- /* Unset, null and "" all mean the built-in default; 0 is kept. */}}
+            {{- $reserve := .Values.gatewayProxy.sessionStartReserve }}
+            {{- if and (not (kindIs "invalid" $reserve)) (ne (toString $reserve) "") }}
             - name: RDA_PROXY_SESSION_START_RESERVE
-              value: {{ int .Values.gatewayProxy.sessionStartReserve | quote }}
+              value: {{ int $reserve | quote }}
             {{- end }}
             {{- if .Values.gatewayProxy.projection.enabled }}
             - name: RDA_PROXY_PROJECT_CACHE
