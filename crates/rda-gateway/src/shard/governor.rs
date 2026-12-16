@@ -19,6 +19,10 @@
 //! start from the session start gate (when the shard has one), so not even
 //! the 30-minute cycle can spend the daily session starts quickly.
 //!
+//! A message too large for the WebSocket layer ([`Failure::Oversized`])
+//! identifies at once, since a resume would only replay it; the third one
+//! within ten minutes uses the budget up.
+//!
 //! An op 7 (Reconnect) is routine and reconnects at once. Only when Discord
 //! sends another one within ten seconds of the reconnect it caused, again
 //! and again, does the wait grow: 1 second, doubling up to a minute.
@@ -88,6 +92,12 @@ pub enum Failure {
         /// Whether to resume the session.
         resume: bool,
     },
+    /// A message was larger than the WebSocket layer accepts (see
+    /// [`ShardOptions::max_message`](super::task::ShardOptions::max_message)),
+    /// so the connection had to end without reading it. Its sequence number
+    /// is unknown, and a resume would make Discord replay the same message:
+    /// the shard starts a new session instead.
+    Oversized,
 }
 
 /// What to do next.
@@ -215,6 +225,23 @@ impl Governor {
             return Plan::new(action, Duration::ZERO);
         }
 
+        // A resume would replay the message that was too large, so this
+        // identifies at once. A new session sends the guilds again, and the
+        // same message may well come back (a guild too large for the
+        // limit): the third time within the window uses the budget up, so
+        // at most two session starts go to it per pause.
+        if failure == Failure::Oversized {
+            self.recent
+                .retain(|(_, at)| now.saturating_duration_since(*at) < REPEAT_WINDOW);
+            self.recent.push_back((failure, now));
+            let repeats = self.recent.iter().filter(|(f, _)| *f == failure).count();
+            self.consecutive = self.consecutive.saturating_add(1);
+            return match repeats {
+                1 | 2 => Plan::new(CloseAction::Identify, self.backoff(jitter)),
+                _ => self.exhausted(),
+            };
+        }
+
         // A connection that could not be established while a session
         // exists spends nothing scarce: the retry is a RESUME, which uses no
         // session start, and Discord keeps the session. Escalating would
@@ -263,7 +290,8 @@ impl Governor {
             | Failure::Backpressure
             | Failure::ClockJumped
             | Failure::Reconnect
-            | Failure::Requested { .. } => resume_or_identify,
+            | Failure::Requested { .. }
+            | Failure::Oversized => resume_or_identify,
         };
         if let CloseAction::Fatal(_) = base {
             return Plan::new(base, Duration::ZERO);
@@ -391,6 +419,31 @@ mod tests {
         let first = fresh.on_failure(Failure::Decompress, false, at(1900), 1.0);
         assert_eq!(first.delay, BASE_BACKOFF);
         assert!(!first.budget_exhausted);
+    }
+
+    #[test]
+    fn an_oversized_message_identifies_twice_then_uses_the_budget_up() {
+        let mut governor = Governor::new();
+        let plans: Vec<_> = (0..3)
+            .map(|i| governor.on_failure(Failure::Oversized, true, at(i * 60), 0.0))
+            .collect();
+        assert_eq!(
+            plans
+                .iter()
+                .map(|plan| (plan.action, plan.budget_exhausted))
+                .collect::<Vec<_>>(),
+            [
+                (CloseAction::Identify, false),
+                (CloseAction::Identify, false),
+                (CloseAction::Identify, true),
+            ],
+            "never a resume, and at most two new sessions before the pause"
+        );
+        assert_eq!(plans[2].delay, BUDGET_EXHAUSTED_BACKOFF);
+        // Far apart, each one is a first occurrence again.
+        let later = governor.on_failure(Failure::Oversized, true, at(5000), 0.0);
+        assert_eq!(later.action, CloseAction::Identify);
+        assert!(!later.budget_exhausted);
     }
 
     #[test]

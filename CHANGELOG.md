@@ -3251,6 +3251,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Gateway: an uncompressed message larger than `ShardOptions::max_message`
+  no longer makes the shard reconnect and resume over and over. The
+  WebSocket layer refused such a message unread, the shard resumed, and
+  Discord replayed the same message. The socket now accepts messages up
+  to twice the limit, so one over the limit is dropped (logged and
+  counted) and the connection goes on; a message larger still ends the
+  connection with the new `Failure::Oversized`, which starts a new
+  session instead of resuming. Repeats within ten minutes use the
+  reconnect budget up after two new sessions.
+
 - Gateway: when Discord keeps sending op 7 (Reconnect) within ten
   seconds of each reconnect, the shard now waits before reconnecting
   (1 second, doubling up to a minute) instead of reconnecting in a tight

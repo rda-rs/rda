@@ -70,6 +70,22 @@ pub struct ShardOptions {
     #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
     pub compression: Option<Scheme>,
     /// Messages larger than this many bytes (decompressed) are dropped.
+    ///
+    /// A dropped message is logged, counted in
+    /// `rda_gateway_oversized_total`, and its event is lost; the connection
+    /// and the session go on. With compression the limit applies to the
+    /// decompressed output, whatever the size of the compressed frames.
+    ///
+    /// Without compression a message is one WebSocket message, which has to
+    /// be received whole before it can be dropped. The WebSocket layer
+    /// accepts messages up to twice this limit for that (the same memory an
+    /// accepted message at the limit needs, as its bytes are copied once);
+    /// a larger one cannot be read at all. The shard then ends the
+    /// connection and starts a new session, because a resume would make
+    /// Discord replay the same message: the session's events up to the new
+    /// `READY` are lost, as after any new session. If that keeps happening,
+    /// the governor pauses the shard (see
+    /// [`Failure::Oversized`]).
     pub max_message: usize,
     /// The byte budget dispatches are charged to. By default the shard gets
     /// a budget of its own the size of the default shard cap (64 MiB); give
@@ -835,6 +851,33 @@ impl Shard {
         }
     }
 
+    /// Copies an uncompressed message out of the socket's buffer, or drops
+    /// it (logged and counted) when it is larger than the limit; the
+    /// session never sees a dropped message, so the connection goes on.
+    fn copy_within_limit(&self, payload: &[u8]) -> Option<Bytes> {
+        if payload.len() <= self.max_message {
+            return Some(Bytes::copy_from_slice(payload));
+        }
+        // The envelope is read only to say which event is lost.
+        let envelope = peek(payload).ok();
+        let event = envelope
+            .as_ref()
+            .and_then(|envelope| envelope.event_name(payload));
+        tracing::warn!(
+            shard = self.number,
+            bytes = payload.len(),
+            limit = self.max_message,
+            seq = envelope.as_ref().and_then(|envelope| envelope.seq),
+            event = event.map(String::from_utf8_lossy).as_deref(),
+            "dropped a gateway message larger than the limit; \
+             its event is lost (raise the message limit if this repeats)"
+        );
+        if let Some(metrics) = &self.metrics {
+            metrics.oversized(event);
+        }
+        None
+    }
+
     /// Handles one socket message; returns the step it causes.
     fn on_message(
         &mut self,
@@ -842,6 +885,27 @@ impl Shard {
     ) -> Result<Step, ShardExit> {
         let message = match message {
             Some(Ok(message)) => message,
+            Some(Err(tokio_websockets::Error::PayloadTooLong { len, max_len })) => {
+                // The socket refused the message unread: its sequence number
+                // and event are unknown, and the socket is closed. A resume
+                // would replay it, so the governor starts a new session.
+                tracing::warn!(
+                    shard = self.number,
+                    bytes = len,
+                    limit = self.max_message,
+                    accepted = max_len,
+                    "a gateway message is too large to receive, so the connection ends and \
+                     a new session starts; its event and the events until the new READY are \
+                     lost (raise the message limit if this repeats)"
+                );
+                if let Some(metrics) = &self.metrics {
+                    metrics.oversized(None);
+                }
+                return Ok(Step::Reconnect {
+                    code: 1000,
+                    failure: Failure::Oversized,
+                });
+            }
             Some(Err(_)) | None => return Ok(closed(None)),
         };
         if let Some((code, _)) = message.as_close() {
@@ -877,36 +941,24 @@ impl Shard {
                         failure: Failure::Decompress,
                     });
                 }
-                None => Bytes::copy_from_slice(message.as_payload()),
+                None => match self.copy_within_limit(message.as_payload()) {
+                    Some(frame) => frame,
+                    None => return Ok(Step::None),
+                },
             }
             #[cfg(not(any(feature = "compress-zlib", feature = "compress-zstd")))]
-            Bytes::copy_from_slice(&message.into_payload())
+            match self.copy_within_limit(message.as_payload()) {
+                Some(frame) => frame,
+                None => return Ok(Step::None),
+            }
         } else if message.is_text() {
-            Bytes::copy_from_slice(&message.into_payload())
+            match self.copy_within_limit(message.as_payload()) {
+                Some(frame) => frame,
+                None => return Ok(Step::None),
+            }
         } else {
             return Ok(Step::None);
         };
-        if frame.len() > self.max_message {
-            // The envelope is read only to say which event is lost; the
-            // session does not see the frame, as for any dropped frame.
-            let envelope = peek(&frame).ok();
-            let event = envelope
-                .as_ref()
-                .and_then(|envelope| envelope.event_name(&frame));
-            tracing::warn!(
-                shard = self.number,
-                bytes = frame.len(),
-                limit = self.max_message,
-                seq = envelope.as_ref().and_then(|envelope| envelope.seq),
-                event = event.map(String::from_utf8_lossy).as_deref(),
-                "dropped a gateway message larger than the limit; \
-                 its event is lost (raise the message limit if this repeats)"
-            );
-            if let Some(metrics) = &self.metrics {
-                metrics.oversized(event);
-            }
-            return Ok(Step::None);
-        }
         let Ok(envelope) = peek(&frame) else {
             tracing::warn!(
                 shard = self.number,
@@ -1079,12 +1131,21 @@ fn closed(code: Option<u16>) -> Step {
     }
 }
 
+/// The largest WebSocket message the socket accepts for a shard whose
+/// message limit is `max_message`. Room above the limit lets an
+/// uncompressed message that is too large be received and dropped, with
+/// the connection kept; twice the limit is what an accepted message at the
+/// limit costs anyway (the socket's buffer and the copy the shard keeps).
+fn socket_limit(max_message: usize) -> usize {
+    max_message.saturating_mul(2)
+}
+
 /// Connects to `url`, classifying failures for the governor.
 async fn connect(url: &str, max_message: usize) -> Result<Socket, Failure> {
     let builder = ClientBuilder::new()
         .uri(url)
         .map_err(|_| Failure::Connect)?
-        .limits(Limits::default().max_payload_len(Some(max_message)));
+        .limits(Limits::default().max_payload_len(Some(socket_limit(max_message))));
     match builder.connect().await {
         Ok((socket, _response)) => Ok(socket),
         Err(tokio_websockets::Error::Upgrade(
