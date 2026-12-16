@@ -3251,6 +3251,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Gateway: with `zlib-stream` compression, compressed data that keeps
+  arriving without the end-of-message marker is no longer buffered
+  without bound; past the message size limit (plus room for deflate's
+  overhead) the stream counts as corrupt and the shard reconnects.
+
 - REST: after a Cloudflare ban, the client now refuses every request
   except interaction responses with `HttpError::CloudflareBan` (and the
   time left) until the ban is over, without sending them. Before, only

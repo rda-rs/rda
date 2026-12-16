@@ -157,6 +157,15 @@ impl Decompressor {
                     message
                 } else {
                     pending.extend_from_slice(message);
+                    if pending.len() > pending_cap(self.limit) {
+                        // A peer that never ends its message would grow
+                        // this buffer without bound.
+                        let size = pending.len();
+                        pending.clear();
+                        return Err(boxed(std::io::Error::other(format!(
+                            "{size} compressed bytes arrived without the end of the message"
+                        ))));
+                    }
                     if !pending.ends_with(&ZLIB_SUFFIX) {
                         return Ok(Inflated::Partial);
                     }
@@ -272,6 +281,15 @@ fn drain(
     }
 }
 
+/// The most compressed input of one zlib-stream message kept while waiting
+/// for its end: the decompressed limit plus room for deflate's overhead on
+/// incompressible data (a few bytes per block). Compressed input beyond it
+/// can only belong to a message over the limit, or to a broken stream.
+#[cfg(feature = "compress-zlib")]
+fn pending_cap(limit: usize) -> usize {
+    limit.saturating_add(limit / 16).saturating_add(1024)
+}
+
 #[cfg(feature = "compress-zlib")]
 fn delta(after: u64, before: u64) -> usize {
     usize::try_from(after - before).unwrap_or(usize::MAX)
@@ -357,6 +375,28 @@ mod tests {
         assert_eq!(
             decompressor.push(&parts[1]).unwrap(),
             Inflated::Message(Bytes::from_static(b"after"))
+        );
+    }
+
+    #[test]
+    fn an_unended_message_fails_once_it_passes_the_cap() {
+        let mut decompressor = Decompressor::new(Scheme::Zlib, 1000).unwrap();
+        let chunk = [0x42; 512];
+        let mut fed = 0;
+        let error = loop {
+            match decompressor.push(&chunk) {
+                Ok(Inflated::Partial) => fed += chunk.len(),
+                Ok(other) => panic!("unexpected {other:?}"),
+                Err(error) => break error,
+            }
+            assert!(fed <= pending_cap(1000), "the buffer grew past the cap");
+        };
+        assert!(error.to_string().contains("without the end"), "{error}");
+        decompressor.reset();
+        let part = zlib_stream(&[b"fresh"]).remove(0);
+        assert_eq!(
+            decompressor.push(&part).unwrap(),
+            Inflated::Message(Bytes::from_static(b"fresh"))
         );
     }
 
