@@ -3293,6 +3293,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `PostgresStore` keeps listing a queue (`list`, `dead`) and claiming
+  its jobs when a row was edited by hand into a form the store never
+  writes. A negative `attempt` reads as 0, and a claim counts on from 0
+  instead of failing the whole batch; `errors` entries that are not
+  `{"attempt": u32, "at": i64 ms, "message": text}`, or an `errors`
+  value that is no array, are left out of the reported errors. Each case
+  logs a warning. Such rows used to make the query or its decoding fail
+  for every job of the queue.
 - `RedisStore`'s queue statistics (`QueueStore::stats`) no longer count
   job records that cannot be read, waiting or dead, which `list`, `dead`
   and `claim` skip, so the numbers agree with a listing. The count now

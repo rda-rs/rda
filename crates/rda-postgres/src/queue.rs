@@ -20,16 +20,45 @@ use tokio_postgres::types::Type;
 
 use crate::{PostgresStore, column, millis};
 
+/// The well-formed entries of a job's `errors`, oldest first, as rows of
+/// `x(e, n)`. An entry is well-formed when it has the form the store
+/// writes, `{"attempt": u32, "at": i64 ms, "message": text}`; others (a
+/// row edited by hand) are left out instead of failing the whole query,
+/// and an `errors` value that is not an array counts as one malformed
+/// entry. The `CASE` makes the type checks run before the casts.
+macro_rules! error_entries {
+    () => {
+        "FROM jsonb_array_elements(CASE WHEN jsonb_typeof(errors) = 'array' THEN errors \
+           ELSE '[]'::jsonb END) WITH ORDINALITY AS x(e, n) \
+         WHERE CASE WHEN jsonb_typeof(e) = 'object' \
+             AND jsonb_typeof(e->'attempt') = 'number' \
+             AND jsonb_typeof(e->'at') = 'number' \
+             AND jsonb_typeof(e->'message') = 'string' \
+           THEN (e->'attempt')::numeric = trunc((e->'attempt')::numeric) \
+             AND (e->'attempt')::numeric BETWEEN 0 AND 4294967295 \
+             AND (e->'at')::numeric = trunc((e->'at')::numeric) \
+             AND (e->'at')::numeric BETWEEN -9223372036854775808 AND 9223372036854775807 \
+           ELSE false END \
+         ORDER BY n"
+    };
+}
+
 /// The columns of a job's errors, oldest first: attempts, times and
-/// messages as three arrays.
+/// messages of the well-formed entries (`error_entries!`) as three arrays,
+/// then how many entries `errors` holds in all, so the malformed ones can
+/// be reported.
 macro_rules! errors {
     () => {
-        "ARRAY(SELECT (e->>'attempt')::integer FROM jsonb_array_elements(errors) \
-           WITH ORDINALITY AS x(e, n) ORDER BY n), \
-         ARRAY(SELECT (e->>'at')::bigint FROM jsonb_array_elements(errors) \
-           WITH ORDINALITY AS x(e, n) ORDER BY n), \
-         ARRAY(SELECT e->>'message' FROM jsonb_array_elements(errors) \
-           WITH ORDINALITY AS x(e, n) ORDER BY n)"
+        concat!(
+            "ARRAY(SELECT (e->'attempt')::numeric::bigint ",
+            error_entries!(),
+            "), ARRAY(SELECT (e->'at')::numeric::bigint ",
+            error_entries!(),
+            "), ARRAY(SELECT e->>'message' ",
+            error_entries!(),
+            "), CASE WHEN jsonb_typeof(errors) = 'array' THEN jsonb_array_length(errors) \
+               ELSE 1 END"
+        )
     };
 }
 
@@ -40,7 +69,8 @@ const ENQUEUE: &str = "SELECT created, id FROM {s}.enqueue($1, $2, $3, $4, $5, $
 /// `$1` queue, `$2` worker, `$3` max, `$4` visibility in ms, `$5` now or
 /// NULL. Claims due jobs in rank order (the expression of the
 /// `jobs_claim_order` index), skipping rows other claims lock. The lapse
-/// saturates at the largest bigint.
+/// saturates at the largest bigint. The attempt counts on from 0 when a
+/// hand-edited row holds a negative one, and stops at the largest integer.
 const CLAIM: &str = "
 WITH t AS (
     SELECT coalesce($5, {s}.now_ms()) AS now,
@@ -55,7 +85,7 @@ picked AS (
     FOR UPDATE OF j SKIP LOCKED
 )
 UPDATE {s}.jobs AS j
-SET attempt = j.attempt + 1, claim = nextval('{s}.claims'), worker = $2,
+SET attempt = least(greatest(j.attempt, 0), 2147483646) + 1, claim = nextval('{s}.claims'), worker = $2,
     locked_until = t.lapse, due_at = t.lapse
 FROM picked, t
 WHERE j.id = picked.id
@@ -214,26 +244,59 @@ fn priority(row: &Row, index: usize, what: &str) -> Result<JobPriority, StoreErr
         .ok_or_else(|| corrupt(what))
 }
 
-/// The errors in the three array columns from `index` on.
-fn attempt_errors(row: &Row, index: usize, what: &str) -> Result<Vec<AttemptError>, StoreError> {
-    let attempts: Vec<Option<i32>> = get(row, index, what)?;
+/// The errors in the three array columns from `index` on, followed by
+/// the count of all entries (see `errors!`). Malformed entries, which
+/// the query left out, are logged and skipped, as a damaged record does
+/// not keep the rest of a queue from being listed.
+fn attempt_errors(
+    row: &Row,
+    index: usize,
+    job: i64,
+    what: &str,
+) -> Result<Vec<AttemptError>, StoreError> {
+    let attempts: Vec<Option<i64>> = get(row, index, what)?;
     let times: Vec<Option<i64>> = get(row, index + 1, what)?;
     let messages: Vec<Option<String>> = get(row, index + 2, what)?;
-    attempts
+    let total: i32 = get(row, index + 3, what)?;
+    let errors: Vec<AttemptError> = attempts
         .into_iter()
         .zip(times)
         .zip(messages)
-        .map(|((attempt, at), message)| {
-            let (Some(attempt), Some(at), Some(message)) = (attempt, at, message) else {
-                return Err(corrupt(what));
-            };
-            Ok(AttemptError::new(
-                u32::try_from(attempt).map_err(|_| corrupt(what))?,
-                Wall::from_unix_millis(at),
-                message,
+        .filter_map(|((attempt, at), message)| {
+            Some(AttemptError::new(
+                u32::try_from(attempt?).ok()?,
+                Wall::from_unix_millis(at?),
+                message?,
             ))
         })
-        .collect()
+        .collect();
+    let skipped = usize::try_from(total)
+        .unwrap_or(0)
+        .saturating_sub(errors.len());
+    if skipped > 0 {
+        tracing::warn!(
+            job,
+            skipped,
+            "postgres: skipped malformed entries of a job's `errors` column (edited by hand?); \
+             each entry must be {{\"attempt\": int, \"at\": ms, \"message\": text}}"
+        );
+    }
+    Ok(errors)
+}
+
+/// A job's `attempt` column as the store reports it. A negative value (a
+/// row edited by hand) reads as 0, with a warning, instead of failing the
+/// listing of the whole queue.
+fn attempt(row: &Row, index: usize, job: i64, what: &str) -> Result<u32, StoreError> {
+    let attempt: i32 = get(row, index, what)?;
+    u32::try_from(attempt).or_else(|_| {
+        tracing::warn!(
+            job,
+            attempt,
+            "postgres: a job's `attempt` column is negative (edited by hand?); it reads as 0"
+        );
+        Ok(0)
+    })
 }
 
 /// A `(created, id)` row as an [`Enqueued`].
@@ -366,7 +429,7 @@ impl QueueStore for PostgresStore {
                         Wall::from_unix_millis(get(row, 4, what)?),
                         Wall::from_unix_millis(get(row, 5, what)?),
                     )
-                    .attempt(unsigned(i64::from(get::<i32>(row, 1, what)?), what)?)
+                    .attempt(attempt(row, 1, get(row, 0, what)?, what)?)
                     .priority(priority(row, 2, what)?)
                     .checkpoint(get(row, 7, what)?))
                 })
@@ -524,16 +587,15 @@ impl QueueStore for PostgresStore {
                         }
                     };
                     let unique: Option<&str> = get(row, 2, what)?;
-                    Ok(JobInfo::new(
-                        JobId(unsigned(get(row, 0, what)?, what)?),
-                        state,
-                        get(row, 8, what)?,
+                    let id: i64 = get(row, 0, what)?;
+                    Ok(
+                        JobInfo::new(JobId(unsigned(id, what)?), state, get(row, 8, what)?)
+                            .attempt(attempt(row, 1, id, what)?)
+                            .unique_key(unique.map(Into::into))
+                            .priority(priority(row, 3, what)?)
+                            .errors(attempt_errors(row, 9, id, what)?)
+                            .checkpoint(get(row, 13, what)?),
                     )
-                    .attempt(unsigned(i64::from(get::<i32>(row, 1, what)?), what)?)
-                    .unique_key(unique.map(Into::into))
-                    .priority(priority(row, 3, what)?)
-                    .errors(attempt_errors(row, 9, what)?)
-                    .checkpoint(get(row, 12, what)?))
                 })
                 .collect()
         })
@@ -579,17 +641,18 @@ impl QueueStore for PostgresStore {
                 .map(|row| {
                     let unique: Option<&str> = get(row, 2, what)?;
                     let reason: &str = get(row, 6, what)?;
+                    let id: i64 = get(row, 0, what)?;
                     Ok(DeadJob::new(
-                        JobId(unsigned(get(row, 0, what)?, what)?),
+                        JobId(unsigned(id, what)?),
                         get(row, 5, what)?,
                         reason,
                         Wall::from_unix_millis(get(row, 7, what)?),
                     )
-                    .attempt(unsigned(i64::from(get::<i32>(row, 1, what)?), what)?)
+                    .attempt(attempt(row, 1, id, what)?)
                     .unique_key(unique.map(Into::into))
                     .priority(priority(row, 3, what)?)
                     .checkpoint(get(row, 4, what)?)
-                    .errors(attempt_errors(row, 8, what)?))
+                    .errors(attempt_errors(row, 8, id, what)?))
                 })
                 .collect()
         })

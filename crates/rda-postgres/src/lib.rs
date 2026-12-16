@@ -50,10 +50,14 @@
 //!   (see [`claim`](rda_store::queue::QueueStore::claim)) cannot come from
 //!   a damaged file or an older encoding here, and the store does not run
 //!   [`conformance::corrupt_records`](rda_store::conformance::corrupt_records).
-//!   Rows edited by hand must keep the forms the store writes: a negative
-//!   `attempt` or an `errors` entry that is not
-//!   `{"attempt": int, "at": ms, "message": text}` makes listing the queue
-//!   fail.
+//!   Rows edited by hand should keep the forms the store writes. Where
+//!   they do not, the job stays listed and runnable, and a warning is
+//!   logged: a negative `attempt` reads as 0 (and a claim counts on from
+//!   there), and an `errors` entry that is not
+//!   `{"attempt": u32, "at": i64 ms, "message": text}`, or an `errors`
+//!   value that is no array, is left out of the reported errors. Unlike
+//!   the quarantine of the other backends, which cannot read such a job at
+//!   all, the fields a run needs are intact here.
 //! - Workers find out when to look for jobs by
 //!   [`next_due`](rda_store::queue::QueueStore::next_due), and are woken
 //!   early through `LISTEN`/`NOTIFY`

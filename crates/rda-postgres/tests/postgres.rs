@@ -563,3 +563,81 @@ async fn transactional_jobs_follow_the_transaction() {
     );
     drop_schema(&url, &schema).await;
 }
+
+#[tokio::test]
+async fn rows_edited_by_hand_do_not_break_listing() {
+    let Some(url) = url() else { return };
+    let schema = schema("edited_rows");
+    let (store, _clock) = frozen_store(&url, &schema).await;
+    let first = store.enqueue("q", NewJob::new(vec![1])).await.unwrap().id();
+    let second = store.enqueue("q", NewJob::new(vec![2])).await.unwrap().id();
+    let doomed = store.enqueue("q", NewJob::new(vec![3])).await.unwrap().id();
+    let claimed = store.claim("q", "w", 3, secs(30)).await.unwrap();
+    let doomed = claimed.iter().find(|job| job.id == doomed).unwrap();
+    store.bury(doomed, "gave_up", None).await.unwrap();
+    for job in claimed.iter().filter(|job| job.id != doomed.id) {
+        let retry = rda_store::queue::Retry::at(Wall::from_unix_millis(0));
+        QueueStore::release(&store, job, retry).await.unwrap();
+    }
+    // A negative attempt and errors entries in forms the store never
+    // writes: a wrong type, a missing field, numbers out of range, a
+    // fraction, an entry that is no object; and errors that are no array.
+    let entries = r#"[
+        {"attempt": "x", "at": 1, "message": "wrong type"},
+        {"attempt": 1, "message": "no time"},
+        {"attempt": 5000000000, "at": 1, "message": "attempt too large"},
+        {"attempt": 1, "at": 1e30, "message": "time too large"},
+        {"attempt": 1.5, "at": 1, "message": "fraction"},
+        7,
+        {"attempt": 2, "at": 5, "message": "kept"}
+    ]"#;
+    let client = client(&url).await;
+    let edit = format!(
+        "UPDATE \"{schema}\".jobs SET attempt = -3, errors = $1::text::jsonb WHERE id = $2"
+    );
+    client
+        .execute(&edit, &[&entries, &i64::try_from(first.0).unwrap()])
+        .await
+        .unwrap();
+    let edit =
+        format!("UPDATE \"{schema}\".jobs SET errors = '{{\"no\": \"array\"}}' WHERE id = $1");
+    client
+        .execute(&edit, &[&i64::try_from(second.0).unwrap()])
+        .await
+        .unwrap();
+    let edit = format!("UPDATE \"{schema}\".dead_jobs SET attempt = -1, errors = $1::text::jsonb");
+    client.execute(&edit, &[&entries]).await.unwrap();
+
+    let listed = store.list("q", 10).await.unwrap();
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    assert_eq!(listed[0].attempt, 0, "a negative attempt reads as 0");
+    let messages: Vec<&str> = listed[0].errors.iter().map(|e| &*e.message).collect();
+    assert_eq!(messages, ["kept"], "malformed entries are skipped");
+    assert_eq!(listed[0].errors[0].attempt, 2);
+    assert_eq!(listed[0].errors[0].at, Wall::from_unix_millis(5));
+    assert!(listed[1].errors.is_empty(), "errors that are no array");
+    let dead = store.dead("q", 10).await.unwrap();
+    assert_eq!(dead.len(), 1);
+    assert_eq!(dead[0].attempt, 0);
+    assert_eq!(dead[0].errors.len(), 1);
+
+    // The jobs still run: a claim counts the negative attempt on from 0,
+    // and a failure appends to errors that were no array.
+    let claimed = store.claim("q", "w", 2, secs(30)).await.unwrap();
+    assert_eq!(claimed.len(), 2);
+    let first = claimed.iter().find(|job| job.id == first).unwrap();
+    assert_eq!(first.attempt, 1);
+    let second = claimed.iter().find(|job| job.id == second).unwrap();
+    store
+        .fail(
+            second,
+            rda_store::queue::Retry::at(Wall::from_unix_millis(0)),
+            "failed",
+        )
+        .await
+        .unwrap();
+    let listed = store.list("q", 10).await.unwrap();
+    let messages: Vec<&str> = listed[1].errors.iter().map(|e| &*e.message).collect();
+    assert_eq!(messages, ["failed"]);
+    drop_schema(&url, &schema).await;
+}
