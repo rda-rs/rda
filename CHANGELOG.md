@@ -18,6 +18,13 @@ All crates in the workspace share one version and one changelog.
   threads. Read them with `RedisCacheProjection::thread` or the new
   `ExternalStore::thread`, whose default implementation returns a miss,
   so existing stores keep compiling.
+- `rda_redis::RedisCacheProjection` keeps a guild's custom emojis and
+  stickers in hashes of their own, replaced by `GUILD_EMOJIS_UPDATE`,
+  `GUILD_STICKERS_UPDATE` and `GUILD_UPDATE` (before, they changed only
+  with `GUILD_UPDATE`). `RedisCacheProjection::guild` still returns them
+  in the guild; single ones are read with `emoji`/`sticker`, also through
+  the new `ExternalStore::emoji` and `ExternalStore::sticker` (default:
+  a miss).
 - Every handler context has `resolve()`, which returns a
   `rda::resolve::Resolver` built from the bot's REST client, its cache
   and its external store: `ctx.resolve().role(guild, role).await?`

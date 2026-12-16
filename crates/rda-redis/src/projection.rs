@@ -11,8 +11,8 @@ use rda_base::rt::BoxFuture;
 use rda_cache::{EventPosition, ExternalStore, ExternalStoreError};
 use rda_model::channel::{Channel, Thread};
 use rda_model::gateway::{DispatchEvent, GuildCreate};
-use rda_model::guild::{Guild, GuildChannel, GuildMember, GuildRole};
-use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
+use rda_model::guild::{Emoji, Guild, GuildChannel, GuildMember, GuildRole, GuildSticker};
+use rda_model::id::{ChannelId, EmojiId, GuildId, RoleId, StickerId, UserId};
 use rda_model::json::{FromJson, Serialize, to_vec};
 use rda_store::StoreError;
 use redis::{Script, Value};
@@ -24,7 +24,7 @@ pub const DEFAULT_PROJECTION_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// `KEYS[1]` the guild's meta hash (`guild` JSON and the position `pe`,
 /// `ps`), then hashes of ID → JSON: `[2]` channels, `[3]` roles, `[4]`
-/// members, `[5]` threads. `ARGV[1]`, `[2]` the event's position, `[3]`
+/// members, `[5]` threads, `[6]` emojis, `[7]` stickers. `ARGV[1]`, `[2]` the event's position, `[3]`
 /// the lifetime in ms, `[4]` the most members kept, then operations as
 /// triples of name, ID and JSON.
 ///
@@ -47,7 +47,7 @@ local old = redis.call('HMGET', KEYS[1], 'pe', 'ps')
 local oe = tonumber(old[1])
 if oe and (pe < oe or (pe == oe and ps < tonumber(old[2]))) then return -1 end
 local cap = tonumber(ARGV[4])
-local hashes = {channel = 2, role = 3, member = 4, thread = 5}
+local hashes = {channel = 2, role = 3, member = 4, thread = 5, emoji = 6, sticker = 7}
 local channels, threads = {}, {}
 local function forget(key, list)
   for _, id in ipairs(redis.call('HKEYS', key)) do table.insert(list, id) end
@@ -114,7 +114,9 @@ return {channels, threads}
 });
 
 /// The hashes of a guild's projection, in the order of the script's keys.
-const KINDS: [&str; 5] = ["meta", "channels", "roles", "members", "threads"];
+const KINDS: [&str; 7] = [
+    "meta", "channels", "roles", "members", "threads", "emojis", "stickers",
+];
 
 /// One write of an event to a guild's projection.
 struct Op {
@@ -141,9 +143,11 @@ impl Op {
 ///
 /// | Data | From | Redis |
 /// |---|---|---|
-/// | guild metadata (without channels, members and roles) | `GUILD_CREATE`, `GUILD_UPDATE` | `<prefix>proj:{g<id>}:meta`, field `guild` |
+/// | guild metadata (without channels, members, roles, emojis and stickers) | `GUILD_CREATE`, `GUILD_UPDATE` | `<prefix>proj:{g<id>}:meta`, field `guild` |
 /// | guild channels (not threads) | `GUILD_CREATE`, `CHANNEL_*` | `<prefix>proj:{g<id>}:channels` |
 /// | roles | `GUILD_CREATE`, `GUILD_UPDATE`, `GUILD_ROLE_*` | `<prefix>proj:{g<id>}:roles` |
+/// | custom emojis | `GUILD_CREATE`, `GUILD_UPDATE`, `GUILD_EMOJIS_UPDATE` | `<prefix>proj:{g<id>}:emojis` |
+/// | custom stickers | `GUILD_CREATE`, `GUILD_UPDATE`, `GUILD_STICKERS_UPDATE` | `<prefix>proj:{g<id>}:stickers` |
 /// | members, up to a limit per guild (off by default) | `GUILD_CREATE`, `GUILD_MEMBER_*`, `GUILD_MEMBERS_CHUNK` | `<prefix>proj:{g<id>}:members` |
 /// | active threads, and archived ones the writer saw archived | `GUILD_CREATE`, `THREAD_*`, `THREAD_LIST_SYNC`, `THREAD_MEMBERS_UPDATE` (member count) | `<prefix>proj:{g<id>}:threads` |
 /// | channel → guild index | channel writes | `<prefix>proj:channels` |
@@ -167,8 +171,7 @@ impl Op {
 ///   never moves a guild back. Positions are the cache's
 ///   [`EventPosition`]s: broker stream entry IDs in a gateway proxy.
 /// - Readers see each event's writes all at once, but a projection lags
-///   its writer by a round trip, and the guild's emojis and stickers only
-///   change with `GUILD_UPDATE`. Use it where a slightly old answer is
+///   its writer by a round trip. Use it where a slightly old answer is
 ///   fine, like a REST response.
 /// - When a write fails (Redis unreachable), the guild is remembered and
 ///   its whole projection deleted once Redis answers again, so readers go
@@ -193,7 +196,8 @@ impl Op {
 /// # Reading
 ///
 /// [`guild`](Self::guild), [`channel`](Self::channel),
-/// [`thread`](Self::thread), [`role`](Self::role) and
+/// [`thread`](Self::thread), [`role`](Self::role),
+/// [`emoji`](Self::emoji), [`sticker`](Self::sticker) and
 /// [`member`](Self::member), or the same through
 /// [`ExternalStore`] in a resolver chain.
 ///
@@ -306,20 +310,26 @@ impl RedisCacheProjection {
             .map(|(epoch, seq)| EventPosition::new(epoch, seq)))
     }
 
-    /// The guild's metadata with its current roles; `None` when the
-    /// projection does not have the guild.
+    /// The guild's metadata with its current roles, emojis and stickers
+    /// (in no particular order); `None` when the projection does not have
+    /// the guild.
     ///
     /// # Errors
     ///
     /// [`StoreError`] when Redis cannot be reached or the data is
     /// unreadable.
     pub async fn guild(&self, guild: GuildId) -> Result<Option<Guild>, StoreError> {
-        let (json, roles): (Option<Vec<u8>>, Vec<Vec<u8>>) = redis::pipe()
+        type Reply = (Option<Vec<u8>>, Vec<Vec<u8>>, Vec<Vec<u8>>, Vec<Vec<u8>>);
+        let (json, roles, emojis, stickers): Reply = redis::pipe()
             .cmd("HGET")
             .arg(self.key(guild, "meta"))
             .arg("guild")
             .cmd("HVALS")
             .arg(self.key(guild, "roles"))
+            .cmd("HVALS")
+            .arg(self.key(guild, "emojis"))
+            .cmd("HVALS")
+            .arg(self.key(guild, "stickers"))
             .query_async(&mut self.store.connection())
             .await
             .map_err(unavailable)?;
@@ -327,10 +337,9 @@ impl RedisCacheProjection {
             return Ok(None);
         };
         let mut guild: Guild = parse(&mut json, "guild")?;
-        guild.roles = roles
-            .into_iter()
-            .map(|mut role| parse(&mut role, "role"))
-            .collect::<Result<_, _>>()?;
+        guild.roles = parse_all(roles, "role")?;
+        guild.emojis = parse_all(emojis, "emoji")?;
+        guild.stickers = parse_all(stickers, "sticker")?;
         Ok(Some(guild))
     }
 
@@ -407,6 +416,33 @@ impl RedisCacheProjection {
         role: RoleId,
     ) -> Result<Option<GuildRole>, StoreError> {
         self.entry(guild, "roles", role.get(), "role").await
+    }
+
+    /// A custom emoji of `guild`; `None` when the projection does not have
+    /// it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when Redis cannot be reached or the data is
+    /// unreadable.
+    pub async fn emoji(&self, guild: GuildId, emoji: EmojiId) -> Result<Option<Emoji>, StoreError> {
+        self.entry(guild, "emojis", emoji.get(), "emoji").await
+    }
+
+    /// A custom sticker of `guild`; `None` when the projection does not
+    /// have it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when Redis cannot be reached or the data is
+    /// unreadable.
+    pub async fn sticker(
+        &self,
+        guild: GuildId,
+        sticker: StickerId,
+    ) -> Result<Option<GuildSticker>, StoreError> {
+        self.entry(guild, "stickers", sticker.get(), "sticker")
+            .await
     }
 
     /// The member `user` of `guild`; `None` when the projection does not
@@ -659,6 +695,18 @@ impl RedisCacheProjection {
                 ops.push(Op::new("role-", event.role_id.get(), Vec::new()));
                 event.guild_id
             }
+            DispatchEvent::GuildEmojisUpdate(event) => {
+                // discord: developers/events/gateway-events.mdx, "Guild Emojis
+                // Update": the guild's whole emoji list.
+                push_emojis(&mut ops, &event.emojis)?;
+                event.guild_id
+            }
+            DispatchEvent::GuildStickersUpdate(event) => {
+                // discord: developers/events/gateway-events.mdx, "Guild
+                // Stickers Update": the guild's whole sticker list.
+                push_stickers(&mut ops, &event.stickers)?;
+                event.guild_id
+            }
             DispatchEvent::GuildMemberAdd(add) if members => {
                 let member: GuildMember = convert(&**add)?;
                 ops.push(Op::new("member", add.user.id.get(), json(&member)?));
@@ -691,15 +739,37 @@ impl RedisCacheProjection {
     }
 }
 
-/// Writes a guild's metadata (roles apart) and replaces its roles.
+/// Writes a guild's metadata (roles, emojis and stickers apart) and
+/// replaces its roles, emojis and stickers, as the local cache does.
 fn push_guild(ops: &mut Vec<Op>, guild: &Guild) -> Option<()> {
     let mut metadata = guild.clone();
     metadata.roles = Vec::new();
+    metadata.emojis = Vec::new();
+    metadata.stickers = Vec::new();
     metadata.extra = None;
     ops.push(Op::new("guild", guild.id.get(), json(&metadata)?));
     ops.push(Op::new("role*", 0, Vec::new()));
     for role in &guild.roles {
         ops.push(Op::new("role", role.id.get(), json(role)?));
+    }
+    push_emojis(ops, &guild.emojis)?;
+    push_stickers(ops, &guild.stickers)
+}
+
+/// Replaces a guild's emojis with `emojis`.
+fn push_emojis(ops: &mut Vec<Op>, emojis: &[Emoji]) -> Option<()> {
+    ops.push(Op::new("emoji*", 0, Vec::new()));
+    for emoji in emojis {
+        ops.push(Op::new("emoji", emoji.id.get(), json(emoji)?));
+    }
+    Some(())
+}
+
+/// Replaces a guild's stickers with `stickers`.
+fn push_stickers(ops: &mut Vec<Op>, stickers: &[GuildSticker]) -> Option<()> {
+    ops.push(Op::new("sticker*", 0, Vec::new()));
+    for sticker in stickers {
+        ops.push(Op::new("sticker", sticker.id.get(), json(sticker)?));
     }
     Some(())
 }
@@ -735,6 +805,14 @@ impl Clearable for GuildMember {
     fn clear_extra(&mut self) {
         self.extra = None;
     }
+}
+
+/// Parses stored values.
+fn parse_all<T: FromJson>(values: Vec<Vec<u8>>, what: &str) -> Result<Vec<T>, StoreError> {
+    values
+        .into_iter()
+        .map(|mut value| parse(&mut value, what))
+        .collect()
 }
 
 /// Parses a stored value.
@@ -780,6 +858,30 @@ impl ExternalStore for RedisCacheProjection {
     ) -> BoxFuture<'_, Result<Option<GuildRole>, ExternalStoreError>> {
         Box::pin(async move {
             Self::role(self, guild, role)
+                .await
+                .map_err(ExternalStoreError::new)
+        })
+    }
+
+    fn emoji(
+        &self,
+        guild: GuildId,
+        emoji: EmojiId,
+    ) -> BoxFuture<'_, Result<Option<Emoji>, ExternalStoreError>> {
+        Box::pin(async move {
+            Self::emoji(self, guild, emoji)
+                .await
+                .map_err(ExternalStoreError::new)
+        })
+    }
+
+    fn sticker(
+        &self,
+        guild: GuildId,
+        sticker: StickerId,
+    ) -> BoxFuture<'_, Result<Option<GuildSticker>, ExternalStoreError>> {
+        Box::pin(async move {
+            Self::sticker(self, guild, sticker)
                 .await
                 .map_err(ExternalStoreError::new)
         })

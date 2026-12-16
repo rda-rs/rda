@@ -6,8 +6,8 @@ use std::fmt;
 
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_model::channel::Thread;
-use rda_model::guild::{Guild, GuildChannel, GuildMember, GuildRole};
-use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
+use rda_model::guild::{Emoji, Guild, GuildChannel, GuildMember, GuildRole, GuildSticker};
+use rda_model::id::{ChannelId, EmojiId, GuildId, RoleId, StickerId, UserId};
 
 /// Guild data kept outside this process, read when the local cache misses.
 ///
@@ -23,11 +23,12 @@ use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
 /// ```
 ///
 /// A typical store is a *cache projection*: a process that receives the
-/// gateway events (a gateway proxy) writes guilds, channels, roles and
-/// members to a shared database, and every other process reads them from
-/// there (`rda_redis::RedisCacheProjection`). The store is read-only for
-/// its readers; it never replaces the local cache and is never written by
-/// the resolver.
+/// gateway events (a gateway proxy) writes guilds, channels, threads,
+/// roles, emojis, stickers and members to a shared database, and every
+/// other process reads them from there
+/// (`rda_redis::RedisCacheProjection`). The store is read-only for its
+/// readers; it never replaces the local cache and is never written by the
+/// resolver.
 ///
 /// # Contract
 ///
@@ -88,6 +89,42 @@ pub trait ExternalStore: MaybeSend + MaybeSync + 'static {
         guild: GuildId,
         role: RoleId,
     ) -> BoxFuture<'_, Result<Option<GuildRole>, ExternalStoreError>>;
+
+    /// A custom emoji of `guild`.
+    ///
+    /// The default implementation has no emojis (`Ok(None)`), for stores
+    /// that do not keep them; the guild's emoji list may still come with
+    /// [`guild`](Self::guild).
+    ///
+    /// # Errors
+    ///
+    /// [`ExternalStoreError`] when the store cannot answer.
+    fn emoji(
+        &self,
+        guild: GuildId,
+        emoji: EmojiId,
+    ) -> BoxFuture<'_, Result<Option<Emoji>, ExternalStoreError>> {
+        let _ = (guild, emoji);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// A custom sticker of `guild`.
+    ///
+    /// The default implementation has no stickers (`Ok(None)`), for stores
+    /// that do not keep them; the guild's sticker list may still come with
+    /// [`guild`](Self::guild).
+    ///
+    /// # Errors
+    ///
+    /// [`ExternalStoreError`] when the store cannot answer.
+    fn sticker(
+        &self,
+        guild: GuildId,
+        sticker: StickerId,
+    ) -> BoxFuture<'_, Result<Option<GuildSticker>, ExternalStoreError>> {
+        let _ = (guild, sticker);
+        Box::pin(async { Ok(None) })
+    }
 
     /// The member `user` of `guild`. Stores usually keep only some members
     /// (the projection keeps the ones its writer saw, up to a limit per
@@ -185,6 +222,10 @@ mod tests {
         assert!(missing.unwrap().is_none());
         let thread = ready(store.thread(ChannelId::new(3).unwrap()));
         assert!(thread.unwrap().is_none(), "the default keeps no threads");
+        let emoji = ready(store.emoji(guild, EmojiId::new(4).unwrap()));
+        assert!(emoji.unwrap().is_none(), "the default keeps no emojis");
+        let sticker = ready(store.sticker(guild, StickerId::new(5).unwrap()));
+        assert!(sticker.unwrap().is_none(), "the default keeps no stickers");
         let error = ready(store.role(guild, RoleId::new(2).unwrap())).unwrap_err();
         let message = error.to_string();
         assert!(message.contains("connection refused"), "{message}");

@@ -15,7 +15,7 @@
 //! and global limit for several processes sending with its token, such as
 //! a cluster of REST proxies. `RedisCacheProjection` (feature
 //! `projection`) keeps a read-only copy of guilds, channels, threads,
-//! roles and members for processes that do not receive the gateway events, and
+//! roles, emojis, stickers and members for processes that do not receive the gateway events, and
 //! serves it to their resolver chain as an `ExternalStore`.
 //! [`broker`] (feature `unstable-broker`) carries gateway events from gateway
 //! processes to workers over Redis Streams; it builds on the unstable event

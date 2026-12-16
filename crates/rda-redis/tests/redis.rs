@@ -939,6 +939,118 @@ mod projection {
         cleanup(&url, &prefix).await;
     }
 
+    fn emoji_json(id: u64) -> String {
+        format!(
+            r#"{{"id":"{id}","name":"e{id}","roles":[],"require_colons":true,"managed":false,"animated":false,"available":true}}"#
+        )
+    }
+
+    fn emojis_update(ids: &[u64]) -> DispatchEvent {
+        let emojis: Vec<String> = ids.iter().map(|id| emoji_json(*id)).collect();
+        event(
+            EventKind::GuildEmojisUpdate,
+            &format!(
+                r#"{{"guild_id":"{GUILD}","emojis":[{}]}}"#,
+                emojis.join(",")
+            ),
+        )
+    }
+
+    fn stickers_update(ids: &[u64]) -> DispatchEvent {
+        let stickers: Vec<String> = ids
+            .iter()
+            .map(|id| {
+                format!(
+                    r#"{{"id":"{id}","name":"s{id}","tags":"wave","type":2,"format_type":1,"description":null,"available":true,"guild_id":"{GUILD}"}}"#
+                )
+            })
+            .collect();
+        event(
+            EventKind::GuildStickersUpdate,
+            &format!(
+                r#"{{"guild_id":"{GUILD}","stickers":[{}]}}"#,
+                stickers.join(",")
+            ),
+        )
+    }
+
+    #[tokio::test]
+    async fn emojis_and_stickers_are_replaced_by_their_update_events() {
+        use rda_model::id::{EmojiId, StickerId};
+
+        let Some(url) = url() else { return };
+        let prefix = prefix("projection-emojis");
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let projection = RedisCacheProjection::new(store.clone());
+        let reader: Box<dyn ExternalStore> = Box::new(RedisCacheProjection::new(store.clone()));
+        let emoji = async |id: u64| {
+            reader
+                .emoji(guild(), EmojiId::new(id).unwrap())
+                .await
+                .unwrap()
+        };
+        let sticker = async |id: u64| {
+            reader
+                .sticker(guild(), StickerId::new(id).unwrap())
+                .await
+                .unwrap()
+        };
+        apply(
+            &projection,
+            &[
+                (guild_create(), at(1)),
+                (emojis_update(&[10, 11]), at(2)),
+                (stickers_update(&[20]), at(3)),
+            ],
+        )
+        .await;
+        assert_eq!(emoji(10).await.unwrap().name.as_ref(), "e10");
+        assert_eq!(sticker(20).await.unwrap().tags.as_ref(), "wave");
+        let projected = reader.guild(guild()).await.unwrap().unwrap();
+        assert_eq!(projected.emojis.len(), 2, "emojis come from their own hash");
+        assert_eq!(projected.stickers.len(), 1);
+
+        // The whole list is replaced; an older event is ignored.
+        apply(
+            &projection,
+            &[
+                (emojis_update(&[11]), at(4)),
+                (stickers_update(&[]), at(5)),
+                (emojis_update(&[12]), at(3)),
+            ],
+        )
+        .await;
+        assert!(emoji(10).await.is_none() && emoji(12).await.is_none());
+        assert!(emoji(11).await.is_some());
+        assert!(sticker(20).await.is_none());
+
+        // `GUILD_UPDATE` carries the emoji list too.
+        let json = FIXTURE.replacen(
+            "\n  \"emojis\": [],",
+            &format!("\n  \"emojis\": [{}],", emoji_json(13)),
+            1,
+        );
+        assert_ne!(json, FIXTURE, "the fixture's emojis line moved");
+        apply(
+            &projection,
+            &[(event(EventKind::GuildUpdate, &json), at(6))],
+        )
+        .await;
+        assert!(emoji(11).await.is_none());
+        let projected = reader.guild(guild()).await.unwrap().unwrap();
+        let ids: Vec<u64> = projected
+            .emojis
+            .iter()
+            .map(|emoji| emoji.id.get())
+            .collect();
+        assert_eq!(ids, [13]);
+        cleanup(&url, &prefix).await;
+    }
+
     #[tokio::test]
     async fn a_guild_whose_write_failed_is_removed_and_entries_expire() {
         let Some(url) = url() else { return };
