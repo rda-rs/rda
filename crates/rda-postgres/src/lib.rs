@@ -76,6 +76,28 @@
 //! Keys, owners, queue names and workers are `text`: they cannot contain
 //! NUL characters, and an operation with one fails with `Corrupt`.
 //!
+//! # Throughput
+//!
+//! Enqueueing, claiming and completing a job are one statement each, so
+//! the time they take is mostly the server committing: with the default
+//! `synchronous_commit = on` every commit waits until its write-ahead log
+//! is flushed to disk. On a disk with slow flushes (network storage,
+//! virtual machines) that flush dominates, and a queue manages a few
+//! hundred to a thousand jobs a second; on the same machine with
+//! `synchronous_commit = off` the same benchmark ran about five times
+//! faster (enqueue median 5.8 ms → 0.4 ms).
+//!
+//! Turning it off for the bot's account only
+//! (`ALTER ROLE bot SET synchronous_commit = off`) keeps the database
+//! consistent, but a server crash can lose the commits of its last moments
+//! (up to three times `wal_writer_delay`, 600 ms by default): a job enqueued
+//! just before is gone, and a job completed just before runs again. Jobs
+//! are already delivered at least once, so the second case needs nothing
+//! new; leave the setting on if a lost enqueue is not acceptable, or add
+//! such jobs with [`transactional`](PostgresStore::transactional) in a
+//! transaction of your own that starts with
+//! `SET LOCAL synchronous_commit = on`.
+//!
 //! # TLS
 //!
 //! With the feature `tls`, a URL with `sslmode=require` connects with TLS
