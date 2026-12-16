@@ -336,6 +336,24 @@ mod tests {
     }
 
     #[test]
+    fn a_guest_member_is_read_without_a_join_time() {
+        // discord: developers/resources/guild.mdx, "Guild Member
+        // Structure": `joined_at` is `?ISO8601 timestamp`, `null` for a
+        // member invited as a guest.
+        let guest = RESOLVED.replace(
+            r#""joined_at": "2017-03-13T19:19:14.040000+00:00""#,
+            r#""joined_at": null"#,
+        );
+        assert_ne!(guest, RESOLVED);
+        let mut reader = Reader::default();
+        let resolved = ResolvedData::read(&mut reader, Some(raw(&guest)));
+        assert_eq!(reader.unparsed, 0);
+        let user_id: UserId = "53908232506183680".parse().unwrap();
+        let member = resolved.members[&user_id].value().unwrap();
+        assert_eq!(member.member.joined_at, None);
+    }
+
+    #[test]
     fn a_malformed_entry_is_kept_raw_and_the_rest_is_read() {
         let mut reader = Reader::default();
         let resolved = ResolvedData::read(

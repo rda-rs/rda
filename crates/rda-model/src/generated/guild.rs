@@ -1222,8 +1222,9 @@ pub struct BasicGuildMember {
     /// `1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
     /// bypasses verification and `1 << 4` a guest.
     pub flags: i64,
-    /// When the user joined the guild.
-    pub joined_at: crate::timestamp::Timestamp,
+    /// When the user joined the guild; `None` when Discord sends `null`, as it
+    /// does for a member invited as a guest.
+    pub joined_at: Option<crate::timestamp::Timestamp>,
     /// The member's nickname in the guild; `None` when they have none.
     pub nick: Option<crate::str::Str>,
     /// Whether the member has not yet passed the guild's Membership Screening;
@@ -1264,7 +1265,9 @@ impl serde_core::Serialize for BasicGuildMember {
             state.serialize_entry("communication_disabled_until", value)?;
         }
         state.serialize_entry("flags", &self.flags)?;
-        state.serialize_entry("joined_at", &self.joined_at)?;
+        if let Some(value) = &self.joined_at {
+            state.serialize_entry("joined_at", value)?;
+        }
         if let Some(value) = &self.nick {
             state.serialize_entry("nick", value)?;
         }
@@ -1350,7 +1353,10 @@ impl<'de> serde_core::Deserialize<'de> for BasicGuildMember {
                                 .next_value::<Option<crate::timestamp::Timestamp>>()?;
                         }
                         5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = Some(map.next_value()?),
+                        6u16 => {
+                            field_6 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
                         7u16 => field_7 = map.next_value::<Option<crate::str::Str>>()?,
                         8u16 => field_8 = Some(map.next_value()?),
                         9u16 => {
@@ -1369,10 +1375,7 @@ impl<'de> serde_core::Deserialize<'de> for BasicGuildMember {
                     communication_disabled_until: field_4,
                     flags: field_5
                         .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
-                    joined_at: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "joined_at",
-                        ))?,
+                    joined_at: field_6,
                     nick: field_7,
                     pending: field_8
                         .ok_or_else(|| serde_core::de::Error::missing_field("pending"))?,
@@ -8045,8 +8048,9 @@ pub struct PrivateGuildMember {
     /// `1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
     /// bypasses verification and `1 << 4` a guest.
     pub flags: i64,
-    /// When the user joined the guild.
-    pub joined_at: crate::timestamp::Timestamp,
+    /// When the user joined the guild; `None` when Discord sends `null`, as it
+    /// does for a member invited as a guest.
+    pub joined_at: Option<crate::timestamp::Timestamp>,
     /// Whether the member is muted in the guild's voice channels by a moderator.
     pub mute: bool,
     /// The member's nickname in the guild; `None` when they have none.
@@ -8095,7 +8099,9 @@ impl serde_core::Serialize for PrivateGuildMember {
         }
         state.serialize_entry("deaf", &self.deaf)?;
         state.serialize_entry("flags", &self.flags)?;
-        state.serialize_entry("joined_at", &self.joined_at)?;
+        if let Some(value) = &self.joined_at {
+            state.serialize_entry("joined_at", value)?;
+        }
         state.serialize_entry("mute", &self.mute)?;
         if let Some(value) = &self.nick {
             state.serialize_entry("nick", value)?;
@@ -8195,7 +8201,10 @@ impl<'de> serde_core::Deserialize<'de> for PrivateGuildMember {
                         }
                         5u16 => field_5 = Some(map.next_value()?),
                         6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
+                        7u16 => {
+                            field_7 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
                         8u16 => field_8 = Some(map.next_value()?),
                         9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
                         10u16 => field_10 = Some(map.next_value()?),
@@ -8222,10 +8231,7 @@ impl<'de> serde_core::Deserialize<'de> for PrivateGuildMember {
                         .ok_or_else(|| serde_core::de::Error::missing_field("deaf"))?,
                     flags: field_6
                         .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
-                    joined_at: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "joined_at",
-                        ))?,
+                    joined_at: field_7,
                     mute: field_8
                         .ok_or_else(|| serde_core::de::Error::missing_field("mute"))?,
                     nick: field_9,

@@ -455,3 +455,69 @@ fn onboarding_reads_a_prompt_option_without_a_description() {
     assert_eq!(option.description, None);
     assert_eq!(&*option.title, "Lunch");
 }
+
+#[test]
+fn invites_read_a_null_channel() {
+    // discord: discord-api-docs developers/resources/invite.mdx, "Invite
+    // Structure": `channel` is `?partial channel object`.
+    let json = r#"{"type": 0, "code": "0vCdhLbwjZZTWZLD", "expires_at": null,
+        "guild_id": "165176875973476352",
+        "guild": {"id": "165176875973476352", "name": "Fraggers", "splash": null,
+            "banner": null, "description": null, "icon": null, "features": [],
+            "verification_level": 2, "vanity_url_code": null, "nsfw_level": 0,
+            "nsfw": false, "premium_subscription_count": 5},
+        "channel": null}"#;
+    let invite: rda_model::invite::GuildInvite = serde_json::from_str(json).unwrap();
+    assert_eq!(invite.channel, None);
+    // A missing channel is left out when written back, like other unset fields.
+    let written = serde_json::to_value(&invite).unwrap();
+    assert!(written.get("channel").is_none());
+
+    let json = r#"{"type": 1, "code": "hZ3PXk7n", "expires_at": null, "channel": null}"#;
+    let invite: rda_model::invite::GroupDmInvite = serde_json::from_str(json).unwrap();
+    assert_eq!(invite.channel, None);
+}
+
+#[test]
+fn webhooks_read_a_null_name() {
+    // discord: discord-api-docs developers/resources/webhook.mdx, "Webhook
+    // Structure": `name` is `?string`.
+    let json = r#"{"type": 1, "id": "223704706495545344", "name": null, "avatar": null,
+        "channel_id": "199737254929760256", "guild_id": "199737254929760256",
+        "application_id": null}"#;
+    let webhook: rda_model::webhook::GuildIncomingWebhook = serde_json::from_str(json).unwrap();
+    assert_eq!(webhook.name, None);
+
+    let json = r#"{"type": 3, "id": "658822586720976555", "name": null, "avatar": null,
+        "channel_id": null, "guild_id": null, "application_id": "658822586720976555"}"#;
+    let webhook: rda_model::webhook::ApplicationIncomingWebhook =
+        serde_json::from_str(json).unwrap();
+    assert_eq!(webhook.name, None);
+}
+
+#[test]
+fn the_current_member_reads_a_guest_without_a_join_time() {
+    // discord: discord-api-docs developers/resources/guild.mdx, "Guild
+    // Member Structure": `joined_at` is `?ISO8601 timestamp`, `null` for a
+    // member invited as a guest.
+    let json = r#"{"user": {"id": "80351110224678912", "username": "nelly",
+            "discriminator": "0", "avatar": null, "global_name": null},
+        "nick": null, "avatar": null, "banner": null, "roles": [], "joined_at": null,
+        "premium_since": null, "deaf": false, "mute": false, "flags": 16,
+        "pending": false, "communication_disabled_until": null}"#;
+    let member: rda_model::guild::PrivateGuildMember = serde_json::from_str(json).unwrap();
+    assert_eq!(member.joined_at, None);
+}
+
+#[test]
+fn lobby_members_read_without_flags() {
+    // discord: discord-api-docs developers/resources/lobby.mdx, "Lobby
+    // Member Structure": `flags?`.
+    let json = r#"{"id": "41771983429993000", "metadata": null}"#;
+    let member: rda_model::lobby::LobbyMember = serde_json::from_str(json).unwrap();
+    assert_eq!(member.flags, None);
+
+    let json = r#"{"id": "41771983429993000", "metadata": null, "flags": 1}"#;
+    let member: rda_model::lobby::LobbyMember = serde_json::from_str(json).unwrap();
+    assert_eq!(member.flags, Some(1));
+}

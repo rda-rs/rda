@@ -217,8 +217,9 @@ pub struct LobbyMember {
     /// set.
     pub additional_name: Option<crate::str::Str>,
     /// The member's flags as raw bits; bit 0 (`CanLinkLobby`) lets the member
-    /// link a text channel to the lobby.
-    pub flags: i64,
+    /// link a text channel to the lobby. `None` when Discord leaves them out,
+    /// which means unknown rather than no flags.
+    pub flags: Option<i64>,
     /// The ID of the user.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
     /// Key-value pairs the application stores on the member, at most 1000
@@ -240,7 +241,9 @@ impl serde_core::Serialize for LobbyMember {
         if let Some(value) = &self.additional_name {
             state.serialize_entry("additional_name", value)?;
         }
-        state.serialize_entry("flags", &self.flags)?;
+        if let Some(value) = &self.flags {
+            state.serialize_entry("flags", value)?;
+        }
         state.serialize_entry("id", &self.id)?;
         if let Some(value) = &self.metadata {
             state.serialize_entry("metadata", value)?;
@@ -290,7 +293,7 @@ impl<'de> serde_core::Deserialize<'de> for LobbyMember {
                 {
                     match key {
                         0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
-                        1u16 => field_1 = Some(map.next_value()?),
+                        1u16 => field_1 = map.next_value::<Option<i64>>()?,
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => {
                             field_3 = map
@@ -305,8 +308,7 @@ impl<'de> serde_core::Deserialize<'de> for LobbyMember {
                 }
                 Ok(LobbyMember {
                     additional_name: field_0,
-                    flags: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    flags: field_1,
                     id: field_2
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     metadata: field_3,

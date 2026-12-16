@@ -50,10 +50,26 @@ secret = [
 # developers/resources/guild.mdx, "Prompt Option Structure": `description` is
 # `?string`). A poll's end time is nullable for polls that never end; all
 # polls end today (discord: developers/resources/poll.mdx, "Poll Object
-# Structure": `expiry` is `?ISO8601 timestamp`, and the note below it).
+# Structure": `expiry` is `?ISO8601 timestamp`, and the note below it). An
+# interaction's resolved members and the current user's member object follow
+# the same guest rule as other members (discord:
+# developers/resources/guild.mdx, "Guild Member Structure": `joined_at` is
+# `?ISO8601 timestamp`). An invite's channel is nullable (discord:
+# developers/resources/invite.mdx, "Invite Structure": `channel` is
+# `?partial channel object`). A webhook's default name is nullable (discord:
+# developers/resources/webhook.mdx, "Webhook Structure": `name` is
+# `?string`). A lobby member may come without flags (discord:
+# developers/resources/lobby.mdx, "Lobby Member Structure": `flags?`);
+# `None` keeps that from failing the lobby.
 nullable = [
+    "ApplicationIncomingWebhookResponse.name",
     "AuditLogEntryResponse.action_type",
+    "BasicGuildMemberResponse.joined_at",
+    "ChannelFollowerWebhookResponse.name",
     "EntitlementResponse.user_id",
+    "GroupDMInviteResponse.channel",
+    "GuildIncomingWebhookResponse.name",
+    "GuildInviteResponse.channel",
     "GuildMemberResponse.joined_at",
     "GuildResponse.max_members",
     "GuildResponse.max_stage_video_channel_users",
@@ -68,9 +84,11 @@ nullable = [
     "GuildWithCountsResponse.premium_subscription_count",
     "GuildWithCountsResponse.region",
     "GuildWithCountsResponse.widget_enabled",
+    "LobbyMemberResponse.flags",
     "OnboardingPromptOptionResponse.description",
     "PollResponse.expiry",
     "PollResponse.results",
+    "PrivateGuildMemberResponse.joined_at",
     "ThreadMemberResponse.id",
     "ThreadMemberResponse.user_id",
     "UserPIIResponse.flags",
@@ -1067,9 +1085,11 @@ have none."""
 "{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.roles" = """
 The IDs of the member's roles. The `@everyone` role is not listed, as
 every member has it."""
-"{BasicGuildMemberResponse,PrivateGuildMemberResponse}.joined_at" = "When the user joined the guild."
 # discord: discord-api-docs developers/resources/guild.mdx, "Guild Member
 # Structure" (guests have a `null` join time).
+"{BasicGuildMemberResponse,PrivateGuildMemberResponse}.joined_at" = """
+When the user joined the guild; `None` when Discord sends `null`, as it
+does for a member invited as a guest."""
 "{GuildMemberAdd,GuildMemberResponse,PartialMember}.joined_at" = """
 When the user joined the guild; `None` when Discord sends `null`, as it
 does for a member invited as a guest (for example in the member of a
@@ -2129,13 +2149,17 @@ A flag Discord sends on some invites whose meaning it does not document;
 A count Discord sends on friend invites, presumably of the inviter's
 friends; not documented by Discord. `None` when left out."""
 "FriendInviteResponse.flags" = "The raw flag bits of the invite; `None` when Discord leaves them out."
-"GroupDMInviteResponse.channel" = "The group DM the invite adds the user to, with its name, icon and recipients."
+"GroupDMInviteResponse.channel" = """
+The group DM the invite adds the user to, with its name, icon and
+recipients; `None` when Discord sends `null` for it."""
 "GroupDMInviteResponse.approximate_member_count" = """
 About how many users are in the group DM; `None` unless the invite was
 fetched with counts requested."""
 "GuildInviteResponse.guild" = "The guild the invite is for, with the public details shown before joining."
 "GuildInviteResponse.guild_id" = "The ID of the guild the invite is for."
-"GuildInviteResponse.channel" = "The channel the invite leads to, the one the user sees first after joining."
+"GuildInviteResponse.channel" = """
+The channel the invite leads to, the one the user sees first after joining;
+`None` when Discord sends `null` for it."""
 "GuildInviteResponse.flags" = """
 The guild invite flags as raw bits; bit 0 (`IS_GUEST_INVITE`) marks a
 guest invite that only grants access to a voice channel. `None` when no
@@ -2576,7 +2600,11 @@ Discord sends `null` in place of a rule."""
 "{ApplicationIncomingWebhookResponse,ChannelFollowerWebhookResponse,GuildIncomingWebhookResponse}.user" = """
 The user who created the webhook; `None` when Discord leaves it out, as
 it does when the webhook is fetched with its token."""
-"{ApplicationIncomingWebhookResponse,ChannelFollowerWebhookResponse,GuildIncomingWebhookResponse}.name" = "The default name messages from the webhook are shown with (1 to 80 characters)."
+# discord: discord-api-docs developers/resources/webhook.mdx, "Webhook
+# Structure": `name` is `?string`.
+"{ApplicationIncomingWebhookResponse,ChannelFollowerWebhookResponse,GuildIncomingWebhookResponse}.name" = """
+The default name messages from the webhook are shown with (1 to 80
+characters); `None` when Discord sends `null` for it."""
 "{ApplicationIncomingWebhookResponse,ChannelFollowerWebhookResponse,GuildIncomingWebhookResponse}.avatar" = "The hash of the webhook's default avatar; `None` when it uses the default avatar."
 "{ApplicationIncomingWebhookResponse,ChannelFollowerWebhookResponse,GuildIncomingWebhookResponse}.application_id" = "The ID of the application that created the webhook; `None` when a user created it."
 "GuildIncomingWebhookResponse.token" = """
@@ -2639,7 +2667,8 @@ Key-value pairs the application stores on the member, at most 1000
 characters in total; `None` when there are none."""
 "LobbyMemberResponse.flags" = """
 The member's flags as raw bits; bit 0 (`CanLinkLobby`) lets the member
-link a text channel to the lobby."""
+link a text channel to the lobby. `None` when Discord leaves them out,
+which means unknown rather than no flags."""
 "LobbyMemberResponse.additional_name" = """
 An extra display name of the member (1 to 80 characters), such as an
 in-game character name; set only through the HTTP API. `None` when not

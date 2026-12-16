@@ -74,8 +74,9 @@ pub struct ApplicationIncomingWebhook {
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
     /// The ID of the webhook.
     pub id: crate::id::Id<crate::id::marker::WebhookMarker>,
-    /// The default name messages from the webhook are shown with (1 to 80 characters).
-    pub name: crate::str::Str,
+    /// The default name messages from the webhook are shown with (1 to 80
+    /// characters); `None` when Discord sends `null` for it.
+    pub name: Option<crate::str::Str>,
     /// The kind of webhook: incoming, channel follower, or application (interaction) webhook.
     pub kind: crate::webhook::WebhookType,
     /// The user who created the webhook; `None` when Discord leaves it out, as
@@ -107,7 +108,9 @@ impl serde_core::Serialize for ApplicationIncomingWebhook {
             state.serialize_entry("guild_id", value)?;
         }
         state.serialize_entry("id", &self.id)?;
-        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name {
+            state.serialize_entry("name", value)?;
+        }
         state.serialize_entry("type", &self.kind)?;
         if let Some(value) = &self.user {
             state.serialize_entry("user", value)?;
@@ -189,7 +192,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIncomingWebhook {
                                 >()?;
                         }
                         4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
                         6u16 => field_6 = Some(map.next_value()?),
                         7u16 => field_7 = map.next_value::<Option<crate::user::User>>()?,
                         _ => extra.value(&mut map)?,
@@ -202,8 +205,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIncomingWebhook {
                     guild_id: field_3,
                     id: field_4
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name: field_5,
                     kind: field_6
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     user: field_7,
@@ -228,8 +230,9 @@ pub struct ChannelFollowerWebhook {
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
     /// The ID of the webhook.
     pub id: crate::id::Id<crate::id::marker::WebhookMarker>,
-    /// The default name messages from the webhook are shown with (1 to 80 characters).
-    pub name: crate::str::Str,
+    /// The default name messages from the webhook are shown with (1 to 80
+    /// characters); `None` when Discord sends `null` for it.
+    pub name: Option<crate::str::Str>,
     /// The announcement channel the webhook follows, as a partial channel; `None` when Discord leaves it out.
     pub source_channel: Option<crate::webhook::WebhookSourceChannel>,
     /// The guild of the followed channel, as a partial guild; `None` when Discord leaves it out.
@@ -265,7 +268,9 @@ impl serde_core::Serialize for ChannelFollowerWebhook {
             state.serialize_entry("guild_id", value)?;
         }
         state.serialize_entry("id", &self.id)?;
-        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name {
+            state.serialize_entry("name", value)?;
+        }
         if let Some(value) = &self.source_channel {
             state.serialize_entry("source_channel", value)?;
         }
@@ -357,7 +362,7 @@ impl<'de> serde_core::Deserialize<'de> for ChannelFollowerWebhook {
                                 >()?;
                         }
                         4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
                         6u16 => {
                             field_6 = map
                                 .next_value::<
@@ -380,8 +385,7 @@ impl<'de> serde_core::Deserialize<'de> for ChannelFollowerWebhook {
                     guild_id: field_3,
                     id: field_4
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name: field_5,
                     source_channel: field_6,
                     source_guild: field_7,
                     kind: field_8
@@ -408,8 +412,9 @@ pub struct GuildIncomingWebhook {
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
     /// The ID of the webhook.
     pub id: crate::id::Id<crate::id::marker::WebhookMarker>,
-    /// The default name messages from the webhook are shown with (1 to 80 characters).
-    pub name: crate::str::Str,
+    /// The default name messages from the webhook are shown with (1 to 80
+    /// characters); `None` when Discord sends `null` for it.
+    pub name: Option<crate::str::Str>,
     /// The webhook's secret token, which lets anyone who has it post with the
     /// webhook; `None` when Discord leaves it out. `Debug` output hides it.
     pub token: Option<crate::str::Str>,
@@ -465,7 +470,9 @@ impl serde_core::Serialize for GuildIncomingWebhook {
             state.serialize_entry("guild_id", value)?;
         }
         state.serialize_entry("id", &self.id)?;
-        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name {
+            state.serialize_entry("name", value)?;
+        }
         if let Some(value) = &self.token {
             state.serialize_entry("token", value)?;
         }
@@ -557,7 +564,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildIncomingWebhook {
                                 >()?;
                         }
                         4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
                         6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
                         7u16 => field_7 = Some(map.next_value()?),
                         8u16 => field_8 = map.next_value::<Option<crate::str::Str>>()?,
@@ -572,8 +579,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildIncomingWebhook {
                     guild_id: field_3,
                     id: field_4
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name: field_5,
                     token: field_6,
                     kind: field_7
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
@@ -920,10 +926,7 @@ impl<'de> serde_core::Deserialize<'de> for Webhook {
                                 guild_id: field_3,
                                 id: field_4
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_5
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "name",
-                                    ))?,
+                                name: field_5,
                                 kind: tag,
                                 user: field_7,
                                 extra: crate::de::extra(other),
@@ -937,10 +940,7 @@ impl<'de> serde_core::Deserialize<'de> for Webhook {
                                 guild_id: field_3,
                                 id: field_4
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_5
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "name",
-                                    ))?,
+                                name: field_5,
                                 source_channel: field_8,
                                 source_guild: field_9,
                                 kind: tag,
@@ -956,10 +956,7 @@ impl<'de> serde_core::Deserialize<'de> for Webhook {
                                 guild_id: field_3,
                                 id: field_4
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_5
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "name",
-                                    ))?,
+                                name: field_5,
                                 token: field_10,
                                 kind: tag,
                                 url: field_11,
