@@ -14,14 +14,24 @@
 //! in it, so a late token from an older session (sequence numbers restart at
 //! 1 after a new IDENTIFY) or from an abandoned event can never mark a newer
 //! event done.
+//!
+//! When more events are outstanding than the ring has slots, the ring moves
+//! past the oldest unfinished ones so it can keep issuing tokens. Those
+//! events are not forgotten: they are kept in a side set until their tokens
+//! are dropped, and the watermark stays below the oldest of them, so a
+//! session resumed from it still gets them replayed. The set holds one
+//! number per event that is still in memory somewhere, so it is bounded by
+//! the same byte budget that bounds the events.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rda_base::time::Mono;
 
-/// How many events may be outstanding before the oldest is abandoned.
+/// How many events may be outstanding before the ring moves past the
+/// oldest; events beyond that are tracked one by one (see the module docs).
 pub const DEFAULT_RING_SLOTS: usize = 4096;
 
 /// Missing sequence numbers count as done after this long.
@@ -39,7 +49,16 @@ fn encode(epoch: u64, seq: u64) -> u64 {
 /// Where a token's completion goes: a shard's ring of slots, or the
 /// acknowledgement of one event from an external source.
 enum Ring {
-    Slots(Box<[AtomicU64]>),
+    Slots {
+        slots: Box<[AtomicU64]>,
+        /// The highest encoded `(epoch, seq)` the ring moved past while it
+        /// was unfinished; 0 while it never did. A token at or below it
+        /// reports its completion in `late` as well.
+        horizon: AtomicU64,
+        /// Encoded completions of tokens the ring moved past, collected by
+        /// [`Watermark::advance`].
+        late: Mutex<Vec<u64>>,
+    },
     External {
         epoch: u64,
         seq: u64,
@@ -58,14 +77,14 @@ impl Ring {
     fn slot(&self, seq: u64) -> Option<&AtomicU64> {
         match self {
             // The slot count is a power of two.
-            Self::Slots(slots) => Some(&slots[(seq as usize) & (slots.len() - 1)]),
+            Self::Slots { slots, .. } => Some(&slots[(seq as usize) & (slots.len() - 1)]),
             Self::External { .. } => None,
         }
     }
 
     fn len(&self) -> usize {
         match self {
-            Self::Slots(slots) => slots.len(),
+            Self::Slots { slots, .. } => slots.len(),
             Self::External { .. } => 0,
         }
     }
@@ -150,7 +169,7 @@ impl SeqToken {
     /// cache then applies the event without checking for a repeat).
     pub fn cache_position(&self) -> Option<(u64, u64)> {
         match &*self.ring {
-            Ring::Slots(_) => Some((self.epoch(), self.seq())),
+            Ring::Slots { .. } => Some((self.epoch(), self.seq())),
             Ring::External { order, .. } => *order,
         }
     }
@@ -158,7 +177,7 @@ impl SeqToken {
     /// The sequence number this token completes.
     pub fn seq(&self) -> u64 {
         match &*self.ring {
-            Ring::Slots(_) => self.value & SEQ_MASK,
+            Ring::Slots { .. } => self.value & SEQ_MASK,
             Ring::External { seq, .. } => *seq,
         }
     }
@@ -167,7 +186,7 @@ impl SeqToken {
     /// [`Watermark::epoch`]).
     pub fn epoch(&self) -> u64 {
         match &*self.ring {
-            Ring::Slots(_) => self.value >> SEQ_BITS,
+            Ring::Slots { .. } => self.value >> SEQ_BITS,
             Ring::External { epoch, .. } => *epoch,
         }
     }
@@ -179,7 +198,7 @@ impl SeqToken {
     /// counted by another process, which may have restarted, so the cache
     /// does not use their position to drop repeats.
     pub fn is_watermarked(&self) -> bool {
-        matches!(*self.ring, Ring::Slots(_))
+        matches!(*self.ring, Ring::Slots { .. })
     }
 
     /// Drops the token *without* completing its sequence number: the event
@@ -202,9 +221,17 @@ impl Drop for SeqToken {
             return;
         }
         match &*self.ring {
-            Ring::Slots(_) => {
+            Ring::Slots { horizon, late, .. } => {
                 if let Some(slot) = self.ring.slot(self.value & SEQ_MASK) {
-                    slot.fetch_max(self.value, Ordering::Release);
+                    // Sequentially consistent with the watermark's side:
+                    // either it sees this completion in the slot, or this
+                    // token sees the raised horizon and reports in `late`.
+                    slot.fetch_max(self.value, Ordering::SeqCst);
+                }
+                if self.value <= horizon.load(Ordering::SeqCst) {
+                    late.lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push(self.value);
                 }
             }
             Ring::External { complete, .. } => {
@@ -245,6 +272,9 @@ pub struct Watermark {
     issued: u64,
     gaps: std::collections::VecDeque<Gap>,
     abandoned: u64,
+    /// Events of the current epoch the ring moved past while they were
+    /// unfinished; the watermark stays below the oldest.
+    stuck: BTreeSet<u64>,
 }
 
 impl Watermark {
@@ -253,12 +283,17 @@ impl Watermark {
     pub fn new(slots: usize) -> Self {
         let slots = slots.max(64).next_power_of_two();
         Self {
-            ring: Arc::new(Ring::Slots((0..slots).map(|_| AtomicU64::new(0)).collect())),
+            ring: Arc::new(Ring::Slots {
+                slots: (0..slots).map(|_| AtomicU64::new(0)).collect(),
+                horizon: AtomicU64::new(0),
+                late: Mutex::new(Vec::new()),
+            }),
             epoch: 0,
             done: 0,
             issued: 0,
             gaps: std::collections::VecDeque::new(),
             abandoned: 0,
+            stuck: BTreeSet::new(),
         }
     }
 
@@ -269,6 +304,7 @@ impl Watermark {
         self.done = 0;
         self.issued = 0;
         self.gaps.clear();
+        self.stuck.clear();
     }
 
     /// Continues a session from an earlier process: the session epoch
@@ -284,6 +320,7 @@ impl Watermark {
         self.done = seq.min(SEQ_MASK);
         self.issued = self.done;
         self.gaps.clear();
+        self.stuck.clear();
     }
 
     /// The highest sequence number issued in the current session.
@@ -297,11 +334,19 @@ impl Watermark {
     }
 
     /// Every sequence number up to this one is done.
+    ///
+    /// It never passes an event that is still unfinished, not even one the
+    /// ring had to move past because too many events were outstanding.
     pub fn watermark(&self) -> u64 {
-        self.done
+        match self.stuck.first() {
+            Some(&oldest) => self.done.min(oldest - 1),
+            None => self.done,
+        }
     }
 
-    /// How many events were abandoned because the ring was full.
+    /// How many sequence numbers the ring moved past before they were
+    /// done, because more events were outstanding than it has slots. Their
+    /// events are still tracked: the watermark waits for them.
     pub fn abandoned(&self) -> u64 {
         self.abandoned
     }
@@ -323,11 +368,29 @@ impl Watermark {
         }
         self.issued = seq;
         self.advance(now);
-        // Keep the ring from wrapping onto an unfinished event: abandon the
-        // oldest outstanding numbers (their late tokens are ignored).
+        // Keep the ring from wrapping onto an unfinished event: move past
+        // the oldest outstanding numbers, keeping the events among them in
+        // `stuck` until their tokens report in `late`.
         let capacity = self.ring.len() as u64;
         while seq - self.done > capacity {
-            self.done += 1;
+            let next = self.done + 1;
+            let missing = self
+                .gaps
+                .front()
+                .is_some_and(|gap| gap.first <= next && next <= gap.last);
+            if !missing {
+                if let Ring::Slots { horizon, .. } = &*self.ring {
+                    // Raised before the slot is read; see `SeqToken::drop`.
+                    horizon.fetch_max(encode(self.epoch, next), Ordering::SeqCst);
+                }
+                if !self.is_complete(next) {
+                    self.stuck.insert(next);
+                }
+            }
+            self.done = next;
+            while self.gaps.front().is_some_and(|gap| gap.last <= self.done) {
+                self.gaps.pop_front();
+            }
             self.abandoned += 1;
             self.advance(now);
         }
@@ -338,8 +401,9 @@ impl Watermark {
     }
 
     /// Moves the watermark over completed numbers and expired gaps; returns
-    /// the new watermark.
+    /// the new [watermark](Self::watermark).
     pub fn advance(&mut self, now: Mono) -> u64 {
+        self.collect_late();
         while self.done < self.issued {
             let next = self.done + 1;
             if let Some(gap) = self.gaps.front().copied()
@@ -349,7 +413,7 @@ impl Watermark {
                 if now.saturating_duration_since(gap.noticed) >= GAP_TIMEOUT
                     || self.is_complete(gap.last + 1)
                 {
-                    self.done = gap.last;
+                    self.done = self.done.max(gap.last);
                     self.gaps.pop_front();
                     continue;
                 }
@@ -360,7 +424,29 @@ impl Watermark {
             }
             self.done = next;
         }
-        self.done
+        self.watermark()
+    }
+
+    /// Takes the late completions of events the ring moved past out of
+    /// `stuck`.
+    fn collect_late(&mut self) {
+        let Ring::Slots { horizon, late, .. } = &*self.ring else {
+            return;
+        };
+        // Nothing reports late before the ring first moved past an event.
+        if horizon.load(Ordering::Relaxed) == 0 {
+            return;
+        }
+        let late = std::mem::take(
+            &mut *late
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        for value in late {
+            if value >> SEQ_BITS == self.epoch {
+                self.stuck.remove(&(value & SEQ_MASK));
+            }
+        }
     }
 
     fn is_complete(&self, seq: u64) -> bool {
@@ -368,7 +454,7 @@ impl Watermark {
             && self
                 .ring
                 .slot(seq)
-                .is_some_and(|slot| slot.load(Ordering::Acquire) == encode(self.epoch, seq))
+                .is_some_and(|slot| slot.load(Ordering::SeqCst) == encode(self.epoch, seq))
     }
 }
 
@@ -470,7 +556,7 @@ mod tests {
             drop(watermark.issue(seq, at(0)));
         }
         assert_eq!(watermark.abandoned(), 1);
-        assert_eq!(watermark.advance(at(0)), 66);
+        assert_eq!(watermark.advance(at(0)), 1, "2 is still running");
         let newest = watermark.issue(67, at(0)).unwrap();
         drop(stuck);
         assert_eq!(
@@ -480,6 +566,48 @@ mod tests {
         );
         drop(newest);
         assert_eq!(watermark.advance(at(0)), 67);
+    }
+
+    #[test]
+    fn more_outstanding_events_than_slots_never_pass_the_oldest_unfinished() {
+        let mut watermark = Watermark::new(64);
+        let first = watermark.issue(1, at(0)).unwrap();
+        let mut held = Vec::new();
+        for seq in 2..=300 {
+            let token = watermark.issue(seq, at(0)).unwrap();
+            if seq == 150 {
+                held.push(token);
+            } else {
+                drop(token);
+            }
+        }
+        assert!(watermark.abandoned() > 0, "the ring moved past 1 and 150");
+        assert_eq!(watermark.advance(at(10_000)), 0, "1 is unfinished");
+        drop(first);
+        assert_eq!(watermark.advance(at(10_000)), 149, "150 is unfinished");
+        held.pop().unwrap().leave_unfinished();
+        assert_eq!(
+            watermark.advance(at(10_000)),
+            149,
+            "an event left unfinished is replayed after a resume"
+        );
+        watermark.new_session();
+        drop(watermark.issue(1, at(0)));
+        assert_eq!(watermark.advance(at(0)), 1, "a new session starts clean");
+    }
+
+    #[test]
+    fn a_gap_the_ring_moved_past_does_not_move_the_watermark_back() {
+        let mut watermark = Watermark::new(64);
+        drop(watermark.issue(1, at(0)));
+        let stuck = watermark.issue(2, at(0)).unwrap();
+        // 3 and 4 never arrive.
+        for seq in 5..=80 {
+            drop(watermark.issue(seq, at(0)));
+        }
+        assert_eq!(watermark.advance(at(10_000)), 1);
+        drop(stuck);
+        assert_eq!(watermark.advance(at(10_000)), 80);
     }
 
     #[test]

@@ -3526,6 +3526,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A shard's watermark no longer passes events that are still running
+  when more events are outstanding than its ring has slots (4096). The
+  ring used to give up on the oldest of them, so a session saved at
+  shutdown could resume after events that never finished and they were
+  not replayed; such events are now tracked until they finish, and the
+  watermark stays below the oldest. `Watermark::abandoned` counts the
+  numbers the ring moved past.
 - `HttpError`'s `Debug` output no longer includes raw response bodies,
   only their length: a failed OAuth2 token request or webhook request
   could print access, refresh or webhook tokens into logs.
