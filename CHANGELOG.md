@@ -3532,6 +3532,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A shard resuming a session from a store (`ShardOptions::resume`,
+  `persist_sessions`) only connects to its stored resume URL when it is
+  `wss://` on Discord's gateway domain (`discord.gg`) or on the same
+  origin as the configured gateway URL; otherwise it identifies. A
+  resume sends the bot token, so a tampered store could redirect it.
 - A shard's watermark no longer passes events that are still running
   when more events are outstanding than its ring has slots (4096). The
   ring used to give up on the oldest of them, so a session saved at

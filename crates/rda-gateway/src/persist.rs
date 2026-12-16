@@ -272,6 +272,81 @@ pub fn resume_from(
     ))
 }
 
+/// Whether a resume URL read from a store may be connected to, given the
+/// gateway URL the shard was configured with (`gateway_url`).
+///
+/// A resume sends the bot token, so a stored URL is not trusted blindly:
+/// anyone who can write to the store could otherwise point the next
+/// process at a host of their choosing. A URL is accepted when it is
+///
+/// - `wss://` on Discord's gateway domain, `discord.gg` or a subdomain of
+///   it (the regular gateway and the session-specific resume hosts), or
+/// - on the same origin (scheme, host and port) as `gateway_url`, so a
+///   gateway proxy or a test server configured as the gateway keeps
+///   working.
+///
+/// A URL with user information (`user@host`) is never accepted.
+// discord: developers/events/gateway.mdx (connecting to
+// `wss://gateway.discord.gg`) and the change log entry introducing
+// `resume_gateway_url` (session-specific gateway URLs on discord.gg).
+pub(crate) fn trusted_resume_url(url: &str, gateway_url: &str) -> bool {
+    let Some(stored) = Origin::parse(url) else {
+        return false;
+    };
+    let discord = stored.scheme == "wss"
+        && (stored.host == "discord.gg" || stored.host.ends_with(".discord.gg"));
+    discord || Origin::parse(gateway_url).is_some_and(|configured| configured == stored)
+}
+
+/// The scheme, host and port of a WebSocket URL, lowercased.
+#[derive(Debug, PartialEq, Eq)]
+struct Origin {
+    scheme: String,
+    host: String,
+    port: u16,
+}
+
+impl Origin {
+    /// `None` for anything but a `ws://` or `wss://` URL with a host, or
+    /// one with user information.
+    fn parse(url: &str) -> Option<Self> {
+        let (scheme, rest) = url.split_once("://")?;
+        let scheme = scheme.to_ascii_lowercase();
+        let default_port = match scheme.as_str() {
+            "wss" => 443,
+            "ws" => 80,
+            _ => return None,
+        };
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        if authority.contains('@') {
+            return None;
+        }
+        let (host, port) = match authority.strip_prefix('[') {
+            // An IPv6 literal: `[::1]:8080`.
+            Some(literal) => {
+                let (host, after) = literal.split_once(']')?;
+                (host, after.strip_prefix(':'))
+            }
+            None => match authority.split_once(':') {
+                Some((host, port)) => (host, Some(port)),
+                None => (authority, None),
+            },
+        };
+        if host.is_empty() {
+            return None;
+        }
+        let port = match port {
+            Some(port) => port.parse().ok()?,
+            None => default_port,
+        };
+        Some(Self {
+            scheme,
+            host: host.trim_end_matches('.').to_ascii_lowercase(),
+            port,
+        })
+    }
+}
+
 /// A 256-bit fingerprint of `token`, to recognize a changed token without
 /// storing it.
 ///
@@ -358,6 +433,38 @@ mod tests {
             }
         );
         drop(tokens);
+    }
+
+    #[test]
+    fn stored_resume_urls_are_trusted_only_on_discord_or_the_configured_gateway() {
+        let discord = "wss://gateway.discord.gg";
+        let trusted = |url| trusted_resume_url(url, discord);
+        assert!(trusted("wss://gateway-us-east1-b.discord.gg"));
+        assert!(trusted("wss://gateway.discord.gg/?v=10"));
+        assert!(trusted("WSS://Gateway.Discord.GG."));
+        assert!(!trusted("ws://gateway-us-east1-b.discord.gg"), "not TLS");
+        assert!(!trusted("wss://evil.example"));
+        assert!(!trusted("wss://discord.gg.evil.example"));
+        assert!(!trusted("wss://evildiscord.gg"));
+        assert!(!trusted("wss://user@gateway.discord.gg"));
+        assert!(!trusted("https://gateway.discord.gg"));
+        assert!(!trusted("gateway.discord.gg"));
+
+        let local = "ws://127.0.0.1:4000";
+        assert!(trusted_resume_url("ws://127.0.0.1:4000/", local));
+        assert!(
+            !trusted_resume_url("ws://127.0.0.1:4001", local),
+            "other port"
+        );
+        assert!(
+            !trusted_resume_url("wss://127.0.0.1:4000", local),
+            "other scheme"
+        );
+        assert!(trusted_resume_url("ws://[::1]:9/x", "ws://[::1]:9"));
+        assert!(trusted_resume_url(
+            "wss://proxy.internal",
+            "wss://proxy.internal:443/"
+        ));
     }
 
     #[test]

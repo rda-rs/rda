@@ -107,7 +107,10 @@ pub struct ShardOptions {
     /// A session from an earlier process to resume instead of
     /// identifying (see [`persist`](crate::persist)). `None` (the
     /// default) identifies. If Discord no longer knows the session, the
-    /// shard identifies after all.
+    /// shard identifies after all. A stored resume URL is only used when it
+    /// is `wss://` on Discord's gateway domain (`discord.gg`) or on the same
+    /// origin as [`gateway_url`](Self::gateway_url); otherwise the shard
+    /// identifies, since a resume sends the token to that URL.
     pub resume: Option<StoredSession>,
     /// Where the shard leaves its session when it is cancelled while the
     /// session is resumable, so it can be stored for the next process
@@ -327,10 +330,26 @@ pub async fn run(
         shard.watermark.resume_at(options.epoch_base, 0);
     }
     if let Some(stored) = options.resume {
-        shard.watermark.resume_at(stored.epoch, stored.seq);
-        shard
-            .session
-            .restore(stored.session_id, stored.resume_url, stored.seq);
+        let trusted = stored
+            .resume_url
+            .as_deref()
+            .is_none_or(|url| crate::persist::trusted_resume_url(url, &shard.options_url));
+        if trusted {
+            shard.watermark.resume_at(stored.epoch, stored.seq);
+            shard
+                .session
+                .restore(stored.session_id, stored.resume_url, stored.seq);
+        } else {
+            // A resume would send the token there. Identifying instead
+            // still continues the stored epoch, so the cache does not take
+            // new events for repeats of the old session's.
+            tracing::warn!(
+                shard = shard.number,
+                "the stored session's resume URL is neither on Discord's gateway nor on the \
+                 configured gateway URL; identifying instead of resuming"
+            );
+            shard.watermark.resume_at(stored.epoch, 0);
+        }
     }
     let exit = supervise(&mut shard, &cancel).await;
     if exit == ShardExit::Cancelled
