@@ -3038,6 +3038,12 @@ All crates in the workspace share one version and one changelog.
   response. `None` means unknown. Migration: read them with
   `guild.max_members` as an `Option`, e.g.
   `guild.widget_enabled.unwrap_or(false)` where a plain value is needed.
+- **Breaking:** `flags` and `public_flags` of `rda_model::user::User`,
+  `user::UserPii` and `gateway::UserWithMember` are now `Option<i64>`
+  instead of `i64`. Discord documents both as optional; a user object
+  without them read as `0`, which claimed the user had no flags, and a
+  current user (`GET /users/@me`) without them failed to parse. `None` means unknown. Migration: use
+  `user.public_flags.unwrap_or(0)` where a plain bit set is needed.
 
 - **Breaking:** `rda_model::gateway::GuildMemberUpdate::deaf`, `mute`,
   `pending` (now `Option<bool>`) and `flags` (now `Option<i64>`) are

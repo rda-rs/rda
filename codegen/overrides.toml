@@ -42,7 +42,9 @@ secret = [
 # voice region may be missing or `null` (discord: developers/resources/guild.mdx, "Guild Structure": `max_members?`,
 # `premium_subscription_count?`, `max_video_channel_users?`,
 # `max_stage_video_channel_users?`, `widget_enabled?`, `region? ?string`);
-# `None` keeps an unknown limit from reading as 0.
+# `None` keeps an unknown limit from reading as 0. A user object may leave out
+# its flags (discord: developers/resources/user.mdx, "User Structure":
+# `flags?`, `public_flags?`); `None` keeps that from reading as no flags.
 nullable = [
     "AuditLogEntryResponse.action_type",
     "EntitlementResponse.user_id",
@@ -63,6 +65,10 @@ nullable = [
     "PollResponse.results",
     "ThreadMemberResponse.id",
     "ThreadMemberResponse.user_id",
+    "UserPIIResponse.flags",
+    "UserPIIResponse.public_flags",
+    "UserResponse.flags",
+    "UserResponse.public_flags",
 ]
 # Fields whose name is in [field_type] but that hold something else: a team
 # member's `permissions` are permission names such as "*", not a bit set.
@@ -1587,13 +1593,15 @@ Discord leaves it out."""
 "{UserPIIResponse,UserResponse}.accent_color" = """
 The user's banner color as an RGB integer, used when they have no banner
 image; `None` when not set or left out."""
-"{UserPIIResponse,UserResponse}.flags" = """
+"{UserPIIResponse,UserResponse,UserWithMember}.flags" = """
 The flags of the user's account as a raw bit set, such as `1 << 0`
-Discord staff or `1 << 16` verified bot."""
-"{UserPIIResponse,UserResponse}.public_flags" = """
+Discord staff or `1 << 16` verified bot; `None` when Discord leaves them
+out, which does not mean that no flags are set."""
+"{UserPIIResponse,UserResponse,UserWithMember}.public_flags" = """
 The flags of the user's account that are shown on their profile, as a
 raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
-bot developer."""
+bot developer; `None` when Discord leaves them out, which does not mean
+that no flags are set."""
 "{UserPIIResponse,UserResponse}.avatar_decoration_data" = "The avatar decoration the user uses; `None` when they use none."
 "{UserPIIResponse,UserResponse}.collectibles" = "The collectibles the user shows, such as a nameplate; `None` when they have none."
 "{UserPIIResponse,UserResponse}.primary_guild" = """

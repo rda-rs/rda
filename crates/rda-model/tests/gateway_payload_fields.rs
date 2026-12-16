@@ -392,3 +392,34 @@ fn guild_reads_without_its_limits_and_with_a_null_region() {
     let written = serde_json::to_value(&*guild).unwrap();
     assert!(written.get("region").is_none() && written.get("widget_enabled").is_none());
 }
+
+#[test]
+fn message_create_reads_users_without_flags() {
+    // discord: discord-api-docs developers/resources/user.mdx, "User
+    // Structure": `flags?` and `public_flags?`. A webhook's author and a
+    // mentioned user may come without them.
+    let mut message: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/message.json")).unwrap();
+    message["webhook_id"] = "41771983423143937".into();
+    message["author"] = serde_json::json!({
+        "id": "41771983423143937", "username": "Spidey Bot", "discriminator": "0000",
+        "avatar": null, "bot": true
+    });
+    message["mentions"] = serde_json::json!([{
+        "id": "80351110224678912", "username": "nelly", "discriminator": "0",
+        "avatar": null, "global_name": null
+    }]);
+    let json = serde_json::to_string(&message).unwrap();
+    let DispatchEvent::MessageCreate(message) = parse("MESSAGE_CREATE", &json) else {
+        panic!("expected a message create");
+    };
+    assert_eq!(message.author.public_flags, None);
+    assert_eq!(message.author.flags, None);
+    assert_eq!(message.mentions[0].public_flags, None);
+
+    // A user that has them keeps them.
+    let json = r#"{"id": "1", "username": "x", "discriminator": "0", "flags": 64,
+        "public_flags": 64}"#;
+    let user: rda_model::user::User = serde_json::from_str(json).unwrap();
+    assert_eq!((user.flags, user.public_flags), (Some(64), Some(64)));
+}

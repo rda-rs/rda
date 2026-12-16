@@ -9,10 +9,24 @@ use rda_model::user::User;
 
 #[test]
 fn frequent_types_default_missing_fields_with_a_default() {
-    // `discriminator`, `flags` and `public_flags` are required but missing.
+    // `discriminator` is required but missing; the optional `flags` and
+    // `public_flags` read as unknown rather than as no flags.
     let user = User::from_json(&mut br#"{"id": "1", "username": "x"}"#.to_vec()).unwrap();
     assert_eq!(&*user.discriminator, "");
-    assert_eq!(user.flags, 0);
+    assert_eq!((user.flags, user.public_flags), (None, None));
+}
+
+#[test]
+fn the_current_user_reads_without_flags() {
+    // discord: discord-api-docs developers/resources/user.mdx, "User
+    // Structure": `flags?` and `public_flags?` may be left out.
+    let json = br#"{"id": "80351110224678912", "username": "bot", "discriminator": "0",
+        "avatar": null, "global_name": null, "bot": true, "mfa_enabled": false,
+        "locale": "en-US", "verified": true}"#;
+    let user = rda_model::user::UserPii::from_json(&mut json.to_vec()).unwrap();
+    assert_eq!((user.flags, user.public_flags), (None, None));
+    let written = serde_json::to_value(&user).unwrap();
+    assert!(written.get("flags").is_none() && written.get("public_flags").is_none());
 }
 
 #[test]

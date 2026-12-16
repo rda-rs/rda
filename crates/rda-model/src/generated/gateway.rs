@@ -8289,9 +8289,6 @@ pub struct UserWithMember {
     /// The four-digit tag that used to follow the username; `"0"` for users who
     /// moved to the unique username system.
     pub discriminator: crate::str::Str,
-    /// The flags of the user's account as a raw bit set, such as `1 << 0`
-    /// Discord staff or `1 << 16` verified bot.
-    pub flags: i64,
     /// The user's display name, shown instead of the username where set; `None`
     /// when the user has not set one.
     pub global_name: Option<crate::str::Str>,
@@ -8300,10 +8297,6 @@ pub struct UserWithMember {
     /// The server tag the user shows next to their name, from their primary
     /// guild; `None` when they show none.
     pub primary_guild: Option<crate::user::UserPrimaryGuild>,
-    /// The flags of the user's account that are shown on their profile, as a
-    /// raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
-    /// bot developer.
-    pub public_flags: i64,
     /// Whether the user is an official Discord system user, which sends urgent
     /// messages; `None` means it is not.
     pub system: Option<bool>,
@@ -8313,8 +8306,17 @@ pub struct UserWithMember {
     pub email: Option<crate::str::Str>,
     /// Whether the email address of the account is verified; sent only with the `email` OAuth2 scope (source: discord-api-docs developers/resources/user.mdx, User Object).
     pub verified: Option<bool>,
+    /// The flags of the user's account as a raw bit set, such as `1 << 0`
+    /// Discord staff or `1 << 16` verified bot; `None` when Discord leaves them
+    /// out, which does not mean that no flags are set.
+    pub flags: Option<i64>,
     /// The `member` field.
     pub member: Option<crate::gateway::PartialMember>,
+    /// The flags of the user's account that are shown on their profile, as a
+    /// raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
+    /// bot developer; `None` when Discord leaves them out, which does not mean
+    /// that no flags are set.
+    pub public_flags: Option<i64>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -8347,7 +8349,6 @@ impl serde_core::Serialize for UserWithMember {
             state.serialize_entry("collectibles", value)?;
         }
         state.serialize_entry("discriminator", &self.discriminator)?;
-        state.serialize_entry("flags", &self.flags)?;
         if let Some(value) = &self.global_name {
             state.serialize_entry("global_name", value)?;
         }
@@ -8355,7 +8356,6 @@ impl serde_core::Serialize for UserWithMember {
         if let Some(value) = &self.primary_guild {
             state.serialize_entry("primary_guild", value)?;
         }
-        state.serialize_entry("public_flags", &self.public_flags)?;
         if let Some(value) = &self.system {
             state.serialize_entry("system", value)?;
         }
@@ -8366,8 +8366,14 @@ impl serde_core::Serialize for UserWithMember {
         if let Some(value) = &self.verified {
             state.serialize_entry("verified", value)?;
         }
+        if let Some(value) = &self.flags {
+            state.serialize_entry("flags", value)?;
+        }
         if let Some(value) = &self.member {
             state.serialize_entry("member", value)?;
+        }
+        if let Some(value) = &self.public_flags {
+            state.serialize_entry("public_flags", value)?;
         }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
@@ -8390,16 +8396,16 @@ impl<'de> serde_core::Deserialize<'de> for UserWithMember {
                 "bot" => 4u16,
                 "collectibles" => 5u16,
                 "discriminator" => 6u16,
-                "flags" => 7u16,
-                "global_name" => 8u16,
-                "id" => 9u16,
-                "primary_guild" => 10u16,
-                "public_flags" => 11u16,
-                "system" => 12u16,
-                "username" => 13u16,
-                "email" => 14u16,
-                "verified" => 15u16,
-                "member" => 16u16,
+                "global_name" => 7u16,
+                "id" => 8u16,
+                "primary_guild" => 9u16,
+                "system" => 10u16,
+                "username" => 11u16,
+                "email" => 12u16,
+                "verified" => 13u16,
+                "flags" => 14u16,
+                "member" => 15u16,
+                "public_flags" => 16u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
@@ -8420,16 +8426,16 @@ impl<'de> serde_core::Deserialize<'de> for UserWithMember {
                 let mut field_4: Option<bool> = None;
                 let mut field_5: Option<crate::user::UserCollectibles> = None;
                 let mut field_6: Option<crate::str::Str> = None;
-                let mut field_7: Option<i64> = None;
-                let mut field_8: Option<crate::str::Str> = None;
-                let mut field_9: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
-                let mut field_10: Option<crate::user::UserPrimaryGuild> = None;
-                let mut field_11: Option<i64> = None;
-                let mut field_12: Option<bool> = None;
-                let mut field_13: Option<crate::str::Str> = None;
-                let mut field_14: Option<crate::str::Str> = None;
-                let mut field_15: Option<bool> = None;
-                let mut field_16: Option<crate::gateway::PartialMember> = None;
+                let mut field_7: Option<crate::str::Str> = None;
+                let mut field_8: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                let mut field_9: Option<crate::user::UserPrimaryGuild> = None;
+                let mut field_10: Option<bool> = None;
+                let mut field_11: Option<crate::str::Str> = None;
+                let mut field_12: Option<crate::str::Str> = None;
+                let mut field_13: Option<bool> = None;
+                let mut field_14: Option<i64> = None;
+                let mut field_15: Option<crate::gateway::PartialMember> = None;
+                let mut field_16: Option<i64> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -8454,22 +8460,22 @@ impl<'de> serde_core::Deserialize<'de> for UserWithMember {
                                 .next_value::<Option<crate::user::UserCollectibles>>()?;
                         }
                         6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = map.next_value::<Option<crate::str::Str>>()?,
-                        9u16 => field_9 = Some(map.next_value()?),
-                        10u16 => {
-                            field_10 = map
+                        7u16 => field_7 = map.next_value::<Option<crate::str::Str>>()?,
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => {
+                            field_9 = map
                                 .next_value::<Option<crate::user::UserPrimaryGuild>>()?;
                         }
+                        10u16 => field_10 = map.next_value::<Option<bool>>()?,
                         11u16 => field_11 = Some(map.next_value()?),
-                        12u16 => field_12 = map.next_value::<Option<bool>>()?,
-                        13u16 => field_13 = Some(map.next_value()?),
-                        14u16 => field_14 = map.next_value::<Option<crate::str::Str>>()?,
-                        15u16 => field_15 = map.next_value::<Option<bool>>()?,
-                        16u16 => {
-                            field_16 = map
+                        12u16 => field_12 = map.next_value::<Option<crate::str::Str>>()?,
+                        13u16 => field_13 = map.next_value::<Option<bool>>()?,
+                        14u16 => field_14 = map.next_value::<Option<i64>>()?,
+                        15u16 => {
+                            field_15 = map
                                 .next_value::<Option<crate::gateway::PartialMember>>()?;
                         }
+                        16u16 => field_16 = map.next_value::<Option<i64>>()?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -8481,17 +8487,17 @@ impl<'de> serde_core::Deserialize<'de> for UserWithMember {
                     bot: field_4,
                     collectibles: field_5,
                     discriminator: field_6.unwrap_or_default(),
-                    flags: field_7.unwrap_or_default(),
-                    global_name: field_8,
-                    id: field_9
+                    global_name: field_7,
+                    id: field_8
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    primary_guild: field_10,
-                    public_flags: field_11.unwrap_or_default(),
-                    system: field_12,
-                    username: field_13.unwrap_or_default(),
-                    email: field_14,
-                    verified: field_15,
-                    member: field_16,
+                    primary_guild: field_9,
+                    system: field_10,
+                    username: field_11.unwrap_or_default(),
+                    email: field_12,
+                    verified: field_13,
+                    flags: field_14,
+                    member: field_15,
+                    public_flags: field_16,
                     extra: extra.finish(),
                 })
             }

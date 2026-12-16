@@ -964,10 +964,14 @@ extends = "GuildMemberResponse"
 exclude = ["user"]
 fields."joined_at" = "timestamp | null"
 
+# The user object's flags are optional, as on the user object itself.
+# discord: developers/resources/user.mdx, "User Structure".
 [schema.UserWithMember]
 doc = "A mentioned user with their member data in the guild, if any."
 extends = "UserResponse"
 id_marker = "User"
+fields."flags?" = "integer"
+fields."public_flags?" = "integer"
 fields."member?" = "PartialMember"
 
 [schema.Presence]

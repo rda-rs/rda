@@ -1127,8 +1127,9 @@ pub struct User {
     /// moved to the unique username system.
     pub discriminator: crate::str::Str,
     /// The flags of the user's account as a raw bit set, such as `1 << 0`
-    /// Discord staff or `1 << 16` verified bot.
-    pub flags: i64,
+    /// Discord staff or `1 << 16` verified bot; `None` when Discord leaves them
+    /// out, which does not mean that no flags are set.
+    pub flags: Option<i64>,
     /// The user's display name, shown instead of the username where set; `None`
     /// when the user has not set one.
     pub global_name: Option<crate::str::Str>,
@@ -1139,8 +1140,9 @@ pub struct User {
     pub primary_guild: Option<crate::user::UserPrimaryGuild>,
     /// The flags of the user's account that are shown on their profile, as a
     /// raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
-    /// bot developer.
-    pub public_flags: i64,
+    /// bot developer; `None` when Discord leaves them out, which does not mean
+    /// that no flags are set.
+    pub public_flags: Option<i64>,
     /// Whether the user is an official Discord system user, which sends urgent
     /// messages; `None` means it is not.
     pub system: Option<bool>,
@@ -1182,7 +1184,9 @@ impl serde_core::Serialize for User {
             state.serialize_entry("collectibles", value)?;
         }
         state.serialize_entry("discriminator", &self.discriminator)?;
-        state.serialize_entry("flags", &self.flags)?;
+        if let Some(value) = &self.flags {
+            state.serialize_entry("flags", value)?;
+        }
         if let Some(value) = &self.global_name {
             state.serialize_entry("global_name", value)?;
         }
@@ -1190,7 +1194,9 @@ impl serde_core::Serialize for User {
         if let Some(value) = &self.primary_guild {
             state.serialize_entry("primary_guild", value)?;
         }
-        state.serialize_entry("public_flags", &self.public_flags)?;
+        if let Some(value) = &self.public_flags {
+            state.serialize_entry("public_flags", value)?;
+        }
         if let Some(value) = &self.system {
             state.serialize_entry("system", value)?;
         }
@@ -1284,14 +1290,14 @@ impl<'de> serde_core::Deserialize<'de> for User {
                                 .next_value::<Option<crate::user::UserCollectibles>>()?;
                         }
                         6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
+                        7u16 => field_7 = map.next_value::<Option<i64>>()?,
                         8u16 => field_8 = map.next_value::<Option<crate::str::Str>>()?,
                         9u16 => field_9 = Some(map.next_value()?),
                         10u16 => {
                             field_10 = map
                                 .next_value::<Option<crate::user::UserPrimaryGuild>>()?;
                         }
-                        11u16 => field_11 = Some(map.next_value()?),
+                        11u16 => field_11 = map.next_value::<Option<i64>>()?,
                         12u16 => field_12 = map.next_value::<Option<bool>>()?,
                         13u16 => field_13 = Some(map.next_value()?),
                         14u16 => field_14 = map.next_value::<Option<crate::str::Str>>()?,
@@ -1307,12 +1313,12 @@ impl<'de> serde_core::Deserialize<'de> for User {
                     bot: field_4,
                     collectibles: field_5,
                     discriminator: field_6.unwrap_or_default(),
-                    flags: field_7.unwrap_or_default(),
+                    flags: field_7,
                     global_name: field_8,
                     id: field_9
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     primary_guild: field_10,
-                    public_flags: field_11.unwrap_or_default(),
+                    public_flags: field_11,
                     system: field_12,
                     username: field_13.unwrap_or_default(),
                     email: field_14,
@@ -1781,8 +1787,9 @@ pub struct UserPii {
     /// `None` when the account has no email address.
     pub email: Option<crate::str::Str>,
     /// The flags of the user's account as a raw bit set, such as `1 << 0`
-    /// Discord staff or `1 << 16` verified bot.
-    pub flags: i64,
+    /// Discord staff or `1 << 16` verified bot; `None` when Discord leaves them
+    /// out, which does not mean that no flags are set.
+    pub flags: Option<i64>,
     /// The user's display name, shown instead of the username where set; `None`
     /// when the user has not set one.
     pub global_name: Option<crate::str::Str>,
@@ -1800,8 +1807,9 @@ pub struct UserPii {
     pub primary_guild: Option<crate::user::UserPrimaryGuild>,
     /// The flags of the user's account that are shown on their profile, as a
     /// raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
-    /// bot developer.
-    pub public_flags: i64,
+    /// bot developer; `None` when Discord leaves them out, which does not mean
+    /// that no flags are set.
+    pub public_flags: Option<i64>,
     /// Whether the user is an official Discord system user, which sends urgent
     /// messages; `None` means it is not.
     pub system: Option<bool>,
@@ -1845,7 +1853,9 @@ impl serde_core::Serialize for UserPii {
         if let Some(value) = &self.email {
             state.serialize_entry("email", value)?;
         }
-        state.serialize_entry("flags", &self.flags)?;
+        if let Some(value) = &self.flags {
+            state.serialize_entry("flags", value)?;
+        }
         if let Some(value) = &self.global_name {
             state.serialize_entry("global_name", value)?;
         }
@@ -1858,7 +1868,9 @@ impl serde_core::Serialize for UserPii {
         if let Some(value) = &self.primary_guild {
             state.serialize_entry("primary_guild", value)?;
         }
-        state.serialize_entry("public_flags", &self.public_flags)?;
+        if let Some(value) = &self.public_flags {
+            state.serialize_entry("public_flags", value)?;
+        }
         if let Some(value) = &self.system {
             state.serialize_entry("system", value)?;
         }
@@ -1956,7 +1968,7 @@ impl<'de> serde_core::Deserialize<'de> for UserPii {
                         }
                         6u16 => field_6 = Some(map.next_value()?),
                         7u16 => field_7 = map.next_value::<Option<crate::str::Str>>()?,
-                        8u16 => field_8 = Some(map.next_value()?),
+                        8u16 => field_8 = map.next_value::<Option<i64>>()?,
                         9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
                         10u16 => field_10 = Some(map.next_value()?),
                         11u16 => field_11 = Some(map.next_value()?),
@@ -1969,7 +1981,7 @@ impl<'de> serde_core::Deserialize<'de> for UserPii {
                             field_14 = map
                                 .next_value::<Option<crate::user::UserPrimaryGuild>>()?;
                         }
-                        15u16 => field_15 = Some(map.next_value()?),
+                        15u16 => field_15 = map.next_value::<Option<i64>>()?,
                         16u16 => field_16 = map.next_value::<Option<bool>>()?,
                         17u16 => field_17 = Some(map.next_value()?),
                         18u16 => field_18 = map.next_value::<Option<bool>>()?,
@@ -1988,8 +2000,7 @@ impl<'de> serde_core::Deserialize<'de> for UserPii {
                             "discriminator",
                         ))?,
                     email: field_7,
-                    flags: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    flags: field_8,
                     global_name: field_9,
                     id: field_10
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
@@ -2001,10 +2012,7 @@ impl<'de> serde_core::Deserialize<'de> for UserPii {
                         ))?,
                     premium_type: field_13,
                     primary_guild: field_14,
-                    public_flags: field_15
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "public_flags",
-                        ))?,
+                    public_flags: field_15,
                     system: field_16,
                     username: field_17
                         .ok_or_else(|| serde_core::de::Error::missing_field(
