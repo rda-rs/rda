@@ -19,9 +19,12 @@ use crate::kv::{Expect, KvEntry};
 pub(crate) mod lease;
 pub(crate) mod queue;
 
-/// The logical tables of a store.
+/// The logical tables of a store: what a [`Tables`](crate::tables::Tables)
+/// backend keeps apart. Each table is an ordered map from byte keys to byte
+/// values; keys of different tables never meet.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum Table {
+#[non_exhaustive]
+pub enum Table {
     /// Store metadata: the ID counter and the format version.
     Meta,
     /// `Kv` entries by key.
@@ -38,13 +41,12 @@ pub(crate) enum Table {
     Dead,
 }
 
-// Table names and the format check are only used by the persistent backend.
-#[cfg_attr(
-    not(all(feature = "local", not(target_arch = "wasm32"))),
-    allow(dead_code)
-)]
 impl Table {
     /// Every table, for backends that create them up front.
+    #[cfg_attr(
+        not(all(feature = "local", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
     pub(crate) const ALL: [Table; 7] = [
         Table::Meta,
         Table::Kv,
@@ -55,8 +57,10 @@ impl Table {
         Table::Dead,
     ];
 
-    /// The table's name in a persistent backend. Part of the file format.
-    pub(crate) fn name(self) -> &'static str {
+    /// The table's name in a persistent backend: a short lowercase ASCII
+    /// word, unique among the tables. Part of the stored format, so it
+    /// never changes; a backend may use it as a key prefix or column value.
+    pub fn name(self) -> &'static str {
         match self {
             Table::Meta => "meta",
             Table::Kv => "kv",
@@ -69,16 +73,43 @@ impl Table {
     }
 }
 
-/// Key and value pairs returned by [`Txn::scan`].
-pub(crate) type Entries = Vec<(Vec<u8>, Vec<u8>)>;
+/// Key and value pairs returned by [`Txn::scan`], in key order.
+pub type Entries = Vec<(Vec<u8>, Vec<u8>)>;
 
-/// One transaction over the store's tables.
-pub(crate) trait Txn {
+/// One transaction over the store's [tables](Table): reads and writes of
+/// byte keys and values, compared byte by byte.
+///
+/// A [`Tables`](crate::tables::Tables) backend hands one to each store
+/// operation. Reads see the transaction's own writes.
+pub trait Txn {
+    /// The value of `key` in `table`, if there is one.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
     fn get(&mut self, table: Table, key: &[u8]) -> Result<Option<Vec<u8>>, StoreError>;
+
+    /// Sets `key` in `table` to `value`, replacing an earlier value.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
     fn put(&mut self, table: Table, key: &[u8], value: &[u8]) -> Result<(), StoreError>;
+
+    /// Removes `key` from `table`; nothing happens when it is not there.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
     fn remove(&mut self, table: Table, key: &[u8]) -> Result<(), StoreError>;
-    /// Up to `limit` entries with `start <= key < end` (no upper bound when
-    /// `end` is `None`), in key order.
+
+    /// Up to `limit` entries of `table` with `start <= key < end` (no upper
+    /// bound when `end` is `None`), in key order. Keys compare as unsigned
+    /// bytes, a shorter key before a longer one it is a prefix of.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
     fn scan(
         &mut self,
         table: Table,
@@ -89,23 +120,11 @@ pub(crate) trait Txn {
 }
 
 /// The format version persistent backends record in [`Table::Meta`].
-#[cfg_attr(
-    not(all(feature = "local", not(target_arch = "wasm32"))),
-    allow(dead_code)
-)]
 pub(crate) const FORMAT_VERSION: u64 = 3;
-#[cfg_attr(
-    not(all(feature = "local", not(target_arch = "wasm32"))),
-    allow(dead_code)
-)]
 const FORMAT_KEY: &[u8] = b"format";
 const COUNTER_KEY: &[u8] = b"counter";
 
 /// Records the format version in a new store, or checks it in an existing one.
-#[cfg_attr(
-    not(all(feature = "local", not(target_arch = "wasm32"))),
-    allow(dead_code)
-)]
 pub(crate) fn check_format(txn: &mut dyn Txn) -> Result<(), StoreError> {
     match txn.get(Table::Meta, FORMAT_KEY)? {
         None => txn.put(Table::Meta, FORMAT_KEY, &FORMAT_VERSION.to_be_bytes()),

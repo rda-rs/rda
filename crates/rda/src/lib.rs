@@ -116,6 +116,8 @@ pub mod client;
 pub mod config;
 #[cfg(feature = "framework")]
 pub mod context;
+#[cfg(feature = "worker-09")]
+mod durable;
 #[cfg(any(
     feature = "http-mode",
     all(feature = "webhook-events", not(target_arch = "wasm32"))
@@ -139,7 +141,12 @@ pub mod http_mode;
 pub mod i18n;
 #[cfg(feature = "framework")]
 pub mod interaction;
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+// Jobs run in a gateway bot, and on Cloudflare Workers through a Durable
+// Object (`rda::workers::JobQueue`).
+#[cfg(any(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    all(feature = "worker-09", target_arch = "wasm32")
+))]
 pub mod jobs;
 #[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 mod main_entry;
@@ -233,7 +240,10 @@ pub mod prelude {
     pub use crate::interaction::resolved::Member;
     pub use crate::interaction::router::ErrorCtx;
     pub use crate::interaction::view::{Ui, View};
-    #[cfg(feature = "gateway")]
+    #[cfg(any(
+        all(feature = "gateway", not(target_arch = "wasm32")),
+        all(feature = "worker-09", target_arch = "wasm32")
+    ))]
     pub use crate::jobs::{Job, JobCtx};
     pub use crate::monetization::{ApplicationIdExt, EntitlementExt};
     #[cfg(feature = "gateway")]
@@ -650,7 +660,10 @@ pub use rda_macros::group;
 /// into the next; see [`JobHandler::migrate`](crate::jobs::JobHandler::migrate))
 /// and `crate = path`. Durations use [`secs`](crate::prelude::secs) and the
 /// other helpers, which are in scope inside the keys.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    all(feature = "worker-09", target_arch = "wasm32")
+))]
 pub use rda_macros::job;
 
 /// Makes an `async fn` a recurring task: a unit struct of the same name
@@ -1024,7 +1037,10 @@ pub mod __private {
     };
     pub use crate::interaction::resolved::sealed::FileTypesImpl;
     pub use crate::interaction::scope::Scope;
-    #[cfg(feature = "gateway")]
+    #[cfg(any(
+        all(feature = "gateway", not(target_arch = "wasm32")),
+        all(feature = "worker-09", target_arch = "wasm32")
+    ))]
     pub use crate::jobs::{Backoff, Job, JobCtx, JobHandler, JobOptions, JobPriority, Misfire};
     pub use crate::middleware::command as command_middleware;
     #[cfg(feature = "gateway")]
@@ -1166,7 +1182,10 @@ pub mod __private {
     }
 
     /// The error for a job payload saved in an unknown version.
-    #[cfg(feature = "gateway")]
+    #[cfg(any(
+        all(feature = "gateway", not(target_arch = "wasm32")),
+        all(feature = "worker-09", target_arch = "wasm32")
+    ))]
     pub fn unsupported_version(name: &str, version: u32) -> Error {
         crate::jobs::unsupported_version(name, version)
     }

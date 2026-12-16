@@ -71,10 +71,8 @@ impl Jobs {
 
     /// The workers the client runs: one per queue and, for shard-affine
     /// jobs, one per queue and shard in `owned`.
-    #[cfg_attr(
-        not(all(feature = "gateway", not(target_arch = "wasm32"))),
-        allow(dead_code)
-    )]
+    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     pub(crate) fn workers(&self, owned: std::ops::Range<u32>) -> Vec<super::Worker> {
         let mut workers = Vec::new();
         for queue in self.queue_names() {

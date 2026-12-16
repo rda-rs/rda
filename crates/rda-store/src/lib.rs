@@ -17,6 +17,9 @@
 //!   that need no persistence.
 //! - `LocalStore` (`local` feature, not on wasm32): a single file on disk,
 //!   for one process on one machine; survives restarts and crashes.
+//! - [`tables::TableStore`]: the semantics of `Memory` on any synchronous,
+//!   transactional ordered key-value storage you plug in (such as the
+//!   SQLite storage of a Cloudflare Durable Object).
 //!
 //! Every backend, including third-party ones, must pass the shared
 //! [`conformance`] suite.
@@ -40,6 +43,7 @@ mod memory;
 pub mod queue;
 pub mod session;
 mod signal;
+pub mod tables;
 
 pub use error::{StoreError, StoreErrorKind};
 pub use kv::{Expect, Kv, KvEntry};

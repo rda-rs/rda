@@ -18,3 +18,18 @@ command = "worker-build --release"
 # The app's public key from the Developer Portal (not a secret). The bot
 # token is never written here: it is the `DISCORD_TOKEN` secret.
 DISCORD_PUBLIC_KEY = "replace-with-the-public-key"
+
+# Two Durable Objects: `BotJobs` (src/reminders.rs) keeps the bot's jobs
+# (`/remindme`) in its SQLite storage and runs them from its alarm;
+# `BotRateLimits` (src/limits.rs) shares Discord's rate limits between the
+# Worker's isolates, which use it because of the `RDA_RATE_LIMITS` name.
+# Both are declared as SQLite classes, the default for new classes.
+[durable_objects]
+bindings = [
+  { name = "JOBS", class_name = "BotJobs" },
+  { name = "RDA_RATE_LIMITS", class_name = "BotRateLimits" },
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BotJobs", "BotRateLimits"]

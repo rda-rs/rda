@@ -93,7 +93,7 @@ the `InteractionHandler` from `HttpBot::into_handler` (for example in a
   Cloudflare keeps an invocation alive for about 30 seconds that way, so
   after 25 seconds (`rda::workers::BACKGROUND_LIMIT`) the handlers are
   cancelled and get a few seconds to stop. Hand longer work to a
-  Cloudflare Queue or a Durable Object.
+  [durable job](#durable-jobs) or a Cloudflare Queue.
 - **Time stands still while your code runs.** On Workers, `Date.now()`
   and `performance.now()` advance only across I/O, not during
   computation. `WasmClock` reports what the platform gives it, so a busy
@@ -103,7 +103,8 @@ the `InteractionHandler` from `HttpBot::into_handler` (for example in a
   every request, so on its own it refuses replays within one request
   only, and each request has its own rate limiter. Add a
   [D1 replay store](#refusing-replays-across-requests) to refuse replays
-  across requests and isolates.
+  across requests and isolates, and
+  [shared rate limits](#shared-rate-limits) to share Discord's limits.
 - **No gateway.** There is no cache, no gateway events, no collectors and
   no `Ctx::modal`: in this build those APIs do not exist, so using them is
   a compile error. Use routed components and modals instead.
@@ -192,12 +193,192 @@ handler and setup errors are logged, because a Worker's `scheduled`
 handler cannot report errors. `triggers.crons()` lists the expressions,
 to compare with `wrangler.toml` in a test.
 
+## Durable jobs
+
+`#[job]` functions and `Jobs` work on Workers too: the jobs are saved in
+a Durable Object, which wakes itself with its alarm when the next job is
+due and runs it there, with the same retries, backoff and dead jobs as
+in a gateway bot (see [Jobs](jobs.md)). Interaction handlers enqueue
+exactly as on a server.
+
+Bind the object and declare its class in `wrangler.toml`. The queue
+lives in the object's SQLite storage, so the migration must name it in
+`new_sqlite_classes`:
+
+```toml
+[durable_objects]
+bindings = [{ name = "JOBS", class_name = "BotJobs" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BotJobs"]
+```
+
+Declare the class in your crate (a Durable Object class must be exported
+by the Worker itself, with the `worker` crate's attribute) and let
+`rda::workers::JobQueue` do the work:
+
+```rust
+use rda::jobs::{Job, JobCtx, Jobs};
+use rda::prelude::*;
+// `#[durable_object]` expands to code that names `wasm_bindgen`.
+use worker::wasm_bindgen;
+use worker::{DurableObject, Env, Request, Response, durable_object};
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Reminder {
+    channel: ChannelId,
+    text: String,
+}
+
+/// Sends a reminder.
+#[rda::job(max_attempts = 5)]
+async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
+    reminder.channel.send(ctx.http()?, reminder.text).await?;
+    Ok(())
+}
+
+/// The Worker and the object must register the same job types.
+fn register(jobs: Jobs) -> Jobs {
+    jobs.register(remind)
+}
+
+#[durable_object]
+pub struct BotJobs(rda::workers::JobQueue);
+
+impl DurableObject for BotJobs {
+    fn new(state: worker::State, env: Env) -> Self {
+        Self(rda::workers::JobQueue::new(state, env, |jobs, _env| Ok(register(jobs))))
+    }
+
+    async fn fetch(&self, request: Request) -> worker::Result<Response> {
+        self.0.fetch(request).await
+    }
+
+    async fn alarm(&self) -> worker::Result<Response> {
+        self.0.alarm().await
+    }
+}
+```
+
+In the Worker, make the `Jobs` from `rda::workers::job_store` and hand
+it to the bot as state:
+
+```rust
+rda::workers::handle(request, env, context, |env| {
+    let key: PublicKey = env.var("DISCORD_PUBLIC_KEY")?.to_string().parse()?;
+    let jobs = register(Jobs::new(rda::workers::job_store(env, "JOBS")?));
+    Ok(HttpBot::builder(key).commands(remindme).state(jobs))
+})
+.await
+```
+
+`remindme` takes `State(jobs): State<Jobs>` and calls
+`jobs.enqueue(remind, reminder).after(mins(10)).await?`, as in a gateway
+bot. `Jobs::list`, `stats`, `cancel`, `dead`, `retry_dead` and the other
+management calls work from the Worker as well.
+
+How it runs:
+
+- Every enqueue or management call is one request from the Worker to
+  the object (all jobs live in one object). Adding a job moves the
+  object's alarm to the earliest due job.
+- The alarm runs the due jobs one after the other through `Jobs::drain`:
+  at most 50 per alarm and for at most 30 seconds of the platform clock
+  (`JobQueue::max_jobs` and `JobQueue::time_budget` change that); when
+  more are due, the next alarm is set at once, so each batch gets a fresh
+  invocation. Before it starts, the alarm is set a minute ahead, so an
+  invocation that is cut off is retried; a job whose run was cut off runs
+  again once its claim lapses (its timeout plus 30 seconds). Jobs run at
+  least once: make them safe to repeat.
+- Jobs reach Discord with a REST client built from the `DISCORD_TOKEN`
+  secret (`ctx.http()`); give the object shared values with
+  `JobQueue::state`.
+- Each job is bounded by its `timeout`. Keep jobs short: they share the
+  alarm's invocation, and Workers limit its CPU time.
+
+Differences from a gateway bot: jobs run one at a time, so `JobCtx::pacer`
+and `Worker` do not exist here; a job of a type the object does not
+register is put back every minute instead of moving to the dead jobs
+after a day; `Jobs::shard_affine` and `Jobs::global_limit` have no
+effect; the store of `job_store` holds only jobs (its key-value and lease
+parts return errors). Recurring work still belongs in
+[Cron Triggers](#cron-triggers).
+
+## Shared rate limits
+
+Every request builds its own REST client, and a client limits only its
+own requests. A bot that sends many requests from many isolates at once
+can then exceed Discord's per-route buckets or its global limit (50
+requests per second) together, and collect 429s. A Durable Object can
+keep the limits for every isolate instead:
+
+```toml
+[durable_objects]
+bindings = [
+  { name = "JOBS", class_name = "BotJobs" },
+  { name = "RDA_RATE_LIMITS", class_name = "BotRateLimits" },
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BotJobs", "BotRateLimits"]
+```
+
+(Add a new migration with a new tag instead when `v1` is already
+deployed.) Declare the class in your crate:
+
+```rust
+use worker::wasm_bindgen;
+use worker::{DurableObject, Env, Request, Response, durable_object};
+
+#[durable_object]
+pub struct BotRateLimits(rda::workers::SharedRateLimits);
+
+impl DurableObject for BotRateLimits {
+    fn new(state: worker::State, env: Env) -> Self {
+        Self(rda::workers::SharedRateLimits::new(state, env))
+    }
+
+    async fn fetch(&self, request: Request) -> worker::Result<Response> {
+        self.0.fetch(request).await
+    }
+}
+```
+
+That is all: when the Worker has a binding named `RDA_RATE_LIMITS`
+(`rda::workers::RATE_LIMITS_BINDING`), every REST client the adapter
+builds (in `handle`, `scheduled` and the job queue) asks the object
+before it sends an ordinary bot request and tells it what Discord
+answered. The object follows the same rules as a single RDA client: it
+learns each route's bucket from Discord's headers, lets one request at a
+time through on a route whose bucket it does not know yet, keeps the
+remaining requests of every bucket, closes a bucket or the global limit
+on a 429 until its `Retry-After`, and counts the global limit in
+one-second windows. A bot with a higher global limit uses
+`SharedRateLimits::new(state, env).global_limit(n)`.
+
+Interaction responses and follow-ups never wait for the object: they are
+exempt from the global limit, and the three-second deadline matters more.
+Webhook-token and OAuth2 requests also go directly.
+
+Each limited request costs two small requests to the object (before and
+after), and one object serves the whole bot, so it adds a little latency
+to every limited request. If the object cannot be reached, a
+request is sent without it and a warning logged; a request that would
+wait more than 15 seconds is sent anyway, and Discord's 429 handling of
+the client takes over. The object keeps the limits in memory: after the
+runtime evicts it, it learns the buckets again from the next responses.
+For a REST client you build yourself, pass
+`rda::workers::shared_rate_limits(&env, "RDA_RATE_LIMITS")?` to
+`HttpBuilder::transport`.
+
 ## What builds for wasm32
 
 | Piece | Crate and feature | What it does |
 |---|---|---|
 | Commands, components, modals, middleware | `rda`, `default-features = false, features = ["http-mode"]` | The whole command framework and `HttpBot::into_handler`, without tokio: locks, timers and tasks come from the JavaScript event loop. |
-| Workers adapter | `rda`, feature `worker-09` | `rda::workers::{handle, serve, scheduled, D1ReplayStore}` on the `worker` 0.9 crate. |
+| Workers adapter | `rda`, feature `worker-09` | `rda::workers::{handle, serve, scheduled, D1ReplayStore, JobQueue, job_store, SharedRateLimits}` on the `worker` 0.9 crate, and `rda::jobs` with `Jobs::drain`. |
 | Request verification | `rda-rt`, feature `crypto` | `RequestVerifier` checks Discord's Ed25519 signature and the timestamp window with pure-Rust crates (strict verification), with the same results as on native targets. |
 | REST client | `rda-http`, feature `fetch` | `Http` with `FetchTransport`, which sends requests through the runtime's global `fetch`. |
 | Clock and tasks | `rda-rt` (always on `wasm32`) | `WasmClock`, `WasmRuntime`, and `TaskTracker` with a cancellation tree. |
@@ -210,9 +391,5 @@ global `fetch` can call `HttpBot::into_handler` and
 
 ## Not available yet
 
-- durable jobs (`rda::jobs`) on Workers, driven by Durable Object alarms:
-  jobs need the gateway client today; use Cron Triggers, Cloudflare Queues
-  or Durable Objects directly;
-- a rate limiter shared between isolates through a Durable Object;
 - `rda commands sync` for Worker projects, which cannot be run as a
   native program to export their commands.

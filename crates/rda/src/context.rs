@@ -398,7 +398,10 @@ tasks!(crate::flow::Flow, |ctx| ctx
 
 /// Adds the inherent `spawn` (fallible) and `cancelled` to a context of a
 /// task runner or job worker, which may have been started by hand.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    all(feature = "worker-09", target_arch = "wasm32")
+))]
 macro_rules! run_tasks {
     ($type:ty, $what:literal) => {
         impl $type {
@@ -453,7 +456,10 @@ macro_rules! run_tasks {
 
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 run_tasks!(crate::tasks::TaskCtx, "task");
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    all(feature = "worker-09", target_arch = "wasm32")
+))]
 run_tasks!(crate::jobs::JobCtx, "job");
 
 /// Adds the inherent `resolve` to a context type with inherent `http`
@@ -631,7 +637,10 @@ context!(ErrorCtx, infallible);
 context!(crate::event::EventCtx, infallible);
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 context!(crate::tasks::TaskCtx, fallible);
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    all(feature = "worker-09", target_arch = "wasm32")
+))]
 context!(crate::jobs::JobCtx, fallible);
 #[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
 context!(crate::flow::Flow, infallible);

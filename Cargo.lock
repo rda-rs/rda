@@ -2948,6 +2948,7 @@ version = "0.1.0"
 dependencies = [
  "rda",
  "rda-rt",
+ "serde",
  "worker",
 ]
 

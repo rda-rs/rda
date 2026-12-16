@@ -22,6 +22,33 @@ All crates in the workspace share one version and one changelog.
   `rda::redis::RedisCacheProjection`, between the cache and REST. HTTP-mode
   bots get the resolver with the `cache` feature; it asks the store and
   then Discord.
+- Cloudflare Workers: REST rate limits shared by all isolates.
+  `rda::workers::SharedRateLimits` is a Durable Object that keeps the
+  per-route buckets and the global limit; when the Worker binds it as
+  `RDA_RATE_LIMITS`, the adapter's REST clients ask it before every
+  ordinary bot request and report the response. Interaction, webhook
+  token and OAuth2 requests go directly. `shared_rate_limits(env,
+  binding)` gives the same transport for clients built by hand.
+- Cloudflare Workers: durable jobs. `#[job]` functions and `rda::jobs`
+  build with `worker-09`; `rda::workers::JobQueue` is a Durable Object
+  that keeps the jobs in its SQLite storage and runs the due ones from
+  its alarm (`Jobs::drain`, with retries, backoff and the dead set), and
+  `rda::workers::job_store(env, binding)` gives the Worker a `Store` whose
+  enqueues and management calls go to the object. The Workers example
+  has a `/remindme` command and the `wrangler.toml` binding and
+  migration.
+- `Jobs::drain()` returns a `Drain` that runs the jobs due now, one at a
+  time with the same retries, backoff, misfire handling and dead set as a
+  `Worker`, and reports in a `DrainReport` how many it handled, whether
+  more are due and when the next job is due. It is how jobs run where no
+  task stays up (serverless functions, Durable Object alarms); `max_jobs`
+  and `time_budget` bound one run.
+- `rda_store::tables::TableStore`: `Kv`, `LeaseStore` and `QueueStore`
+  with the exact semantics of `Memory` on any synchronous, transactional
+  ordered key-value storage. A backend implements `Tables` (run a closure
+  in one `Transaction` over the store's `Table`s); the store records and
+  checks the format version on `open` and passes the conformance suite by
+  construction.
 - Every argument-less flag setter of the message, component, modal and
   command builders has a `_if(bool)` variant that sets the flag from a
   value known only at runtime, so no `if` around the builder is needed:

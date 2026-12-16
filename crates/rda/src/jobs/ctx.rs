@@ -7,7 +7,10 @@ use std::time::Duration;
 
 use rda_http::client::Http;
 use rda_model::json::{DeserializeOwned, Serialize};
+#[cfg(not(target_arch = "wasm32"))]
 use rda_rt::tokio::Cancellation;
+#[cfg(target_arch = "wasm32")]
+use rda_rt::wasm::Cancellation;
 use rda_store::queue::ClaimedJob;
 
 use super::{Interrupted, JobId, Jobs, MAX_PAYLOAD};
@@ -36,6 +39,7 @@ struct Inner {
     stop: Cancellation,
     http: Option<Http>,
     states: States,
+    #[cfg(not(target_arch = "wasm32"))]
     pacer: super::Pacer,
 }
 
@@ -54,7 +58,7 @@ impl JobCtx {
         stop: Cancellation,
         http: Option<Http>,
         states: States,
-        pacer: super::Pacer,
+        #[cfg(not(target_arch = "wasm32"))] pacer: super::Pacer,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -67,6 +71,7 @@ impl JobCtx {
                 stop,
                 http,
                 states,
+                #[cfg(not(target_arch = "wasm32"))]
                 pacer,
             }),
         }
@@ -203,7 +208,10 @@ impl JobCtx {
     /// bulk priority, at most until the job's timeout, and adapts how many
     /// run at once on each route to Discord's rate limits. See [`Pacer`].
     ///
+    /// Not on wasm32, where jobs run one at a time.
+    ///
     /// [`Pacer`]: super::Pacer
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn pacer(&self) -> &super::Pacer {
         &self.inner.pacer
     }

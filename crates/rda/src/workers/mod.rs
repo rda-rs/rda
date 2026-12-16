@@ -89,13 +89,86 @@
 //! }
 //! ```
 //!
+//! # Durable jobs
+//!
+//! [`#[job]`](crate::job) functions run in a Durable Object: a
+//! [`JobQueue`] keeps the jobs in the object's SQLite storage and runs the
+//! due ones from the object's alarm with [`Jobs::drain`](crate::jobs::Jobs::drain),
+//! with the retries, backoff and dead set of every RDA job. The Worker
+//! enqueues through [`job_store`], one request to the object per call.
+//! Declare the object's class in your crate and forward to the queue:
+//!
+//! ```ignore
+//! use rda::jobs::Jobs;
+//! use worker::wasm_bindgen; // `#[durable_object]` names it
+//! use worker::{DurableObject, Env, Request, Response, durable_object};
+//!
+//! #[durable_object]
+//! pub struct BotJobs(rda::workers::JobQueue);
+//!
+//! impl DurableObject for BotJobs {
+//!     fn new(state: worker::State, env: Env) -> Self {
+//!         Self(rda::workers::JobQueue::new(state, env, |jobs, _env| Ok(jobs.register(remind))))
+//!     }
+//!
+//!     async fn fetch(&self, request: Request) -> worker::Result<Response> {
+//!         self.0.fetch(request).await
+//!     }
+//!
+//!     async fn alarm(&self) -> worker::Result<Response> {
+//!         self.0.alarm().await
+//!     }
+//! }
+//!
+//! // In the `fetch` handler's closure: the same job types, as state.
+//! let jobs = Jobs::new(rda::workers::job_store(env, "JOBS")?).register(remind);
+//! Ok(HttpBot::builder(key).commands(remindme).state(jobs))
+//! ```
+//!
+//! Bind the class in `wrangler.toml` and declare it as a SQLite class
+//! (the queue uses the object's SQLite storage; see the `worker` crate's
+//! README):
+//!
+//! ```toml
+//! [durable_objects]
+//! bindings = [{ name = "JOBS", class_name = "BotJobs" }]
+//!
+//! [[migrations]]
+//! tag = "v1"
+//! new_sqlite_classes = ["BotJobs"]
+//! ```
+//!
+//! # Shared rate limits
+//!
+//! Each request builds its own REST client, and each client limits only
+//! its own requests, so busy isolates together can exceed Discord's
+//! buckets and global limit. A [`SharedRateLimits`] Durable Object keeps
+//! the limits for all of them: bind it as [`RATE_LIMITS_BINDING`] and
+//! every client the adapter builds asks it before an ordinary bot request
+//! and reports the response afterwards (one request to the object each).
+//! Interaction responses and follow-ups, webhook-token and OAuth2 requests
+//! are exempt from the global limit and go to Discord directly.
+//!
+//! ```toml
+//! [durable_objects]
+//! bindings = [{ name = "RDA_RATE_LIMITS", class_name = "BotRateLimits" }]
+//!
+//! [[migrations]]
+//! tag = "v1" # or the next tag, when `v1` is deployed already
+//! new_sqlite_classes = ["BotRateLimits"]
+//! ```
+//!
+//! Declare the class as shown on [`SharedRateLimits`]. For a client you
+//! build yourself, pass [`shared_rate_limits`] to
+//! [`HttpBuilder::transport`](rda_http::client::HttpBuilder::transport).
+//!
 //! # Differences from a server
 //!
 //! - To keep a bot between the requests of one isolate, build it
 //!   yourself, store the [`InteractionHandler`] and call [`serve`].
-//! - There are no durable jobs or tasks (no process stays up to run
-//!   them); use [Cron Triggers](#cron-triggers), Cloudflare Queues or
-//!   Durable Objects.
+//! - Jobs run one at a time in the [job queue object](#durable-jobs), not
+//!   beside the handlers, and there are no tasks; recurring work uses
+//!   [Cron Triggers](#cron-triggers).
 //! - The clock is the JavaScript clock, which on Workers advances only
 //!   across I/O, not while code runs: durations measured around pure
 //!   computation read zero. Cooldowns, deadlines and the automatic defer,
@@ -120,11 +193,18 @@ use rda_store::StoreError;
 use worker::wasm_bindgen::JsValue;
 
 use crate::error::{Error, Result};
+
+mod jobs;
+mod limits;
+mod sql;
+
 use crate::http_mode::{
     CronTriggers, HttpBotBuilder, InteractionHandler, InteractionRequest, InteractionResponse,
     ReplayStore, ScheduledCtx, d1,
 };
 use crate::sync::{Either, SystemClock, first};
+pub use jobs::{JobQueue, job_store};
+pub use limits::{RATE_LIMITS_BINDING, SharedRateLimits, shared_rate_limits};
 
 /// The Worker secret that holds the bot token: `DISCORD_TOKEN`.
 pub const TOKEN_SECRET: &str = "DISCORD_TOKEN";
@@ -195,7 +275,7 @@ fn http_client(env: &worker::Env, clock: Arc<dyn Clock>) -> Result<Http> {
             "the secret `{TOKEN_SECRET}` is not a bot token: {error}"
         ))
     })?;
-    let (http, _limiter) = Http::builder(token)
+    let (http, _limiter) = limits::with_shared_limits(Http::builder(token), env)
         .build(&WasmRuntime, clock)
         .map_err(|error| Error::from(error).context("building the HTTP client"))?;
     Ok(http)
