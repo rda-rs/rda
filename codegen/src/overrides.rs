@@ -104,7 +104,8 @@ pub struct Overrides {
     /// Type docs, by schema name: the `[schema_doc]` table of overrides.toml.
     /// They replace the generic "Discord's `X` object." (or "values.") doc
     /// of a generated struct or enum; every entry must name a generated
-    /// schema.
+    /// schema. Gateway shapes of events.toml without an entry get their
+    /// `doc` from there.
     #[serde(default)]
     pub schema_doc: BTreeMap<String, String>,
     /// The Rust type names pinned in `names.lock`, by schema name. Not part of

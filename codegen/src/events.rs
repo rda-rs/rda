@@ -287,6 +287,11 @@ pub fn inject(events: &Events, spec: &mut Spec, overrides: &mut Overrides) -> Re
             true,
         )?;
         insert(spec, overrides, name, object)?;
+        // The shape's doc becomes its type doc; a [schema_doc] entry wins.
+        overrides
+            .schema_doc
+            .entry(name.clone())
+            .or_insert_with(|| def.doc.clone());
         inherit_markers(overrides, name, def.extends.as_deref(), def);
         if let Some(marker) = &def.id_marker {
             overrides
@@ -731,6 +736,22 @@ mod tests {
         assert_eq!(overrides.field_doc["Copy.id"], "base id");
         assert_eq!(overrides.field_doc["Copy.name"], "own name");
         assert!(!overrides.field_doc.contains_key("Copy.bot"));
+    }
+
+    #[test]
+    fn shape_docs_become_type_docs_unless_a_schema_doc_is_set() {
+        let mut spec = Spec::default();
+        let events: Events = toml::from_str(
+            "event = []\n[intents]\n[schema.Plain]\ndoc = \"a plain shape\"\n\
+             fields.id = \"snowflake\"\n[schema.Named]\ndoc = \"a named shape\"\n\
+             fields.id = \"snowflake\"\n",
+        )
+        .unwrap();
+        let mut overrides: Overrides =
+            toml::from_str("[schema_doc]\nNamed = \"its own doc\"\n").unwrap();
+        inject(&events, &mut spec, &mut overrides).unwrap();
+        assert_eq!(overrides.schema_doc["Plain"], "a plain shape");
+        assert_eq!(overrides.schema_doc["Named"], "its own doc");
     }
 
     #[test]

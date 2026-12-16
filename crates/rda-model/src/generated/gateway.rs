@@ -149,7 +149,7 @@ impl<'de> serde_core::Deserialize<'de> for PresenceStatus {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `Activity` object.
+/// Something a user is doing: playing, streaming, listening, watching, competing, or a custom status.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Activity {
@@ -438,7 +438,7 @@ impl<'de> serde_core::Deserialize<'de> for Activity {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ActivityAssets` object.
+/// Images and hover texts of an activity.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActivityAssets {
@@ -561,7 +561,7 @@ impl<'de> serde_core::Deserialize<'de> for ActivityAssets {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ActivityEmoji` object.
+/// The emoji of a custom status.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActivityEmoji {
@@ -652,7 +652,7 @@ impl<'de> serde_core::Deserialize<'de> for ActivityEmoji {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ActivityParty` object.
+/// The party of an activity: its ID and its current and maximum size.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActivityParty {
@@ -730,7 +730,7 @@ impl<'de> serde_core::Deserialize<'de> for ActivityParty {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ActivitySecrets` object.
+/// Secrets for joining or spectating an activity.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActivitySecrets {
@@ -817,7 +817,7 @@ impl<'de> serde_core::Deserialize<'de> for ActivitySecrets {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ActivityTimestamps` object.
+/// Unix times in milliseconds of an activity's start and end.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActivityTimestamps {
@@ -895,7 +895,7 @@ impl<'de> serde_core::Deserialize<'de> for ActivityTimestamps {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `AutoModerationActionExecution` object.
+/// An auto moderation rule acting on content.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct AutoModerationActionExecution {
@@ -1075,7 +1075,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationActionExecution {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `AvailableGuild` object.
+/// A whole guild with its channels, members, threads and other state, sent when it becomes available.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct AvailableGuild {
@@ -1698,7 +1698,7 @@ impl<'de> serde_core::Deserialize<'de> for AvailableGuild {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ChannelInfo` object.
+/// Voice channel status and start times of a guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ChannelInfo {
@@ -1778,7 +1778,7 @@ impl<'de> serde_core::Deserialize<'de> for ChannelInfo {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ChannelInfoChannel` object.
+/// The voice status and call start of one channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ChannelInfoChannel {
@@ -1866,7 +1866,7 @@ impl<'de> serde_core::Deserialize<'de> for ChannelInfoChannel {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ChannelPinsUpdate` object.
+/// A change of a channel's pins.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ChannelPinsUpdate {
@@ -1964,7 +1964,7 @@ impl<'de> serde_core::Deserialize<'de> for ChannelPinsUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ClientStatus` object.
+/// A user's status on each platform; a platform without an active session is missing.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ClientStatus {
@@ -2780,7 +2780,7 @@ impl<'de> serde_core::Deserialize<'de> for GatewayGuildSubscriptionIntegration {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildAuditLogEntryCreate` object.
+/// A new audit log entry with the guild it belongs to.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildAuditLogEntryCreate {
@@ -2945,7 +2945,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildAuditLogEntryCreate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildBanEvent` object.
+/// A user banned from or unbanned in a guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildBanEvent {
@@ -3023,7 +3023,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildBanEvent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildEmojisUpdate` object.
+/// The new list of a guild's emojis.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildEmojisUpdate {
@@ -3101,7 +3101,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildEmojisUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildIntegrationsUpdate` object.
+/// The guild whose integrations changed.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildIntegrationsUpdate {
@@ -3171,7 +3171,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildIntegrationsUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildMemberAdd` object.
+/// A new guild member.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildMemberAdd {
@@ -3390,7 +3390,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildMemberAdd {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildMemberRemove` object.
+/// A user who left a guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildMemberRemove {
@@ -3468,7 +3468,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildMemberRemove {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildMemberUpdate` object.
+/// A changed guild member.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildMemberUpdate {
@@ -3700,7 +3700,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildMemberUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildMembersChunk` object.
+/// A part of the members a guild member request asked for.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildMembersChunk {
@@ -3842,7 +3842,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildMembersChunk {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildRoleDelete` object.
+/// A deleted role.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildRoleDelete {
@@ -3920,7 +3920,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildRoleDelete {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildRoleEvent` object.
+/// A created or changed role.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildRoleEvent {
@@ -3998,7 +3998,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildRoleEvent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildScheduledEventUser` object.
+/// A user subscribing to or unsubscribing from a scheduled event.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildScheduledEventUser {
@@ -4092,7 +4092,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventUser {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildSoundboardSoundDelete` object.
+/// A deleted soundboard sound.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildSoundboardSoundDelete {
@@ -4174,7 +4174,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildSoundboardSoundDelete {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildSoundboardSounds` object.
+/// Soundboard sounds of a guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildSoundboardSounds {
@@ -4254,7 +4254,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildSoundboardSounds {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildStickersUpdate` object.
+/// The new list of a guild's stickers.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildStickersUpdate {
@@ -4334,7 +4334,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildStickersUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `IntegrationDelete` object.
+/// A removed integration.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct IntegrationDelete {
@@ -4430,7 +4430,7 @@ impl<'de> serde_core::Deserialize<'de> for IntegrationDelete {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `InviteCreate` object.
+/// A new invite.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct InviteCreate {
@@ -4645,7 +4645,7 @@ impl<'de> serde_core::Deserialize<'de> for InviteCreate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `InviteDelete` object.
+/// A deleted invite.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct InviteDelete {
@@ -4739,7 +4739,7 @@ impl<'de> serde_core::Deserialize<'de> for InviteDelete {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageCreate` object.
+/// A message as the gateway sends it, with the author's member data and the guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageCreate {
@@ -5332,7 +5332,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageCreate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageDelete` object.
+/// A deleted message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageDelete {
@@ -5428,7 +5428,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageDelete {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageDeleteBulk` object.
+/// Several deleted messages.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageDeleteBulk {
@@ -5524,7 +5524,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageDeleteBulk {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessagePollVote` object.
+/// A poll vote being added or removed.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessagePollVote {
@@ -5640,7 +5640,7 @@ impl<'de> serde_core::Deserialize<'de> for MessagePollVote {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageReactionAdd` object.
+/// A reaction added to a message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageReactionAdd {
@@ -5807,7 +5807,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionAdd {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageReactionRemove` object.
+/// A reaction removed from a message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageReactionRemove {
@@ -5937,7 +5937,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionRemove {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageReactionRemoveAll` object.
+/// All reactions removed from a message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageReactionRemoveAll {
@@ -6035,7 +6035,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionRemoveAll {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `MessageReactionRemoveEmoji` object.
+/// All reactions with one emoji removed from a message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageReactionRemoveEmoji {
@@ -6141,7 +6141,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionRemoveEmoji {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PartialApplication` object.
+/// Some fields of an application, as an invite to its embedded activity names it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PartialApplication {
@@ -6391,7 +6391,7 @@ impl<'de> serde_core::Deserialize<'de> for PartialApplication {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PartialMember` object.
+/// A guild member without its user, as messages carry it for their author and mentions.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PartialMember {
@@ -6590,7 +6590,7 @@ impl<'de> serde_core::Deserialize<'de> for PartialMember {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `Presence` object.
+/// A user's status, activities and per-platform status.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Presence {
@@ -6708,7 +6708,7 @@ impl<'de> serde_core::Deserialize<'de> for Presence {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `PresenceUser` object.
+/// The user of a presence: only `id` is always sent.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PresenceUser {
@@ -6824,7 +6824,7 @@ impl<'de> serde_core::Deserialize<'de> for PresenceUser {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `RateLimited` object.
+/// A rate-limited gateway request.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RateLimited {
@@ -6914,7 +6914,7 @@ impl<'de> serde_core::Deserialize<'de> for RateLimited {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `Ready` object.
+/// The start of a session.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Ready {
@@ -7036,7 +7036,7 @@ impl<'de> serde_core::Deserialize<'de> for Ready {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ReadyApplication` object.
+/// The ID and flags of the bot's application.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ReadyApplication {
@@ -7123,7 +7123,7 @@ impl<'de> serde_core::Deserialize<'de> for ReadyApplication {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `RequestGuildMembersRateLimit` object.
+/// The metadata of a refused Request Guild Members.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RequestGuildMembersRateLimit {
@@ -7205,7 +7205,7 @@ impl<'de> serde_core::Deserialize<'de> for RequestGuildMembersRateLimit {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadCreate` object.
+/// A created thread.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadCreate {
@@ -7503,7 +7503,7 @@ impl<'de> serde_core::Deserialize<'de> for ThreadCreate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadDelete` object.
+/// A deleted thread.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadDelete {
@@ -7603,7 +7603,7 @@ impl<'de> serde_core::Deserialize<'de> for ThreadDelete {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadListSync` object.
+/// Active threads and the bot's memberships in them.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadListSync {
@@ -7705,7 +7705,7 @@ impl<'de> serde_core::Deserialize<'de> for ThreadListSync {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadMemberUpdate` object.
+/// The bot's thread member object with the guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadMemberUpdate {
@@ -7824,7 +7824,7 @@ impl<'de> serde_core::Deserialize<'de> for ThreadMemberUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadMemberWithPresence` object.
+/// A user added to a thread, with their member data and presence.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadMemberWithPresence {
@@ -7940,7 +7940,7 @@ impl<'de> serde_core::Deserialize<'de> for ThreadMemberWithPresence {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ThreadMembersUpdate` object.
+/// Users added to or removed from a thread.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ThreadMembersUpdate {
@@ -8060,7 +8060,7 @@ impl<'de> serde_core::Deserialize<'de> for ThreadMembersUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `TypingStart` object.
+/// A user typing.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct TypingStart {
@@ -8176,7 +8176,7 @@ impl<'de> serde_core::Deserialize<'de> for TypingStart {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UnavailableGuild` object.
+/// A guild the bot cannot see right now, or one it left (`unavailable` missing).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UnavailableGuild {
@@ -8253,7 +8253,7 @@ impl<'de> serde_core::Deserialize<'de> for UnavailableGuild {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserWithMember` object.
+/// A mentioned user with their member data in the guild, if any.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserWithMember {
@@ -8485,7 +8485,7 @@ impl<'de> serde_core::Deserialize<'de> for UserWithMember {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `VoiceChannelEffectSend` object.
+/// An effect sent in a voice channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct VoiceChannelEffectSend {
@@ -8639,7 +8639,7 @@ impl<'de> serde_core::Deserialize<'de> for VoiceChannelEffectSend {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `VoiceChannelStartTimeUpdate` object.
+/// A changed call start of a voice channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct VoiceChannelStartTimeUpdate {
@@ -8728,7 +8728,7 @@ impl<'de> serde_core::Deserialize<'de> for VoiceChannelStartTimeUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `VoiceChannelStatusUpdate` object.
+/// A changed voice channel status.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct VoiceChannelStatusUpdate {
@@ -8817,7 +8817,7 @@ impl<'de> serde_core::Deserialize<'de> for VoiceChannelStatusUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `VoiceServerUpdate` object.
+/// The voice server to connect to.
 #[derive(Clone, PartialEq)]
 #[non_exhaustive]
 pub struct VoiceServerUpdate {
@@ -8914,7 +8914,7 @@ impl<'de> serde_core::Deserialize<'de> for VoiceServerUpdate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `WebhooksUpdate` object.
+/// A channel whose webhooks changed.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct WebhooksUpdate {
