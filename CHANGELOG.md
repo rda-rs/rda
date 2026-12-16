@@ -3293,6 +3293,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `rda-voice` IP discovery no longer gives up on an ICMP error. A
+  connected UDP socket reports a stray ICMP "port unreachable" as a
+  reset (Windows) or refused connection on its next receive, which
+  ended the discovery and with it the voice connection attempt; it now
+  keeps sending and waiting until its attempts are used up.
+
 - An `rda-voice` connection no longer panics on a voice server Hello
   with an absurd heartbeat interval (huge or infinite). The interval is
   kept between one second and five minutes, and one that is not a
