@@ -3533,6 +3533,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The `ModalCtx` that `Ctx::modal` returns sees the handler's shared
+  values: `state` no longer fails, and `t` uses the client's
+  translations.
 - A finished `EventCtx::collect` stream lets go of its wait at once, so
   later matching events are no longer buffered for a collection nobody
   reads.

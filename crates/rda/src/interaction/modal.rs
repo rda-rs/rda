@@ -379,10 +379,14 @@ impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
                 None => M::form(id),
             };
             self.ctx.show_modal(form).await?;
-            let submitted = subscription
+            let mut submitted = subscription
                 .next()
                 .await
                 .ok_or_else(|| Error::timed_out("the user did not send the modal in time"))?;
+            // The worker hands waits the submission before a router fills
+            // in its shared values; give it the handler's, for `state` and
+            // translations.
+            submitted.states = interaction.states.clone();
             let ctx = ModalCtx::new(Ctx::new(submitted)?)?;
             let form = ctx.form::<M>()?;
             Ok((form, ctx))

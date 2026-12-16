@@ -1,0 +1,171 @@
+//! Waits started from a handler's context: modals opened with
+//! `Ctx::modal` and component waits.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use bytes::Bytes;
+use rda::interaction::ctx::Ctx;
+use rda::interaction::modal::ModalCtx;
+use rda::interaction::router::Router;
+use rda::interaction::{IncomingInteraction, InteractionWorker, WorkerConfig};
+use rda_base::time::{Clock, Wall};
+use rda_gateway::shard::interaction::InteractionFrame;
+use rda_gateway::waiter::Registry;
+use rda_http::client::Http;
+use rda_http::route::Method;
+use rda_model::secret::Token;
+use rda_rt::test::TestClock;
+use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
+use rda_test::mock::{MockDiscord, MockResponse};
+
+const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
+
+/// A frame of interaction `id` by `user`, with `body` as its type-specific
+/// fields.
+fn frame(clock: &dyn Clock, id: u64, user: u64, body: &str) -> InteractionFrame {
+    let frame = format!(
+        r#"{{"op":0,"s":1,"t":"INTERACTION_CREATE","d":{{"id":"{id}","application_id":"3",
+        "token":"tok{id}","user":{{"id":"{user}","username":"u","discriminator":"0"}},{body}}}}}"#
+    );
+    InteractionFrame::new(0, Bytes::from(frame), clock.mono(), None)
+}
+
+fn command(clock: &dyn Clock, id: u64, name: &str) -> InteractionFrame {
+    frame(
+        clock,
+        id,
+        42,
+        &format!(r#""type":2,"data":{{"id":"4","name":"{name}","type":1}}"#),
+    )
+}
+
+/// A submission of the modal with `custom_id`, its text input `subject`
+/// holding `subject` if given.
+fn submission(
+    clock: &dyn Clock,
+    id: u64,
+    custom_id: &str,
+    subject: Option<&str>,
+) -> InteractionFrame {
+    let components = subject.map_or(String::new(), |subject| {
+        format!(
+            r#"{{"type":1,"components":[{{"type":4,"custom_id":"subject","value":"{subject}"}}]}}"#
+        )
+    });
+    frame(
+        clock,
+        id,
+        42,
+        &format!(r#""type":5,"data":{{"custom_id":"{custom_id}","components":[{components}]}}"#),
+    )
+}
+
+#[derive(rda::Modal)]
+#[modal(title = "Feedback")]
+struct Feedback {
+    #[input(label = "Subject")]
+    subject: String,
+}
+
+/// A shared value of the router.
+struct Greeting(&'static str);
+
+struct Setup {
+    discord: MockDiscord,
+    worker: InteractionWorker,
+    clock: Arc<dyn Clock>,
+}
+
+fn setup(router: impl FnOnce(Router) -> Router) -> Setup {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    let tracker = TaskTracker::new();
+    let runtime = TokioRuntime::new(tracker.clone());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let mut config = WorkerConfig::default();
+    config.auto_defer = false;
+    config.waiters = Some(Registry::new(Arc::clone(&clock)));
+    let router = router(Router::new(Arc::clone(&clock)));
+    let worker = InteractionWorker::new(http, router, Arc::clone(&clock), tracker, config);
+    Setup {
+        discord,
+        worker,
+        clock,
+    }
+}
+
+impl Setup {
+    /// The bodies of the callbacks sent to interaction `id`.
+    fn answers(&self, id: u64) -> Vec<String> {
+        let path = format!("/interactions/{id}/tok{id}/callback");
+        self.discord
+            .calls_to(Method::Post, CALLBACK)
+            .iter()
+            .filter(|call| call.path_and_query.contains(&path))
+            .map(|call| String::from_utf8(call.body.to_vec()).unwrap())
+            .collect()
+    }
+}
+
+async fn settle() {
+    RealClock::new().sleep(Duration::from_millis(10)).await;
+}
+
+type Outcome = Arc<Mutex<Option<rda::Result<(String, &'static str)>>>>;
+
+/// A router whose `feedback` command opens `Feedback` with `Ctx::modal`
+/// and records what came back.
+fn modal_router(outcome: &Outcome) -> impl FnOnce(Router) -> Router {
+    let outcome = Arc::clone(outcome);
+    move |router: Router| {
+        router.state(Greeting("Hello")).command(
+            "feedback",
+            move |interaction: IncomingInteraction| {
+                let outcome = Arc::clone(&outcome);
+                async move {
+                    let ctx = Ctx::new(interaction)?;
+                    let result = ctx.modal::<Feedback>().await.and_then(
+                        |(form, submitted): (Feedback, ModalCtx)| {
+                            let greeting = submitted.state::<Greeting>()?;
+                            let greeting: &Greeting = &greeting;
+                            Ok((form.subject, greeting.0))
+                        },
+                    );
+                    let failed = result.is_err();
+                    *outcome.lock().unwrap() = Some(result);
+                    if failed {
+                        return Err(rda::Error::internal("the modal failed"));
+                    }
+                    Ok(())
+                }
+            },
+        )
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_modal_opened_from_a_context_shares_the_handlers_values() {
+    let outcome = Outcome::default();
+    let setup = setup(modal_router(&outcome));
+    let clock = Arc::clone(&setup.clock);
+    setup.worker.accept(command(&*clock, 8, "feedback"));
+    settle().await;
+    assert!(
+        setup.answers(8)[0].contains(r#""type":9"#),
+        "the modal opened"
+    );
+    setup
+        .worker
+        .accept(submission(&*clock, 11, "rda:modal:8", Some("Hi")));
+    settle().await;
+    let (subject, greeting) = outcome.lock().unwrap().take().unwrap().unwrap();
+    assert_eq!((subject.as_str(), greeting), ("Hi", "Hello"));
+}
