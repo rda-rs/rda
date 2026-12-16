@@ -287,18 +287,33 @@ fn http_client(env: &worker::Env, clock: Arc<dyn Clock>) -> Result<Http> {
 /// Work still running after the response is kept alive with `context`'s
 /// `waitUntil`, for up to [`BACKGROUND_LIMIT`], then cancelled.
 ///
+/// A request whose `Content-Length` announces more than 1 MiB is refused
+/// with `413` before its body is read, and a longer body without one is
+/// read only up to that limit; the body of a method other than `POST` is
+/// not read at all.
+///
 /// # Errors
 ///
 /// A [`worker::Error`] when the request body cannot be read or the
 /// response cannot be built.
 pub async fn serve(
     handler: &InteractionHandler,
-    mut request: worker::Request,
+    request: worker::Request,
     context: &worker::Context,
 ) -> worker::Result<worker::Response> {
     let received_at = handler.now();
     let method = request.method();
-    let body = request.bytes().await?;
+    if let Some(length) = request.headers().get("content-length")?
+        && crate::endpoint::declared_too_large(&length)
+    {
+        return refuse(413, "the body is too large");
+    }
+    // Only a POST is answered; the handler refuses the rest unread.
+    let body = if method == worker::Method::Post {
+        read_body(&request).await?
+    } else {
+        Vec::new()
+    };
     let mut interaction = InteractionRequest::new(method.as_ref(), body, received_at);
     for (name, value) in request.headers().entries() {
         interaction = interaction.header(&name, value);
@@ -308,6 +323,51 @@ pub async fn serve(
         context.wait_until(finish(handler.clone()));
     }
     into_worker_response(response)
+}
+
+/// Reads the body of `request`, but never more than one byte past
+/// [`MAX_BODY`](crate::endpoint::MAX_BODY): a longer body (sent without a
+/// `Content-Length`, or with a wrong one) is cut off there, and the
+/// handler refuses it as too large, instead of being buffered whole.
+async fn read_body(request: &worker::Request) -> worker::Result<Vec<u8>> {
+    use worker::js_sys::{Reflect, Uint8Array};
+    use worker::wasm_bindgen::JsCast;
+    use worker::wasm_bindgen_futures::JsFuture;
+
+    let limit = crate::endpoint::MAX_BODY + 1;
+    let Some(stream) = request.inner().body() else {
+        return Ok(Vec::new());
+    };
+    let reader: worker::web_sys::ReadableStreamDefaultReader = stream.get_reader().unchecked_into();
+    let mut body = Vec::new();
+    loop {
+        let chunk = JsFuture::from(reader.read()).await?;
+        let done = Reflect::get(&chunk, &JsValue::from_str("done"))?;
+        if done.as_bool().unwrap_or(true) {
+            break;
+        }
+        let bytes = Uint8Array::new(&Reflect::get(&chunk, &JsValue::from_str("value"))?);
+        let room = u32::try_from(limit - body.len()).unwrap_or(u32::MAX);
+        body.extend(bytes.subarray(0, bytes.length().min(room)).to_vec());
+        if body.len() >= limit {
+            // The rest is not wanted; the stream may stay unread.
+            drop(reader.cancel());
+            break;
+        }
+    }
+    Ok(body)
+}
+
+/// A refusal with `status` and a short plain-text `text`.
+fn refuse(status: u16, text: &str) -> worker::Result<worker::Response> {
+    let headers = worker::Headers::new();
+    headers.set("cache-control", "no-store")?;
+    headers.set("content-type", "text/plain; charset=utf-8")?;
+    Ok(
+        worker::Response::from_bytes(format!("{text}\n").into_bytes())?
+            .with_status(status)
+            .with_headers(headers),
+    )
 }
 
 /// Waits for the handler's background work, then cancels what is left

@@ -3293,6 +3293,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `workers::serve` (and `workers::handle`) no longer buffers a request
+  body of any size before the 1 MiB check: a `Content-Length` above it
+  is refused with `413` before the body is read, a longer body without
+  one is read only up to the limit, and the body of a request that is
+  not a `POST` is not read.
 - `workers::D1ReplayStore` treats a D1 result without a count of
   changed rows as a store failure, so the interaction is handled after
   the local replay check. It used to count it as a replay and silently

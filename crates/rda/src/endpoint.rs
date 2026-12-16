@@ -14,6 +14,23 @@ use rda_base::time::Mono;
 /// The largest request body accepted: 1 MiB.
 pub(crate) const MAX_BODY: usize = 1024 * 1024;
 
+/// Whether a `Content-Length` header value announces a body larger than
+/// [`MAX_BODY`], so the request can be refused with `413` before its body
+/// is read. A value that is not a plain number says nothing about the
+/// size: the body is then read (up to the limit) and checked.
+#[cfg_attr(
+    not(all(feature = "worker-09", target_arch = "wasm32")),
+    allow(dead_code)
+)]
+pub(crate) fn declared_too_large(content_length: &str) -> bool {
+    let length = content_length.trim();
+    !length.is_empty()
+        && length.bytes().all(|byte| byte.is_ascii_digit())
+        && length
+            .parse::<usize>()
+            .map_or(true, |length| length > MAX_BODY)
+}
+
 /// One request whose head and body were read in full.
 #[derive(Debug)]
 pub(crate) struct Request {
@@ -101,3 +118,21 @@ pub(crate) type Routes = Vec<(String, Arc<dyn Endpoint>)>;
 
 /// How long running handlers get to finish after the server stops.
 pub(crate) const SHUTDOWN_ALLOWANCE: Duration = Duration::from_secs(10);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_declared_length_past_the_limit_is_too_large() {
+        assert!(!declared_too_large("0"));
+        assert!(!declared_too_large(&MAX_BODY.to_string()));
+        assert!(!declared_too_large(" 512 "));
+        assert!(declared_too_large(&(MAX_BODY + 1).to_string()));
+        assert!(declared_too_large("99999999999999999999999"));
+        // Not a number: the size is checked on the body instead.
+        for unknown in ["", "-1", "+3", "1e9", "abc"] {
+            assert!(!declared_too_large(unknown), "{unknown:?}");
+        }
+    }
+}
