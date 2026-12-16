@@ -220,12 +220,20 @@ impl Deliveries {
     /// Waits for room for one delivery and returns the slot; `None` when
     /// the pipeline has stopped.
     ///
-    /// Unlike [`send`](Self::send) this can be abandoned while it waits
-    /// without dropping a delivery (and with it an acknowledging token):
-    /// a source that must stop handing out events at once (for example
-    /// because it is giving a partition up) races the reservation against
-    /// its stop signal and builds the delivery only once it has a slot.
-    pub(crate) async fn reserve(&self) -> Option<mpsc::Permit<'_, Delivery>> {
+    /// Unlike [`send`](Self::send), this can be abandoned while it waits
+    /// without dropping a delivery, and with it an acknowledging token
+    /// (which would mark an event as handled that never reached a
+    /// handler). A source that must stop handing out events at once, for
+    /// example because it is giving a partition up, races the reservation
+    /// against its stop signal (a `tokio::select!` that drops the
+    /// reservation when the signal comes first) and builds the delivery
+    /// and its token only once it holds a slot; the slot's
+    /// [`send`](mpsc::Permit::send) then hands the delivery over without
+    /// waiting. Dropping a slot unused gives the room back.
+    ///
+    /// Waiting for a slot reserves room in order: callers are served in
+    /// the order they started waiting.
+    pub async fn reserve(&self) -> Option<mpsc::Permit<'_, Delivery>> {
         self.sender.reserve().await.ok()
     }
 

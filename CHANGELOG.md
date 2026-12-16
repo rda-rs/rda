@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Deliveries::reserve` (unstable event source API) waits for room for
+  one delivery in a way that can be abandoned without dropping (and so
+  acknowledging) a delivery, for sources that must stop handing out
+  events at once.
 - `rda new --template moderation` creates a bot with `/ban`, `/kick`
   and `/timeout` in their own module: each asks the moderator to confirm
   with buttons, is shown by default only to members with the matching
@@ -3679,6 +3683,19 @@ All crates in the workspace share one version and one changelog.
   a partition, claims older events pending at another consumer before
   delivering what it read. On taking a partition it also claims events
   left pending at itself from an earlier hold.
+- The Redis broker's `RedisConsumer` no longer lets a slow event handler
+  block a partition's handover indefinitely. A worker giving a partition
+  up kept it until the read that returned its events had handed every
+  one of them out, so a worker waiting for room in a full pipeline never
+  released the partition, not even at the half-TTL deadline, and the new
+  owner never got it. The worker now stops handing out a partition's
+  events as soon as the partition belongs to another worker (or is lost
+  or fenced), also between two events of a batch and while it waits for
+  room; the events it did not hand out stay pending, with their delivery
+  counts set back, and the new owner claims them in order before reading
+  new ones. A partition stuck behind another partition's full pipeline is
+  released just as quickly. The Redis suite now runs the `handover`
+  conformance test.
 - The `persist` module docs explain that a `LocalStore` supports only
   stop-then-start deploys (its file lock makes a second process fail to
   open it) and that overlapping deploys need a shared store such as

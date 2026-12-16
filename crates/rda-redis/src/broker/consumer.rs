@@ -17,7 +17,7 @@ use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::{Lease, LeaseStore, StoreError, StoreErrorKind};
 use redis::aio::ConnectionManager;
 use redis::{Script, Value};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 
 use super::command::{Owned, RedisCommands};
 use super::{EntryId, FIELD, RedisBroker};
@@ -126,8 +126,8 @@ impl ConsumerStats {
 ///    [lease TTL](Self::lease_ttl) and takes the leases of its share of the
 ///    partitions (partition `p` goes to the `p mod n`-th of the `n` live
 ///    consumers, ordered by name), renewing them, and giving up those that
-///    now belong to another consumer once its events there are handled and
-///    acknowledged, and no read of it is outstanding;
+///    now belong to another consumer (see
+///    [Handing a partition over](#handing-a-partition-over));
 /// 2. on taking a partition, claims the events left pending there (by
 ///    other consumers, or by itself in an earlier hold), quarantining those
 ///    delivered [too often](Self::max_attempts);
@@ -153,6 +153,32 @@ impl ConsumerStats {
 /// other consumers take over at once. The partitions of a consumer that
 /// crashed move after one lease TTL.
 ///
+/// # Handing a partition over
+///
+/// When a partition belongs to another consumer after a rebalance, this
+/// one stops handing out its events at once, even in the middle of a
+/// read's batch and also the event it is waiting to fit into a full
+/// pipeline: a slow handler does not hold the handover up. The events of
+/// the batch it did not hand out stay pending at this consumer, with
+/// their delivery counts set back to what they were before it read them,
+/// so the next owner claims them as first deliveries. The partition keeps
+/// its lease until no read listing it is outstanding, its entries were
+/// handed out or left pending, and every event handed out was
+/// acknowledged, or half a TTL has passed; only then is it given up.
+///
+/// Events still being handled when half a TTL has passed are claimed and
+/// delivered again by the next owner: that is the one case in which a
+/// partition's events are handled in two places at once. Their late
+/// acknowledgements from this consumer are harmless: an event is
+/// acknowledged only once it was handled, with its handled record written
+/// first, so removing the entry from the pending list while the next owner
+/// handles it again loses nothing (the next owner's own acknowledgement
+/// then finds nothing to do).
+///
+/// A fenced partition (see above) likewise stops being handed out at
+/// once; its remaining events are read again from this consumer's
+/// pending list, before any new one, once its lease is renewed.
+///
 /// # Order
 ///
 /// The events of a partition are delivered in stream order, also while
@@ -163,20 +189,19 @@ impl ConsumerStats {
 /// itself:
 ///
 /// - The old owner gives a partition up only once no read listing it is
-///   outstanding, the entries such a read returned were delivered (a read
-///   can return events of a partition being given up; they are still
-///   handed on, in order), and every delivered event was acknowledged.
-///   The new owner then finds nothing of the old owner pending.
-/// - When that cannot hold (a read failed or was cancelled while Redis
-///   still had it blocked, the old owner crashed, or it gave the
-///   partition up at the deadline of half a TTL with events still being
-///   handled), the new owner claims what was left pending when it takes
-///   the partition, before its first read. For the larger of one lease
-///   TTL and 10 seconds after that, it also checks every read: entries of
-///   the partition older than the first one read and pending at another
-///   consumer are claimed and delivered before the entries read. A read
-///   of the old owner blocks at most 5 seconds in Redis, so its late
-///   entries are caught this way.
+///   outstanding and it has stopped handing out the entries such a read
+///   returned (see [Handing a partition over](#handing-a-partition-over)).
+///   What it did not hand out, and what it handed out without an
+///   acknowledgement yet, stays pending at it.
+/// - The new owner claims everything left pending in the partition when
+///   it takes it, in ID order and before its first read of new entries.
+///   This also covers a read that failed or was cancelled while Redis
+///   still had it blocked, and an old owner that crashed. For the larger
+///   of one lease TTL and 10 seconds after that, it also checks every
+///   read: entries of the partition older than the first one read and
+///   pending at another consumer are claimed and delivered before the
+///   entries read. A read of the old owner blocks at most 5 seconds in
+///   Redis, so its late entries are caught this way.
 ///
 /// What is left: a read that reaches Redis later than that window (an old
 /// owner whose process stood still between choosing the partitions and
@@ -532,10 +557,26 @@ enum Scope {
 
 /// Marks the partitions listed by the read in progress, and clears the
 /// marks when dropped: after the read's entries were delivered, or when
-/// the read failed or was cancelled.
+/// the read failed or was cancelled. The delivering loop clears the mark
+/// of each partition as soon as it is done with it (see
+/// [`finish`](Self::finish)).
 struct Reading<'a> {
     run: &'a Run,
     partitions: Vec<u32>,
+}
+
+impl Reading<'_> {
+    /// Clears the mark of `partition` alone, once the delivering loop has
+    /// handed out its last entry of the read or stopped handing out its
+    /// entries: from then on, it may be given up.
+    fn finish(&mut self, partition: u32) {
+        if let Some(index) = self.partitions.iter().position(|&p| p == partition) {
+            self.partitions.swap_remove(index);
+            if let Some(held) = self.run.held().get_mut(&partition) {
+                held.reading = false;
+            }
+        }
+    }
 }
 
 impl Drop for Reading<'_> {
@@ -549,8 +590,28 @@ impl Drop for Reading<'_> {
     }
 }
 
+/// A decoded entry waiting to be handed out in [`Run::deliver`].
+struct Item {
+    id: String,
+    envelope: EventEnvelope,
+    /// Whether the group handled the event already (or it is in flight
+    /// here): it is acknowledged, not handed out.
+    seen: bool,
+}
+
+/// Why [`Run::stop`] stops handing out a partition's entries.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    /// The partition belongs to another consumer now.
+    Leaving,
+    /// Its lease was not renewed in time.
+    Fenced,
+    /// Its lease went to another consumer.
+    Lost,
+}
+
 /// What one read produced: entries to deliver, and the marks of the
-/// partitions it listed, to drop once they are delivered.
+/// partitions it listed, to clear once they are delivered.
 struct Batch<'a> {
     entries: Vec<Entry>,
     reading: Option<Reading<'a>>,
@@ -579,6 +640,10 @@ struct Run {
     /// A connection of its own: blocking reads would hold up the shared
     /// one.
     reader: ConnectionManager,
+    /// Notified when a held partition starts being given up or is lost:
+    /// the delivering loop then stops handing out its entries, also while
+    /// it waits for room in a full pipeline.
+    leaving: Notify,
 }
 
 impl Run {
@@ -629,6 +694,7 @@ impl Run {
                         recent: Recent::default(),
                         delivered: Delivered::default(),
                         reader,
+                        leaving: Notify::new(),
                     };
                     return Some((run, received));
                 }
@@ -707,13 +773,20 @@ impl Run {
                     continue;
                 };
                 if entry.leaving.is_none() && !mine(partition) {
-                    // Stop reading, and give it up once its events are
-                    // handled (or after half a TTL).
+                    // Stop reading and handing out its entries at once,
+                    // even in the middle of a batch, and give it up once
+                    // its events are handled (or after half a TTL).
                     entry.leaving = Some(now.saturating_add(ttl / 2));
+                    self.leaving.notify_waiters();
                 }
-                // Never while a read lists it: Redis may still hand that
+                // Never while a read lists it or its entries are being
+                // handed out, deadline or not: Redis may still hand that
                 // read entries of the partition, which the next owner
-                // would then read past.
+                // would then read past, and an entry handed out after the
+                // release would be delivered by two consumers at once.
+                // The delivering loop stops at the notification above,
+                // also while it waits for room in a full pipeline, so this
+                // does not wait for a slow handler.
                 let release = entry.leaving.is_some_and(|deadline| {
                     !entry.reading
                         && (entry.in_flight.load(Ordering::Acquire) == 0 || now >= deadline)
@@ -743,6 +816,7 @@ impl Run {
                 Err(error) if error.kind() == StoreErrorKind::Conflict => {
                     tracing::warn!(partition, "lost a broker partition's lease; stopping there");
                     self.held().remove(&partition);
+                    self.leaving.notify_waiters();
                     self.released(partition);
                 }
                 Err(error) => return Err(error),
@@ -832,12 +906,15 @@ impl Run {
     /// Whether `held` may be read: not being given up, and its lease
     /// renewed recently enough that no other consumer can have it.
     fn live(&self, held: &Held, now: Mono) -> bool {
+        held.leaving.is_none() && now < self.fence_at(held)
+    }
+
+    /// When `held` is fenced unless its lease is renewed before.
+    fn fence_at(&self, held: &Held) -> Mono {
         // 0.6 of the TTL, as shard leases use: the rest is margin for
         // clock drift between this process and Redis.
-        let fence_at = held
-            .renewed
-            .saturating_add(self.config.lease_ttl.mul_f64(0.6));
-        held.leaving.is_none() && now < fence_at
+        held.renewed
+            .saturating_add(self.config.lease_ttl.mul_f64(0.6))
     }
 
     /// Shares the partitions held now with the command sink and the stats.
@@ -869,7 +946,10 @@ impl Run {
                 () = cancel.cancelled() => return,
                 result = self.read_once() => result,
             };
-            let Batch { entries, reading } = match result {
+            let Batch {
+                entries,
+                mut reading,
+            } = match result {
                 Ok(Some(batch)) => batch,
                 Ok(None) => {
                     tokio::select! {
@@ -887,9 +967,12 @@ impl Run {
                     continue;
                 }
             };
-            let open = self.deliver(entries, deliveries).await;
-            // Only now, with the entries counted in flight, may the
-            // partitions the read listed be given up.
+            // Each partition the read listed may be given up once its
+            // entries were counted in flight, or once the loop stopped
+            // handing them out; the rest are cleared here.
+            let open = self
+                .deliver(entries, &mut reading, deliveries, cancel)
+                .await;
             drop(reading);
             if !open {
                 return;
@@ -1174,9 +1257,24 @@ impl Run {
         Ok(())
     }
 
-    /// Decodes `entries`, drops repeats and invalid ones, and delivers the
-    /// rest. Returns `false` once the pipeline stopped.
-    async fn deliver(&self, entries: Vec<Entry>, deliveries: &Deliveries) -> bool {
+    /// Decodes `entries`, drops repeats and invalid ones, and hands the
+    /// rest to the pipeline in order. Returns `false` once the pipeline or
+    /// the consumer stopped.
+    ///
+    /// A partition that starts being given up, is lost or is fenced while
+    /// its entries wait here gets none of them handed out any more, also
+    /// not the one waiting for room in a full pipeline: they stay pending
+    /// at this consumer (see [`stop`](Self::stop)). The mark `reading`
+    /// holds for a partition is cleared as soon as its last entry was
+    /// handed out or its entries were stopped, so a slow handler of
+    /// another partition's events does not hold up its handover.
+    async fn deliver(
+        &self,
+        entries: Vec<Entry>,
+        reading: &mut Option<Reading<'_>>,
+        deliveries: &Deliveries,
+        cancel: &Cancellation,
+    ) -> bool {
         let broker = &self.config.broker;
         let mut decoded = Vec::with_capacity(entries.len());
         for entry in entries {
@@ -1219,34 +1317,149 @@ impl Run {
                 .collect()
         };
         let seen = self.seen(&decoded).await;
-        for (((id, envelope), seen), recent) in decoded.into_iter().zip(seen).zip(recent) {
-            let partition = envelope.partition;
-            let record = broker.seen(&self.config.group, &envelope);
-            let seen = seen
-                || recent
+        let mut items: Vec<Option<Item>> = decoded
+            .into_iter()
+            .zip(seen)
+            .zip(recent)
+            .map(|(((id, envelope), seen), recent)| {
+                Some(Item {
+                    id,
+                    envelope,
+                    seen: seen || recent,
+                })
+            })
+            .collect();
+        // Where each partition's last entry is; a partition the read listed
+        // without any entry to hand out is done with already.
+        let mut last = BTreeMap::new();
+        for (index, item) in items.iter().enumerate() {
+            if let Some(item) = item {
+                last.insert(item.envelope.partition, index);
+            }
+        }
+        if let Some(reading) = reading.as_mut() {
+            let idle: Vec<u32> = reading
+                .partitions
+                .iter()
+                .copied()
+                .filter(|partition| !last.contains_key(partition))
+                .collect();
+            for partition in idle {
+                reading.finish(partition);
+            }
+        }
+        for index in 0..items.len() {
+            let Some(partition) = items[index].as_ref().map(|item| item.envelope.partition) else {
+                continue;
+            };
+            if !self
+                .hand_out(&mut items[index..], reading, deliveries, cancel)
+                .await
+            {
+                return false;
+            }
+            if last.get(&partition) == Some(&index)
+                && let Some(reading) = reading.as_mut()
+            {
+                reading.finish(partition);
+            }
+        }
+        true
+    }
+
+    /// Hands the first of `items` to the pipeline, waiting for room, or
+    /// acknowledges it as a repeat; leaves it pending instead when its
+    /// partition stops being handed out first (and stops the other
+    /// partitions of `items` that do meanwhile). Returns `false` once the
+    /// pipeline or the consumer stopped.
+    async fn hand_out(
+        &self,
+        items: &mut [Option<Item>],
+        reading: &mut Option<Reading<'_>>,
+        deliveries: &Deliveries,
+        cancel: &Cancellation,
+    ) -> bool {
+        let broker = &self.config.broker;
+        loop {
+            // Registered before looking at the partitions, so one given up
+            // right after the look still ends the wait below.
+            let leaving = self.leaving.notified();
+            tokio::pin!(leaving);
+            leaving.as_mut().enable();
+            let Some(item) = items[0].as_ref() else {
+                return true;
+            };
+            let partition = item.envelope.partition;
+            let now = self.clock.mono();
+            // The earliest time a partition of `items` is fenced; `None`
+            // when one of them is not to be handed out any more (it may have
+            // been given up before this wait registered for the news).
+            let fence_at = {
+                let held = self.held();
+                items.iter().flatten().try_fold(None, |earliest, item| {
+                    let held = held
+                        .get(&item.envelope.partition)
+                        .filter(|held| self.live(held, now))?;
+                    let fence_at = self.fence_at(held);
+                    Some(Some(earliest.map_or(fence_at, |at: Mono| at.min(fence_at))))
+                })
+            };
+            let Some(Some(fence_at)) = fence_at else {
+                self.stop(items, reading).await;
+                continue;
+            };
+            let record = broker.seen(&self.config.group, &item.envelope);
+            let repeat = item.seen
                 || self
                     .recent
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .contains(&record);
-            if seen {
+            if repeat {
+                let Some(item) = items[0].take() else {
+                    return true;
+                };
                 self.config.stats.duplicates.fetch_add(1, Ordering::Relaxed);
                 let _ = self.acks.send(Ack {
                     partition,
-                    id,
+                    id: item.id,
                     seen: None,
                     _in_flight: None,
                 });
-                continue;
+                return true;
             }
-            let Some(in_flight) = self
-                .held()
-                .get(&partition)
-                .map(|held| Arc::clone(&held.in_flight))
-            else {
-                // Lost meanwhile (its lease was not renewed in time): the
-                // new owner claims it before reading past it.
+            // Room first, and only then the token: a wait that ends because
+            // a partition is given up drops nothing that would acknowledge
+            // an event.
+            let slot = tokio::select! {
+                biased;
+                () = cancel.cancelled() => return false,
+                () = &mut leaving => None,
+                () = self.clock.sleep_until(fence_at) => None,
+                slot = deliveries.reserve() => Some(slot),
+            };
+            let Some(slot) = slot else {
+                // A partition of `items` may have stopped being handed out.
+                self.stop(items, reading).await;
                 continue;
+            };
+            let Some(slot) = slot else {
+                return false;
+            };
+            // Looked at again with the slot held: given up, lost or fenced
+            // meanwhile, the entry stays pending (stopped on the next turn).
+            let in_flight = {
+                let now = self.clock.mono();
+                self.held()
+                    .get(&partition)
+                    .filter(|held| self.live(held, now))
+                    .map(|held| Arc::clone(&held.in_flight))
+            };
+            let Some(in_flight) = in_flight else {
+                continue;
+            };
+            let Some(Item { id, envelope, .. }) = items[0].take() else {
+                return true;
             };
             let mut in_flight = InFlight::new(
                 (partition, id.clone()),
@@ -1273,12 +1486,103 @@ impl Run {
                 token = token.ordered_at(order.millis, order.seq);
             }
             self.config.stats.delivered.fetch_add(1, Ordering::Relaxed);
-            if let Err(delivery) = deliveries.send(Delivery::new(envelope, token)).await {
-                delivery.leave_unfinished();
-                return false;
+            slot.send(Delivery::new(envelope, token));
+            return true;
+        }
+    }
+
+    /// Stops handing out the entries in `items` of every partition that is
+    /// being given up, was lost or is fenced: they are taken out of
+    /// `items` and left pending at this consumer (see
+    /// [`leave_pending`](Self::leave_pending)), and the partition's mark in
+    /// `reading` is cleared.
+    async fn stop(&self, items: &mut [Option<Item>], reading: &mut Option<Reading<'_>>) {
+        let now = self.clock.mono();
+        let partitions: BTreeSet<u32> = items
+            .iter()
+            .flatten()
+            .map(|item| item.envelope.partition)
+            .collect();
+        for partition in partitions {
+            let why = match self.held().get(&partition) {
+                None => Stop::Lost,
+                Some(held) if held.leaving.is_some() => Stop::Leaving,
+                Some(held) if !self.live(held, now) => Stop::Fenced,
+                Some(_) => continue,
+            };
+            let rest: Vec<(String, u32)> = items
+                .iter_mut()
+                .filter(|item| {
+                    item.as_ref()
+                        .is_some_and(|item| item.envelope.partition == partition)
+                })
+                .filter_map(Option::take)
+                .map(|item| (item.id, item.envelope.attempt))
+                .collect();
+            self.leave_pending(partition, &rest, why).await;
+            if let Some(reading) = reading.as_mut() {
+                reading.finish(partition);
             }
         }
-        true
+    }
+
+    /// Leaves `entries` of `partition` (each ID with the attempt it was to
+    /// be delivered as) pending at this consumer without handing them out.
+    ///
+    /// For a partition being given up, they are the next owner's: it
+    /// claims them when it takes the partition, in ID order and before its
+    /// first read. Their delivery counts are set back first to what they
+    /// were before this consumer took them, so a delivery that never
+    /// reached a handler does not count towards
+    /// [`max_attempts`](RedisConsumer::max_attempts); the lease is still
+    /// held (the partition's read mark is not cleared yet), so this moves
+    /// no entry between consumers. When that fails, the counts stay one
+    /// higher; delivery goes on.
+    ///
+    /// For a fenced partition, they are read again from this consumer's
+    /// pending list, in order and before any new entry, once the lease was
+    /// renewed (or claimed by the next owner if it is not).
+    async fn leave_pending(&self, partition: u32, entries: &[(String, u32)], why: Stop) {
+        if entries.is_empty() {
+            return;
+        }
+        match why {
+            Stop::Lost => {}
+            Stop::Fenced => {
+                if let Some(held) = self.held().get_mut(&partition) {
+                    held.recheck = true;
+                }
+            }
+            Stop::Leaving => {
+                let broker = &self.config.broker;
+                let mut by_attempt: BTreeMap<u32, Vec<&str>> = BTreeMap::new();
+                for (id, attempt) in entries {
+                    by_attempt.entry(*attempt).or_default().push(id);
+                }
+                let mut pipe = redis::pipe();
+                for (attempt, ids) in by_attempt {
+                    // JUSTID: this claim is no delivery and does not count
+                    // as one; RETRYCOUNT sets the count.
+                    pipe.cmd("XCLAIM")
+                        .arg(broker.stream(partition))
+                        .arg(&*self.config.group)
+                        .arg(&self.name)
+                        .arg(0)
+                        .arg(ids)
+                        .arg("RETRYCOUNT")
+                        .arg(attempt)
+                        .arg("JUSTID")
+                        .ignore();
+                }
+                if let Err(error) = pipe.query_async::<()>(&mut broker.store.connection()).await {
+                    tracing::debug!(
+                        %error,
+                        partition,
+                        "cannot reset the delivery counts of broker events left to the next owner"
+                    );
+                }
+            }
+        }
     }
 
     /// Whether the group handled each envelope already; when Redis fails,
@@ -1708,7 +2012,12 @@ mod tests {
     }
 
     fn start(consumer: RedisConsumer) -> Running {
-        let (deliveries, received) = Deliveries::channel(8);
+        start_with(consumer, 8)
+    }
+
+    /// Starts `consumer` with room for `slots` deliveries not yet taken.
+    fn start_with(consumer: RedisConsumer, slots: usize) -> Running {
+        let (deliveries, received) = Deliveries::channel(slots);
         let cancel = Cancellation::new();
         let task = tokio::spawn({
             let cancel = cancel.clone();
@@ -1895,6 +2204,57 @@ mod tests {
         eventually(|| stats.acknowledged() == 5).await;
         assert_eq!(pending_count(&store, &broker.stream(0)).await, 0);
         running.stop().await;
+        delete(&store, &prefix).await;
+    }
+
+    #[tokio::test]
+    async fn a_partition_given_up_behind_a_full_pipeline_moves_at_once() {
+        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+            return;
+        };
+        let (store, prefix) = connect(&url, "broker-handover-blocked").await;
+        let broker = RedisBroker::new(store.clone()).partitions(2);
+        let setup = |name: &str| {
+            broker
+                .consumer("bot")
+                .name(name)
+                .lease_ttl(Duration::from_secs(1))
+                .poll(Duration::from_millis(50))
+        };
+        // One read takes all six: partition 0's entries come first in it,
+        // then partition 1's.
+        let events: Vec<_> = (1..=3)
+            .flat_map(|seq| [event(seq, 0), event(seq, 1)])
+            .collect();
+        broker.publish(&events).await.unwrap();
+        // One slot: "a" hands out events 1 and 2 of partition 0 and then
+        // waits for room, with the rest of the read still to hand out.
+        let mut old = start_with(setup("a"), 1);
+        let first = timeout(LIMIT, old.received.recv()).await.unwrap().unwrap();
+        assert_eq!((first.envelope.partition, first.envelope.seq), (0, 1));
+
+        // Partition 1 moves to "b" although "a" is stuck on partition 0:
+        // its entries in the read were never handed out, so they reach
+        // "b" as first deliveries.
+        let mut new = start(setup("b"));
+        let mut moved = Vec::new();
+        while moved.len() < 3 {
+            let delivery = timeout(LIMIT, new.received.recv()).await.unwrap().unwrap();
+            let envelope = &delivery.envelope;
+            moved.push((envelope.partition, envelope.seq, envelope.attempt));
+        }
+        assert_eq!(moved, [(1, 1, 0), (1, 2, 0), (1, 3, 0)]);
+
+        // "a" goes on with partition 0 only.
+        drop(first);
+        let mut rest = Vec::new();
+        while rest.len() < 2 {
+            let delivery = timeout(LIMIT, old.received.recv()).await.unwrap().unwrap();
+            rest.push((delivery.envelope.partition, delivery.envelope.seq));
+        }
+        assert_eq!(rest, [(0, 2), (0, 3)]);
+        old.stop().await;
+        new.stop().await;
         delete(&store, &prefix).await;
     }
 }
