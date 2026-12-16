@@ -13,7 +13,7 @@ use http::header::{
 };
 use rda_base::metrics::MetricsSink;
 use rda_base::rt::{Runtime, TaskHandle};
-use rda_base::time::Clock;
+use rda_base::time::{Clock, Mono};
 use rda_model::json::{FromJson, JsonError};
 use rda_model::secret::Token;
 use tracing::Instrument;
@@ -74,6 +74,9 @@ struct Guard {
     forbidden: Option<ForbiddenGuilds>,
     /// The ceiling on retries across all requests.
     budget: RetryBudget,
+    /// Until when Cloudflare blocks this IP: only interaction responses are
+    /// sent before then.
+    banned_until: Mono,
 }
 
 /// A request body with its content type.
@@ -604,6 +607,7 @@ impl HttpBuilder {
                 breakers: self.circuit_breakers.then(Breakers::default),
                 forbidden: self.circuit_breakers.then(ForbiddenGuilds::default),
                 budget: RetryBudget::default(),
+                banned_until: Mono::ZERO,
             }),
         };
         // On wasm32 the transport and clock need not be `Send`: everything
@@ -784,7 +788,10 @@ struct Inner {
 /// - Every request waits for a permit from the rate limiter, up to its
 ///   `max_wait`.
 /// - A 429 is reported to the limiter and the request is tried again, at most
-///   three attempts in all; a Cloudflare ban fails at once.
+///   three attempts in all, after the 429's wait if that fits the request's
+///   `max_wait`. A Cloudflare ban fails at once, and until it is over every
+///   request but interaction responses fails with
+///   [`HttpError::CloudflareBan`] without being sent.
 /// - Network errors and 5xx responses are retried only for idempotent methods
 ///   (`GET`, `PUT`, `DELETE`), with jittered exponential backoff.
 /// - Retries of all requests together are capped: within ten seconds, at
@@ -1419,6 +1426,12 @@ impl Http {
                     ),
                 }
                 if too_many.kind == TooManyKind::Cloudflare {
+                    // The ban covers the whole IP: stop everything but
+                    // interaction responses until it is over.
+                    let until = inner.clock.mono() + too_many.retry_after;
+                    let mut guard = inner.lock();
+                    guard.banned_until = guard.banned_until.max(until);
+                    drop(guard);
                     return Err(HttpError::CloudflareBan {
                         retry_after: too_many.retry_after,
                     });
@@ -1670,8 +1683,8 @@ impl Inner {
     }
 
     /// Fails requests that must not be sent: all of them once the token is
-    /// invalid, and non-interaction ones under the brake. Holds requests while
-    /// a 401 is verified.
+    /// invalid, and non-interaction ones under the brake or a Cloudflare
+    /// ban. Holds requests while a 401 is verified.
     async fn admit(&self, route: &Route, priority: Priority) -> Result<(), HttpError> {
         let now = self.clock.mono();
         let waiting = {
@@ -1686,6 +1699,11 @@ impl Inner {
             if refused {
                 return Err(HttpError::InvalidRequestBrake {
                     count: guard.invalid.count(now),
+                });
+            }
+            if route.kind() != RouteKind::Interaction && now < guard.banned_until {
+                return Err(HttpError::CloudflareBan {
+                    retry_after: guard.banned_until - now,
                 });
             }
             if let Some(guild) = forbidden_guild(route)

@@ -70,6 +70,10 @@ pub enum HttpError {
     },
     /// Cloudflare is blocking this IP after too many invalid requests; nothing
     /// but interaction responses should be sent until `retry_after` has passed.
+    ///
+    /// The client returns it for the refused request and then, until the
+    /// block is over, for every request except interaction responses,
+    /// without sending them; `retry_after` is then the time left.
     CloudflareBan {
         /// How long the block lasts.
         retry_after: Duration,

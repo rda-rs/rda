@@ -255,9 +255,10 @@ async fn connection_errors_are_retried_for_idempotent_methods() {
 async fn cloudflare_bans_and_discord_errors_are_reported() {
     let script = Script::new([
         response(429, &[("cf-ray", "1"), ("retry-after", "600")], "<html>"),
+        response(204, &[], ""),
         response(404, &[], r#"{"message": "Unknown Channel", "code": 10003}"#),
     ]);
-    let (http, _clock) = client(&script);
+    let (http, clock) = client(&script);
     let ban = http
         .request(&route(Method::Get, RouteKind::Standard), None, secs(1))
         .await
@@ -265,6 +266,23 @@ async fn cloudflare_bans_and_discord_errors_are_reported() {
     assert!(
         matches!(ban, HttpError::CloudflareBan { retry_after } if retry_after == Duration::from_secs(600))
     );
+    // During the ban, only interaction responses are sent.
+    clock.advance(secs(100)).await;
+    for kind in [RouteKind::Standard, RouteKind::Webhook] {
+        let refused = http
+            .request(&route(Method::Get, kind), None, secs(1))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(refused, HttpError::CloudflareBan { retry_after } if retry_after == secs(500)),
+            "{refused}"
+        );
+    }
+    assert_eq!(script.seen.lock().unwrap().len(), 1, "nothing was sent");
+    http.request(&route(Method::Post, RouteKind::Interaction), None, secs(1))
+        .await
+        .unwrap();
+    clock.advance(secs(500)).await;
     let missing = http
         .request(&route(Method::Get, RouteKind::Standard), None, secs(1))
         .await

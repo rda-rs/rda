@@ -3251,6 +3251,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- REST: after a Cloudflare ban, the client now refuses every request
+  except interaction responses with `HttpError::CloudflareBan` (and the
+  time left) until the ban is over, without sending them. Before, only
+  the request that got the ban failed and other requests kept going out
+  to the blocked IP.
+
 - REST: a 429 the rate limiter does not gate (a sublimit without rate
   limit headers, or a global 429 on a webhook or OAuth route) is now
   retried only after its `retry_after`, and only when that fits the
