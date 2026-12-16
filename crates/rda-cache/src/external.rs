@@ -8,6 +8,7 @@ use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_model::channel::Thread;
 use rda_model::guild::{Emoji, Guild, GuildChannel, GuildMember, GuildRole, GuildSticker};
 use rda_model::id::{ChannelId, EmojiId, GuildId, RoleId, StickerId, UserId};
+use rda_model::voice::VoiceState;
 
 /// Guild data kept outside this process, read when the local cache misses.
 ///
@@ -138,6 +139,25 @@ pub trait ExternalStore: MaybeSend + MaybeSync + 'static {
         guild: GuildId,
         user: UserId,
     ) -> BoxFuture<'_, Result<Option<GuildMember>, ExternalStoreError>>;
+
+    /// The voice state of `user` in `guild`, while the user is in a voice
+    /// channel.
+    ///
+    /// The default implementation has no voice states (`Ok(None)`), for
+    /// stores that do not keep them. A miss does not mean the user is out
+    /// of voice: stores usually keep voice states only when asked to.
+    ///
+    /// # Errors
+    ///
+    /// [`ExternalStoreError`] when the store cannot answer.
+    fn voice_state(
+        &self,
+        guild: GuildId,
+        user: UserId,
+    ) -> BoxFuture<'_, Result<Option<VoiceState>, ExternalStoreError>> {
+        let _ = (guild, user);
+        Box::pin(async { Ok(None) })
+    }
 }
 
 /// An [`ExternalStore`] could not answer.
@@ -226,6 +246,11 @@ mod tests {
         assert!(emoji.unwrap().is_none(), "the default keeps no emojis");
         let sticker = ready(store.sticker(guild, StickerId::new(5).unwrap()));
         assert!(sticker.unwrap().is_none(), "the default keeps no stickers");
+        let voice = ready(store.voice_state(guild, UserId::new(6).unwrap()));
+        assert!(
+            voice.unwrap().is_none(),
+            "the default keeps no voice states"
+        );
         let error = ready(store.role(guild, RoleId::new(2).unwrap())).unwrap_err();
         let message = error.to_string();
         assert!(message.contains("connection refused"), "{message}");

@@ -14,6 +14,7 @@ use rda_model::gateway::{DispatchEvent, GuildCreate};
 use rda_model::guild::{Emoji, Guild, GuildChannel, GuildMember, GuildRole, GuildSticker};
 use rda_model::id::{ChannelId, EmojiId, GuildId, RoleId, StickerId, UserId};
 use rda_model::json::{FromJson, Serialize, to_vec};
+use rda_model::voice::VoiceState;
 use rda_store::StoreError;
 use redis::{Script, Value};
 
@@ -24,7 +25,8 @@ pub const DEFAULT_PROJECTION_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// `KEYS[1]` the guild's meta hash (`guild` JSON and the position `pe`,
 /// `ps`), then hashes of ID → JSON: `[2]` channels, `[3]` roles, `[4]`
-/// members, `[5]` threads, `[6]` emojis, `[7]` stickers. `ARGV[1]`, `[2]` the event's position, `[3]`
+/// members, `[5]` threads, `[6]` emojis, `[7]` stickers, `[8]` voice
+/// states. `ARGV[1]`, `[2]` the event's position, `[3]`
 /// the lifetime in ms, `[4]` the most members kept, then operations as
 /// triples of name, ID and JSON.
 ///
@@ -47,7 +49,7 @@ local old = redis.call('HMGET', KEYS[1], 'pe', 'ps')
 local oe = tonumber(old[1])
 if oe and (pe < oe or (pe == oe and ps < tonumber(old[2]))) then return -1 end
 local cap = tonumber(ARGV[4])
-local hashes = {channel = 2, role = 3, member = 4, thread = 5, emoji = 6, sticker = 7}
+local hashes = {channel = 2, role = 3, member = 4, thread = 5, emoji = 6, sticker = 7, voice = 8}
 local channels, threads = {}, {}
 local function forget(key, list)
   for _, id in ipairs(redis.call('HKEYS', key)) do table.insert(list, id) end
@@ -114,8 +116,8 @@ return {channels, threads}
 });
 
 /// The hashes of a guild's projection, in the order of the script's keys.
-const KINDS: [&str; 7] = [
-    "meta", "channels", "roles", "members", "threads", "emojis", "stickers",
+const KINDS: [&str; 8] = [
+    "meta", "channels", "roles", "members", "threads", "emojis", "stickers", "voice",
 ];
 
 /// One write of an event to a guild's projection.
@@ -149,6 +151,7 @@ impl Op {
 /// | custom emojis | `GUILD_CREATE`, `GUILD_UPDATE`, `GUILD_EMOJIS_UPDATE` | `<prefix>proj:{g<id>}:emojis` |
 /// | custom stickers | `GUILD_CREATE`, `GUILD_UPDATE`, `GUILD_STICKERS_UPDATE` | `<prefix>proj:{g<id>}:stickers` |
 /// | members, up to a limit per guild (off by default) | `GUILD_CREATE`, `GUILD_MEMBER_*`, `GUILD_MEMBERS_CHUNK` | `<prefix>proj:{g<id>}:members` |
+/// | voice states of users in a voice channel (off by default) | `GUILD_CREATE`, `VOICE_STATE_UPDATE` | `<prefix>proj:{g<id>}:voice` |
 /// | active threads, and archived ones the writer saw archived | `GUILD_CREATE`, `THREAD_*`, `THREAD_LIST_SYNC`, `THREAD_MEMBERS_UPDATE` (member count) | `<prefix>proj:{g<id>}:threads` |
 /// | channel → guild index | channel writes | `<prefix>proj:channels` |
 /// | thread → guild index | thread writes | `<prefix>proj:threads` |
@@ -188,7 +191,10 @@ impl Op {
 /// and its readers use REST. Members are not kept unless
 /// [`members_per_guild`](Self::members_per_guild) allows some; past the
 /// limit new members are skipped, while kept ones are still updated and
-/// removed. The channel and thread indexes hold one field per channel or
+/// removed. Voice states are not kept unless
+/// [`voice_states`](Self::voice_states) turns them on: they change with
+/// every mute and move, so each costs a write. The channel and thread
+/// indexes hold one field per channel or
 /// thread and are cleaned when channels, threads and guilds are deleted
 /// and when a read finds a field pointing to a guild that no longer has
 /// the channel or thread.
@@ -197,8 +203,9 @@ impl Op {
 ///
 /// [`guild`](Self::guild), [`channel`](Self::channel),
 /// [`thread`](Self::thread), [`role`](Self::role),
-/// [`emoji`](Self::emoji), [`sticker`](Self::sticker) and
-/// [`member`](Self::member), or the same through
+/// [`emoji`](Self::emoji), [`sticker`](Self::sticker),
+/// [`member`](Self::member) and [`voice_state`](Self::voice_state), or
+/// the same through
 /// [`ExternalStore`] in a resolver chain.
 ///
 /// # Examples
@@ -219,18 +226,21 @@ pub struct RedisCacheProjection {
     store: RedisStore,
     ttl: Duration,
     members: u32,
+    voice_states: bool,
     /// Guilds whose write failed: deleted once Redis answers again.
     dirty: Mutex<HashSet<GuildId>>,
 }
 
 impl RedisCacheProjection {
     /// The projection in `store` (under its prefix), with the default
-    /// lifetime ([`DEFAULT_PROJECTION_TTL`]) and no members.
+    /// lifetime ([`DEFAULT_PROJECTION_TTL`]), no members and no voice
+    /// states.
     pub fn new(store: RedisStore) -> Self {
         Self {
             store,
             ttl: DEFAULT_PROJECTION_TTL,
             members: 0,
+            voice_states: false,
             dirty: Mutex::new(HashSet::new()),
         }
     }
@@ -249,6 +259,16 @@ impl RedisCacheProjection {
     #[must_use]
     pub fn members_per_guild(mut self, members: u32) -> Self {
         self.members = members;
+        self
+    }
+
+    /// Whether to keep the voice states of users in voice channels
+    /// (default `false`). A guild with active voice channels sends a
+    /// `VOICE_STATE_UPDATE` for every join, move, mute and deafen, and
+    /// each becomes a write. Only the writer's setting matters.
+    #[must_use]
+    pub fn voice_states(mut self, keep: bool) -> Self {
+        self.voice_states = keep;
         self
     }
 
@@ -445,6 +465,23 @@ impl RedisCacheProjection {
             .await
     }
 
+    /// The voice state of `user` in `guild`; `None` when the user is not
+    /// in a voice channel or the projection does not keep voice states
+    /// (see [`voice_states`](Self::voice_states)). Its `member` is always
+    /// `None`; read it with [`member`](Self::member).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when Redis cannot be reached or the data is
+    /// unreadable.
+    pub async fn voice_state(
+        &self,
+        guild: GuildId,
+        user: UserId,
+    ) -> Result<Option<VoiceState>, StoreError> {
+        self.entry(guild, "voice", user.get(), "voice state").await
+    }
+
     /// The member `user` of `guild`; `None` when the projection does not
     /// keep it (see [`members_per_guild`](Self::members_per_guild)).
     ///
@@ -618,6 +655,11 @@ impl RedisCacheProjection {
                 for thread in &available.threads {
                     ops.push(Op::new("thread", thread.id.get(), thread_json(thread)?));
                 }
+                if self.voice_states {
+                    for state in &available.voice_states {
+                        push_voice_state(&mut ops, state)?;
+                    }
+                }
                 if members {
                     let limit = usize::try_from(self.members).unwrap_or(usize::MAX);
                     for member in available.members.iter().take(limit) {
@@ -727,6 +769,12 @@ impl RedisCacheProjection {
                 ops.push(Op::new("member-", remove.user.id.get(), Vec::new()));
                 remove.guild_id
             }
+            DispatchEvent::VoiceStateUpdate(state) if self.voice_states => {
+                // Voice states outside a guild (calls) have no `guild_id`.
+                let guild = state.guild_id?;
+                push_voice_state(&mut ops, state)?;
+                guild
+            }
             DispatchEvent::GuildMembersChunk(chunk) if members => {
                 for member in &chunk.members {
                     ops.push(Op::new("member", member.user.id.get(), json(member)?));
@@ -771,6 +819,22 @@ fn push_stickers(ops: &mut Vec<Op>, stickers: &[GuildSticker]) -> Option<()> {
     for sticker in stickers {
         ops.push(Op::new("sticker", sticker.id.get(), json(sticker)?));
     }
+    Some(())
+}
+
+/// Writes a voice state, or deletes it when the user left voice.
+fn push_voice_state(ops: &mut Vec<Op>, state: &VoiceState) -> Option<()> {
+    let user = state.user_id.get();
+    // discord: developers/resources/voice.mdx, "Voice State Object":
+    // `channel_id` is null once the user left the voice channel.
+    if state.channel_id.is_none() {
+        ops.push(Op::new("voice-", user, Vec::new()));
+        return Some(());
+    }
+    // The member is kept (or not) with the members.
+    let mut state = state.clone();
+    state.member = None;
+    ops.push(Op::new("voice", user, json(&state)?));
     Some(())
 }
 
@@ -898,6 +962,18 @@ impl ExternalStore for RedisCacheProjection {
                 .map_err(ExternalStoreError::new)
         })
     }
+
+    fn voice_state(
+        &self,
+        guild: GuildId,
+        user: UserId,
+    ) -> BoxFuture<'_, Result<Option<VoiceState>, ExternalStoreError>> {
+        Box::pin(async move {
+            Self::voice_state(self, guild, user)
+                .await
+                .map_err(ExternalStoreError::new)
+        })
+    }
 }
 
 impl fmt::Debug for RedisCacheProjection {
@@ -906,6 +982,7 @@ impl fmt::Debug for RedisCacheProjection {
             .field("prefix", &self.store.prefix())
             .field("ttl", &self.ttl)
             .field("members_per_guild", &self.members)
+            .field("voice_states", &self.voice_states)
             .finish_non_exhaustive()
     }
 }

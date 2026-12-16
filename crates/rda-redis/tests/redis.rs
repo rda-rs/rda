@@ -1051,6 +1051,94 @@ mod projection {
         cleanup(&url, &prefix).await;
     }
 
+    fn voice_state_update(user: u64, channel: Option<u64>) -> DispatchEvent {
+        let channel = channel.map_or("null".to_owned(), |id| format!(r#""{id}""#));
+        event(
+            EventKind::VoiceStateUpdate,
+            &format!(
+                r#"{{"guild_id":"{GUILD}","channel_id":{channel},"user_id":"{user}","session_id":"s","deaf":false,"mute":false,"self_deaf":false,"self_mute":false,"self_video":false,"suppress":false,"request_to_speak_timestamp":null,"member":{{"user":{},"roles":[],"joined_at":"2026-01-02T03:04:05.678+00:00","deaf":false,"mute":false,"flags":0}}}}"#,
+                user_json(user)
+            ),
+        )
+    }
+
+    #[tokio::test]
+    async fn voice_states_are_kept_only_when_asked_for() {
+        let Some(url) = url() else { return };
+        let prefix = prefix("projection-voice");
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let user = |id| UserId::new(id).unwrap();
+
+        // Off by default.
+        let projection = RedisCacheProjection::new(store.clone());
+        apply(
+            &projection,
+            &[
+                (guild_create(), at(1)),
+                (voice_state_update(6, Some(VOICE)), at(2)),
+            ],
+        )
+        .await;
+        let reader: Box<dyn ExternalStore> = Box::new(RedisCacheProjection::new(store.clone()));
+        assert!(
+            reader
+                .voice_state(guild(), user(MEMBER))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            reader
+                .voice_state(guild(), user(6))
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        let projection = RedisCacheProjection::new(store.clone()).voice_states(true);
+        apply(&projection, &[(guild_create(), at(3))]).await;
+        let listed = reader
+            .voice_state(guild(), user(MEMBER))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(listed.channel_id, Some(channel(VOICE)));
+        assert!(listed.self_mute);
+        apply(
+            &projection,
+            &[
+                (voice_state_update(6, Some(VOICE)), at(4)),
+                (voice_state_update(MEMBER, None), at(5)),
+                // Older than the guild's position: ignored.
+                (voice_state_update(7, Some(VOICE)), at(4)),
+            ],
+        )
+        .await;
+        let joined = reader.voice_state(guild(), user(6)).await.unwrap().unwrap();
+        assert_eq!(joined.guild_id, Some(guild()));
+        assert!(joined.member.is_none(), "members are kept with the members");
+        assert!(
+            reader
+                .voice_state(guild(), user(MEMBER))
+                .await
+                .unwrap()
+                .is_none(),
+            "left voice"
+        );
+        assert!(
+            reader
+                .voice_state(guild(), user(7))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        cleanup(&url, &prefix).await;
+    }
+
     #[tokio::test]
     async fn a_guild_whose_write_failed_is_removed_and_entries_expire() {
         let Some(url) = url() else { return };

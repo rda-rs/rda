@@ -243,12 +243,16 @@ gatewayProxy:
   # key).
   signEnvelopes: false
   projection:
-    # -- Write guild metadata, channels and roles to the cache projection
+    # -- Write guild metadata, channels, threads, roles, emojis and
+    # stickers to the cache projection
     # in Redis, where workers and other services read guilds they do not
     # hold (`RedisCacheProjection`).
     enabled: false
     # -- Members kept per guild in the projection (0: none).
     membersPerGuild: 0
+    # -- Also keep the voice states of users in voice channels (a write
+    # per join, move and mute).
+    voiceStates: false
     # -- Seconds a guild stays in the projection after its last event.
     ttlSeconds: 86400
   # -- Let the shards identify all at once even when that uses the

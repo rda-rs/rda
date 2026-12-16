@@ -25,6 +25,13 @@ All crates in the workspace share one version and one changelog.
   in the guild; single ones are read with `emoji`/`sticker`, also through
   the new `ExternalStore::emoji` and `ExternalStore::sticker` (default:
   a miss).
+- `RedisCacheProjection::voice_states(true)` keeps the voice states of
+  users in voice channels (from `GUILD_CREATE` and `VOICE_STATE_UPDATE`,
+  without the member), read with `voice_state` or the new
+  `ExternalStore::voice_state` (default: a miss). Off by default, as
+  every join, move and mute is a write. The gateway proxy turns it on
+  with `--project-voice-states on` (Helm:
+  `gatewayProxy.projection.voiceStates`).
 - Every handler context has `resolve()`, which returns a
   `rda::resolve::Resolver` built from the bot's REST client, its cache
   and its external store: `ctx.resolve().role(guild, role).await?`

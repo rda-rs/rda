@@ -257,6 +257,7 @@ async fn published_events_are_projected_into_redis_for_other_processes() {
     let mut settings = config(&url, &prefix, &gateway);
     settings.projection = Some(super::config::Projection {
         members: 10,
+        voice_states: true,
         ttl: Duration::from_secs(3600),
     });
     let proxy = start(settings);
@@ -294,6 +295,12 @@ async fn published_events_are_projected_into_redis_for_other_processes() {
     assert!(
         reader.member(guild, member).await.unwrap().is_some(),
         "the projection keeps members the proxy's cache does not"
+    );
+    let thread = rda_model::id::ChannelId::new(41_771_983_423_143_939).unwrap();
+    assert!(reader.thread(thread).await.unwrap().is_some());
+    assert!(
+        reader.voice_state(guild, member).await.unwrap().is_some(),
+        "voice states were turned on"
     );
     let position = reader.position(guild).await.unwrap().unwrap();
     assert_eq!(
