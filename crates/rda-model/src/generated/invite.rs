@@ -2,7 +2,7 @@
 // Regenerate with `cargo run -p rda-codegen -- generate`.
 
 use crate::unknown::UnknownValue;
-/// Discord's `InviteTargetTypes` values.
+/// What a voice channel invite opens on arrival: a user's stream, an embedded application, or a role subscription purchase.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -60,7 +60,7 @@ impl<'de> serde_core::Deserialize<'de> for InviteTargetType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `InviteTypes` values.
+/// The kind of an invite: to a guild, to a group DM, or a friend invite.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -118,7 +118,7 @@ impl<'de> serde_core::Deserialize<'de> for InviteType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `TargetUsersJobStatusTypes` values.
+/// The state of the job that processes the target users file of an invite.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -182,33 +182,40 @@ impl<'de> serde_core::Deserialize<'de> for TargetUsersJobStatusType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `FriendInviteResponse` object.
+/// An invite that adds its creator as a friend of the user who accepts it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct FriendInvite {
-    /// The `channel` field.
+    /// The channel the invite is for; `None` when there is none, as is usual for a friend invite.
     pub channel: Option<crate::invite::InviteChannel>,
-    /// The `code` field.
+    /// The invite code, which identifies the invite; it is the last part of an
+    /// invite link such as `discord.gg/<code>`.
     pub code: crate::str::Str,
-    /// The `created_at` field.
+    /// When the invite was created; `None` unless the invite comes with its
+    /// metadata, such as from an invite list or after creating it.
     pub created_at: Option<crate::timestamp::Timestamp>,
-    /// The `expires_at` field.
+    /// When the invite expires; `None` when it never expires.
     pub expires_at: Option<crate::timestamp::Timestamp>,
-    /// The `flags` field.
+    /// The raw flag bits of the invite; `None` when Discord leaves them out.
     pub flags: Option<i64>,
-    /// The `friends_count` field.
+    /// A count Discord sends on friend invites, presumably of the inviter's
+    /// friends; not documented by Discord. `None` when left out.
     pub friends_count: Option<i64>,
-    /// The `inviter` field.
+    /// The user who created the invite; `None` when Discord leaves it out, such as for a vanity URL invite.
     pub inviter: Option<crate::user::User>,
-    /// The `is_contact` field.
+    /// A flag Discord sends on some invites whose meaning it does not document;
+    /// `None` when left out.
     pub is_contact: Option<bool>,
-    /// The `max_age` field.
+    /// How long the invite lasts after it was created, in seconds; `0` means it
+    /// never expires. `None` unless the invite comes with its metadata, such as
+    /// from an invite list or after creating it.
     pub max_age: Option<i64>,
-    /// The `max_uses` field.
+    /// How many times the invite can be used before it stops working; `0` means
+    /// without limit. `None` unless the invite comes with its metadata.
     pub max_uses: Option<i64>,
-    /// The `type` field.
+    /// The kind of invite: to a guild, to a group DM, or a friend invite.
     pub kind: crate::invite::InviteType,
-    /// The `uses` field.
+    /// How many times the invite has been used; `None` unless the invite comes with its metadata.
     pub uses: Option<i64>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -357,25 +364,30 @@ impl<'de> serde_core::Deserialize<'de> for FriendInvite {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GroupDMInviteResponse` object.
+/// An invite that adds the user who accepts it to a group DM.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GroupDmInvite {
-    /// The `approximate_member_count` field.
+    /// About how many users are in the group DM; `None` unless the invite was
+    /// fetched with counts requested.
     pub approximate_member_count: Option<i64>,
-    /// The `channel` field.
+    /// The group DM the invite adds the user to, with its name, icon and recipients.
     pub channel: crate::invite::InviteChannel,
-    /// The `code` field.
+    /// The invite code, which identifies the invite; it is the last part of an
+    /// invite link such as `discord.gg/<code>`.
     pub code: crate::str::Str,
-    /// The `created_at` field.
+    /// When the invite was created; `None` unless the invite comes with its
+    /// metadata, such as from an invite list or after creating it.
     pub created_at: Option<crate::timestamp::Timestamp>,
-    /// The `expires_at` field.
+    /// When the invite expires; `None` when it never expires.
     pub expires_at: Option<crate::timestamp::Timestamp>,
-    /// The `inviter` field.
+    /// The user who created the invite; `None` when Discord leaves it out, such as for a vanity URL invite.
     pub inviter: Option<crate::user::User>,
-    /// The `max_age` field.
+    /// How long the invite lasts after it was created, in seconds; `0` means it
+    /// never expires. `None` unless the invite comes with its metadata, such as
+    /// from an invite list or after creating it.
     pub max_age: Option<i64>,
-    /// The `type` field.
+    /// The kind of invite: to a guild, to a group DM, or a friend invite.
     pub kind: crate::invite::InviteType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -492,57 +504,75 @@ impl<'de> serde_core::Deserialize<'de> for GroupDmInvite {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildInviteResponse` object.
+/// An invite to a guild channel, with the partial guild and channel it leads
+/// to and, when fetched or created with them, its counts and metadata.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildInvite {
-    /// The `approximate_member_count` field.
+    /// About how many members the guild has; `None` unless the invite was fetched with counts requested.
     pub approximate_member_count: Option<i64>,
-    /// The `approximate_presence_count` field.
+    /// About how many members of the guild are online; `None` unless the invite was fetched with counts requested.
     pub approximate_presence_count: Option<i64>,
-    /// The `channel` field.
+    /// The channel the invite leads to, the one the user sees first after joining.
     pub channel: crate::invite::InviteChannel,
-    /// The `code` field.
+    /// The invite code, which identifies the invite; it is the last part of an
+    /// invite link such as `discord.gg/<code>`.
     pub code: crate::str::Str,
-    /// The `created_at` field.
+    /// When the invite was created; `None` unless the invite comes with its
+    /// metadata, such as from an invite list or after creating it.
     pub created_at: Option<crate::timestamp::Timestamp>,
-    /// The `expires_at` field.
+    /// When the invite expires; `None` when it never expires.
     pub expires_at: Option<crate::timestamp::Timestamp>,
-    /// The `flags` field.
+    /// The guild invite flags as raw bits; bit 0 (`IS_GUEST_INVITE`) marks a
+    /// guest invite that only grants access to a voice channel. `None` when no
+    /// flags are set or Discord leaves them out.
     pub flags: Option<i64>,
-    /// The `guild` field.
+    /// The guild the invite is for, with the public details shown before joining.
     pub guild: crate::invite::InviteGuild,
-    /// The `guild_id` field.
+    /// The ID of the guild the invite is for.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `guild_scheduled_event` field.
+    /// The scheduled event the invite points to; `None` unless the invite was
+    /// fetched with the ID of a valid scheduled event of the guild.
     pub guild_scheduled_event: Option<crate::scheduled_event::ScheduledEvent>,
-    /// The `inviter` field.
+    /// The user who created the invite; `None` when Discord leaves it out, such as for a vanity URL invite.
     pub inviter: Option<crate::user::User>,
-    /// The `is_contact` field.
+    /// A flag Discord sends on some invites whose meaning it does not document;
+    /// `None` when left out.
     pub is_contact: Option<bool>,
-    /// The `is_nickname_changeable` field.
+    /// Whether members who join through the invite may change their nickname, as
+    /// the field name suggests; not documented by Discord. `None` when left out.
     pub is_nickname_changeable: Option<bool>,
-    /// The `max_age` field.
+    /// How long the invite lasts after it was created, in seconds; `0` means it
+    /// never expires. `None` unless the invite comes with its metadata, such as
+    /// from an invite list or after creating it.
     pub max_age: Option<i64>,
-    /// The `max_uses` field.
+    /// How many times the invite can be used before it stops working; `0` means
+    /// without limit. `None` unless the invite comes with its metadata.
     pub max_uses: Option<i64>,
-    /// The `roles` field.
+    /// The roles the user gets on accepting the invite, as partial role objects;
+    /// `None` when the invite grants no roles or Discord leaves them out.
     pub roles: Option<Vec<crate::invite::InviteGuildRole>>,
-    /// The `target_application` field.
+    /// The embedded application (Activity) the invite opens; `None` unless the
+    /// invite targets an embedded application.
     pub target_application: Option<crate::invite::InviteApplication>,
-    /// The `target_channel_id` field.
+    /// The ID of a channel the invite targets; Discord does not document when it
+    /// is set. `None` when left out.
     pub target_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `target_message_id` field.
+    /// The ID of a message the invite targets; Discord does not document when it
+    /// is set. `None` when left out.
     pub target_message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
-    /// The `target_type` field.
+    /// What a voice channel invite opens on arrival, such as a user's stream or
+    /// an embedded application; `None` for an ordinary invite.
     pub target_type: Option<crate::invite::InviteTargetType>,
-    /// The `target_user` field.
+    /// The user whose stream the invite shows; `None` unless the invite targets a stream.
     pub target_user: Option<crate::user::User>,
-    /// The `temporary` field.
+    /// Whether the invite only grants temporary membership: such members are
+    /// removed when they disconnect unless they were given a role. `None` unless
+    /// the invite comes with its metadata.
     pub temporary: Option<bool>,
-    /// The `type` field.
+    /// The kind of invite: to a guild, to a group DM, or a friend invite.
     pub kind: crate::invite::InviteType,
-    /// The `uses` field.
+    /// How many times the invite has been used; `None` unless the invite comes with its metadata.
     pub uses: Option<i64>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1158,21 +1188,21 @@ impl<'de> serde_core::Deserialize<'de> for InviteApplication {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `InviteChannelResponse` object.
+/// The partial channel an invite leads to.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct InviteChannel {
-    /// The `icon` field.
+    /// The hash of the group DM's icon; `None` for other channels or a group DM without an icon.
     pub icon: Option<crate::image_hash::ImageHash>,
-    /// The `id` field.
+    /// The ID of the channel.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `name` field.
+    /// The name of the channel; `None` for a group DM without a name.
     pub name: Option<crate::str::Str>,
-    /// The `nsfw` field.
+    /// Whether the channel is marked as age-restricted; `None` when Discord leaves it out.
     pub nsfw: Option<bool>,
-    /// The `recipients` field.
+    /// The members of a group DM, shown before joining; `None` for guild channels.
     pub recipients: Option<Vec<crate::invite::InviteChannelRecipient>>,
-    /// The `type` field.
+    /// The kind of channel, such as a text, voice or group DM channel.
     pub kind: crate::channel::ChannelType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1280,15 +1310,15 @@ impl<'de> serde_core::Deserialize<'de> for InviteChannel {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `InviteChannelRecipientResponse` object.
+/// A member of the group DM an invite leads to, as shown before joining.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct InviteChannelRecipient {
-    /// The `avatar` field.
+    /// The hash of the user's avatar; `None` when they use a default avatar.
     pub avatar: Option<crate::image_hash::ImageHash>,
-    /// The `id` field.
+    /// The ID of the user.
     pub id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `username` field.
+    /// The user's username.
     pub username: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1370,33 +1400,34 @@ impl<'de> serde_core::Deserialize<'de> for InviteChannelRecipient {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `InviteGuildResponse` object.
+/// The partial guild an invite leads to, with the public details shown before joining.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct InviteGuild {
-    /// The `banner` field.
+    /// The hash of the guild's banner; `None` when it has none.
     pub banner: Option<crate::image_hash::ImageHash>,
-    /// The `description` field.
+    /// The guild's description, shown for discoverable guilds; `None` when it has none.
     pub description: Option<crate::str::Str>,
-    /// The `features` field.
+    /// The features the guild has turned on, such as `COMMUNITY` or `VANITY_URL`.
     pub features: Vec<crate::guild::GuildFeature>,
-    /// The `icon` field.
+    /// The hash of the guild's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
-    /// The `id` field.
+    /// The ID of the guild.
     pub id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `name` field.
+    /// The name of the guild (2 to 100 characters).
     pub name: crate::str::Str,
-    /// The `nsfw` field.
+    /// Whether the guild is marked as age-restricted; `None` when Discord sends `null`.
     pub nsfw: Option<bool>,
-    /// The `nsfw_level` field.
+    /// The guild's age-restriction level; `None` when Discord sends `null`.
     pub nsfw_level: Option<crate::guild::GuildNsfwLevel>,
-    /// The `premium_subscription_count` field.
+    /// How many boosts the guild has right now.
     pub premium_subscription_count: i64,
-    /// The `splash` field.
+    /// The hash of the guild's invite splash image; `None` when it has none.
     pub splash: Option<crate::image_hash::ImageHash>,
-    /// The `vanity_url_code` field.
+    /// The code of the guild's vanity invite URL; `None` when it has none.
     pub vanity_url_code: Option<crate::str::Str>,
-    /// The `verification_level` field.
+    /// What a member must have done before they can talk in the guild, such as
+    /// verify their email; `None` when Discord sends `null`.
     pub verification_level: Option<crate::guild::VerificationLevel>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1557,25 +1588,29 @@ impl<'de> serde_core::Deserialize<'de> for InviteGuild {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `InviteGuildRoleResponse` object.
+/// A role a guild invite gives the user who accepts it, as a partial role.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct InviteGuildRole {
-    /// The `color` field.
+    /// The role's color as an RGB integer, `0` for no color; deprecated by
+    /// Discord in favor of [`colors`](Self::colors), whose primary color it
+    /// matches.
     pub color: i64,
-    /// The `colors` field.
+    /// The role's colors: the primary color and, for a gradient or holographic
+    /// role, a second and third.
     pub colors: crate::guild::GuildRoleColors,
-    /// The `icon` field.
+    /// The hash of the role's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
-    /// The `id` field.
+    /// The ID of the role.
     pub id: crate::id::Id<crate::id::marker::RoleMarker>,
-    /// The `name` field.
+    /// The name of the role (at most 100 characters).
     pub name: crate::str::Str,
-    /// The `permissions` field.
+    /// The permissions the role grants; `None` when Discord leaves them out of the partial role.
     pub permissions: Option<crate::permissions::Permissions>,
-    /// The `position` field.
+    /// The position of the role in the role list, where higher roles outrank
+    /// lower ones.
     pub position: i64,
-    /// The `unicode_emoji` field.
+    /// The Unicode emoji shown as the role's icon; `None` when it has none.
     pub unicode_emoji: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1692,21 +1727,21 @@ impl<'de> serde_core::Deserialize<'de> for InviteGuildRole {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `TargetUsersJobStatusResponse` object.
+/// The progress of the job that processes the target users file of an invite, which limits who may accept it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct TargetUsersJobStatus {
-    /// The `completed_at` field.
+    /// When the job finished successfully; `None` while it runs or when it failed.
     pub completed_at: Option<crate::timestamp::Timestamp>,
-    /// The `created_at` field.
+    /// When the job was created; `None` when Discord sends `null`.
     pub created_at: Option<crate::timestamp::Timestamp>,
-    /// The `error_message` field.
+    /// Why the job failed; `None` unless it failed.
     pub error_message: Option<crate::str::Str>,
-    /// The `processed_users` field.
+    /// How many of the listed users the job has processed so far.
     pub processed_users: i64,
-    /// The `status` field.
+    /// The state of the job that processes the target users file of the invite.
     pub status: crate::invite::TargetUsersJobStatusType,
-    /// The `total_users` field.
+    /// How many users the uploaded file lists.
     pub total_users: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of

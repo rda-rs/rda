@@ -2042,6 +2042,225 @@ The ID of the first response message to the interaction; only set on
 follow-up messages, `None` on the first response itself."""
 "MessageComponentInteractionMetadataResponse.interacted_message_id" = "The ID of the message that holds the component the user used."
 
+# discord: discord-api-docs developers/resources/invite.mdx, "Invite
+# Structure", "Invite Metadata Structure", "Guild Invite Flags" and "Get
+# Target Users Job Status"; discord-api-spec for the fields the docs leave
+# out (is_contact, friends_count, is_nickname_changeable,
+# target_channel_id, target_message_id).
+"{FriendInviteResponse,GroupDMInviteResponse,GuildInviteResponse}.type" = "The kind of invite: to a guild, to a group DM, or a friend invite."
+"{FriendInviteResponse,GroupDMInviteResponse,GuildInviteResponse}.code" = """
+The invite code, which identifies the invite; it is the last part of an
+invite link such as `discord.gg/<code>`."""
+"{FriendInviteResponse,GroupDMInviteResponse,GuildInviteResponse}.inviter" = "The user who created the invite; `None` when Discord leaves it out, such as for a vanity URL invite."
+"{FriendInviteResponse,GroupDMInviteResponse,GuildInviteResponse}.max_age" = """
+How long the invite lasts after it was created, in seconds; `0` means it
+never expires. `None` unless the invite comes with its metadata, such as
+from an invite list or after creating it."""
+"{FriendInviteResponse,GroupDMInviteResponse,GuildInviteResponse}.created_at" = """
+When the invite was created; `None` unless the invite comes with its
+metadata, such as from an invite list or after creating it."""
+"{FriendInviteResponse,GroupDMInviteResponse,GuildInviteResponse}.expires_at" = "When the invite expires; `None` when it never expires."
+"{FriendInviteResponse,GuildInviteResponse}.uses" = "How many times the invite has been used; `None` unless the invite comes with its metadata."
+"{FriendInviteResponse,GuildInviteResponse}.max_uses" = """
+How many times the invite can be used before it stops working; `0` means
+without limit. `None` unless the invite comes with its metadata."""
+"{FriendInviteResponse,GuildInviteResponse}.is_contact" = """
+A flag Discord sends on some invites whose meaning it does not document;
+`None` when left out."""
+"FriendInviteResponse.channel" = "The channel the invite is for; `None` when there is none, as is usual for a friend invite."
+"FriendInviteResponse.friends_count" = """
+A count Discord sends on friend invites, presumably of the inviter's
+friends; not documented by Discord. `None` when left out."""
+"FriendInviteResponse.flags" = "The raw flag bits of the invite; `None` when Discord leaves them out."
+"GroupDMInviteResponse.channel" = "The group DM the invite adds the user to, with its name, icon and recipients."
+"GroupDMInviteResponse.approximate_member_count" = """
+About how many users are in the group DM; `None` unless the invite was
+fetched with counts requested."""
+"GuildInviteResponse.guild" = "The guild the invite is for, with the public details shown before joining."
+"GuildInviteResponse.guild_id" = "The ID of the guild the invite is for."
+"GuildInviteResponse.channel" = "The channel the invite leads to, the one the user sees first after joining."
+"GuildInviteResponse.flags" = """
+The guild invite flags as raw bits; bit 0 (`IS_GUEST_INVITE`) marks a
+guest invite that only grants access to a voice channel. `None` when no
+flags are set or Discord leaves them out."""
+"GuildInviteResponse.target_type" = """
+What a voice channel invite opens on arrival, such as a user's stream or
+an embedded application; `None` for an ordinary invite."""
+"GuildInviteResponse.target_user" = "The user whose stream the invite shows; `None` unless the invite targets a stream."
+"GuildInviteResponse.target_application" = """
+The embedded application (Activity) the invite opens; `None` unless the
+invite targets an embedded application."""
+"GuildInviteResponse.guild_scheduled_event" = """
+The scheduled event the invite points to; `None` unless the invite was
+fetched with the ID of a valid scheduled event of the guild."""
+"GuildInviteResponse.target_channel_id" = """
+The ID of a channel the invite targets; Discord does not document when it
+is set. `None` when left out."""
+"GuildInviteResponse.target_message_id" = """
+The ID of a message the invite targets; Discord does not document when it
+is set. `None` when left out."""
+"GuildInviteResponse.temporary" = """
+Whether the invite only grants temporary membership: such members are
+removed when they disconnect unless they were given a role. `None` unless
+the invite comes with its metadata."""
+"GuildInviteResponse.approximate_member_count" = "About how many members the guild has; `None` unless the invite was fetched with counts requested."
+"GuildInviteResponse.approximate_presence_count" = "About how many members of the guild are online; `None` unless the invite was fetched with counts requested."
+"GuildInviteResponse.is_nickname_changeable" = """
+Whether members who join through the invite may change their nickname, as
+the field name suggests; not documented by Discord. `None` when left out."""
+"GuildInviteResponse.roles" = """
+The roles the user gets on accepting the invite, as partial role objects;
+`None` when the invite grants no roles or Discord leaves them out."""
+
+# discord: discord-api-docs developers/resources/channel.mdx, "Channel
+# Object"; discord-api-spec, InviteChannelResponse and
+# InviteChannelRecipientResponse (the partial channel of an invite).
+"InviteChannelResponse.id" = "The ID of the channel."
+"InviteChannelResponse.type" = "The kind of channel, such as a text, voice or group DM channel."
+"InviteChannelResponse.name" = "The name of the channel; `None` for a group DM without a name."
+"InviteChannelResponse.icon" = "The hash of the group DM's icon; `None` for other channels or a group DM without an icon."
+"InviteChannelResponse.nsfw" = "Whether the channel is marked as age-restricted; `None` when Discord leaves it out."
+"InviteChannelResponse.recipients" = "The members of a group DM, shown before joining; `None` for guild channels."
+"InviteChannelRecipientResponse.id" = "The ID of the user."
+"InviteChannelRecipientResponse.username" = "The user's username."
+"InviteChannelRecipientResponse.avatar" = "The hash of the user's avatar; `None` when they use a default avatar."
+
+# discord: discord-api-docs developers/resources/guild.mdx, "Guild Object";
+# discord-api-spec, InviteGuildResponse (the partial guild of an invite).
+"InviteGuildResponse.id" = "The ID of the guild."
+"InviteGuildResponse.name" = "The name of the guild (2 to 100 characters)."
+"InviteGuildResponse.splash" = "The hash of the guild's invite splash image; `None` when it has none."
+"InviteGuildResponse.banner" = "The hash of the guild's banner; `None` when it has none."
+"InviteGuildResponse.description" = "The guild's description, shown for discoverable guilds; `None` when it has none."
+"InviteGuildResponse.icon" = "The hash of the guild's icon; `None` when it has none."
+"InviteGuildResponse.features" = "The features the guild has turned on, such as `COMMUNITY` or `VANITY_URL`."
+"InviteGuildResponse.verification_level" = """
+What a member must have done before they can talk in the guild, such as
+verify their email; `None` when Discord sends `null`."""
+"InviteGuildResponse.vanity_url_code" = "The code of the guild's vanity invite URL; `None` when it has none."
+"InviteGuildResponse.nsfw_level" = "The guild's age-restriction level; `None` when Discord sends `null`."
+"InviteGuildResponse.nsfw" = "Whether the guild is marked as age-restricted; `None` when Discord sends `null`."
+"InviteGuildResponse.premium_subscription_count" = "How many boosts the guild has right now."
+
+# discord: discord-api-docs developers/topics/permissions.mdx, "Role
+# Object" (the partial role of an invite: id, name, position, color,
+# colors, icon and unicode_emoji).
+"InviteGuildRoleResponse.id" = "The ID of the role."
+"InviteGuildRoleResponse.name" = "The name of the role (at most 100 characters)."
+"InviteGuildRoleResponse.position" = """
+The position of the role in the role list, where higher roles outrank
+lower ones."""
+"InviteGuildRoleResponse.color" = """
+The role's color as an RGB integer, `0` for no color; deprecated by
+Discord in favor of [`colors`](Self::colors), whose primary color it
+matches."""
+"InviteGuildRoleResponse.colors" = """
+The role's colors: the primary color and, for a gradient or holographic
+role, a second and third."""
+"InviteGuildRoleResponse.icon" = "The hash of the role's icon; `None` when it has none."
+"InviteGuildRoleResponse.unicode_emoji" = "The Unicode emoji shown as the role's icon; `None` when it has none."
+"InviteGuildRoleResponse.permissions" = "The permissions the role grants; `None` when Discord leaves them out of the partial role."
+
+"TargetUsersJobStatusResponse.status" = "The state of the job that processes the target users file of the invite."
+"TargetUsersJobStatusResponse.total_users" = "How many users the uploaded file lists."
+"TargetUsersJobStatusResponse.processed_users" = "How many of the listed users the job has processed so far."
+"TargetUsersJobStatusResponse.created_at" = "When the job was created; `None` when Discord sends `null`."
+"TargetUsersJobStatusResponse.completed_at" = "When the job finished successfully; `None` while it runs or when it failed."
+"TargetUsersJobStatusResponse.error_message" = "Why the job failed; `None` unless it failed."
+
+# discord: discord-api-docs developers/resources/guild-scheduled-event.mdx,
+# "Guild Scheduled Event Structure", "Field Requirements By Entity Type",
+# "Guild Scheduled Event Entity Metadata" and "Guild Scheduled Event User
+# Structure"; discord-api-spec for user_rsvp, the exceptions and the RSVP
+# fields.
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.id" = "The ID of the scheduled event."
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.guild_id" = "The ID of the guild the event belongs to."
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.name" = "The name of the event (1 to 100 characters)."
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.description" = "The description of the event (1 to 1000 characters); `None` when it has none."
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.channel_id" = """
+The ID of the stage or voice channel the event takes place in; `None` for
+an external event, which happens outside Discord."""
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.creator_id" = """
+The ID of the user who created the event; `None` for events created
+before October 25, 2021, when Discord started recording the creator."""
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.creator" = """
+The user who created the event; `None` when Discord leaves it out, always
+the case for events created before October 25, 2021."""
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.image" = "The hash of the event's cover image; `None` when it has none."
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.scheduled_start_time" = "When the event is scheduled to start."
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.scheduled_end_time" = """
+When the event is scheduled to end; `None` when it has no end time.
+External events always have one."""
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.status" = """
+Where the event is in its life: scheduled, active, completed or canceled.
+A completed or canceled event cannot change its status again."""
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.entity_type" = "Where the event takes place: in a stage channel, in a voice channel, or outside Discord."
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.entity_id" = "The ID of an entity tied to the event, such as its stage instance; `None` when there is none."
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.recurrence_rule" = "How often the event repeats; `None` for an event that happens once."
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.user_count" = """
+How many users are subscribed to (interested in) the event; `None`
+unless the event was fetched with the user count requested."""
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.privacy_level" = "Who can see the event; currently always guild members only."
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.user_rsvp" = """
+The current user's RSVP to the event; `None` when they have none or
+Discord leaves it out."""
+"{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.guild_scheduled_event_exceptions" = """
+The occurrences of a recurring event that differ from its rule: moved to
+another time or canceled. Empty when there are none."""
+"ExternalScheduledEventResponse.entity_metadata" = "Details of the external event, such as where it takes place."
+"StageScheduledEventResponse.entity_metadata" = "Details of the event's entity; Discord sends none for stage events, so this is usually `None`."
+"VoiceScheduledEventResponse.entity_metadata" = "Details of the event's entity; Discord sends none for voice events, so this is usually `None`."
+"EntityMetadataExternalResponse.location" = "Where the external event takes place, such as an address or a URL (1 to 100 characters)."
+
+"GuildScheduledEventExceptionResponse.event_id" = "The ID of the recurring scheduled event the exception belongs to."
+"GuildScheduledEventExceptionResponse.event_exception_id" = "The ID of the exception, which identifies the occurrence it changes."
+"GuildScheduledEventExceptionResponse.scheduled_start_time" = "The new start time of the occurrence; `None` when the start time is unchanged."
+"GuildScheduledEventExceptionResponse.scheduled_end_time" = "The new end time of the occurrence; `None` when the end time is unchanged."
+"GuildScheduledEventExceptionResponse.is_canceled" = "Whether the occurrence is canceled."
+
+"ScheduledEventUserResponse.guild_scheduled_event_id" = "The ID of the scheduled event the user subscribed to."
+"ScheduledEventUserResponse.guild_scheduled_event_exception_id" = """
+The ID of the single occurrence of a recurring event the RSVP is for;
+`None` when it applies to the whole event."""
+"ScheduledEventUserResponse.user_id" = "The ID of the user who subscribed."
+"ScheduledEventUserResponse.user" = "The user who subscribed; `None` when Discord leaves it out."
+"ScheduledEventUserResponse.member" = """
+The user's guild member object in the event's guild; `None` unless it
+was requested and the user is still a member."""
+"ScheduledEventUserResponse.response" = "The user's answer to the event: interested or not interested."
+"ScheduledEventUserCountResponse.guild_scheduled_event_count" = "How many users are subscribed to the scheduled event."
+"ScheduledEventUserCountResponse.guild_scheduled_event_exception_counts" = """
+How many users are subscribed to each changed occurrence of a recurring
+event, keyed by the ID of the exception."""
+
+# discord: discord-api-docs developers/resources/guild-scheduled-event.mdx,
+# "Guild Scheduled Event Recurrence Rule Structure", "System limitations"
+# and "N_Weekday Structure".
+"RecurrenceRuleResponse.start" = "When the recurrence begins; the first occurrence starts at this time."
+"RecurrenceRuleResponse.end" = "When the recurrence ends; `None` when it repeats without end. Apps cannot set it."
+"RecurrenceRuleResponse.frequency" = "The unit the event repeats in: yearly, monthly, weekly or daily."
+"RecurrenceRuleResponse.interval" = """
+How many units of [`frequency`](Self::frequency) lie between two
+occurrences; `2` with a weekly frequency means every other week. Only
+weekly events may use a value other than `1`."""
+"RecurrenceRuleResponse.by_weekday" = """
+The days of the week the event repeats on; `None` when not used. Only
+for daily and weekly events, and a weekly event may name one day."""
+"RecurrenceRuleResponse.by_n_weekday" = """
+The weekdays of a given week of the month the event repeats on, such as
+the fourth Wednesday; `None` when not used. Only for monthly events, with
+one entry."""
+"RecurrenceRuleResponse.by_month" = """
+The months the event repeats in; `None` when not used. Only for yearly
+events, together with [`by_month_day`](Self::by_month_day), one month."""
+"RecurrenceRuleResponse.by_month_day" = """
+The days of the month the event repeats on; `None` when not used. Only
+for yearly events, together with [`by_month`](Self::by_month), one day."""
+"RecurrenceRuleResponse.by_year_day" = "The days of the year (1 to 364) the event repeats on; `None` when not used. Apps cannot set it."
+"RecurrenceRuleResponse.count" = "How many times the event repeats before stopping; `None` when not limited. Apps cannot set it."
+"ByNWeekdayResponse.n" = "The week of the month, from 1 to 5, where 5 means the last week."
+"ByNWeekdayResponse.day" = "The day of that week the event takes place on."
+
 # Docs for generated structs and enums, by schema name, replacing the generic
 # "Discord's `X` object." line. Written for RDA, not copied from Discord's
 # documentation.
@@ -2310,6 +2529,49 @@ TextInputComponentResponse = "A text input: a field in a modal where the user ty
 TextInputFormFieldResponse = "A field of a guild's join form where the applicant writes a short text."
 ThumbnailComponentResponse = "A small image, shown as the accessory of a section component."
 UnfurledMediaResponse = "A piece of media used by a component: an uploaded attachment or an external URL, with the details Discord fills in."
+# discord: discord-api-docs developers/resources/invite.mdx (object and
+# enum tables, "Get Target Users Job Status"); discord-api-spec for the
+# friend and group DM invite shapes.
+InviteTargetTypes = "What a voice channel invite opens on arrival: a user's stream, an embedded application, or a role subscription purchase."
+InviteTypes = "The kind of an invite: to a guild, to a group DM, or a friend invite."
+TargetUsersJobStatusTypes = "The state of the job that processes the target users file of an invite."
+FriendInviteResponse = "An invite that adds its creator as a friend of the user who accepts it."
+GroupDMInviteResponse = "An invite that adds the user who accepts it to a group DM."
+GuildInviteResponse = """
+An invite to a guild channel, with the partial guild and channel it leads
+to and, when fetched or created with them, its counts and metadata."""
+InviteChannelResponse = "The partial channel an invite leads to."
+InviteChannelRecipientResponse = "A member of the group DM an invite leads to, as shown before joining."
+InviteGuildResponse = "The partial guild an invite leads to, with the public details shown before joining."
+InviteGuildRoleResponse = "A role a guild invite gives the user who accepts it, as a partial role."
+TargetUsersJobStatusResponse = "The progress of the job that processes the target users file of an invite, which limits who may accept it."
+# discord: discord-api-docs developers/resources/guild-scheduled-event.mdx
+# (object, recurrence rule and enum tables); discord-api-spec for the
+# exception, RSVP and count shapes.
+GuildScheduledEventEntityTypes = "Where a scheduled event takes place: in a stage channel, in a voice channel, or outside Discord."
+GuildScheduledEventPrivacyLevels = "Who can see a scheduled event."
+GuildScheduledEventStatuses = """
+Where a scheduled event is in its life. It moves from scheduled to active
+to completed, or from scheduled to canceled, and never back."""
+GuildScheduledEventUserResponses = "A user's answer to a scheduled event: interested or not interested."
+RecurrenceRuleFrequencies = "The unit a recurring scheduled event repeats in."
+RecurrenceRuleMonths = "A month of the year, as used by a recurrence rule."
+RecurrenceRuleWeekdays = "A day of the week, as used by a recurrence rule; the week starts on Monday."
+ByNWeekdayResponse = "A weekday of a given week of the month, such as the fourth Wednesday, as used by a recurrence rule."
+EntityMetadataExternalResponse = "The details of an external scheduled event, which takes place outside Discord."
+EntityMetadataStageInstanceResponse = "The details of a stage scheduled event; Discord defines no fields for it."
+EntityMetadataVoiceResponse = "The details of a voice scheduled event; Discord defines no fields for it."
+ExternalScheduledEventResponse = "A scheduled event that takes place outside Discord, at a location given as text."
+GuildScheduledEventExceptionResponse = "One occurrence of a recurring scheduled event that was moved to another time or canceled."
+RecurrenceRuleResponse = """
+How often a scheduled event repeats, modeled on the iCalendar recurrence
+rule. Discord accepts only a few combinations of its fields: see each
+field for the limits."""
+ScheduledEventResponse = "A scheduled event of any kind in the shape all kinds share, without entity metadata; an invite that points to an event carries it."
+ScheduledEventUserResponse = "A user's RSVP to a scheduled event, as listed by the event's subscribers endpoint."
+ScheduledEventUserCountResponse = "How many users are subscribed to a scheduled event and to each changed occurrence of it."
+StageScheduledEventResponse = "A scheduled event that takes place in a stage channel."
+VoiceScheduledEventResponse = "A scheduled event that takes place in a voice channel."
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

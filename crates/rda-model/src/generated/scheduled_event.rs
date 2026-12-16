@@ -2,7 +2,7 @@
 // Regenerate with `cargo run -p rda-codegen -- generate`.
 
 use crate::unknown::UnknownValue;
-/// Discord's `GuildScheduledEventEntityTypes` values.
+/// Where a scheduled event takes place: in a stage channel, in a voice channel, or outside Discord.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -66,7 +66,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventEntityType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `GuildScheduledEventPrivacyLevels` values.
+/// Who can see a scheduled event.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -112,7 +112,8 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventPrivacyLevel {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `GuildScheduledEventStatuses` values.
+/// Where a scheduled event is in its life. It moves from scheduled to active
+/// to completed, or from scheduled to canceled, and never back.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -176,7 +177,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventStatus {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `GuildScheduledEventUserResponses` values.
+/// A user's answer to a scheduled event: interested or not interested.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -228,7 +229,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventUserResponse {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `RecurrenceRuleFrequencies` values.
+/// The unit a recurring scheduled event repeats in.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -292,7 +293,7 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRuleFrequency {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `RecurrenceRuleMonths` values.
+/// A month of the year, as used by a recurrence rule.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -404,7 +405,7 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRuleMonth {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `RecurrenceRuleWeekdays` values.
+/// A day of the week, as used by a recurrence rule; the week starts on Monday.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -486,13 +487,13 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRuleWeekday {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ByNWeekdayResponse` object.
+/// A weekday of a given week of the month, such as the fourth Wednesday, as used by a recurrence rule.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ByNWeekday {
-    /// The `day` field.
+    /// The day of that week the event takes place on.
     pub day: crate::scheduled_event::RecurrenceRuleWeekday,
-    /// The `n` field.
+    /// The week of the month, from 1 to 5, where 5 means the last week.
     pub n: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -561,11 +562,11 @@ impl<'de> serde_core::Deserialize<'de> for ByNWeekday {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `EntityMetadataExternalResponse` object.
+/// The details of an external scheduled event, which takes place outside Discord.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct EntityMetadataExternal {
-    /// The `location` field.
+    /// Where the external event takes place, such as an address or a URL (1 to 100 characters).
     pub location: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -631,7 +632,7 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataExternal {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `EntityMetadataStageInstanceResponse` object.
+/// The details of a stage scheduled event; Discord defines no fields for it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct EntityMetadataStageInstance {
@@ -685,7 +686,7 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataStageInstance {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `EntityMetadataVoiceResponse` object.
+/// The details of a voice scheduled event; Discord defines no fields for it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct EntityMetadataVoice {
@@ -739,49 +740,57 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataVoice {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ExternalScheduledEventResponse` object.
+/// A scheduled event that takes place outside Discord, at a location given as text.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ExternalScheduledEvent {
-    /// The `channel_id` field.
+    /// The ID of the stage or voice channel the event takes place in; `None` for
+    /// an external event, which happens outside Discord.
     pub channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `creator` field.
+    /// The user who created the event; `None` when Discord leaves it out, always
+    /// the case for events created before October 25, 2021.
     pub creator: Option<crate::user::User>,
-    /// The `creator_id` field.
+    /// The ID of the user who created the event; `None` for events created
+    /// before October 25, 2021, when Discord started recording the creator.
     pub creator_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
-    /// The `description` field.
+    /// The description of the event (1 to 1000 characters); `None` when it has none.
     pub description: Option<crate::str::Str>,
-    /// The `entity_id` field.
+    /// The ID of an entity tied to the event, such as its stage instance; `None` when there is none.
     pub entity_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-    /// The `entity_metadata` field.
+    /// Details of the external event, such as where it takes place.
     pub entity_metadata: crate::scheduled_event::EntityMetadataExternal,
-    /// The `entity_type` field.
+    /// Where the event takes place: in a stage channel, in a voice channel, or outside Discord.
     pub entity_type: crate::scheduled_event::GuildScheduledEventEntityType,
-    /// The `guild_id` field.
+    /// The ID of the guild the event belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `guild_scheduled_event_exceptions` field.
+    /// The occurrences of a recurring event that differ from its rule: moved to
+    /// another time or canceled. Empty when there are none.
     pub guild_scheduled_event_exceptions: Vec<
         crate::scheduled_event::GuildScheduledEventException,
     >,
-    /// The `id` field.
+    /// The ID of the scheduled event.
     pub id: crate::id::Id<crate::id::marker::ScheduledEventMarker>,
-    /// The `image` field.
+    /// The hash of the event's cover image; `None` when it has none.
     pub image: Option<crate::image_hash::ImageHash>,
-    /// The `name` field.
+    /// The name of the event (1 to 100 characters).
     pub name: crate::str::Str,
-    /// The `privacy_level` field.
+    /// Who can see the event; currently always guild members only.
     pub privacy_level: crate::scheduled_event::GuildScheduledEventPrivacyLevel,
-    /// The `recurrence_rule` field.
+    /// How often the event repeats; `None` for an event that happens once.
     pub recurrence_rule: Option<crate::scheduled_event::RecurrenceRule>,
-    /// The `scheduled_end_time` field.
+    /// When the event is scheduled to end; `None` when it has no end time.
+    /// External events always have one.
     pub scheduled_end_time: Option<crate::timestamp::Timestamp>,
-    /// The `scheduled_start_time` field.
+    /// When the event is scheduled to start.
     pub scheduled_start_time: crate::timestamp::Timestamp,
-    /// The `status` field.
+    /// Where the event is in its life: scheduled, active, completed or canceled.
+    /// A completed or canceled event cannot change its status again.
     pub status: crate::scheduled_event::GuildScheduledEventStatus,
-    /// The `user_count` field.
+    /// How many users are subscribed to (interested in) the event; `None`
+    /// unless the event was fetched with the user count requested.
     pub user_count: Option<i64>,
-    /// The `user_rsvp` field.
+    /// The current user's RSVP to the event; `None` when they have none or
+    /// Discord leaves it out.
     pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1026,19 +1035,19 @@ impl<'de> serde_core::Deserialize<'de> for ExternalScheduledEvent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildScheduledEventExceptionResponse` object.
+/// One occurrence of a recurring scheduled event that was moved to another time or canceled.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildScheduledEventException {
-    /// The `event_exception_id` field.
+    /// The ID of the exception, which identifies the occurrence it changes.
     pub event_exception_id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `event_id` field.
+    /// The ID of the recurring scheduled event the exception belongs to.
     pub event_id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `is_canceled` field.
+    /// Whether the occurrence is canceled.
     pub is_canceled: bool,
-    /// The `scheduled_end_time` field.
+    /// The new end time of the occurrence; `None` when the end time is unchanged.
     pub scheduled_end_time: Option<crate::timestamp::Timestamp>,
-    /// The `scheduled_start_time` field.
+    /// The new start time of the occurrence; `None` when the start time is unchanged.
     pub scheduled_start_time: Option<crate::timestamp::Timestamp>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1144,29 +1153,38 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventException {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `RecurrenceRuleResponse` object.
+/// How often a scheduled event repeats, modeled on the iCalendar recurrence
+/// rule. Discord accepts only a few combinations of its fields: see each
+/// field for the limits.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RecurrenceRule {
-    /// The `by_month` field.
+    /// The months the event repeats in; `None` when not used. Only for yearly
+    /// events, together with [`by_month_day`](Self::by_month_day), one month.
     pub by_month: Option<Vec<crate::scheduled_event::RecurrenceRuleMonth>>,
-    /// The `by_month_day` field.
+    /// The days of the month the event repeats on; `None` when not used. Only
+    /// for yearly events, together with [`by_month`](Self::by_month), one day.
     pub by_month_day: Option<Vec<i64>>,
-    /// The `by_n_weekday` field.
+    /// The weekdays of a given week of the month the event repeats on, such as
+    /// the fourth Wednesday; `None` when not used. Only for monthly events, with
+    /// one entry.
     pub by_n_weekday: Option<Vec<crate::scheduled_event::ByNWeekday>>,
-    /// The `by_weekday` field.
+    /// The days of the week the event repeats on; `None` when not used. Only
+    /// for daily and weekly events, and a weekly event may name one day.
     pub by_weekday: Option<Vec<crate::scheduled_event::RecurrenceRuleWeekday>>,
-    /// The `by_year_day` field.
+    /// The days of the year (1 to 364) the event repeats on; `None` when not used. Apps cannot set it.
     pub by_year_day: Option<Vec<i64>>,
-    /// The `count` field.
+    /// How many times the event repeats before stopping; `None` when not limited. Apps cannot set it.
     pub count: Option<i64>,
-    /// The `end` field.
+    /// When the recurrence ends; `None` when it repeats without end. Apps cannot set it.
     pub end: Option<crate::timestamp::Timestamp>,
-    /// The `frequency` field.
+    /// The unit the event repeats in: yearly, monthly, weekly or daily.
     pub frequency: crate::scheduled_event::RecurrenceRuleFrequency,
-    /// The `interval` field.
+    /// How many units of [`frequency`](Self::frequency) lie between two
+    /// occurrences; `2` with a weekly frequency means every other week. Only
+    /// weekly events may use a value other than `1`.
     pub interval: i64,
-    /// The `start` field.
+    /// When the recurrence begins; the first occurrence starts at this time.
     pub start: crate::timestamp::Timestamp,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1319,47 +1337,55 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRule {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ScheduledEventResponse` object.
+/// A scheduled event of any kind in the shape all kinds share, without entity metadata; an invite that points to an event carries it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ScheduledEvent {
-    /// The `channel_id` field.
+    /// The ID of the stage or voice channel the event takes place in; `None` for
+    /// an external event, which happens outside Discord.
     pub channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `creator` field.
+    /// The user who created the event; `None` when Discord leaves it out, always
+    /// the case for events created before October 25, 2021.
     pub creator: Option<crate::user::User>,
-    /// The `creator_id` field.
+    /// The ID of the user who created the event; `None` for events created
+    /// before October 25, 2021, when Discord started recording the creator.
     pub creator_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
-    /// The `description` field.
+    /// The description of the event (1 to 1000 characters); `None` when it has none.
     pub description: Option<crate::str::Str>,
-    /// The `entity_id` field.
+    /// The ID of an entity tied to the event, such as its stage instance; `None` when there is none.
     pub entity_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-    /// The `entity_type` field.
+    /// Where the event takes place: in a stage channel, in a voice channel, or outside Discord.
     pub entity_type: crate::scheduled_event::GuildScheduledEventEntityType,
-    /// The `guild_id` field.
+    /// The ID of the guild the event belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `guild_scheduled_event_exceptions` field.
+    /// The occurrences of a recurring event that differ from its rule: moved to
+    /// another time or canceled. Empty when there are none.
     pub guild_scheduled_event_exceptions: Vec<
         crate::scheduled_event::GuildScheduledEventException,
     >,
-    /// The `id` field.
+    /// The ID of the scheduled event.
     pub id: crate::id::Id<crate::id::marker::ScheduledEventMarker>,
-    /// The `image` field.
+    /// The hash of the event's cover image; `None` when it has none.
     pub image: Option<crate::image_hash::ImageHash>,
-    /// The `name` field.
+    /// The name of the event (1 to 100 characters).
     pub name: crate::str::Str,
-    /// The `privacy_level` field.
+    /// Who can see the event; currently always guild members only.
     pub privacy_level: crate::scheduled_event::GuildScheduledEventPrivacyLevel,
-    /// The `recurrence_rule` field.
+    /// How often the event repeats; `None` for an event that happens once.
     pub recurrence_rule: Option<crate::scheduled_event::RecurrenceRule>,
-    /// The `scheduled_end_time` field.
+    /// When the event is scheduled to end; `None` when it has no end time.
+    /// External events always have one.
     pub scheduled_end_time: Option<crate::timestamp::Timestamp>,
-    /// The `scheduled_start_time` field.
+    /// When the event is scheduled to start.
     pub scheduled_start_time: crate::timestamp::Timestamp,
-    /// The `status` field.
+    /// Where the event is in its life: scheduled, active, completed or canceled.
+    /// A completed or canceled event cannot change its status again.
     pub status: crate::scheduled_event::GuildScheduledEventStatus,
-    /// The `user_count` field.
+    /// How many users are subscribed to (interested in) the event; `None`
+    /// unless the event was fetched with the user count requested.
     pub user_count: Option<i64>,
-    /// The `user_rsvp` field.
+    /// The current user's RSVP to the event; `None` when they have none or
+    /// Discord leaves it out.
     pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1594,23 +1620,25 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEvent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ScheduledEventUserResponse` object.
+/// A user's RSVP to a scheduled event, as listed by the event's subscribers endpoint.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ScheduledEventUser {
-    /// The `guild_scheduled_event_exception_id` field.
+    /// The ID of the single occurrence of a recurring event the RSVP is for;
+    /// `None` when it applies to the whole event.
     pub guild_scheduled_event_exception_id: Option<
         crate::id::Id<crate::id::marker::GenericMarker>,
     >,
-    /// The `guild_scheduled_event_id` field.
+    /// The ID of the scheduled event the user subscribed to.
     pub guild_scheduled_event_id: crate::id::Id<crate::id::marker::ScheduledEventMarker>,
-    /// The `member` field.
+    /// The user's guild member object in the event's guild; `None` unless it
+    /// was requested and the user is still a member.
     pub member: Option<crate::guild::GuildMember>,
-    /// The `response` field.
+    /// The user's answer to the event: interested or not interested.
     pub response: crate::scheduled_event::GuildScheduledEventUserResponse,
-    /// The `user` field.
+    /// The user who subscribed; `None` when Discord leaves it out.
     pub user: Option<crate::user::User>,
-    /// The `user_id` field.
+    /// The ID of the user who subscribed.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1729,13 +1757,14 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUser {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ScheduledEventUserCountResponse` object.
+/// How many users are subscribed to a scheduled event and to each changed occurrence of it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ScheduledEventUserCount {
-    /// The `guild_scheduled_event_count` field.
+    /// How many users are subscribed to the scheduled event.
     pub guild_scheduled_event_count: i64,
-    /// The `guild_scheduled_event_exception_counts` field.
+    /// How many users are subscribed to each changed occurrence of a recurring
+    /// event, keyed by the ID of the exception.
     pub guild_scheduled_event_exception_counts: std::collections::BTreeMap<
         crate::str::Str,
         i64,
@@ -1822,49 +1851,57 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUserCount {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `StageScheduledEventResponse` object.
+/// A scheduled event that takes place in a stage channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct StageScheduledEvent {
-    /// The `channel_id` field.
+    /// The ID of the stage or voice channel the event takes place in; `None` for
+    /// an external event, which happens outside Discord.
     pub channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `creator` field.
+    /// The user who created the event; `None` when Discord leaves it out, always
+    /// the case for events created before October 25, 2021.
     pub creator: Option<crate::user::User>,
-    /// The `creator_id` field.
+    /// The ID of the user who created the event; `None` for events created
+    /// before October 25, 2021, when Discord started recording the creator.
     pub creator_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
-    /// The `description` field.
+    /// The description of the event (1 to 1000 characters); `None` when it has none.
     pub description: Option<crate::str::Str>,
-    /// The `entity_id` field.
+    /// The ID of an entity tied to the event, such as its stage instance; `None` when there is none.
     pub entity_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-    /// The `entity_metadata` field.
+    /// Details of the event's entity; Discord sends none for stage events, so this is usually `None`.
     pub entity_metadata: Option<crate::scheduled_event::EntityMetadataStageInstance>,
-    /// The `entity_type` field.
+    /// Where the event takes place: in a stage channel, in a voice channel, or outside Discord.
     pub entity_type: crate::scheduled_event::GuildScheduledEventEntityType,
-    /// The `guild_id` field.
+    /// The ID of the guild the event belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `guild_scheduled_event_exceptions` field.
+    /// The occurrences of a recurring event that differ from its rule: moved to
+    /// another time or canceled. Empty when there are none.
     pub guild_scheduled_event_exceptions: Vec<
         crate::scheduled_event::GuildScheduledEventException,
     >,
-    /// The `id` field.
+    /// The ID of the scheduled event.
     pub id: crate::id::Id<crate::id::marker::ScheduledEventMarker>,
-    /// The `image` field.
+    /// The hash of the event's cover image; `None` when it has none.
     pub image: Option<crate::image_hash::ImageHash>,
-    /// The `name` field.
+    /// The name of the event (1 to 100 characters).
     pub name: crate::str::Str,
-    /// The `privacy_level` field.
+    /// Who can see the event; currently always guild members only.
     pub privacy_level: crate::scheduled_event::GuildScheduledEventPrivacyLevel,
-    /// The `recurrence_rule` field.
+    /// How often the event repeats; `None` for an event that happens once.
     pub recurrence_rule: Option<crate::scheduled_event::RecurrenceRule>,
-    /// The `scheduled_end_time` field.
+    /// When the event is scheduled to end; `None` when it has no end time.
+    /// External events always have one.
     pub scheduled_end_time: Option<crate::timestamp::Timestamp>,
-    /// The `scheduled_start_time` field.
+    /// When the event is scheduled to start.
     pub scheduled_start_time: crate::timestamp::Timestamp,
-    /// The `status` field.
+    /// Where the event is in its life: scheduled, active, completed or canceled.
+    /// A completed or canceled event cannot change its status again.
     pub status: crate::scheduled_event::GuildScheduledEventStatus,
-    /// The `user_count` field.
+    /// How many users are subscribed to (interested in) the event; `None`
+    /// unless the event was fetched with the user count requested.
     pub user_count: Option<i64>,
-    /// The `user_rsvp` field.
+    /// The current user's RSVP to the event; `None` when they have none or
+    /// Discord leaves it out.
     pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2113,49 +2150,57 @@ impl<'de> serde_core::Deserialize<'de> for StageScheduledEvent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `VoiceScheduledEventResponse` object.
+/// A scheduled event that takes place in a voice channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct VoiceScheduledEvent {
-    /// The `channel_id` field.
+    /// The ID of the stage or voice channel the event takes place in; `None` for
+    /// an external event, which happens outside Discord.
     pub channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `creator` field.
+    /// The user who created the event; `None` when Discord leaves it out, always
+    /// the case for events created before October 25, 2021.
     pub creator: Option<crate::user::User>,
-    /// The `creator_id` field.
+    /// The ID of the user who created the event; `None` for events created
+    /// before October 25, 2021, when Discord started recording the creator.
     pub creator_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
-    /// The `description` field.
+    /// The description of the event (1 to 1000 characters); `None` when it has none.
     pub description: Option<crate::str::Str>,
-    /// The `entity_id` field.
+    /// The ID of an entity tied to the event, such as its stage instance; `None` when there is none.
     pub entity_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-    /// The `entity_metadata` field.
+    /// Details of the event's entity; Discord sends none for voice events, so this is usually `None`.
     pub entity_metadata: Option<crate::scheduled_event::EntityMetadataVoice>,
-    /// The `entity_type` field.
+    /// Where the event takes place: in a stage channel, in a voice channel, or outside Discord.
     pub entity_type: crate::scheduled_event::GuildScheduledEventEntityType,
-    /// The `guild_id` field.
+    /// The ID of the guild the event belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `guild_scheduled_event_exceptions` field.
+    /// The occurrences of a recurring event that differ from its rule: moved to
+    /// another time or canceled. Empty when there are none.
     pub guild_scheduled_event_exceptions: Vec<
         crate::scheduled_event::GuildScheduledEventException,
     >,
-    /// The `id` field.
+    /// The ID of the scheduled event.
     pub id: crate::id::Id<crate::id::marker::ScheduledEventMarker>,
-    /// The `image` field.
+    /// The hash of the event's cover image; `None` when it has none.
     pub image: Option<crate::image_hash::ImageHash>,
-    /// The `name` field.
+    /// The name of the event (1 to 100 characters).
     pub name: crate::str::Str,
-    /// The `privacy_level` field.
+    /// Who can see the event; currently always guild members only.
     pub privacy_level: crate::scheduled_event::GuildScheduledEventPrivacyLevel,
-    /// The `recurrence_rule` field.
+    /// How often the event repeats; `None` for an event that happens once.
     pub recurrence_rule: Option<crate::scheduled_event::RecurrenceRule>,
-    /// The `scheduled_end_time` field.
+    /// When the event is scheduled to end; `None` when it has no end time.
+    /// External events always have one.
     pub scheduled_end_time: Option<crate::timestamp::Timestamp>,
-    /// The `scheduled_start_time` field.
+    /// When the event is scheduled to start.
     pub scheduled_start_time: crate::timestamp::Timestamp,
-    /// The `status` field.
+    /// Where the event is in its life: scheduled, active, completed or canceled.
+    /// A completed or canceled event cannot change its status again.
     pub status: crate::scheduled_event::GuildScheduledEventStatus,
-    /// The `user_count` field.
+    /// How many users are subscribed to (interested in) the event; `None`
+    /// unless the event was fetched with the user count requested.
     pub user_count: Option<i64>,
-    /// The `user_rsvp` field.
+    /// The current user's RSVP to the event; `None` when they have none or
+    /// Discord leaves it out.
     pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
