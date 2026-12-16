@@ -3293,6 +3293,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- An `rda-voice` connection no longer panics on a voice server Hello
+  with an absurd heartbeat interval (huge or infinite). The interval is
+  kept between one second and five minutes, and one that is not a
+  number uses the usual 41.25 seconds.
+
 - Lavalink players stay on a node whose connection drops for a moment.
   The client moved a node's players to another node as soon as its
   websocket dropped, although the node keeps them playing and a resumed

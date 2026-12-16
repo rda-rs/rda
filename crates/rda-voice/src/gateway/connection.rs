@@ -62,6 +62,35 @@ const RETRY_BASE: Duration = if cfg!(test) {
     Duration::from_millis(250)
 };
 
+/// The shortest heartbeat interval followed, whatever Hello says (the
+/// tests' fake server asks for a few milliseconds).
+const MIN_HEARTBEAT: Duration = if cfg!(test) {
+    Duration::from_millis(10)
+} else {
+    Duration::from_secs(1)
+};
+/// The longest heartbeat interval followed.
+const MAX_HEARTBEAT: Duration = Duration::from_secs(300);
+/// The interval for a Hello whose interval is not a number.
+// discord: voice-connections.mdx, "Heartbeating": the example Hello
+// announces 41250 ms.
+const DEFAULT_HEARTBEAT: Duration = Duration::from_millis(41_250);
+
+/// The heartbeat interval of Hello's `heartbeat_interval` (milliseconds,
+/// possibly fractional), kept between [`MIN_HEARTBEAT`] and
+/// [`MAX_HEARTBEAT`]: a broken or hostile value (negative, huge, infinite
+/// or not a number) can neither panic nor flood the voice server.
+fn heartbeat_interval(millis: f64) -> Duration {
+    if millis.is_nan() {
+        return DEFAULT_HEARTBEAT;
+    }
+    match Duration::try_from_secs_f64(millis / 1000.0) {
+        Ok(interval) => interval.clamp(MIN_HEARTBEAT, MAX_HEARTBEAT),
+        Err(_) if millis > 0.0 => MAX_HEARTBEAT,
+        Err(_) => MIN_HEARTBEAT,
+    }
+}
+
 /// Where and as whom to connect.
 #[derive(Clone, Debug)]
 pub(crate) struct Target {
@@ -406,7 +435,7 @@ impl Task {
             let incoming = parsed.incoming;
             match incoming {
                 Incoming::Hello { heartbeat_interval } => {
-                    let interval = Duration::from_secs_f64(heartbeat_interval.max(1.0) / 1000.0);
+                    let interval = self::heartbeat_interval(heartbeat_interval);
                     heartbeat = Some((interval, self.clock.mono() + interval));
                 }
                 Incoming::HeartbeatAck => awaiting_ack = false,
@@ -851,6 +880,21 @@ mod tests {
         let mut dave = session.dave.lock().unwrap();
         assert!(!dave.ready_to_send());
         assert_eq!(dave.encrypt(b"opus", &mut Vec::new()), Frame::Drop);
+    }
+
+    #[test]
+    fn heartbeat_intervals_stay_in_range() {
+        assert_eq!(heartbeat_interval(41_250.0), Duration::from_millis(41_250));
+        assert_eq!(
+            heartbeat_interval(13_750.5),
+            Duration::from_micros(13_750_500)
+        );
+        assert_eq!(heartbeat_interval(0.0), MIN_HEARTBEAT);
+        assert_eq!(heartbeat_interval(-5.0), MIN_HEARTBEAT);
+        assert_eq!(heartbeat_interval(f64::NEG_INFINITY), MIN_HEARTBEAT);
+        assert_eq!(heartbeat_interval(1e300), MAX_HEARTBEAT);
+        assert_eq!(heartbeat_interval(f64::INFINITY), MAX_HEARTBEAT);
+        assert_eq!(heartbeat_interval(f64::NAN), DEFAULT_HEARTBEAT);
     }
 
     #[test]
