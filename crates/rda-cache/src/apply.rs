@@ -1039,9 +1039,12 @@ impl Cache {
                 }
             }
         });
+        // discord: developers/resources/guild.mdx, "List Active Guild
+        // Threads": the members carry their thread's `id`; one without it
+        // cannot be placed and is skipped.
         let mut joined: hashbrown::HashSet<ChannelId> = thread_members
             .iter()
-            .map(|member| member.id.cast())
+            .filter_map(|member| member.id)
             .collect();
         {
             let mut cached = cache.threads.write();
@@ -1251,8 +1254,12 @@ fn thread_list_sync(cache: &GuildCache, sync: &ThreadListSync) {
         threads.joined.remove(&thread.id);
         threads.threads.insert(thread.id, Arc::new(thread.clone()));
     }
+    // discord: developers/events/gateway-events.mdx, "Thread List Sync":
+    // the members name their thread; one without `id` cannot be placed.
     for member in &sync.members {
-        threads.joined.insert(member.id.cast());
+        if let Some(thread) = member.id {
+            threads.joined.insert(thread);
+        }
     }
 }
 

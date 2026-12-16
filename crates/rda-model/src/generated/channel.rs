@@ -2258,13 +2258,13 @@ pub struct ThreadMember {
     /// The `flags` field.
     pub flags: i64,
     /// The `id` field.
-    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
     /// The `join_timestamp` field.
     pub join_timestamp: crate::timestamp::Timestamp,
     /// The `member` field.
     pub member: Option<crate::guild::GuildMember>,
     /// The `user_id` field.
-    pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
+    pub user_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -2279,12 +2279,16 @@ impl serde_core::Serialize for ThreadMember {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
         state.serialize_entry("flags", &self.flags)?;
-        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.id {
+            state.serialize_entry("id", value)?;
+        }
         state.serialize_entry("join_timestamp", &self.join_timestamp)?;
         if let Some(value) = &self.member {
             state.serialize_entry("member", value)?;
         }
-        state.serialize_entry("user_id", &self.user_id)?;
+        if let Some(value) = &self.user_id {
+            state.serialize_entry("user_id", value)?;
+        }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
                 state.serialize_entry(key, value)?;
@@ -2319,7 +2323,7 @@ impl<'de> serde_core::Deserialize<'de> for ThreadMember {
             ) -> Result<ThreadMember, A::Error> {
                 let mut field_0: Option<i64> = None;
                 let mut field_1: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
                 let mut field_2: Option<crate::timestamp::Timestamp> = None;
                 let mut field_3: Option<crate::guild::GuildMember> = None;
@@ -2330,28 +2334,36 @@ impl<'de> serde_core::Deserialize<'de> for ThreadMember {
                 {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => {
                             field_3 = map
                                 .next_value::<Option<crate::guild::GuildMember>>()?;
                         }
-                        4u16 => field_4 = Some(map.next_value()?),
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
+                                >()?;
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ThreadMember {
                     flags: field_0
                         .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
-                    id: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    id: field_1,
                     join_timestamp: field_2
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "join_timestamp",
                         ))?,
                     member: field_3,
-                    user_id: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("user_id"))?,
+                    user_id: field_4,
                     extra: extra.finish(),
                 })
             }

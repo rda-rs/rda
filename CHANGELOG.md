@@ -2994,6 +2994,17 @@ All crates in the workspace share one version and one changelog.
   them with `poll.results.as_ref()`. The cache keeps the vote counts it
   had for a poll when an update arrives without results
   (`CachedPoll::poll.results` is then `None`).
+- **Breaking:** `rda_model::channel::ThreadMember::id` is now
+  `Option<ChannelId>` instead of `Id<GenericMarker>`, and
+  `ThreadMember::user_id` is now `Option<UserId>` instead of `UserId`.
+  Discord leaves both out of the bot's member object inside each thread
+  of `GUILD_CREATE`, so a guild with a thread the bot had joined failed
+  to parse and the whole `GUILD_CREATE` was lost. They are present in
+  thread member lists such as `THREAD_LIST_SYNC` and the REST thread
+  member endpoints; read them with `if let Some(id) = member.id` (no
+  `.cast()` is needed any more). `gateway::ThreadMemberUpdate` and
+  `gateway::ThreadMemberWithPresence`, which Discord always sends with
+  both IDs, keep them as plain `ChannelId` and `UserId`.
 - **Breaking:** `rda_model::guild::Guild::stickers` is now
   `Option<Vec<GuildSticker>>`: `None` when the guild object has no
   `stickers` key, which Discord documents as optional, instead of an
