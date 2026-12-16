@@ -3293,6 +3293,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A jobs `Worker` that shuts down no longer puts back a job that finished
+  while the shutdown grace ran out (for example while a claim renewal was
+  in flight). It now stops the remaining runs, collects the result of
+  every run that ended before its stop took effect and settles it, and
+  only then puts back the jobs that were really stopped; before, such a
+  finished job was released and ran a second time.
+
 - The bot client no longer retries a suspect guild the bot has left
   forever. When a refresh finds the bot is no longer in the guild
   (`Unknown Guild` from any of its requests, or `Missing Access` from

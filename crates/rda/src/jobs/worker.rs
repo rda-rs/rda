@@ -641,14 +641,23 @@ impl Pool<'_> {
                 () = self.clock.sleep_until(wake) => self.renew().await,
             }
         }
+        // Stop the tasks still running, then collect every task's end: a
+        // run that finished before its abort took effect (while the last
+        // renewal was in flight, say) is settled by its result, so a job
+        // that completed is not put back to run again.
+        for run in self.running.values() {
+            run.abort.abort();
+        }
+        while let Some(done) = self.tasks.join_next().await {
+            self.finish(done).await;
+        }
+        // What is left was stopped before it ended.
         let now = self.clock.wall();
         for (id, run) in std::mem::take(&mut self.running) {
-            run.abort.abort();
             tracing::info!(job = %id, name = run.name, "job did not finish within the shutdown grace; it runs again later");
             self.write(&run.claim, Write::Release(Retry::at(now).refund()))
                 .await;
         }
-        self.tasks.shutdown().await;
         self.trim_slots().await;
     }
 

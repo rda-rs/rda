@@ -101,6 +101,25 @@ struct Setup {
 fn setup(act: Act, options: JobOptions) -> Setup {
     let clock = TestClock::new(Wall::from_unix_millis(START));
     let store = Store::memory(Arc::new(clock.clone()));
+    setup_on(store, clock, act, options)
+}
+
+/// Like [`setup`], with the queue role of the store wrapped in a
+/// [`Faulty`] queue the test controls.
+fn setup_faulty(act: Act, options: JobOptions) -> (Setup, Arc<Faulty>) {
+    let clock = TestClock::new(Wall::from_unix_millis(START));
+    let store = Store::memory(Arc::new(clock.clone()));
+    let faulty = Arc::new(Faulty {
+        inner: Arc::clone(store.queues()),
+        clock: clock.clone(),
+        heartbeat_delay: Mutex::new(Duration::ZERO),
+        heartbeat_fails: std::sync::atomic::AtomicBool::new(false),
+    });
+    let store = store.with_queues(Arc::clone(&faulty) as Arc<dyn rda_store::QueueStore>);
+    (setup_on(store, clock, act, options), faulty)
+}
+
+fn setup_on(store: Store, clock: TestClock, act: Act, options: JobOptions) -> Setup {
     let log = Log::default();
     let probe = Probe {
         clock: clock.clone(),
@@ -110,6 +129,139 @@ fn setup(act: Act, options: JobOptions) -> Setup {
     };
     let jobs = Jobs::new(store).register(probe);
     Setup { clock, jobs, log }
+}
+
+/// A queue that passes every call to `inner`, except that heartbeats can
+/// be made slow (on the clock) or fail as if the store were unreachable.
+struct Faulty {
+    inner: Arc<dyn rda_store::QueueStore>,
+    clock: TestClock,
+    heartbeat_delay: Mutex<Duration>,
+    heartbeat_fails: std::sync::atomic::AtomicBool,
+}
+
+mod faulty {
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    use rda_base::rt::BoxFuture;
+    use rda_base::time::{Clock, Wall};
+    use rda_store::queue::{
+        ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, NewJob, QueueListener, Retry,
+    };
+    use rda_store::{QueueStore, StoreError};
+
+    use super::Faulty;
+
+    impl QueueStore for Faulty {
+        fn enqueue<'a>(
+            &'a self,
+            queue: &'a str,
+            job: NewJob,
+        ) -> BoxFuture<'a, Result<Enqueued, StoreError>> {
+            self.inner.enqueue(queue, job)
+        }
+
+        fn claim<'a>(
+            &'a self,
+            queue: &'a str,
+            worker: &'a str,
+            max: usize,
+            visibility: Duration,
+        ) -> BoxFuture<'a, Result<Vec<ClaimedJob>, StoreError>> {
+            self.inner.claim(queue, worker, max, visibility)
+        }
+
+        fn heartbeat<'a>(
+            &'a self,
+            job: &'a ClaimedJob,
+            visibility: Duration,
+        ) -> BoxFuture<'a, Result<Wall, StoreError>> {
+            Box::pin(async move {
+                let delay = *self.heartbeat_delay.lock().unwrap();
+                if !delay.is_zero() {
+                    self.clock.sleep(delay).await;
+                }
+                if self.heartbeat_fails.load(Ordering::Relaxed) {
+                    return Err(StoreError::unavailable("the store is unreachable"));
+                }
+                self.inner.heartbeat(job, visibility).await
+            })
+        }
+
+        fn checkpoint<'a>(
+            &'a self,
+            job: &'a ClaimedJob,
+            data: Vec<u8>,
+        ) -> BoxFuture<'a, Result<(), StoreError>> {
+            self.inner.checkpoint(job, data)
+        }
+
+        fn complete<'a>(&'a self, job: &'a ClaimedJob) -> BoxFuture<'a, Result<(), StoreError>> {
+            self.inner.complete(job)
+        }
+
+        fn release<'a>(
+            &'a self,
+            job: &'a ClaimedJob,
+            retry: Retry,
+        ) -> BoxFuture<'a, Result<(), StoreError>> {
+            self.inner.release(job, retry)
+        }
+
+        fn remove<'a>(
+            &'a self,
+            queue: &'a str,
+            id: JobId,
+        ) -> BoxFuture<'a, Result<bool, StoreError>> {
+            self.inner.remove(queue, id)
+        }
+
+        fn list<'a>(
+            &'a self,
+            queue: &'a str,
+            limit: usize,
+        ) -> BoxFuture<'a, Result<Vec<JobInfo>, StoreError>> {
+            self.inner.list(queue, limit)
+        }
+
+        fn next_due<'a>(
+            &'a self,
+            queue: &'a str,
+        ) -> BoxFuture<'a, Result<Option<Wall>, StoreError>> {
+            self.inner.next_due(queue)
+        }
+
+        fn listen(&self, queue: &str) -> Option<QueueListener> {
+            self.inner.listen(queue)
+        }
+
+        fn fail<'a>(
+            &'a self,
+            job: &'a ClaimedJob,
+            retry: Retry,
+            error: &'a str,
+        ) -> BoxFuture<'a, Result<(), StoreError>> {
+            self.inner.fail(job, retry, error)
+        }
+
+        fn bury<'a>(
+            &'a self,
+            job: &'a ClaimedJob,
+            reason: &'a str,
+            error: Option<&'a str>,
+        ) -> BoxFuture<'a, Result<(), StoreError>> {
+            self.inner.bury(job, reason, error)
+        }
+
+        fn dead<'a>(
+            &'a self,
+            queue: &'a str,
+            limit: usize,
+        ) -> BoxFuture<'a, Result<Vec<DeadJob>, StoreError>> {
+            self.inner.dead(queue, limit)
+        }
+    }
 }
 
 fn fast() -> JobOptions {
@@ -508,6 +660,26 @@ async fn shutdown_puts_back_unfinished_jobs_without_using_an_attempt() {
             rda_store::queue::JobState::Waiting { .. }
         ));
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_job_that_finishes_while_the_shutdown_grace_runs_out_is_done() {
+    let (s, faulty) = setup_faulty(Act::Work(secs(5), false), fast());
+    let worker = s.jobs.worker().visibility(secs(3)).shutdown_grace(secs(5));
+    let (stop, worker) = spawn(worker);
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(Duration::from_millis(500)).await;
+    // Renewals now take two seconds: the job finishes (at 5 s) while the
+    // worker waits for one, and the grace (until 5.5 s) runs out meanwhile.
+    *faulty.heartbeat_delay.lock().unwrap() = secs(2);
+    stop.send(()).unwrap();
+    worker.await.unwrap();
+    assert_eq!(s.runs(), [(1, 0)]);
+    assert!(
+        s.queued().await.is_empty(),
+        "the finished job was not put back"
+    );
+    assert_eq!(s.jobs.counters().done, 1);
 }
 
 #[tokio::test(start_paused = true)]
