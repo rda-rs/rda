@@ -1,7 +1,7 @@
 //! [`GuildState`]: a value per guild, kept in memory.
 
 use std::any::TypeId;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -43,7 +43,10 @@ use crate::sync::SharedAny;
 /// from `T::default()`. A guild that only becomes unavailable during a
 /// Discord outage keeps its values, since it comes back with the same
 /// state. Handlers that still hold the `Arc<T>` of a dropped value keep
-/// it until they finish.
+/// it until they finish. Until the bot is in the guild again, handlers
+/// that still run for it (its events queued before the leave, and the
+/// handlers of the leave itself) get a fresh `T::default()` that is not
+/// kept.
 ///
 /// An HTTP-mode bot has no gateway and learns nothing about leaving a
 /// guild, so there the values stay for the life of the process (or Worker
@@ -119,7 +122,17 @@ impl<T: Default + MaybeSend + MaybeSync + 'static> HybridExtract for GuildState<
 
 /// The values behind every [`GuildState`] of a router, by type and guild.
 #[derive(Default)]
-pub(crate) struct GuildValues(Mutex<HashMap<(TypeId, GuildId), Arc<SharedAny>>>);
+pub(crate) struct GuildValues(Mutex<Values>);
+
+#[derive(Default)]
+struct Values {
+    by_guild: HashMap<(TypeId, GuildId), Arc<SharedAny>>,
+    /// Guilds the bot left. Their events that were already queued, and the
+    /// handlers of the leave itself, still run after the eviction; they get
+    /// a value that is not kept, so nothing is left behind for a guild that
+    /// sends no more events. Cleared by the guild's next `GUILD_CREATE`.
+    left: HashSet<GuildId>,
+}
 
 impl GuildValues {
     /// The `T` of `guild`, made with `T::default()` on first use.
@@ -128,7 +141,11 @@ impl GuildValues {
         guild: GuildId,
     ) -> Arc<T> {
         let mut values = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if values.left.contains(&guild) {
+            return Arc::new(T::default());
+        }
         let value = values
+            .by_guild
             .entry((TypeId::of::<T>(), guild))
             .or_insert_with(|| Arc::new(Arc::new(T::default())));
         match value.downcast_ref::<Arc<T>>() {
@@ -144,10 +161,22 @@ impl GuildValues {
         allow(dead_code)
     )]
     pub(crate) fn evict(&self, guild: GuildId) {
+        let mut values = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        values.by_guild.retain(|(_, of), _| *of != guild);
+        values.left.insert(guild);
+    }
+
+    /// Keeps `guild`'s values again: the bot is (back) in the guild.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn joined(&self, guild: GuildId) {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .retain(|(_, of), _| *of != guild);
+            .left
+            .remove(&guild);
     }
 }
 
@@ -180,6 +209,9 @@ impl rda_gateway::dispatch::Dispatch for GuildStateEviction {
             // An event offered again after an overflow evicts again, which
             // changes nothing.
             self.values.evict(guild.id);
+        }
+        if let Payload::Event(DispatchEvent::GuildCreate(guild)) = &envelope.payload {
+            self.values.joined(guild.id());
         }
         self.inner.try_dispatch(envelope)
     }
@@ -308,10 +340,32 @@ mod tests {
             .unwrap();
         assert_eq!(count(), 0, "leaving the guild drops them");
 
+        // Handlers that run after the leave get a value that is not kept.
         values
             .get_or_default::<Count>(guild)
             .0
             .fetch_add(1, Ordering::Relaxed);
+        assert_eq!(count(), 0, "a left guild keeps no value");
+
+        // Back in the guild: values are kept again.
+        let create = rda_model::gateway::GuildCreate::Unavailable(
+            rda_model::json::FromJson::from_json(
+                &mut br#"{"id": "81384788765712384", "unavailable": true}"#.to_vec(),
+            )
+            .expect("a valid unavailable guild"),
+        );
+        eviction
+            .try_dispatch(Envelope::new(
+                0,
+                Mono::ZERO,
+                Payload::Event(DispatchEvent::GuildCreate(Box::new(create))),
+            ))
+            .unwrap();
+        values
+            .get_or_default::<Count>(guild)
+            .0
+            .fetch_add(1, Ordering::Relaxed);
+        assert_eq!(count(), 1, "a guild joined again keeps its values");
         eviction
             .try_dispatch(guild_delete(
                 r#"{"id": "81384788765712384", "unavailable": false}"#,

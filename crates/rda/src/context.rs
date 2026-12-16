@@ -431,7 +431,7 @@ macro_rules! run_tasks {
                     crate::error::Error::internal(concat!(
                         "this ",
                         $what,
-                        " is not run by a client, so there is no tracker for spawned                          tasks; let the client run it"
+                        " is not run by a client, so there is no tracker for spawned tasks; let the client run it"
                     ))
                 })?;
                 Ok(background::spawn(&tracker, task))

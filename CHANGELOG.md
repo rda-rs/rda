@@ -3202,6 +3202,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `GuildState` no longer keeps a value for a guild the bot left when a
+  handler that still runs for it (a queued event of the guild, or a
+  handler of the leave itself) uses `GuildState` after the eviction:
+  such handlers get a fresh value that is not kept until the bot is in
+  the guild again.
+
 - `Jobs::drain` (durable jobs on Cloudflare Workers) takes one job per
   queue in turn, so a long backlog in one queue no longer holds up the
   due jobs of the other queues until it is empty.
