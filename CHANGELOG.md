@@ -3293,6 +3293,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `RedisStore`'s queue statistics (`QueueStore::stats`) no longer count
+  job records that cannot be read, waiting or dead, which `list`, `dead`
+  and `claim` skip, so the numbers agree with a listing. The count now
+  walks the queue in pages of 1,000 jobs, one script each, instead of
+  reading the index sizes; it costs time in the length of the queue but
+  never blocks Redis for long. `conformance::corrupt_records` checks
+  `stats` as well.
 - `Drain::time_budget` is measured on the monotonic clock. It used the
   wall clock, so a forward step of the system time (an NTP correction)
   ended a drain early and a backward step let it start jobs past its

@@ -44,6 +44,9 @@ use redis::{Script, Value};
 
 use crate::{RedisStore, corrupt, millis, reply, script, unavailable};
 
+/// How many jobs one script of [`QueueStore::stats`] looks at.
+const STATS_PAGE: usize = 1000;
+
 /// Helpers shared by the queue scripts. `KEYS[1]` is the queue base.
 const COMMON: &str = r"
 local b = KEYS[1]
@@ -405,24 +408,36 @@ return at
     )
 });
 
-/// `ARGV[2]` the time to count at. Returns `{scheduled, due, running,
-/// dead, oldest due or nil}`.
+/// `ARGV[2]` first ID or '', `[3]` limit. Returns `{states, last}`:
+/// `states` holds `claimed, time` per readable job of the page (`claimed`
+/// 1 with the claim lapse, 0 with the run time), `last` the member to
+/// continue after, or '' when the page was the last. Unreadable jobs are
+/// skipped like in [`LIST`], so the counts agree with what a listing
+/// shows.
 static STATS: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
-local t = score(ARGV[2])
-local total = redis.call('ZCARD', b .. ':ids')
-local running = redis.call('ZCOUNT', b .. ':claimed', '(' .. t, '+inf')
-local due, oldest, at = 0, nil, nil
-for level = 0, 3 do
-  due = due + redis.call('ZCOUNT', b .. ':due:' .. level, '-inf', t)
-  local first = redis.call('ZRANGEBYSCORE', b .. ':due:' .. level, '-inf', t, 'WITHSCORES', 'LIMIT', 0, 1)
-  if first[2] then
-    local found = due_time(tonumber(first[1])) or first[2]
-    if not oldest or tonumber(found) < oldest then oldest, at = tonumber(found), found end
+local from = '-inf'
+if ARGV[2] ~= '' then from = '(' .. ARGV[2] end
+local limit = tonumber(ARGV[3])
+local ids = redis.call('ZRANGEBYSCORE', b .. ':ids', from, '+inf', 'LIMIT', 0, limit)
+local out = {}
+for _, id in ipairs(ids) do
+  local n = tonumber(id)
+  if readable(job(n), errors(n)) then
+    local h = redis.call('HMGET', job(n), 'c', 'r', 'l')
+    if h[1] == '0' then
+      table.insert(out, 0)
+      table.insert(out, h[2])
+    else
+      table.insert(out, 1)
+      table.insert(out, h[3])
+    end
   end
 end
-return {total - due - running, due, running, redis.call('ZCARD', b .. ':dead'), at}
+local last = ''
+if #ids == limit then last = ids[#ids] end
+return {out, last}
 ",
     )
 });
@@ -461,6 +476,26 @@ while #out < limit do
   from = '(' .. ids[#ids]
 end
 return out
+";
+
+/// `ARGV[2]` first ID or '', `[3]` limit. Returns `{readable, last}`:
+/// how many dead jobs of the page can be read, and the member to continue
+/// after, or '' when the page was the last.
+static DEAD_STATS: LazyLock<Script> =
+    LazyLock::new(|| queue_script(&[READABLE_DEAD, DEAD_STATS_BODY].concat()));
+
+const DEAD_STATS_BODY: &str = r"
+local from = '-inf'
+if ARGV[2] ~= '' then from = '(' .. ARGV[2] end
+local limit = tonumber(ARGV[3])
+local ids = redis.call('ZRANGEBYSCORE', b .. ':dead', from, '+inf', 'LIMIT', 0, limit)
+local count = 0
+for _, id in ipairs(ids) do
+  if readable_dead(tonumber(id)) then count = count + 1 end
+end
+local last = ''
+if #ids == limit then last = ids[#ids] end
+return {count, last}
 ";
 
 /// `ARGV[2]` id, `[3]` run time, `[4]` the signal channel, `[5]` the
@@ -992,24 +1027,48 @@ impl QueueStore for RedisStore {
         queue: &'a str,
         now: Wall,
     ) -> BoxFuture<'a, Result<QueueStats, StoreError>> {
+        // Counts in pages of `STATS_PAGE` jobs, one script each, so a long
+        // queue does not block Redis for the whole count. Records that
+        // cannot be read are skipped, as by `list` and `dead`. The pages
+        // are not one snapshot: a job that moves while the count runs may
+        // be counted in its old or its new state.
         Box::pin(async move {
             let what = "stats";
-            let reply = self
-                .run(&STATS, queue, vec![arg(now.as_unix_millis())])
-                .await?;
-            let mut values = reply::array(reply, what)?.into_iter();
-            let mut count = || -> Result<u64, StoreError> {
-                number(&values.next().ok_or_else(|| corrupt(what))?, what)
-            };
             let mut stats = QueueStats::default();
-            stats.scheduled = count()?;
-            stats.due = count()?;
-            stats.running = count()?;
-            stats.dead = count()?;
-            stats.oldest_due = match values.next() {
-                None | Some(Value::Nil) => None,
-                Some(oldest) => Some(wall(&oldest, what)?),
-            };
+            let mut after = Vec::new();
+            loop {
+                let args = vec![after, limit(STATS_PAGE)];
+                let [states, last] = fields(self.run(&STATS, queue, args).await?, what)?;
+                let states = reply::array(states, what)?;
+                for pair in states.chunks(2) {
+                    let [claimed, time] = pair else {
+                        return Err(corrupt(what));
+                    };
+                    let time = wall(time, what)?;
+                    let state = if reply::int(claimed, what)? == 0 {
+                        JobState::Waiting { run_at: time }
+                    } else {
+                        JobState::Claimed {
+                            worker: Box::default(),
+                            locked_until: time,
+                        }
+                    };
+                    stats.add(&state, now);
+                }
+                after = reply::bytes(last, what)?;
+                if after.is_empty() {
+                    break;
+                }
+            }
+            loop {
+                let args = vec![after, limit(STATS_PAGE)];
+                let [count, last] = fields(self.run(&DEAD_STATS, queue, args).await?, what)?;
+                stats.dead = stats.dead.saturating_add(number(&count, what)?);
+                after = reply::bytes(last, what)?;
+                if after.is_empty() {
+                    break;
+                }
+            }
             Ok(stats)
         })
     }

@@ -988,9 +988,10 @@ where
 /// Tests how [`QueueStore`] treats a job record it cannot read (a damaged
 /// store, or data written by an incompatible version): [`claim`] and
 /// [`list`] skip it and keep serving the other jobs, a skipped record does
-/// not take a place on a page of [`list_after`], the record is no longer
-/// due once a claim has passed it, its unique key can be used by a new
-/// job, and [`remove`] deletes it.
+/// not take a place on a page of [`list_after`], [`stats`] does not count
+/// it, before or after a claim has passed it, the record is no longer due
+/// once a claim has passed it, its unique key can be used by a new job,
+/// and [`remove`] deletes it.
 ///
 /// Not part of [`all`]: the backend has to plant the damage. `corrupt`
 /// receives a queue and a job ID and must overwrite the stored record of
@@ -1002,6 +1003,7 @@ where
 /// [`claim`]: QueueStore::claim
 /// [`list`]: QueueStore::list
 /// [`list_after`]: QueueStore::list_after
+/// [`stats`]: QueueStore::stats
 /// [`remove`]: QueueStore::remove
 ///
 /// # Panics
@@ -1032,6 +1034,13 @@ where
         [good],
         "a skipped record does not take a place on a page"
     );
+    let now = due_now(store, q).await;
+    let stats = ok(store.stats(q, now).await, "stats");
+    assert_eq!(
+        (stats.scheduled, stats.due, stats.running),
+        (0, 1, 0),
+        "stats skip the damaged record"
+    );
 
     // The damaged job is first in line; `claim` still hands out one job.
     let claimed = ok(store.claim(q, "w", 1, secs(30)).await, "claim");
@@ -1039,6 +1048,12 @@ where
         claimed.iter().map(|job| job.id).collect::<Vec<_>>(),
         [good],
         "claim skips the damaged record"
+    );
+    let stats = ok(store.stats(q, now).await, "stats");
+    assert_eq!(
+        (stats.scheduled, stats.due, stats.running),
+        (0, 0, 1),
+        "stats skip the damaged record once a claim passed it"
     );
     assert!(
         ok(store.claim(q, "w", 10, secs(30)).await, "claim").is_empty(),

@@ -245,9 +245,35 @@ async fn unreadable_records_are_kept_aside_and_dead_ones_skipped() {
     let dead = store.dead_after("q", None, 1).await.unwrap();
     assert_eq!(dead.iter().map(|job| job.id).collect::<Vec<_>>(), [ids[1]]);
     let now = Kv::now(&store).await.unwrap();
+    assert_eq!(store.stats("q", now).await.unwrap().dead, 1);
     let error = store.retry_dead("q", ids[0], now).await.unwrap_err();
     assert_eq!(error.kind(), rda_store::StoreErrorKind::Corrupt);
     assert!(store.delete_dead("q", ids[0]).await.unwrap());
+    cleanup(&url, &prefix).await;
+}
+
+#[tokio::test]
+async fn stats_count_queues_longer_than_one_page() {
+    let Some(url) = url() else { return };
+    let prefix = prefix("stats-pages");
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    // More jobs than one counting script looks at, and dead jobs too.
+    for n in 0..1003u16 {
+        let payload = n.to_le_bytes().to_vec();
+        store.enqueue("q", NewJob::new(payload)).await.unwrap();
+    }
+    for job in store.claim("q", "w", 3, secs(10)).await.unwrap() {
+        store.bury(&job, "gave_up", None).await.unwrap();
+    }
+    let stats = store
+        .stats("q", Kv::now(&store).await.unwrap())
+        .await
+        .unwrap();
+    assert_eq!((stats.due, stats.running, stats.dead), (1000, 0, 3));
     cleanup(&url, &prefix).await;
 }
 
