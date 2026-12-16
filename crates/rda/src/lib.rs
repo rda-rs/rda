@@ -476,7 +476,8 @@ pub use rda_base::metrics;
 /// `group_dm`, `category`, `announcement`, `announcement_thread`,
 /// `public_thread`, `private_thread`, `stage_voice`, `directory`, `forum`,
 /// `media`; the channel types of [`resolved`](crate::interaction::resolved)
-/// set it by themselves), `types = ["image", ".zip"]` (the files an
+/// such as `TextChannel` set it by themselves and reject the key),
+/// `types = ["image", ".zip"]` (the files an
 /// [`Attachment`](crate::model::message::Attachment) option accepts:
 /// `image`, `video`, `audio` or dot-prefixed extensions, at most 10;
 /// Discord filters the picker and RDA rejects other files with a user
@@ -623,10 +624,34 @@ pub use rda_macros::component;
 /// The subcommands are `#[command]`s or nested groups (Discord allows two
 /// levels: `/tag config reset`). Only the top group is registered; uses and
 /// autocomplete requests are routed down the subcommand path. A subcommand
-/// takes its name from its own `name` key. Settings only a top-level
-/// command can have (`guild_only`, `nsfw`) go on the top group. Keys:
-/// `subcommands(..)`, `name`, `desc` (default: the first doc paragraph),
-/// the top-level keys of [`command`], and `crate`.
+/// takes its name from its own `name` key. Keys: `subcommands(..)`,
+/// `name`, `desc` (default: the first doc paragraph), the top-level keys
+/// of [`command`], and `crate`.
+///
+/// The keys that change who sees the command and where
+/// (`guild_only`, `nsfw`, `default_permissions`, `contexts`, `install`)
+/// apply to the whole command, so they go on the top group. A listed
+/// subcommand or nested group that sets one fails to compile, rather than
+/// being registered without it:
+///
+/// ```compile_fail
+/// use rda::interaction::IncomingInteraction;
+///
+/// /// Moderation
+/// #[rda::group(subcommands(moderation_ban))]
+/// pub struct moderation;
+///
+/// /// Ban a member
+/// #[rda::command(name = "ban", default_permissions = BAN_MEMBERS)]
+/// async fn moderation_ban(interaction: IncomingInteraction) -> rda::Result {
+///     let _ = interaction;
+///     Ok(())
+/// }
+/// ```
+///
+/// Commands made with
+/// [`GroupBuilder`](crate::interaction::builder::GroupBuilder) are checked
+/// when the client is built, like every command definition.
 #[cfg(feature = "framework")]
 pub use rda_macros::group;
 
@@ -789,8 +814,9 @@ pub use rda_macros::flow;
 /// ```
 ///
 /// The fields of a message are the variables any locale uses for it.
-/// Keys starting with `cmd-` (command translations) or `rda-` (RDA's own
-/// texts, see [`interaction::messages`]) get no struct.
+/// Keys starting with `cmd-`, `user-cmd-`, `msg-cmd-` or `entry-cmd-`
+/// (command translations) or `rda-` (RDA's own texts, see
+/// [`interaction::messages`]) get no struct.
 ///
 /// Compile errors: a folder not named after a Discord locale, no folder
 /// for the default locale, a key translated in some locale but missing
@@ -1082,6 +1108,17 @@ pub mod __private {
 
     // Hooks of generated code and of rda-test. They forward to
     // crate-private functions, so the public modules do not carry them.
+
+    /// Read by `#[group]` as `<T>::__RDA_TOP_LEVEL_SETTINGS` for each
+    /// listed subcommand: `#[command]` and `#[group]` structs shadow it
+    /// with an inherent constant that is `true` when they set keys only a
+    /// top-level command can have; any other command gets this `false`.
+    pub trait TopLevelSettings {
+        /// Whether the command sets keys only a top-level command can have.
+        const __RDA_TOP_LEVEL_SETTINGS: bool = false;
+    }
+
+    impl<T: ?Sized> TopLevelSettings for T {}
 
     /// The name of the subcommand at `depth` of a command interaction.
     ///

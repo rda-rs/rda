@@ -243,8 +243,9 @@ impl Target {
 /// `clear-global` are for: they are the explicit form of allowing a mass
 /// delete, so these guards do not apply to them.
 ///
-/// Only the bot's owners may use it: the members of the application's
-/// team, or its owner (read from Discord when the client starts), or the
+/// Only the bot's owners may use it: the owner, admins and developers of
+/// the application's team, or its owner (read from Discord when the
+/// client starts), or the
 /// users given to [`ClientBuilder::owners`]. Anyone else gets the
 /// framework's refusal, "Only the bot's owners can use this." Discord
 /// shows the slash command to server administrators only; the prefix form

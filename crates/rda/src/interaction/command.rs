@@ -135,7 +135,8 @@ impl ResponseSettings {
 /// The users who own the application, for `owners_only` commands.
 ///
 /// The client fills it when it starts, from the application's team (its
-/// accepted members) or its owner; [`ClientBuilder::owners`] sets a
+/// owner and its accepted admins and developers, not read-only members)
+/// or its owner; [`ClientBuilder::owners`] sets a
 /// fixed list instead, which the start-up read then leaves alone. Until
 /// it is filled, `owners_only` commands refuse everyone. Cheap to clone;
 /// clones share the list.
@@ -1039,8 +1040,10 @@ macro_rules! narrow_integer {
             /// values before the bot sees them.
             fn option(name: &str, description: &str) -> CommandOption {
                 // discord: developers/interactions/application-commands.mdx,
-                // INTEGER options take values between -2^53 and 2^53.
-                const LIMIT: f64 = 9_007_199_254_740_992.0;
+                // "Application Command Option Type": INTEGER options take
+                // values from -(2^53 - 1) to 2^53 - 1.
+                #[allow(clippy::cast_precision_loss, reason = "2^53 - 1 converts exactly")]
+                const LIMIT: f64 = rda_model::command::INTEGER_MAX as f64;
                 #[allow(clippy::cast_precision_loss, reason = "only u64 loses precision, and it is clamped to Discord's range")]
                 let range = ((<$type>::MIN as f64).max(-LIMIT), (<$type>::MAX as f64).min(LIMIT));
                 CommandOption::new(OptionKind::Integer, name, description)
@@ -1372,6 +1375,15 @@ mod tests {
         assert_ne!(required, optional);
         let spec = CommandSpec::slash("x", "x").option(required);
         assert!(spec.normalized().to_json().contains(r#""required":true"#));
+
+        // Discord's INTEGER range ends at 2^53 - 1, sent as an integer.
+        let unsigned = CommandSpec::slash("x", "x").option(<u64 as SlashOption>::option("n", "n"));
+        assert_eq!(unsigned.validate(), Ok(()));
+        let json = unsigned.normalized().to_json();
+        assert!(
+            json.contains(r#""max_value":9007199254740991"#) && json.contains(r#""min_value":0"#),
+            "{json}"
+        );
     }
 
     #[test]

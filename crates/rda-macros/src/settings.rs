@@ -208,6 +208,30 @@ impl TopLevel {
         Ok(true)
     }
 
+    /// Whether a key that changes the registered definition and that
+    /// Discord applies only to a whole command is set: `guild_only`,
+    /// `nsfw`, `default_permissions`, `contexts` or `install`. A
+    /// subcommand cannot have them.
+    pub(crate) fn has_spec_settings(&self) -> bool {
+        self.guild_only
+            || self.nsfw
+            || self.permissions.is_some()
+            || self.contexts.is_some()
+            || self.install.is_some()
+    }
+
+    /// The hidden associated constant `#[group]` reads to reject a listed
+    /// subcommand with [`has_spec_settings`](Self::has_spec_settings), for
+    /// the inherent `impl` of the command's struct.
+    pub(crate) fn spec_settings_const(&self) -> TokenStream {
+        let value = self.has_spec_settings();
+        quote! {
+            #[doc(hidden)]
+            #[allow(dead_code)]
+            pub const __RDA_TOP_LEVEL_SETTINGS: bool = #value;
+        }
+    }
+
     /// Whether anything runs before the handler: checks or a cooldown.
     pub(crate) fn has_guards(&self) -> bool {
         !self.checks.is_empty() || self.cooldown.is_some() || self.concurrency.is_some()

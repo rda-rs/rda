@@ -27,6 +27,20 @@ const OPTIONS_MAX: usize = 25;
 const CHOICES_MAX: usize = 25;
 const CHOICE_TEXT_MAX: usize = 100;
 const TOTAL_CHARS_MAX: usize = 8000;
+// discord: developers/interactions/application-commands.mdx, "Application
+// Command Option Structure": `min_length` 0-6000, `max_length` 1-6000.
+const LENGTH_MAX: u16 = 6000;
+// discord: developers/interactions/application-commands.mdx, "Application
+// Command Option Type": NUMBER is "Any double between -2^53 and 2^53".
+/// The largest magnitude of a NUMBER option's value: 2^53.
+const NUMBER_MAX: f64 = 9_007_199_254_740_992.0;
+// discord: developers/interactions/application-commands.mdx, "Application
+// Command Option Type": INTEGER is "Any integer between -2^53+1 and
+// 2^53-1".
+/// The largest magnitude of an [`Integer`](OptionKind::Integer) option's
+/// value, choice or bound: 2^53 - 1. Discord accepts values from
+/// `-INTEGER_MAX` to `INTEGER_MAX`.
+pub const INTEGER_MAX: i64 = (1 << 53) - 1;
 // discord: developers/reference.mdx, "Locales".
 const LOCALES: [&str; 32] = [
     "id", "da", "de", "en-GB", "en-US", "es-ES", "es-419", "fr", "hr", "it", "lt", "hu", "nl",
@@ -72,7 +86,7 @@ pub enum OptionKind {
     SubCommandGroup,
     /// Text.
     String,
-    /// A whole number (between -2^53 and 2^53).
+    /// A whole number, from -(2^53 - 1) to 2^53 - 1 ([`INTEGER_MAX`]).
     Integer,
     /// True or false.
     Boolean,
@@ -84,7 +98,7 @@ pub enum OptionKind {
     Role,
     /// A user or a role.
     Mentionable,
-    /// Any number (a double).
+    /// Any number (a double), from -2^53 to 2^53.
     Number,
     /// An uploaded file.
     Attachment,
@@ -127,6 +141,15 @@ impl Text {
         }
     }
 
+    /// Whether the default and every translation are within `range`
+    /// characters.
+    fn all_lengths_in(&self, range: std::ops::RangeInclusive<usize>) -> bool {
+        self.localized
+            .values()
+            .chain([&self.default])
+            .all(|text| range.contains(&text.chars().count()))
+    }
+
     /// Discord counts the longest variant toward the total size.
     fn longest(&self) -> usize {
         self.localized
@@ -155,6 +178,10 @@ pub struct CommandOption {
     max_value: Option<f64>,
     min_length: Option<u16>,
     max_length: Option<u16>,
+    /// Whether the command this option was made from (with
+    /// [`CommandSpec::into_option`]) had settings only a top-level command
+    /// can have; [`CommandSpec::validate`] reports it.
+    top_level_settings: bool,
 }
 
 impl CommandOption {
@@ -174,6 +201,7 @@ impl CommandOption {
             max_value: None,
             min_length: None,
             max_length: None,
+            top_level_settings: false,
         }
     }
 
@@ -365,12 +393,16 @@ impl CommandOption {
     }
 
     /// Adds a translation of the name for a Discord locale (such as `en-GB` or `de`).
+    /// A translation equal to the default name is left out of the
+    /// definition, as Discord ignores it.
     pub fn name_localization(mut self, locale: impl Into<String>, name: impl Into<String>) -> Self {
         self.name.localized.insert(locale.into(), name.into());
         self
     }
 
-    /// Adds a translation of the description for a Discord locale.
+    /// Adds a translation of the description for a Discord locale. A
+    /// translation equal to the default description is left out of the
+    /// definition, as Discord ignores it.
     pub fn description_localization(
         mut self,
         locale: impl Into<String>,
@@ -493,13 +525,20 @@ impl CommandSpec {
     }
 
     /// Where the command can be used (servers, the bot's DMs, other DMs).
+    /// Only global commands use it; guild commands are synced without it.
     pub fn contexts(mut self, contexts: impl IntoIterator<Item = InteractionContextType>) -> Self {
         self.contexts = Some(contexts.into_iter().collect());
         self
     }
 
     /// Which installations offer the command (server install, user
-    /// install).
+    /// install). Only global commands use it.
+    ///
+    /// Left out, a new command gets the installation types the
+    /// application is configured for, and command sync keeps those of an
+    /// already registered command as they are (see
+    /// [`NormalizedCommand::with_registered_defaults`]); set it to change
+    /// them.
     pub fn integration_types(
         mut self,
         types: impl IntoIterator<Item = ApplicationIntegrationType>,
@@ -522,12 +561,16 @@ impl CommandSpec {
     }
 
     /// Adds a translation of the name for a Discord locale (such as `en-GB` or `de`).
+    /// A translation equal to the default name is left out of the
+    /// definition, as Discord ignores it.
     pub fn name_localization(mut self, locale: impl Into<String>, name: impl Into<String>) -> Self {
         self.name.localized.insert(locale.into(), name.into());
         self
     }
 
-    /// Adds a translation of the description for a Discord locale.
+    /// Adds a translation of the description for a Discord locale. A
+    /// translation equal to the default description is left out of the
+    /// definition, as Discord ignores it.
     pub fn description_localization(
         mut self,
         locale: impl Into<String>,
@@ -539,12 +582,50 @@ impl CommandSpec {
         self
     }
 
+    /// Whether the command has settings that only a top-level command can
+    /// have: [default member permissions](Self::default_member_permissions),
+    /// [contexts](Self::contexts),
+    /// [installation types](Self::integration_types) or the
+    /// [age restriction](Self::nsfw). Discord applies them to a whole
+    /// command, never to one subcommand.
+    pub fn has_top_level_settings(&self) -> bool {
+        self.default_member_permissions.is_some()
+            || self.contexts.is_some()
+            || self.integration_types.is_some()
+            || self.nsfw
+    }
+
     /// This command as an option of a parent command: a subcommand, or a
-    /// subcommand group if its options are all subcommands. Settings only
-    /// a top-level command can have (default permissions, contexts,
-    /// installation types, age restriction) are dropped; set them on the
-    /// parent.
+    /// subcommand group if its options are all subcommands.
+    ///
+    /// Settings only a top-level command can have (see
+    /// [`has_top_level_settings`](Self::has_top_level_settings)) cannot
+    /// apply to a subcommand. They are not carried over, and
+    /// [`validate`](Self::validate) on the parent fails if the command had
+    /// any: a subcommand meant for moderators that silently loses its
+    /// default permissions would be shown to everyone. Set them on the
+    /// parent instead.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::command::CommandSpec;
+    /// use rda_model::permissions::Permissions;
+    ///
+    /// let ban = CommandSpec::slash("ban", "Ban a member");
+    /// let moderation = CommandSpec::slash("mod", "Moderation")
+    ///     .option(ban.clone().into_option())
+    ///     .default_member_permissions(Permissions::BAN_MEMBERS);
+    /// assert!(moderation.validate().is_ok());
+    ///
+    /// // The permissions belong on `mod`, not on its subcommand.
+    /// let misplaced = CommandSpec::slash("mod", "Moderation").option(
+    ///     ban.default_member_permissions(Permissions::BAN_MEMBERS).into_option(),
+    /// );
+    /// assert!(misplaced.validate().is_err());
+    /// ```
     pub fn into_option(self) -> CommandOption {
+        let top_level_settings = self.has_top_level_settings();
         let is_group = !self.options.is_empty()
             && self
                 .options
@@ -559,6 +640,7 @@ impl CommandSpec {
         option.name = self.name;
         option.description = self.description;
         option.options = self.options;
+        option.top_level_settings = top_level_settings;
         option
     }
 
@@ -576,8 +658,14 @@ impl CommandSpec {
     /// | Option name and description | `cmd-roll-opt-sides-name`, `cmd-roll-opt-sides-desc` |
     /// | Choice name (by its value) | `cmd-roll-opt-color-choice-red` |
     /// | Subcommand or group | `cmd-tag-add-name`, `cmd-tag-add-opt-text-desc` |
+    /// | User menu `Report user` | `user-cmd-report-user-name` |
+    /// | Message menu `Report` | `msg-cmd-report-name` |
+    /// | Entry point `Launch` | `entry-cmd-launch-name`, `entry-cmd-launch-desc` |
     ///
-    /// Context-menu commands have only a name key. Call
+    /// Each kind of command has its own prefix ([`localization_prefix`]):
+    /// Discord lets a slash command, a user menu and a message menu share a
+    /// name, and each needs its own translations. Context-menu commands
+    /// have only a name key. Call
     /// [`validate`](Self::validate) afterwards: translated names follow
     /// the same rules as the default ones.
     ///
@@ -605,7 +693,11 @@ impl CommandSpec {
         locales: &[&str],
         lookup: impl Fn(&str, &str) -> Option<String>,
     ) -> Self {
-        let path = format!("cmd-{}", localization_key(&self.name.default));
+        let path = format!(
+            "{}{}",
+            localization_prefix(self.kind),
+            localization_key(&self.name.default)
+        );
         let has_description = matches!(self.kind, CommandKind::Slash | CommandKind::EntryPoint);
         for locale in locales {
             translate(&mut self.name, locale, &format!("{path}-name"), &lookup);
@@ -626,6 +718,15 @@ impl CommandSpec {
     /// characters, descriptions, option and choice counts, option order and
     /// nesting, locale tags, and the 8000-character total.
     ///
+    /// Each option may only set the fields its kind takes, with values in
+    /// range: choices and autocomplete on string, integer and number
+    /// options, with choice values of the option's type; `min_value` and
+    /// `max_value` on integer options (whole numbers within
+    /// ±[`INTEGER_MAX`]) and number options (within ±2^53), the minimum not
+    /// above the maximum; `min_length` (0-6000) and `max_length` (1-6000)
+    /// on string options, likewise in order; channel types on channel
+    /// options and file types on attachment options.
+    ///
     /// # Errors
     ///
     /// The first [`CommandError`] found.
@@ -645,8 +746,7 @@ impl CommandSpec {
             // discord: interactions/application-commands.mdx, "Entry Point
             // Commands": an option-less command of type 4.
             CommandKind::EntryPoint => {
-                let length = self.name.default.chars().count();
-                if !(1..=NAME_MAX).contains(&length) {
+                if !self.name.all_lengths_in(1..=NAME_MAX) {
                     return fail(&path, "the name must be 1-32 characters");
                 }
                 check_locales(&self.name, &path)?;
@@ -656,8 +756,7 @@ impl CommandSpec {
                 }
             }
             _ => {
-                let length = self.name.default.chars().count();
-                if !(1..=NAME_MAX).contains(&length) {
+                if !self.name.all_lengths_in(1..=NAME_MAX) {
                     return fail(&path, "the name must be 1-32 characters");
                 }
                 if !self.description.default.is_empty() || !self.options.is_empty() {
@@ -782,18 +881,49 @@ fn option_chars(option: &CommandOption) -> usize {
         + option.options.iter().map(option_chars).sum::<usize>()
 }
 
+/// Whether `c` may appear in a slash command or option name.
+///
+/// Discord's pattern is `^[-_\u02BC\p{L}\p{N}\p{sc=Deva}\p{sc=Thai}]{1,32}$`
+/// with lowercase letters wherever a letter has a lowercase form. The
+/// standard library has no General_Category lookup, so letters and
+/// numbers are approximated with [`char::is_alphanumeric`]: the
+/// Alphabetic and Numeric properties, which hold every `L*` and `N*`
+/// character but also the Other_Alphabetic marks (such as the vowel signs
+/// of Bengali or Tamil). Such a mark outside Devanagari and Thai passes
+/// here and is rejected by Discord. The case rule is checked per
+/// character: lowercasing the whole string can turn one capital letter
+/// (such as U+0130) into two code points and compare wrongly, and
+/// comparing with the lowercase form also catches titlecase letters
+/// (such as U+01C5), which are neither upper- nor lowercase.
+// discord: developers/interactions/application-commands.mdx, "Application
+// Command Naming".
+fn is_name_char(c: char) -> bool {
+    let allowed = c.is_alphanumeric()
+        || matches!(c, '-' | '_' | '\u{02BC}')
+        || is_devanagari(c)
+        || is_thai(c);
+    allowed && c.to_lowercase().eq([c])
+}
+
+/// Whether `c` is in the Devanagari script (Unicode Script property).
+fn is_devanagari(c: char) -> bool {
+    matches!(c,
+        '\u{0900}'..='\u{0950}'
+        | '\u{0955}'..='\u{0963}'
+        | '\u{0966}'..='\u{097F}'
+        | '\u{A8E0}'..='\u{A8FF}'
+        | '\u{11B00}'..='\u{11B09}')
+}
+
+/// Whether `c` is in the Thai script (Unicode Script property).
+fn is_thai(c: char) -> bool {
+    matches!(c, '\u{0E01}'..='\u{0E3A}' | '\u{0E40}'..='\u{0E5B}')
+}
+
 fn check_name(name: &Text, path: &str) -> Result<(), CommandError> {
     for text in name.localized.values().chain([&name.default]) {
         let length = text.chars().count();
-        // Discord's rule is per character: a letter that has a lowercase
-        // form must be lowercase. Lowercasing the whole string can turn one
-        // capital letter (such as U+0130) into two code points and compare
-        // wrongly.
-        let valid = text.chars().all(|c| {
-            (c.is_alphanumeric()
-                || matches!(c, '-' | '_' | '\u{02BC}' | '\u{0900}'..='\u{097F}' | '\u{0E00}'..='\u{0E7F}'))
-                && !c.is_uppercase()
-        });
+        let valid = text.chars().all(is_name_char);
         if !(1..=NAME_MAX).contains(&length) || !valid {
             return Err(CommandError::new(
                 path,
@@ -811,6 +941,21 @@ fn check_description(description: &Text, path: &str) -> Result<(), CommandError>
         }
     }
     check_locales(description, path)
+}
+
+/// The start of the translation keys of a command of `kind` (see
+/// [`CommandSpec::localized`]): `cmd-` for slash commands, `user-cmd-`
+/// for user menus, `msg-cmd-` for message menus and `entry-cmd-` for
+/// entry points. Slash command keys use every name a slash command can
+/// have after `cmd-`, so the other kinds need a prefix of their own to
+/// never share a key with one.
+pub fn localization_prefix(kind: CommandKind) -> &'static str {
+    match kind {
+        CommandKind::Slash => "cmd-",
+        CommandKind::User => "user-cmd-",
+        CommandKind::Message => "msg-cmd-",
+        CommandKind::EntryPoint => "entry-cmd-",
+    }
 }
 
 /// `text` as a part of a translation key: lowercase, with spaces turned
@@ -944,6 +1089,13 @@ fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(
                 "subcommands nest at most two levels",
             ));
         }
+        if option.top_level_settings {
+            return Err(CommandError::new(
+                &path,
+                "default permissions, contexts, installation types and the age restriction \
+                 apply to a whole command; set them on the top-level command, not on a subcommand",
+            ));
+        }
         if option.kind == OptionKind::SubCommandGroup
             && option
                 .options
@@ -975,7 +1127,9 @@ fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(
                 "autocomplete cannot be used with choices",
             ));
         }
+        check_kind_fields(option, &path)?;
         for (name, value) in &option.choices {
+            check_locales(name, &path)?;
             let texts = name.localized.values().chain([&name.default]);
             let long_value = matches!(value, ChoiceValue::String(text)
                 if !(1..=CHOICE_TEXT_MAX).contains(&text.chars().count()));
@@ -991,6 +1145,100 @@ fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(
             }
         }
         check_options(&option.options, &path, depth + 1)?;
+    }
+    Ok(())
+}
+
+/// Checks that `option` sets only the fields its kind takes, with values
+/// in range.
+// discord: developers/interactions/application-commands.mdx, "Application
+// Command Option Structure": the "Valid Option Types" column, the
+// `min_length`/`max_length` ranges, and "Application Command Option
+// Type" for the INTEGER and NUMBER ranges.
+fn check_kind_fields(option: &CommandOption, path: &str) -> Result<(), CommandError> {
+    let fail = |what| Err(CommandError::new(path, what));
+    let kind = option.kind;
+    let numeric = matches!(kind, OptionKind::Integer | OptionKind::Number);
+    let takes_choices = numeric || kind == OptionKind::String;
+    if !option.choices.is_empty() && !takes_choices {
+        return fail("choices are only for string, integer and number options");
+    }
+    if option.autocomplete && !takes_choices {
+        return fail("autocomplete is only for string, integer and number options");
+    }
+    for (_, value) in &option.choices {
+        let fits = match (kind, value) {
+            (OptionKind::String, ChoiceValue::String(_)) => true,
+            (OptionKind::Integer, ChoiceValue::Integer(number)) => {
+                number.unsigned_abs() <= INTEGER_MAX.unsigned_abs()
+            }
+            (OptionKind::Number, ChoiceValue::Number(number)) => number.abs() <= NUMBER_MAX,
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "compared with 2^53, which converts exactly"
+            )]
+            (OptionKind::Number, ChoiceValue::Integer(number)) => {
+                (*number as f64).abs() <= NUMBER_MAX
+            }
+            _ => false,
+        };
+        if !fits {
+            return fail(
+                "a choice's value must have the option's type: text for a string option, a \
+                 whole number within ±(2^53 - 1) for an integer option, a number within \
+                 ±2^53 for a number option",
+            );
+        }
+    }
+    let bounds = [option.min_value, option.max_value];
+    if bounds.iter().any(Option::is_some) && !numeric {
+        return fail("min_value and max_value are only for integer and number options");
+    }
+    for bound in bounds.into_iter().flatten() {
+        let fits = if kind == OptionKind::Integer {
+            #[expect(clippy::cast_precision_loss, reason = "2^53 - 1 converts exactly")]
+            let limit = INTEGER_MAX as f64;
+            bound.fract() == 0.0 && bound.abs() <= limit
+        } else {
+            bound.abs() <= NUMBER_MAX
+        };
+        if !fits {
+            return fail(if kind == OptionKind::Integer {
+                "an integer option's min_value and max_value are whole numbers within \
+                 ±(2^53 - 1)"
+            } else {
+                "a number option's min_value and max_value are within ±2^53"
+            });
+        }
+    }
+    if let (Some(min), Some(max)) = (option.min_value, option.max_value)
+        && min > max
+    {
+        return fail("min_value is larger than max_value");
+    }
+    let lengths = [option.min_length, option.max_length];
+    if lengths.iter().any(Option::is_some) && kind != OptionKind::String {
+        return fail("min_length and max_length are only for string options");
+    }
+    if option.min_length.is_some_and(|min| min > LENGTH_MAX) {
+        return fail("min_length is 0-6000");
+    }
+    if option
+        .max_length
+        .is_some_and(|max| !(1..=LENGTH_MAX).contains(&max))
+    {
+        return fail("max_length is 1-6000");
+    }
+    if let (Some(min), Some(max)) = (option.min_length, option.max_length)
+        && min > max
+    {
+        return fail("min_length is larger than max_length");
+    }
+    if !option.channel_types.is_empty() && kind != OptionKind::Channel {
+        return fail("channel types are only for channel options");
+    }
+    if !option.file_types.is_empty() && kind != OptionKind::Attachment {
+        return fail("file types are only for attachment options");
     }
     Ok(())
 }
@@ -1028,10 +1276,18 @@ impl std::error::Error for CommandError {}
 /// Built from a local [`CommandSpec`] or from a command Discord returned;
 /// both normalize the same way, so equal values mean registering again
 /// changes nothing. Server-assigned fields (IDs, version), defaults
-/// (`nsfw: false`, `required: false`, empty lists and maps, server-only
-/// installation) and `null` values are removed, and numbers with no
+/// (`nsfw: false`, `required: false`, empty lists and maps), translations
+/// equal to the default text (Discord ignores
+/// them) and `null` values are removed, and numbers with no
 /// fraction are written as integers. Option and choice order is kept: it is
-/// the order users see.
+/// the order users see; the sets `contexts`, `integration_types` and
+/// `channel_types` are sorted and deduplicated.
+///
+/// Two differences depend on where the command is registered, and command
+/// sync applies them on top: [`guild_scoped`](Self::guild_scoped) for
+/// guild commands, and
+/// [`with_registered_defaults`](Self::with_registered_defaults) for a
+/// command already registered.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NormalizedCommand {
     value: Value,
@@ -1062,11 +1318,6 @@ impl NormalizedCommand {
         };
         object.retain(|key, _| COMMAND_FIELDS.contains(&key.as_str()));
         object.entry("type").or_insert(Value::from(1));
-        // A command without installation types is installed with the server
-        // only; Discord fills in `[0]`.
-        if object.get("integration_types") == Some(&Value::from(vec![0])) {
-            object.remove("integration_types");
-        }
         let mut value = Value::Object(object);
         clean(&mut value);
         Self { value }
@@ -1092,6 +1343,73 @@ impl NormalizedCommand {
     pub fn to_json(&self) -> String {
         self.value.to_string()
     }
+
+    /// The command as a guild command: without `contexts` and
+    /// `integration_types`.
+    ///
+    /// Discord uses both only for global commands (a guild command is
+    /// used in its guild, through the server installation), so whatever
+    /// a guild command holds for them has no effect and may differ from
+    /// the local definition. Command sync compares and sends guild
+    /// commands in this form.
+    // discord: developers/interactions/application-commands.mdx,
+    // "Application Command Object": `integration_types` and `contexts` are
+    // "only for globally-scoped commands"; "Guild commands don't support
+    // the `BOT_DM` interaction context."
+    #[must_use]
+    pub fn guild_scoped(&self) -> Self {
+        let mut value = self.value.clone();
+        if let Value::Object(object) = &mut value {
+            object.remove("contexts");
+            object.remove("integration_types");
+        }
+        Self { value }
+    }
+
+    /// The command with the fields it leaves to Discord's default taken
+    /// from `registered`, the same command as Discord has it registered.
+    ///
+    /// This covers `integration_types`: a command created without it gets
+    /// the installation types the application is configured for (`[0]`,
+    /// server installation, for most bots). Leaving the field out of the local definition therefore means
+    /// "whatever is registered": command sync compares and sends the
+    /// registered value, so the command does not count as changed.
+    /// To change the installation types of a registered command, set
+    /// them explicitly with [`CommandSpec::integration_types`].
+    // discord: developers/interactions/application-commands.mdx,
+    // "Application Command Object": `integration_types` "Defaults to your
+    // app's configured contexts".
+    #[must_use]
+    pub fn with_registered_defaults(&self, registered: &Self) -> Self {
+        let mut value = self.value.clone();
+        if let (Value::Object(object), Some(types)) =
+            (&mut value, registered.value.get("integration_types"))
+        {
+            object
+                .entry("integration_types")
+                .or_insert_with(|| types.clone());
+        }
+        Self { value }
+    }
+}
+
+/// Fields holding a set of numbers, whose order means nothing: sorted and
+/// deduplicated, so a reordered list is not a change.
+// discord: developers/interactions/application-commands.mdx: `contexts`,
+// `integration_types` and an option's `channel_types` restrict where a
+// command is shown; Discord may return them in another order.
+const SET_FIELDS: [&str; 3] = ["contexts", "integration_types", "channel_types"];
+
+/// Sorts and deduplicates the [`SET_FIELDS`] of `object`.
+fn sort_sets(object: &mut Map<String, Value>) {
+    for key in SET_FIELDS {
+        if let Some(Value::Array(items)) = object.get_mut(key)
+            && items.iter().all(Value::is_u64)
+        {
+            items.sort_by_key(|item| item.as_u64());
+            items.dedup();
+        }
+    }
 }
 
 /// Removes defaults, `null`s and empty containers, and writes whole
@@ -1102,6 +1420,8 @@ fn clean(value: &mut Value) {
             for child in object.values_mut() {
                 clean(child);
             }
+            drop_default_translations(object);
+            sort_sets(object);
             object.retain(|key, child| match child {
                 Value::Null => false,
                 Value::Bool(false) => !matches!(key.as_str(), "nsfw" | "required" | "autocomplete"),
@@ -1113,19 +1433,39 @@ fn clean(value: &mut Value) {
         }
         Value::Array(items) => items.iter_mut().for_each(clean),
         Value::Number(number) => {
+            // Up to 2^53, the range of a NUMBER option, every whole float
+            // converts to an `i64` exactly.
             if let Some(float) = number.as_f64().filter(|_| number.is_f64())
                 && float.fract() == 0.0
-                && float.abs() < 9_007_199_254_740_992.0
+                && float.abs() <= 9_007_199_254_740_992.0
             {
                 #[expect(
                     clippy::cast_possible_truncation,
-                    reason = "checked to be a whole number below 2^53"
+                    reason = "checked to be a whole number of at most 2^53"
                 )]
                 let whole = float as i64;
                 *value = Value::from(whole);
             }
         }
         _ => {}
+    }
+}
+
+/// Removes the translations of `name` and `description` that equal the
+/// default text.
+// discord: developers/interactions/application-commands.mdx,
+// "Localization": "Any localized values that are identical to the default
+// will be ignored." Discord never returns them, so keeping them would make
+// a local definition differ from the registered one forever.
+fn drop_default_translations(object: &mut Map<String, Value>) {
+    for key in ["name", "description"] {
+        let Some(Value::String(default)) = object.get(key) else {
+            continue;
+        };
+        let default = default.clone();
+        if let Some(Value::Object(localized)) = object.get_mut(&format!("{key}_localizations")) {
+            localized.retain(|_, text| text.as_str() != Some(default.as_str()));
+        }
     }
 }
 
@@ -1173,13 +1513,39 @@ mod localize_tests {
     #[test]
     fn menus_have_only_a_name_and_keys_are_ascii() {
         let menu = CommandSpec::user("Report user").localized(&["de"], |_, key| {
-            (key == "cmd-report-user-name").then(|| "Melden".to_owned())
+            (key == "user-cmd-report-user-name").then(|| "Melden".to_owned())
         });
         assert_eq!(
             menu.normalized().as_value()["name_localizations"]["de"],
             "Melden"
         );
         assert_eq!(localization_key("Über Ä"), "_ber-_");
+    }
+
+    #[test]
+    fn commands_of_different_kinds_never_share_keys() {
+        let lookup = |_: &str, key: &str| Some(key.to_owned());
+        let name = |spec: CommandSpec| {
+            spec.localized(&["de"], lookup).normalized().as_value()["name_localizations"]["de"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let keys = [
+            name(CommandSpec::slash("report", "Report something")),
+            name(CommandSpec::user("Report")),
+            name(CommandSpec::message("Report")),
+            name(CommandSpec::entry_point("Report", "Open the app")),
+        ];
+        assert_eq!(
+            keys,
+            [
+                "cmd-report-name",
+                "user-cmd-report-name",
+                "msg-cmd-report-name",
+                "entry-cmd-report-name"
+            ]
+        );
     }
 }
 
@@ -1247,6 +1613,20 @@ mod tests {
         assert_eq!(error(CommandSpec::slash("Über", "x")).path, "Über");
         assert_eq!(CommandSpec::slash("info", "x").validate(), Ok(()));
         assert_eq!(CommandSpec::slash("don\u{02BC}t", "x").validate(), Ok(()));
+        // A titlecase letter has a lowercase form, so it is not allowed.
+        assert!(CommandSpec::slash("\u{01C5}a", "x").validate().is_err());
+        assert_eq!(CommandSpec::slash("\u{01C6}a", "x").validate(), Ok(()));
+        // Devanagari and Thai marks are allowed; the Thai currency sign,
+        // of the Common script, is not.
+        assert_eq!(
+            CommandSpec::slash("\u{0928}\u{092E}\u{0938}\u{094D}\u{0924}\u{0947}", "x").validate(),
+            Ok(())
+        );
+        assert_eq!(
+            CommandSpec::slash("\u{0E2A}\u{0E27}\u{0E31}\u{0E2A}\u{0E14}\u{0E35}", "x").validate(),
+            Ok(())
+        );
+        assert!(CommandSpec::slash("\u{0E3F}", "x").validate().is_err());
         assert_eq!(CommandSpec::user("Report user").validate(), Ok(()));
         assert!(
             error(CommandSpec::slash("x", ""))
@@ -1290,7 +1670,13 @@ mod tests {
                  "min_value": 0, "max_value": 7}
             ]
         });
-        assert_eq!(NormalizedCommand::from_value(remote), ban().normalized());
+        let remote = NormalizedCommand::from_value(remote);
+        assert_ne!(
+            remote,
+            ban().normalized(),
+            "Discord filled in the installation"
+        );
+        assert_eq!(ban().normalized().with_registered_defaults(&remote), remote);
         let renamed = ban().option(CommandOption::new(OptionKind::Boolean, "silent", "Quietly"));
         let nested = CommandSpec::slash("mod", "Moderation").option(ban().into_option());
         assert_eq!(nested.validate(), Ok(()));
@@ -1300,6 +1686,215 @@ mod tests {
         assert!(grouped.normalized().to_json().contains(r#""type":2"#));
         assert_ne!(renamed.normalized(), ban().normalized());
         assert_eq!(ban().normalized().name(), "ban");
+    }
+
+    #[test]
+    fn subcommands_cannot_carry_top_level_settings() {
+        let settings: [fn(CommandSpec) -> CommandSpec; 5] = [
+            |spec| spec.default_member_permissions(Permissions::BAN_MEMBERS),
+            |spec| spec.contexts([InteractionContextType::Guild]),
+            |spec| spec.integration_types([ApplicationIntegrationType::UserInstall]),
+            CommandSpec::nsfw,
+            |spec| spec.default_member_permissions(Permissions::empty()),
+        ];
+        for setting in settings {
+            let sub = setting(CommandSpec::slash("ban", "Ban a member"));
+            assert!(sub.has_top_level_settings());
+            let parent = CommandSpec::slash("mod", "Moderation").option(sub.clone().into_option());
+            let error = parent.validate().unwrap_err();
+            assert_eq!(error.path, "mod ban");
+            assert!(error.what.contains("top-level"), "{error}");
+            // Two levels down, inside a group, too.
+            let group = CommandSpec::slash("admin", "Admin").option(
+                CommandSpec::slash("mod", "Moderation")
+                    .option(sub.into_option())
+                    .into_option(),
+            );
+            assert_eq!(group.validate().unwrap_err().path, "admin mod ban");
+        }
+        let plain = CommandSpec::slash("mod", "Moderation")
+            .option(CommandSpec::slash("ban", "Ban a member").into_option())
+            .default_member_permissions(Permissions::BAN_MEMBERS);
+        assert_eq!(plain.validate(), Ok(()));
+    }
+
+    #[test]
+    fn translations_equal_to_the_default_are_left_out() {
+        // discord: developers/interactions/application-commands.mdx,
+        // "Localization": localized values identical to the default are
+        // ignored, so Discord never returns them.
+        let local = CommandSpec::slash("ping", "Check the bot")
+            .name_localization("en-GB", "ping")
+            .name_localization("de", "pingen")
+            .description_localization("en-GB", "Check the bot")
+            .option(
+                CommandOption::string("color", "Color")
+                    .name_localization("en-US", "color")
+                    .description_localization("de", "Farbe")
+                    .choice("Red", ChoiceValue::String("red".into()))
+                    .required(),
+            );
+        let local = local.normalized();
+        let remote = NormalizedCommand::from_value(serde_json::json!({
+            "id": "1", "type": 1, "name": "ping", "description": "Check the bot",
+            "name_localizations": {"de": "pingen"}, "description_localizations": null,
+            "options": [{"type": 3, "name": "color", "description": "Color", "required": true,
+                "description_localizations": {"de": "Farbe"},
+                "choices": [{"name": "Red", "value": "red"}]}]
+        }));
+        assert_eq!(local, remote);
+        assert!(!local.to_json().contains("en-GB"), "{}", local.to_json());
+    }
+
+    #[test]
+    fn sets_compare_in_any_order_and_guild_commands_without_global_fields() {
+        let local = CommandSpec::slash("ping", "Check the bot")
+            .contexts([
+                InteractionContextType::PrivateChannel,
+                InteractionContextType::Guild,
+                InteractionContextType::Guild,
+            ])
+            .integration_types([
+                ApplicationIntegrationType::UserInstall,
+                ApplicationIntegrationType::GuildInstall,
+            ])
+            .option(CommandOption::channel("where", "Where").channel_types([5, 0]));
+        let remote = NormalizedCommand::from_value(serde_json::json!({
+            "id": "1", "type": 1, "name": "ping", "description": "Check the bot",
+            "contexts": [0, 2], "integration_types": [0, 1],
+            "options": [{"type": 7, "name": "where", "description": "Where",
+                "channel_types": [0, 5]}]
+        }));
+        assert_eq!(local.normalized(), remote);
+
+        let guild = NormalizedCommand::from_value(serde_json::json!({
+            "id": "1", "type": 1, "name": "ping", "description": "Check the bot",
+            "contexts": [0, 1, 2], "integration_types": [0],
+            "options": [{"type": 7, "name": "where", "description": "Where",
+                "channel_types": [0, 5]}]
+        }));
+        assert_ne!(local.normalized(), guild);
+        assert_eq!(local.normalized().guild_scoped(), guild.guild_scoped());
+        assert!(!guild.guild_scoped().to_json().contains("contexts"));
+    }
+
+    #[test]
+    fn missing_installation_types_take_the_registered_ones() {
+        let local = CommandSpec::slash("ping", "Check the bot").normalized();
+        let registered = NormalizedCommand::from_value(serde_json::json!({
+            "id": "1", "type": 1, "name": "ping", "description": "Check the bot",
+            "integration_types": [0, 1]
+        }));
+        assert_ne!(local, registered);
+        assert_eq!(local.with_registered_defaults(&registered), registered);
+        let server_only = CommandSpec::slash("ping", "Check the bot")
+            .integration_types([ApplicationIntegrationType::GuildInstall])
+            .normalized();
+        assert_ne!(
+            server_only.with_registered_defaults(&registered),
+            registered,
+            "a value set in code is kept"
+        );
+        assert!(server_only.to_json().contains(r#""integration_types":[0]"#));
+    }
+
+    #[test]
+    fn whole_numbers_up_to_two_to_the_53_are_written_as_integers() {
+        let spec = CommandSpec::slash("roll", "Roll").option(
+            CommandOption::number("n", "A number").value_range(
+                Some(-9_007_199_254_740_992.0),
+                Some(9_007_199_254_740_992.0),
+            ),
+        );
+        let json = spec.normalized().to_json();
+        assert!(
+            json.contains(r#""max_value":9007199254740992"#)
+                && json.contains(r#""min_value":-9007199254740992"#),
+            "{json}"
+        );
+    }
+
+    #[test]
+    fn option_fields_must_fit_the_option_kind() {
+        let with = |option: CommandOption| {
+            CommandSpec::slash("x", "x")
+                .option(option)
+                .validate()
+                .map_err(|error| error.what)
+        };
+        let fails = |option: CommandOption, part: &str| {
+            let what = with(option).unwrap_err();
+            assert!(what.contains(part), "`{what}` should mention `{part}`");
+        };
+        let string = || CommandOption::string("a", "a");
+        let integer = || CommandOption::integer("a", "a");
+        let number = || CommandOption::number("a", "a");
+
+        // Choices: only on string, integer and number options, and with a
+        // value of the option's type.
+        fails(
+            CommandOption::user("a", "a").choice("x", ChoiceValue::String("x".into())),
+            "choices are only",
+        );
+        fails(string().choice("x", ChoiceValue::Integer(1)), "type");
+        fails(integer().choice("x", ChoiceValue::Number(1.5)), "type");
+        fails(integer().choice("x", ChoiceValue::Integer(1 << 53)), "type");
+        assert_eq!(
+            with(integer().choice("x", ChoiceValue::Integer(INTEGER_MAX))),
+            Ok(())
+        );
+        assert_eq!(with(number().choice("x", ChoiceValue::Integer(2))), Ok(()));
+        fails(
+            CommandOption::boolean("a", "a").autocomplete(),
+            "autocomplete",
+        );
+        let mut bad_locale = string().choice("Red", ChoiceValue::String("red".into()));
+        bad_locale.choices[0]
+            .0
+            .localized
+            .insert("xx".into(), "Rot".into());
+        fails(bad_locale, "locale");
+
+        // Bounds: numbers only, whole on integers, in order and in range.
+        fails(string().min_value(1.0), "min_value");
+        fails(integer().min_value(1.5), "whole");
+        fails(integer().max_value(9_007_199_254_740_992.0), "whole");
+        fails(number().max_value(1e300), "2^53");
+        fails(integer().value_range(Some(5.0), Some(1.0)), "larger");
+        assert_eq!(with(number().value_range(Some(-0.5), Some(0.5))), Ok(()));
+
+        // Lengths: strings only, 0-6000 and 1-6000, in order.
+        fails(integer().max_length(5), "min_length and max_length");
+        fails(string().min_length(6001), "min_length is 0-6000");
+        fails(string().max_length(0), "max_length is 1-6000");
+        fails(string().length_range(Some(10), Some(5)), "larger");
+        assert_eq!(with(string().length_range(Some(0), Some(6000))), Ok(()));
+
+        fails(string().channel_types([0]), "channel types");
+        fails(string().file_types(["image"]), "file types");
+    }
+
+    #[test]
+    fn menu_and_entry_point_translations_are_at_most_32_characters() {
+        let long = "x".repeat(33);
+        assert!(
+            CommandSpec::message("Report")
+                .name_localization("de", long.as_str())
+                .validate()
+                .is_err()
+        );
+        assert!(
+            CommandSpec::entry_point("Launch", "Open the game")
+                .name_localization("de", long.as_str())
+                .validate()
+                .is_err()
+        );
+        assert_eq!(
+            CommandSpec::user("Report")
+                .name_localization("de", "Melden")
+                .validate(),
+            Ok(())
+        );
     }
 
     #[test]

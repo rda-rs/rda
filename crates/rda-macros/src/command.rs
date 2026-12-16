@@ -508,7 +508,14 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         }
     };
 
-    if options.len() > COMMAND_OPTIONS {
+    // Only parameters that are recognizably one option count: extractors
+    // add none, and an `Args` group adds however many fields it has, which
+    // only the type knows (the command's validation counts those).
+    let single_options = options
+        .iter()
+        .filter(|option| !option.extractor_only && option.is_known_option())
+        .count();
+    if single_options > COMMAND_OPTIONS {
         errors.at(
             ident.span(),
             format!("a command has at most {COMMAND_OPTIONS} options"),
@@ -518,6 +525,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     for option in options.iter().filter(|option| !option.extractor_only) {
         check_slash_name(&option.name, option.span, errors);
         check_description(&option.desc, option.span, errors);
+        check_integer_bounds(option, errors);
         if !option.is_known_option() {
             continue;
         }
@@ -688,6 +696,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     function.sig.ident = format_ident!("run", span = ident.span());
     function.vis = syn::parse_quote!(pub);
     let interaction_ty = interaction_ty.unwrap_or_else(|| syn::parse_quote!(()));
+    let settings_const = args.top.spec_settings_const();
 
     quote! {
         #(#docs)*
@@ -696,6 +705,8 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         #vis struct #ident;
 
         impl #ident {
+            #settings_const
+
             #function
         }
 
@@ -863,6 +874,50 @@ fn prefix_bounds(option: &OptionParam, private: &TokenStream) -> Option<TokenStr
     })
 }
 
+/// Reports a fractional `min` or `max` literal on an integer parameter:
+/// Discord takes whole numbers as an INTEGER option's bounds, and the
+/// value would otherwise only be rejected when the command is validated.
+fn check_integer_bounds(option: &OptionParam, errors: &mut Errors) {
+    const INTEGERS: [&str; 8] = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"];
+    let is_integer =
+        innermost_segment(&option.ty).is_some_and(|name| INTEGERS.contains(&name.as_str()));
+    if !is_integer {
+        return;
+    }
+    for bound in [&option.min, &option.max].into_iter().flatten() {
+        let fractional = match bound {
+            Expr::Lit(syn::ExprLit {
+                lit: Lit::Float(float),
+                ..
+            }) => float
+                .base10_parse::<f64>()
+                .is_ok_and(|value| value.fract() != 0.0),
+            _ => false,
+        };
+        if fractional {
+            errors.at(
+                bound.span(),
+                "an integer option's `min` and `max` are whole numbers",
+            );
+        }
+    }
+}
+
+/// The last path segment of `ty`, looking through `Option<..>`.
+fn innermost_segment(ty: &Type) -> Option<String> {
+    let Type::Path(path) = ty else {
+        return None;
+    };
+    let last = path.path.segments.last()?;
+    if last.ident == "Option"
+        && let syn::PathArguments::AngleBracketed(arguments) = &last.arguments
+        && let Some(syn::GenericArgument::Type(inner)) = arguments.args.first()
+    {
+        return innermost_segment(inner);
+    }
+    Some(last.ident.to_string())
+}
+
 /// `Option<..>` by its last path segment: the macro cannot resolve types,
 /// and this decides only the option order check (the runtime uses the
 /// type's own `REQUIRED`).
@@ -913,8 +968,26 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
             "`checks` only applies to an option's completer; add `autocomplete = ..` or remove it",
         ));
     }
+    // A typed channel parameter registers its own channel types and turns
+    // every other type into an error; types of its own would offer
+    // channels it cannot read, or replace the ones it can.
+    if option.channel_types.is_some()
+        && let Some(name) = innermost_segment(&option.ty)
+        && TYPED_CHANNELS.contains(&name.as_str())
+    {
+        return Err(syn::Error::new_spanned(
+            attr,
+            format!(
+                "`{name}` already limits the channel types; take `ResolvedChannel` or `ChannelId` \
+                 with `channel_types = [..]`, or leave `channel_types` out"
+            ),
+        ));
+    }
     Ok(())
 }
+
+/// The channel parameter types that limit the channel types themselves.
+const TYPED_CHANNELS: [&str; 4] = ["TextChannel", "VoiceChannel", "Thread", "ForumChannel"];
 
 /// The first paragraph of the doc comment, lines joined with spaces.
 pub(crate) fn doc_description(attrs: &[Attribute]) -> Option<String> {
@@ -947,14 +1020,27 @@ pub(crate) fn slash_name_problem(name: &str) -> Option<&'static str> {
     if !(1..=COMMAND_NAME).contains(&length) {
         return Some("names are 1-32 characters");
     }
+    // `\p{L}` and `\p{N}` approximated by the Alphabetic and Numeric
+    // properties (std has no General_Category), plus the Devanagari and
+    // Thai scripts by their ranges.
     let allowed = |c: char| {
         c.is_alphanumeric()
-            || matches!(c, '-' | '_' | '\u{02BC}' | '\u{0900}'..='\u{097F}' | '\u{0E00}'..='\u{0E7F}')
+            || matches!(c,
+                '-' | '_' | '\u{02BC}'
+                | '\u{0900}'..='\u{0950}'
+                | '\u{0955}'..='\u{0963}'
+                | '\u{0966}'..='\u{097F}'
+                | '\u{A8E0}'..='\u{A8FF}'
+                | '\u{11B00}'..='\u{11B09}'
+                | '\u{0E01}'..='\u{0E3A}'
+                | '\u{0E40}'..='\u{0E5B}')
     };
     if !name.chars().all(allowed) {
         return Some("names contain only letters, digits, '-' and '_'");
     }
-    if name.chars().any(char::is_uppercase) {
+    // A letter with a lowercase form must be written in it; comparing
+    // with that form also catches titlecase letters.
+    if !name.chars().all(|c| c.to_lowercase().eq([c])) {
         return Some("names must be lowercase");
     }
     None
@@ -984,6 +1070,97 @@ pub(crate) fn check_description(desc: &str, span: Span, errors: &mut Errors) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_channels_take_no_channel_types() {
+        let attr: Attribute = syn::parse_quote!(#[option(channel_types = [text])]);
+        for ty in [
+            quote!(TextChannel),
+            quote!(Option<rda::interaction::resolved::VoiceChannel>),
+        ] {
+            let mut option = OptionParam::new(
+                format_ident!("target"),
+                syn::parse2(ty).unwrap(),
+                Span::call_site(),
+            );
+            let error = parse_option_attr(&attr, &mut option).unwrap_err();
+            assert!(error.to_string().contains("already limits"), "{error}");
+        }
+        let mut option = OptionParam::new(
+            format_ident!("target"),
+            syn::parse_quote!(ResolvedChannel),
+            Span::call_site(),
+        );
+        parse_option_attr(&attr, &mut option).unwrap();
+    }
+
+    #[test]
+    fn slash_names_follow_discords_pattern() {
+        assert_eq!(slash_name_problem("ban-member"), None);
+        assert_eq!(slash_name_problem("über"), None);
+        assert_eq!(
+            slash_name_problem("\u{01C5}a"),
+            Some("names must be lowercase")
+        );
+        assert_eq!(slash_name_problem("Ban"), Some("names must be lowercase"));
+        assert_eq!(slash_name_problem("\u{0928}\u{0947}"), None);
+        assert!(slash_name_problem("\u{0E3F}").is_some());
+        assert!(slash_name_problem("a b").is_some());
+    }
+
+    #[test]
+    fn the_option_limit_counts_only_single_options() {
+        let command = |extra: TokenStream, count: usize| {
+            let params = (0..count).map(|index| {
+                let name = format_ident!("o{}", index);
+                quote!(#name: String)
+            });
+            expand(
+                quote!(),
+                quote! {
+                    /// Many options
+                    async fn many(ctx: Ctx, #(#params,)* #extra) -> Result {
+                        Ok(())
+                    }
+                },
+            )
+            .to_string()
+        };
+        let limit = "at most 25 options";
+        let extractors = command(
+            quote!(State(db): State<Db>, config: Config, location: Location),
+            25,
+        );
+        assert!(!extractors.contains(limit), "{extractors}");
+        let too_many = command(quote!(), 26);
+        assert!(too_many.contains(limit), "{too_many}");
+    }
+
+    #[test]
+    fn fractional_bounds_on_integers_are_reported() {
+        let expanded = expand(
+            quote!(),
+            quote! {
+                /// Roll a die
+                async fn roll(ctx: Ctx, #[option(min = 1.5, max = 6)] sides: Option<i64>) -> Result {
+                    Ok(())
+                }
+            },
+        )
+        .to_string();
+        assert!(expanded.contains("whole numbers"), "{expanded}");
+        let fine = expand(
+            quote!(),
+            quote! {
+                /// Scale
+                async fn scale(ctx: Ctx, #[option(min = 0.5)] factor: f64) -> Result {
+                    Ok(())
+                }
+            },
+        )
+        .to_string();
+        assert!(!fine.contains("compile_error"), "{fine}");
+    }
 
     #[test]
     fn checks_needs_a_completer() {

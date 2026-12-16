@@ -427,7 +427,9 @@ impl ClientBuilder {
 
     /// Uses `locales` for translations (see [`i18n`](mod@crate::i18n)):
     /// [`build`](Self::build) fills in every command's names, descriptions
-    /// and choice names from the `cmd-...` keys, and handlers translate
+    /// and choice names from the `cmd-...` keys (`user-cmd-...`,
+    /// `msg-cmd-...` and `entry-cmd-...` for menus and entry points), and
+    /// handlers translate
     /// messages with [`Ctx::t`](crate::interaction::ctx::Ctx::t).
     /// Translations set in code win. Translated names are checked like the
     /// default ones, so a bad one makes `build()` fail with the command
@@ -718,10 +720,15 @@ impl ClientBuilder {
         self
     }
 
-    /// Sets the owners of `owners_only` commands to `users`, instead of
-    /// the application's team members (or owner) the client reads when it
-    /// starts. Use it to give a bot that belongs to a team only some of
-    /// its members, or in tests.
+    /// Sets the owners of `owners_only` commands to `users`.
+    ///
+    /// Without it, the client reads the owners from the application when
+    /// it starts: for an application that belongs to a team, the team's
+    /// owner and its accepted members with the admin or developer role
+    /// (who can reset the bot's token anyway); read-only members and
+    /// members who have not accepted the invitation are not owners. An
+    /// application without a team has its owner. Use this to choose other
+    /// people, such as only some of the team's members, or in tests.
     pub fn owners(mut self, users: impl IntoIterator<Item = UserId>) -> Self {
         self.owners = crate::interaction::command::Owners::new(users);
         self

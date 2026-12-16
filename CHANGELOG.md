@@ -2988,6 +2988,38 @@ All crates in the workspace share one version and one changelog.
   the bot token, a `401` on them no longer starts the bot-token check,
   and they no longer count against the bot's global rate limit; the REST
   proxy forwards them without the bot token.
+- **Breaking:** the owners of an application that belongs to a team, as
+  read at start-up for `owners_only` commands (`Capabilities::owners`),
+  are the team's owner and its accepted members with the admin or
+  developer role. Every accepted member used to count, so a read-only
+  member, who may only view the application in the Developer Portal,
+  could run owner commands such as the `register` and `servers`
+  built-ins. `ClientBuilder::owners` documents the rule and still
+  sets the list explicitly.
+- **Breaking:** context-menu and entry point commands read their
+  translations from keys of their own: `user-cmd-<name>-name` for a user
+  menu, `msg-cmd-<name>-name` for a message menu and
+  `entry-cmd-<name>-name`/`-desc` for an entry point, instead of
+  `cmd-<name>-name`. Discord lets a slash command and menus share a
+  name, and they used to read the same key (the `/report` command and a
+  `Report` message menu both took `cmd-report-name`), so one
+  translation applied to both. Slash command keys are unchanged; rename
+  the menu keys in your Fluent files. The new
+  `rda_model::command::localization_prefix` gives the prefix of each
+  kind; `i18n!` makes no structs for the new prefixes and
+  `rda i18n check` treats them like `cmd-` keys.
+- **Breaking:** a subcommand can no longer carry settings that Discord
+  applies only to a whole command (default member permissions,
+  contexts, installation types, the age restriction). They used to be
+  dropped without a word when the command became a subcommand, so a
+  subcommand declared with `default_permissions = BAN_MEMBERS` was shown
+  to everyone. `#[group]` now fails to compile when a listed subcommand
+  or nested group sets `guild_only`, `nsfw`, `default_permissions`,
+  `contexts` or `install`, and `CommandSpec::validate` (run when the
+  client is built, so it covers `GroupBuilder`) rejects a definition
+  whose subcommand was made from a command with such settings. The new
+  `CommandSpec::has_top_level_settings` tells whether a command has
+  them. Move the settings to the top-level command.
 - **Breaking:** the `GatewayIntegration` variants that
   `INTEGRATION_CREATE` and `INTEGRATION_UPDATE` carry no longer have a
   `user` field. Discord leaves the user out of these events, and the
@@ -3509,6 +3541,73 @@ All crates in the workspace share one version and one changelog.
 - `OAuth::refresh` keeps the refresh token it was sent with when
   Discord's answer has none (RFC 6749, section 6), so the grant can be
   refreshed again.
+- `#[command]` and `#[derive(Args)]` reject `channel_types` on a
+  `TextChannel`, `VoiceChannel`, `Thread` or `ForumChannel` parameter
+  (or an `Option` of one) at compile time. These types register their
+  own channel types; the key replaced them, so Discord offered channels
+  the type could not read, and picking one failed the use with an
+  internal mismatch error instead of reaching the handler. Take
+  `ResolvedChannel` or `ChannelId` with `channel_types` instead.
+- Slash command and option names are checked closer to Discord's
+  naming pattern, in `CommandSpec::validate` and in `#[command]` and
+  `#[group]`: titlecase letters (such as `ǅ`) are rejected like capital
+  letters, since they have a lowercase form, and the Devanagari and
+  Thai scripts are matched by their exact ranges, so the Thai currency
+  sign and unassigned code points are no longer accepted. Combining
+  marks of other scripts that Unicode counts as alphabetic (such as
+  Bengali or Tamil vowel signs) still pass the check and are rejected
+  by Discord when the commands are registered.
+- `#[command]` no longer refuses to compile a command with 25 options
+  and extractors besides: the 25-option limit counted every parameter,
+  extractors included, and an `Args` group as one option. It now counts
+  only parameters that are one option each; `Args` groups are counted
+  when the command is validated at start-up, where their fields are
+  known.
+- Autocomplete answers leave out suggestions Discord would reject the
+  whole answer for: one with an empty name, or a text value longer than
+  100 characters (a value cannot be shortened like a name, since the
+  shortened value would be another one). Up to 25 of the remaining
+  suggestions are sent, so a dropped one makes room for the next.
+- `CommandSpec::validate` (run when the client is built) catches option
+  definitions Discord rejects at registration: choices or autocomplete
+  on options other than string, integer and number; a choice value of
+  another type than its option; `min_value`/`max_value` on other
+  options, fractional or beyond ±(2^53 - 1) on an integer option, or a
+  minimum above the maximum; `min_length`/`max_length` on other options,
+  outside 0-6000 and 1-6000, or out of order; channel types on
+  non-channel options and file types on non-attachment options;
+  choice-name translations for locales Discord does not have; and
+  translated context-menu and entry point names over 32 characters.
+  `#[command]` rejects a fractional `min` or `max` on an integer
+  parameter at compile time.
+- Integer options use Discord's documented range, -(2^53 - 1) to
+  2^53 - 1. A `u64` parameter used to register a maximum of 2^53, out of
+  range, and sent it as `9007199254740992.0` because normalization kept
+  whole numbers of 2^53 as floats. `#[derive(Choice)]` integer choices
+  and `CommandSpec::validate` use the same range, and normalized
+  commands write whole numbers up to 2^53 as integers.
+- Command sync no longer sees a change, and re-registers every start,
+  where Discord fills in or reorders values the definition leaves to it:
+  - a guild sync (including the debug-build development guild) compares
+    and sends commands without `contexts` and `integration_types`,
+    which Discord uses only for global commands
+    (`NormalizedCommand::guild_scoped`);
+  - `contexts`, `integration_types` and an option's `channel_types`
+    compare in any order and without duplicates;
+  - a command without `integration_types` takes the registered
+    command's value, which Discord fills in from the application's
+    configured installation contexts
+    (`NormalizedCommand::with_registered_defaults`). Set the field to
+    change the installation types of a registered command. Normalized
+    commands therefore keep an explicit `integration_types: [0]`, so a
+    command can be moved back to server installation only.
+  `rda commands diff` compares the same way.
+- Command sync no longer re-registers commands on every start because a
+  translation equals the default text. Discord ignores such translations
+  and never returns them, so the local definition always differed from
+  the registered one and each start sent a bulk overwrite. Normalized
+  commands now leave these translations out, locally and for what
+  Discord returns.
 - Health readiness counts a guild whose `GUILD_CREATE` did not parse or
   was too large once the cache's refresher has restored it over REST.
   Such a guild used to hold its shard in `Loading` until the 15-second

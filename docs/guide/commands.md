@@ -373,9 +373,12 @@ async fn tag_show(ctx: Ctx, #[option(desc = "The tag's name")] name: String) -> 
 
 Groups can nest one level (`/tag config reset`: a `#[group(name =
 "config", ..)]` inside the top group), which is as deep as Discord allows.
-Settings that only a top-level command can have, such as `guild_only` and
-`nsfw`, go on the top group; checks, cooldowns, `defer` and `ephemeral` on
-a group apply to all its subcommands. See the
+Settings that only a top-level command can have (`guild_only`, `nsfw`,
+`default_permissions`, `contexts` and `install`) go on the top group: a
+subcommand or nested group that sets one does not compile, and a
+`GroupBuilder` subcommand with one makes `build()` of the client fail.
+Checks, cooldowns, `defer` and `ephemeral` on a group apply to all its
+subcommands. See the
 [`groups_tags`](../../examples/examples/groups_tags.rs) example.
 
 ## Where a command shows up and who sees it
@@ -388,6 +391,12 @@ a group apply to all its subcommands. See the
 | `default_permissions = BAN_MEMBERS \| KICK_MEMBERS` | Who sees it by default; server admins can change this |
 | `admins_only` | Only administrators by default |
 | `nsfw` | Only in age-restricted channels |
+
+`contexts` and `install` apply to global commands only; commands synced to
+a guild (such as the development guild of a debug build) are sent without
+them. Without `install`, a new command gets the installation types the
+application is configured for, and the sync leaves those of a registered
+command as they are; write `install = [..]` to change them.
 
 ```rust
 /// Bans a member
@@ -495,8 +504,10 @@ sent.
 ### Owner-only commands
 
 `#[command(owners_only)]` (or `.owners_only()` on a builder) limits a
-command to the people who own the bot: the accepted members of its team
-in the Developer Portal, or its owner. The client reads them when it
+command to the people who own the bot: the owner of its team in the
+Developer Portal and the accepted members with the admin or developer
+role (read-only members are not owners), or its owner. The client reads
+them when it
 starts; `ClientBuilder::owners([..])` sets the list yourself. Everyone
 else gets "Only the bot's owners can use this." Hide such commands from
 others too, with `default_permissions = ADMINISTRATOR`.
@@ -662,8 +673,12 @@ let client = Client::builder(token)
 - **Commands** get their translations from keys that follow their shape:
   `cmd-<command>-name` and `-desc`, `cmd-<command>-opt-<option>-name` and
   `-desc`, `cmd-<command>-opt-<option>-choice-<value>` for a choice, and
-  `cmd-<command>-<subcommand>-...` inside groups. Names with spaces use `-`
-  (`cmd-report-user-name` for the `Report user` menu). Missing keys are
+  `cmd-<command>-<subcommand>-...` inside groups. Context menus and entry
+  points have keys of their own, so they never share one with a slash
+  command of the same name: `user-cmd-<menu>-name` for a user menu,
+  `msg-cmd-<menu>-name` for a message menu and `entry-cmd-<command>-name`
+  and `-desc` for an entry point. Names with spaces use `-`
+  (`user-cmd-report-user-name` for the `Report user` menu). Missing keys are
   fine; translations set in code win. `build()` checks translated names
   against Discord's rules, so a capital letter in a translated name is
   caught before the bot starts.

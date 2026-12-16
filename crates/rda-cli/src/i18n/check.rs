@@ -20,8 +20,9 @@ pub(crate) const DISCORD_LOCALES: [&str; 32] = [
 
 /// Prefixes of keys whose default text is written in code, so they need
 /// not exist in the default locale: command translations
-/// (`cmd-roll-name`, ...) and RDA's own texts (`rda-cooldown`, ...).
-const CODE_DEFAULT_PREFIXES: [&str; 2] = ["cmd-", "rda-"];
+/// (`cmd-roll-name`, `user-cmd-report-name`, ...) and RDA's own texts
+/// (`rda-cooldown`, ...).
+const CODE_DEFAULT_PREFIXES: [&str; 5] = ["cmd-", "user-cmd-", "msg-cmd-", "entry-cmd-", "rda-"];
 
 /// Whether `key` has its default text in code; see
 /// [`CODE_DEFAULT_PREFIXES`].
