@@ -3017,6 +3017,15 @@ All crates in the workspace share one version and one changelog.
   empty list. Migration: read it with `guild.stickers.as_deref()
   .unwrap_or_default()` where a slice is needed. The guild metadata a
   cache holds has `stickers: None`; the stickers are in their own map.
+- **Breaking:** `joined_at` of `rda_model::guild::GuildMember`,
+  `gateway::GuildMemberAdd` and `gateway::PartialMember` is now
+  `Option<Timestamp>` instead of `Timestamp`. Discord sends `null` for a
+  member invited as a guest, so a `VOICE_STATE_UPDATE` with a guest
+  member (and any message, chunk or guild carrying one) failed to parse
+  and was lost. `None` means the member has no join time. Migration:
+  read it with `if let Some(joined) = member.joined_at`. The Redis
+  projection now stores a member update whose join time is unknown
+  instead of skipping it.
 
 - **Breaking:** `rda_model::gateway::GuildMemberUpdate::deaf`, `mute`,
   `pending` (now `Option<bool>`) and `flags` (now `Option<i64>`) are

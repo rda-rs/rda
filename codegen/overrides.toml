@@ -33,10 +33,15 @@ secret = [
 # member embedded in a thread of GUILD_CREATE comes without `id` and `user_id`
 # (discord: developers/resources/channel.mdx, "Thread Member Structure":
 # `id? *`, `user_id? *`); the gateway shapes that always carry them
-# (ThreadMemberUpdate, ThreadMemberWithPresence) keep them required.
+# (ThreadMemberUpdate, ThreadMemberWithPresence) keep them required. A guild
+# member invited as a guest has a `null` join time, as in the member of a
+# VOICE_STATE_UPDATE (discord: developers/resources/guild.mdx, "Guild Member
+# Structure": `joined_at` is `?ISO8601 timestamp`, and the note below it);
+# events.toml gives the gateway member shapes the same.
 nullable = [
     "AuditLogEntryResponse.action_type",
     "EntitlementResponse.user_id",
+    "GuildMemberResponse.joined_at",
     "GuildResponse.stickers",
     "PollResponse.results",
     "ThreadMemberResponse.id",
@@ -1018,7 +1023,13 @@ have none."""
 "{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.roles" = """
 The IDs of the member's roles. The `@everyone` role is not listed, as
 every member has it."""
-"{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.joined_at" = "When the user joined the guild."
+"{BasicGuildMemberResponse,PrivateGuildMemberResponse}.joined_at" = "When the user joined the guild."
+# discord: discord-api-docs developers/resources/guild.mdx, "Guild Member
+# Structure" (guests have a `null` join time).
+"{GuildMemberAdd,GuildMemberResponse,PartialMember}.joined_at" = """
+When the user joined the guild; `None` when Discord sends `null`, as it
+does for a member invited as a guest (for example in the member of a
+voice state)."""
 "{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.premium_since" = """
 When the member started boosting the guild; `None` when they do not boost
 it."""

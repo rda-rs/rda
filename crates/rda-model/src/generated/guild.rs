@@ -3475,8 +3475,10 @@ pub struct GuildMember {
     /// `1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
     /// bypasses verification and `1 << 4` a guest.
     pub flags: i64,
-    /// When the user joined the guild.
-    pub joined_at: crate::timestamp::Timestamp,
+    /// When the user joined the guild; `None` when Discord sends `null`, as it
+    /// does for a member invited as a guest (for example in the member of a
+    /// voice state).
+    pub joined_at: Option<crate::timestamp::Timestamp>,
     /// Whether the member is muted in the guild's voice channels by a moderator.
     pub mute: bool,
     /// The member's nickname in the guild; `None` when they have none.
@@ -3522,7 +3524,9 @@ impl serde_core::Serialize for GuildMember {
         }
         state.serialize_entry("deaf", &self.deaf)?;
         state.serialize_entry("flags", &self.flags)?;
-        state.serialize_entry("joined_at", &self.joined_at)?;
+        if let Some(value) = &self.joined_at {
+            state.serialize_entry("joined_at", value)?;
+        }
         state.serialize_entry("mute", &self.mute)?;
         if let Some(value) = &self.nick {
             state.serialize_entry("nick", value)?;
@@ -3617,7 +3621,10 @@ impl<'de> serde_core::Deserialize<'de> for GuildMember {
                         }
                         5u16 => field_5 = Some(map.next_value()?),
                         6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
+                        7u16 => {
+                            field_7 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
                         8u16 => field_8 = Some(map.next_value()?),
                         9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
                         10u16 => field_10 = Some(map.next_value()?),
@@ -3638,10 +3645,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildMember {
                     communication_disabled_until: field_4,
                     deaf: field_5.unwrap_or_default(),
                     flags: field_6.unwrap_or_default(),
-                    joined_at: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "joined_at",
-                        ))?,
+                    joined_at: field_7,
                     mute: field_8.unwrap_or_default(),
                     nick: field_9,
                     pending: field_10.unwrap_or_default(),

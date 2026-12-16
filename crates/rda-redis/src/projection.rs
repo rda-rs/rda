@@ -760,9 +760,8 @@ impl RedisCacheProjection {
                 // Member Update": `joined_at` may be null and `deaf`,
                 // `mute`, `pending` may be missing (`flags` too, in
                 // discord-api-types); take the kept values. Without a kept
-                // member, missing flags read as false and no flags, but a
-                // missing `joined_at` cannot be filled, so the update is
-                // skipped.
+                // member, missing flags read as false and no flags, and a
+                // missing `joined_at` stays unknown, as it is for a guest.
                 if update.joined_at.is_none()
                     || update.deaf.is_none()
                     || update.mute.is_none()
@@ -771,13 +770,14 @@ impl RedisCacheProjection {
                 {
                     let kept = self.member(update.guild_id, update.user.id).await.ok()?;
                     if let Some(kept) = &kept {
-                        update.joined_at.get_or_insert(kept.joined_at);
+                        if update.joined_at.is_none() {
+                            update.joined_at = kept.joined_at;
+                        }
                         update.deaf.get_or_insert(kept.deaf);
                         update.mute.get_or_insert(kept.mute);
                         update.pending.get_or_insert(kept.pending);
                         update.flags.get_or_insert(kept.flags);
                     }
-                    update.joined_at?;
                 }
                 let member: GuildMember = convert(&update)?;
                 ops.push(Op::new("member", update.user.id.get(), json(&member)?));

@@ -743,10 +743,13 @@ fields.emojis = "[EmojiResponse]"
 doc = "The guild whose integrations changed."
 fields.guild_id = "snowflake"
 
+# `joined_at` is `null` for a member invited as a guest, in every member
+# shape. discord: developers/resources/guild.mdx, "Guild Member Structure".
 [schema.GuildMemberAdd]
 doc = "A new guild member."
 extends = "GuildMemberResponse"
 fields.guild_id = "snowflake"
+fields."joined_at" = "timestamp | null"
 
 [schema.GuildMemberRemove]
 doc = "A user who left a guild."
@@ -943,10 +946,14 @@ fields.message_id = "snowflake"
 fields."guild_id?" = "snowflake"
 fields.emoji = "MessageReactionEmojiResponse"
 
+# `joined_at` is `null` for a member invited as a guest, as on the full
+# member object. discord: developers/resources/guild.mdx, "Guild Member
+# Structure".
 [schema.PartialMember]
 doc = "A guild member without its user, as messages carry it for their author and mentions."
 extends = "GuildMemberResponse"
 exclude = ["user"]
+fields."joined_at" = "timestamp | null"
 
 [schema.UserWithMember]
 doc = "A mentioned user with their member data in the guild, if any."

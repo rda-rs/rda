@@ -287,3 +287,57 @@ fn integration_create_reads_an_external_integration_without_its_user() {
     assert_eq!(integration.guild_id.get(), 1);
     assert_eq!(&*integration.id, "12345");
 }
+
+#[test]
+fn voice_state_update_reads_a_guest_member_without_a_join_time() {
+    // discord: discord-api-docs developers/resources/guild.mdx, "Guild
+    // Member Structure": `joined_at` is null in VOICE_STATE_UPDATE for a
+    // member invited as a guest (member flag `1 << 4`).
+    let json = r#"{"guild_id": "1", "channel_id": "2", "user_id": "80351110224678912",
+        "session_id": "abc", "deaf": false, "mute": false, "self_deaf": false,
+        "self_mute": false, "self_video": false, "suppress": false,
+        "request_to_speak_timestamp": null,
+        "member": {"user": {"id": "80351110224678912", "username": "guest",
+            "discriminator": "0", "global_name": null, "avatar": null},
+            "roles": [], "joined_at": null, "deaf": false, "mute": false, "flags": 16}}"#;
+    let DispatchEvent::VoiceStateUpdate(state) = parse("VOICE_STATE_UPDATE", json) else {
+        panic!("expected a voice state update");
+    };
+    let member = state.member.as_ref().unwrap();
+    assert_eq!(member.joined_at, None);
+    assert_eq!(member.flags, 16);
+    // A guest's join time is absent from what is written back.
+    let written = serde_json::to_value(member).unwrap();
+    assert!(written.get("joined_at").is_none());
+
+    // A member that joined keeps its join time.
+    let json = json.replace(
+        r#""joined_at": null"#,
+        r#""joined_at": "2026-01-02T03:04:05.678+00:00""#,
+    );
+    let DispatchEvent::VoiceStateUpdate(state) = parse("VOICE_STATE_UPDATE", &json) else {
+        panic!("expected a voice state update");
+    };
+    assert!(state.member.as_ref().unwrap().joined_at.is_some());
+}
+
+#[test]
+fn message_create_reads_a_member_without_pending_or_a_join_time() {
+    // discord: discord-api-docs developers/resources/guild.mdx, "Guild
+    // Member Structure": the message author's member has no `user`, and no
+    // `pending` outside GUILD_ events; `joined_at` is null for a guest.
+    let mut message: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/message.json")).unwrap();
+    message["guild_id"] = "1".into();
+    message["member"] = serde_json::json!({
+        "roles": [], "joined_at": null, "deaf": false, "mute": false, "flags": 16
+    });
+    let json = serde_json::to_string(&message).unwrap();
+    let DispatchEvent::MessageCreate(message) = parse("MESSAGE_CREATE", &json) else {
+        panic!("expected a message create");
+    };
+    let member = message.member.as_ref().unwrap();
+    assert_eq!(member.joined_at, None);
+    // Only members that passed screening trigger message events.
+    assert!(!member.pending);
+}
