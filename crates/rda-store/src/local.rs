@@ -673,11 +673,11 @@ mod tests {
         let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
         let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
         let store = LocalStore::open(dir.join("store.redb"), Arc::new(clock), runtime).unwrap();
-        queue::check_corrupt_records(&store, |id| {
+        crate::conformance::corrupt_records(&store, |name, id| {
             let store = store.clone();
             async move {
                 store
-                    .run(move |txn, _| queue::corrupt(txn, "corrupt", id))
+                    .run(move |txn, _| queue::corrupt(txn, name, id))
                     .await
                     .unwrap();
             }

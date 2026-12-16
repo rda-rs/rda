@@ -37,8 +37,8 @@ use rda_base::time::{Wall, secs};
 use crate::kv::{Expect, Kv};
 use crate::lease::LeaseStore;
 use crate::queue::{
-    Enqueued, JobPriority, JobState, MAX_ERROR_LEN, MAX_ERRORS, NewJob, QueueStats, QueueStore,
-    Retry,
+    Enqueued, JobId, JobPriority, JobState, MAX_ERROR_LEN, MAX_ERRORS, NewJob, QueueStats,
+    QueueStore, Retry,
 };
 use crate::{StoreError, StoreErrorKind};
 
@@ -983,6 +983,78 @@ where
     assert!(ok(store.claim(q, "w", usize::MAX, secs(10)).await, "claim").is_empty());
     assert!(ok(store.remove(q, never).await, "remove"));
     assert!(ok(store.remove(q, far).await, "remove"));
+}
+
+/// Tests how [`QueueStore`] treats a job record it cannot read (a damaged
+/// store, or data written by an incompatible version): [`claim`] and
+/// [`list`] skip it and keep serving the other jobs, a skipped record does
+/// not take a place on a page of [`list_after`], the record is no longer
+/// due once a claim has passed it, its unique key can be used by a new
+/// job, and [`remove`] deletes it.
+///
+/// Not part of [`all`]: the backend has to plant the damage. `corrupt`
+/// receives a queue and a job ID and must overwrite the stored record of
+/// that job so the backend cannot read it, for example by writing bytes
+/// that do not decode or a field that is not a number. A backend whose
+/// storage rules out unreadable records (typed columns with constraints)
+/// has nothing to plant and does not run this check.
+///
+/// [`claim`]: QueueStore::claim
+/// [`list`]: QueueStore::list
+/// [`list_after`]: QueueStore::list_after
+/// [`remove`]: QueueStore::remove
+///
+/// # Panics
+///
+/// Panics when the store violates the contract or an operation fails.
+pub async fn corrupt_records<S, C, F>(store: &S, corrupt: C)
+where
+    S: QueueStore + ?Sized,
+    C: Fn(&'static str, JobId) -> F,
+    F: Future<Output = ()>,
+{
+    let q = "conformance:corrupt";
+    let job = |payload: &[u8]| {
+        NewJob::new(payload.to_vec()).unique(payload.to_vec().escape_ascii().to_string())
+    };
+    let bad = ok(store.enqueue(q, job(b"bad")).await, "enqueue").id();
+    let good = ok(store.enqueue(q, job(b"good")).await, "enqueue").id();
+    corrupt(q, bad).await;
+
+    let listed: Vec<_> = ok(store.list(q, 10).await, "list")
+        .into_iter()
+        .map(|info| info.id)
+        .collect();
+    assert_eq!(listed, [good], "list skips the damaged record");
+    let page = ok(store.list_after(q, None, 1).await, "list_after");
+    assert_eq!(
+        page.iter().map(|info| info.id).collect::<Vec<_>>(),
+        [good],
+        "a skipped record does not take a place on a page"
+    );
+
+    // The damaged job is first in line; `claim` still hands out one job.
+    let claimed = ok(store.claim(q, "w", 1, secs(30)).await, "claim");
+    assert_eq!(
+        claimed.iter().map(|job| job.id).collect::<Vec<_>>(),
+        [good],
+        "claim skips the damaged record"
+    );
+    assert!(
+        ok(store.claim(q, "w", 10, secs(30)).await, "claim").is_empty(),
+        "the damaged record is no longer due"
+    );
+
+    // Its unique key is free again, and `remove` deletes the record.
+    let again = ok(store.enqueue(q, job(b"bad")).await, "enqueue");
+    assert!(
+        matches!(again, Enqueued::Created(id) if id != bad),
+        "a damaged job does not hold its unique key"
+    );
+    assert!(ok(store.remove(q, bad).await, "remove"));
+    assert!(!ok(store.remove(q, bad).await, "remove"));
+    ok(store.complete(&claimed[0]).await, "complete");
+    assert!(ok(store.remove(q, again.id()).await, "remove"));
 }
 
 /// Checks the wake-up signals of [`QueueStore::listen`]: a listener
