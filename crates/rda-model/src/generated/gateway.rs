@@ -6714,11 +6714,15 @@ impl<'de> serde_core::Deserialize<'de> for PresenceUser {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RateLimited {
-    /// The `meta` field.
-    pub meta: crate::raw::RawValue,
-    /// The `opcode` field.
+    /// What the refused request was about; its shape depends on
+    /// [`opcode`](Self::opcode). For a member request, read it with
+    /// [`request_guild_members`](Self::request_guild_members).
+    pub meta: crate::gateway::RateLimitMetadata,
+    /// The gateway opcode of the request that was refused, such as 8 for Request
+    /// Guild Members.
     pub opcode: i64,
-    /// The `retry_after` field.
+    /// How many seconds to wait before sending the same request again; may have
+    /// a fraction.
     pub retry_after: f64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -6766,7 +6770,7 @@ impl<'de> serde_core::Deserialize<'de> for RateLimited {
                 self,
                 mut map: A,
             ) -> Result<RateLimited, A::Error> {
-                let mut field_0: Option<crate::raw::RawValue> = None;
+                let mut field_0: Option<crate::gateway::RateLimitMetadata> = None;
                 let mut field_1: Option<i64> = None;
                 let mut field_2: Option<f64> = None;
                 let mut extra = crate::de::Extra::default();
@@ -6998,6 +7002,88 @@ impl<'de> serde_core::Deserialize<'de> for ReadyApplication {
                     id: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     flags_new: field_2,
+                    extra: extra.finish(),
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `RequestGuildMembersRateLimit` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct RequestGuildMembersRateLimit {
+    /// The guild whose members the refused request asked for.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The nonce the refused request was sent with, which the members chunks
+    /// would have carried; `None` when the request had none.
+    pub nonce: Option<crate::message::Nonce>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for RequestGuildMembersRateLimit {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("guild_id", &self.guild_id)?;
+        if let Some(value) = &self.nonce {
+            state.serialize_entry("nonce", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for RequestGuildMembersRateLimit {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "guild_id" => 0u16,
+                "nonce" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = RequestGuildMembersRateLimit;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord RequestGuildMembersRateLimit object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<RequestGuildMembersRateLimit, A::Error> {
+                let mut field_0: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_1: Option<crate::message::Nonce> = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map.next_value::<Option<crate::message::Nonce>>()?;
+                        }
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(RequestGuildMembersRateLimit {
+                    guild_id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    nonce: field_1,
                     extra: extra.finish(),
                 })
             }

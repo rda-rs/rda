@@ -716,10 +716,14 @@ fn presence() {
 fn rate_limited() {
     round_trip::<
         rda_model::gateway::RateLimited,
-    >("{\"meta\":\"text\",\"opcode\":1,\"retry_after\":1.5}");
+    >(
+        "{\"meta\":{\"guild_id\":\"175928847299117063\",\"nonce\":\"text\"},\"opcode\":1,\"retry_after\":1.5}",
+    );
     round_trip::<
         rda_model::gateway::RateLimited,
-    >("{\"meta\":\"text\",\"opcode\":1,\"retry_after\":1.5}");
+    >(
+        "{\"meta\":{\"guild_id\":\"175928847299117063\"},\"opcode\":1,\"retry_after\":1.5}",
+    );
 }
 #[test]
 fn ready() {

@@ -77,6 +77,8 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("gateway_voice", Layer::Events),
     // `gateway::ActivityButton`, the buttons of presence activities.
     ("gateway_activity", Layer::Events),
+    // `gateway::RateLimitMetadata`, the metadata of `RATE_LIMITED`.
+    ("gateway_rate_limit", Layer::Events),
     ("invite", Layer::Glue),
 ];
 

@@ -231,6 +231,9 @@ nonce = "message::Nonce"
 # discord: discord-api-docs developers/events/gateway-events.mdx, "Activity
 # Buttons" (labels when received, label and url objects when sent).
 "Activity.buttons" = "[gateway::ActivityButton]"
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Rate
+# Limited" (the metadata shape depends on the opcode).
+"RateLimited.meta" = "gateway::RateLimitMetadata"
 # discord: discord-api-docs developers/resources/message.mdx, "Embed Object"
 # (color code of the embed, an integer). Only the request body: other
 # `color` fields include strings.
@@ -337,6 +340,22 @@ requests Discord sends to the application."""
 "PartialApplication.tags" = "Tags that describe the application's content and features (at most five)."
 "PartialApplication.terms_of_service_url" = "The URL of the application's terms of service."
 "PartialApplication.privacy_policy_url" = "The URL of the application's privacy policy."
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Rate
+# Limited"; developers/topics/opcodes-and-status-codes.mdx, "Gateway Opcodes".
+"RateLimited.opcode" = """
+The gateway opcode of the request that was refused, such as 8 for Request
+Guild Members."""
+"RateLimited.retry_after" = """
+How many seconds to wait before sending the same request again; may have
+a fraction."""
+"RateLimited.meta" = """
+What the refused request was about; its shape depends on
+[`opcode`](Self::opcode). For a member request, read it with
+[`request_guild_members`](Self::request_guild_members)."""
+"RequestGuildMembersRateLimit.guild_id" = "The guild whose members the refused request asked for."
+"RequestGuildMembersRateLimit.nonce" = """
+The nonce the refused request was sent with, which the members chunks
+would have carried; `None` when the request had none."""
 "GuildMembersChunk.not_found" = """
 The user IDs from the request's `user_ids` that are not members of the
 guild; `None` when Discord leaves the key out.

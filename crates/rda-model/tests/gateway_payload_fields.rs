@@ -132,3 +132,34 @@ fn invite_create_reads_a_partial_target_application() {
         (3, None)
     );
 }
+
+#[test]
+fn rate_limited_reads_member_request_metadata() {
+    use rda_model::gateway::RateLimitMetadata;
+
+    // discord: discord-api-docs developers/events/gateway-events.mdx,
+    // "Rate Limited": opcode 8 metadata has the guild and the nonce.
+    let json = r#"{"opcode": 8, "retry_after": 27.5,
+        "meta": {"guild_id": "613425648685547541", "nonce": "b0c9e1f2"}}"#;
+    let DispatchEvent::RateLimited(limited) = parse("RATE_LIMITED", json) else {
+        panic!("expected a rate limit");
+    };
+    let meta = limited.request_guild_members().unwrap();
+    assert_eq!(meta.guild_id.get(), 613_425_648_685_547_541);
+    assert_eq!(meta.nonce.as_ref().unwrap().to_string(), "b0c9e1f2");
+
+    // Metadata of an opcode RDA does not know is kept as it arrived.
+    let json =
+        r#"{"opcode": 31, "retry_after": 1.5, "meta": {"channel_ids": ["2"], "extra": true}}"#;
+    let DispatchEvent::RateLimited(limited) = parse("RATE_LIMITED", json) else {
+        panic!("expected a rate limit");
+    };
+    let RateLimitMetadata::Unknown(raw) = &limited.meta else {
+        panic!("expected unknown metadata");
+    };
+    assert_eq!(
+        serde_json::to_value(raw.get()).unwrap(),
+        serde_json::json!({"channel_ids": ["2"], "extra": true})
+    );
+    assert_eq!(limited.request_guild_members(), None);
+}

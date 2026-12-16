@@ -2961,6 +2961,12 @@ All crates in the workspace share one version and one changelog.
   new `rda_model::gateway::PartialApplication` requires only `id`; its
   other documented fields (name, icon, description, flags, ...) are
   optional, and unknown keys are kept with `retain-unknown`.
+- **Breaking:** `rda_model::gateway::RateLimited::meta` is now
+  `RateLimitMetadata` instead of `RawValue`: `RequestGuildMembers` with
+  the typed `RequestGuildMembersRateLimit` (`guild_id`, `nonce`) for a
+  refused member request, or `Unknown` with the metadata of any other
+  shape as Discord sent it. `RateLimited::request_guild_members()`
+  returns the member request metadata only for opcode 8.
 - **Breaking:** `rda_model::guild::Guild::stickers` is now
   `Option<Vec<GuildSticker>>`: `None` when the guild object has no
   `stickers` key, which Discord documents as optional, instead of an

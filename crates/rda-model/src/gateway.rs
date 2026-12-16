@@ -18,10 +18,13 @@ pub mod voice;
 
 #[path = "gateway_activity.rs"]
 mod activity;
+#[path = "gateway_rate_limit.rs"]
+mod rate_limit;
 
 pub use crate::generated::gateway::*;
 pub use crate::generated::gateway_events::*;
 pub use activity::ActivityButton;
+pub use rate_limit::RateLimitMetadata;
 
 use crate::id::{ChannelId, GuildId, Id, UserId};
 use crate::raw::RawValue;

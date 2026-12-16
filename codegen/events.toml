@@ -1038,7 +1038,16 @@ fields."match?" = "string"
 doc = "A rate-limited gateway request."
 fields.opcode = "integer"
 fields.retry_after = "number"
-fields.meta = "any"
+# The hand-written `RateLimitMetadata` ([custom_type] in overrides.toml);
+# naming the opcode 8 shape here generates it and gives samples that shape.
+fields.meta = "RequestGuildMembersRateLimit"
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Rate
+# Limited" ("Request Guild Member Rate Limit Metadata Structure").
+[schema.RequestGuildMembersRateLimit]
+doc = "The metadata of a refused Request Guild Members."
+fields.guild_id = "snowflake"
+fields."nonce?" = "string"
 
 [schema.Ready]
 doc = "The start of a session."

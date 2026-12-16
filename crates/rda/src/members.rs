@@ -19,7 +19,6 @@ use rda_gateway::shard::control::ShardHandle;
 use rda_model::gateway::{GuildMembersChunk, Intents, Presence};
 use rda_model::guild::GuildMember;
 use rda_model::id::{GuildId, UserId};
-use rda_model::raw::RawValue;
 
 pub use rda_gateway::shard::command::{MemberRequest, MemberRequestError};
 
@@ -270,8 +269,10 @@ pub(crate) async fn request(
     let mut limited = waiters.register_many(move |limited: &crate::event::RateLimited| {
         // discord: discord-api-docs developers/events/gateway-events.mdx,
         // "Rate Limited": for opcode 8, `meta` holds the guild and nonce.
-        limited.opcode == 8
-            && limited.meta.get("nonce").and_then(RawValue::as_str) == Some(wanted.as_str())
+        limited
+            .request_guild_members()
+            .and_then(|meta| meta.nonce.as_ref())
+            .is_some_and(|n| n.to_string() == wanted)
     })?;
     shard.request_members(&request).await?;
 
