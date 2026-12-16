@@ -549,6 +549,19 @@ impl<'a> Invocation<'a> {
         self
     }
 
+    /// Sends the interaction from channel `channel` of kind `kind`: the
+    /// `channel_id` and the partial `channel` object with its ID and
+    /// type, which Discord sends with every interaction from a channel.
+    /// Use it where the handler cares about the channel's kind (a thread,
+    /// a DM); [`channel`](Self::channel) sends the ID alone.
+    pub fn channel_of_kind(mut self, channel: u64, kind: rda_model::channel::ChannelType) -> Self {
+        // discord: developers/interactions/receiving-and-responding.mdx,
+        // "Interaction Structure": `channel` is a partial channel object.
+        self.payload["channel_id"] = Value::from(channel.to_string());
+        self.payload["channel"] = json!({"id": channel.to_string(), "type": kind.value()});
+        self
+    }
+
     /// Sends it from guild `guild` (as a member there).
     pub fn guild(mut self, guild: u64) -> Self {
         let user = self.payload["user"].take();
@@ -556,8 +569,17 @@ impl<'a> Invocation<'a> {
             object.remove("user");
         }
         self.payload["guild_id"] = Value::from(guild.to_string());
-        self.payload["member"] =
-            json!({"user": user, "roles": [], "joined_at": "2026-01-01T00:00:00Z"});
+        // discord: developers/resources/guild.mdx, "Guild Member Object":
+        // `flags`, `deaf` and `mute` are always sent with an interaction's
+        // member.
+        self.payload["member"] = json!({
+            "user": user,
+            "roles": [],
+            "joined_at": "2026-01-01T00:00:00Z",
+            "flags": 0,
+            "deaf": false,
+            "mute": false,
+        });
         self
     }
 

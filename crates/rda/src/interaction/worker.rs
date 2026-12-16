@@ -18,6 +18,7 @@ use rda_gateway::shard::peek::peek;
 #[cfg(feature = "gateway")]
 use rda_gateway::waiter::{Registry, WaitKey};
 use rda_http::client::Http;
+use rda_model::guild::BasicGuildMember;
 use rda_model::id::{ApplicationId, ChannelId, GuildId, InteractionId, MessageId, UserId};
 use rda_model::interaction::{
     ApplicationCommandType, InteractionData, InteractionDetails, InteractionType, Parsed,
@@ -25,7 +26,9 @@ use rda_model::interaction::{
 #[cfg(feature = "gateway")]
 use rda_model::json::FromJson;
 use rda_model::monetization::Entitlement;
+use rda_model::permissions::Permissions;
 use rda_model::raw::RawValue;
+use rda_model::user::User;
 #[cfg(feature = "gateway")]
 use rda_rt::tokio::Cancellation;
 #[cfg(feature = "gateway")]
@@ -34,6 +37,7 @@ use tracing::Instrument as _;
 
 use super::command::{Defer, ResponseSettings};
 use super::ctx::{State, States};
+use super::resolved::Member;
 use super::responder::{InteractionKind, InteractionTarget, Responder};
 use super::view::Views;
 use crate::skew::ClockSkewTracker;
@@ -229,6 +233,7 @@ impl IncomingInteraction {
         copy.parts = Arc::new(Parts {
             data,
             details: self.parts.details.clone(),
+            invoker: self.parts.invoker.clone(),
             entitlements: self.parts.entitlements.clone(),
         });
         copy
@@ -249,6 +254,46 @@ impl IncomingInteraction {
     /// [`Parsed::Unparsed`].
     pub fn entitlements(&self) -> &[Parsed<Entitlement>] {
         &self.parts.entitlements
+    }
+
+    /// The user who triggered the interaction, as Discord sent it: the
+    /// user of `member` in a guild, `user` in a DM. Reading it makes no
+    /// request.
+    ///
+    /// `None` only for a PING, which has no user. When Discord's user
+    /// object could not be read, this is a user with only the
+    /// [`id`](User::id) set (the other fields empty), so the ID is always
+    /// right.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::interaction::IncomingInteraction;
+    ///
+    /// fn who(interaction: &IncomingInteraction) -> String {
+    ///     interaction
+    ///         .user()
+    ///         .map_or_else(|| "nobody".to_owned(), |user| user.username.to_string())
+    /// }
+    /// ```
+    pub fn user(&self) -> Option<&User> {
+        self.parts.invoker.as_deref().map(|invoker| &invoker.user)
+    }
+
+    /// The server membership of the user who triggered the interaction,
+    /// as Discord sent it with the interaction: nickname, roles, join
+    /// date, and the member's permissions in the channel it came from
+    /// (overwrites included). Reading it makes no request.
+    ///
+    /// `None` outside a server, and when Discord's member object could
+    /// not be read (the raw [`payload`](Self::payload) still holds it).
+    pub fn member(&self) -> Option<&Member> {
+        self.parts.invoker.as_deref()?.member.as_ref()
+    }
+
+    /// The invoking user and member, shared, for [`Ctx`](super::ctx::Ctx).
+    pub(crate) fn invoker(&self) -> Option<&Arc<Invoker>> {
+        self.parts.invoker.as_ref()
     }
 
     /// The shared value of type `T`, provided with
@@ -272,6 +317,76 @@ pub(crate) struct Parts {
     pub(crate) details: InteractionDetails,
     /// The typed `entitlements`.
     pub(crate) entitlements: Vec<Parsed<Entitlement>>,
+    /// The invoking user and member; `None` for a PING.
+    pub(crate) invoker: Option<Arc<Invoker>>,
+}
+
+/// Who used an interaction or a prefix command: the user, and their
+/// membership when it happened in a server.
+#[derive(Debug)]
+pub(crate) struct Invoker {
+    /// The user.
+    pub(crate) user: User,
+    /// The membership, in a server and when it could be read.
+    pub(crate) member: Option<Member>,
+}
+
+impl Invoker {
+    /// A user with only `id` set, for a user object that could not be
+    /// read; `None` if even that fails.
+    pub(crate) fn bare_user(id: UserId) -> Option<User> {
+        let mut json = format!(r#"{{"id":"{id}"}}"#).into_bytes();
+        rda_model::json::from_slice(&mut json).ok()
+    }
+}
+
+// discord: developers/interactions/receiving-and-responding.mdx,
+// "Interaction Structure": `member` (guild member data for the invoking
+// user, including permissions) in a guild, `user` in a DM.
+/// Reads who triggered an interaction from `payload`, given the user ID the
+/// core read (`None` for a PING): the invoker, and how many parts could
+/// not be read. A user object that cannot be read becomes a user with only
+/// the ID; a member that cannot be read is left out.
+fn read_invoker(payload: &RawValue, user_id: Option<UserId>) -> (Option<Arc<Invoker>>, usize) {
+    let Some(user_id) = user_id else {
+        return (None, 0);
+    };
+    let mut unparsed = 0;
+    let raw_member = payload.get("member").filter(|member| !member.is_null());
+    let raw_user = raw_member
+        .and_then(|member| member.get("user"))
+        .or_else(|| payload.get("user"));
+    let user = match raw_user.cloned().map(RawValue::into_typed::<User>) {
+        Some(Ok(user)) if user.id == user_id => user,
+        _ => {
+            unparsed += 1;
+            match Invoker::bare_user(user_id) {
+                Some(user) => user,
+                None => return (None, unparsed),
+            }
+        }
+    };
+    let member = raw_member.and_then(|raw| {
+        // discord: developers/topics/permissions.mdx, "Permissions": bit
+        // sets are serialized as strings.
+        let permissions = raw
+            .get("permissions")
+            .and_then(RawValue::as_str)
+            .and_then(|bits| bits.parse::<u128>().ok())
+            .map(Permissions::from_bits_retain);
+        match raw.clone().into_typed::<BasicGuildMember>() {
+            Ok(member) => Some(Member {
+                user: user.clone(),
+                member,
+                permissions,
+            }),
+            Err(_) => {
+                unparsed += 1;
+                None
+            }
+        }
+    });
+    (Some(Arc::new(Invoker { user, member })), unparsed)
 }
 
 // discord: developers/interactions/receiving-and-responding.mdx,
@@ -661,7 +776,9 @@ impl InteractionWorker {
         let data = InteractionData::parse(core.kind, payload.get("data").cloned());
         let details = InteractionDetails::parse(&payload);
         let (entitlements, odd_entitlements) = read_entitlements(payload.get("entitlements"));
-        let unparsed = data.unparsed_fields() + details.unparsed_fields() + odd_entitlements;
+        let (invoker, odd_invoker) = read_invoker(&payload, core.user_id);
+        let unparsed =
+            data.unparsed_fields() + details.unparsed_fields() + odd_entitlements + odd_invoker;
         if unparsed > 0 {
             inner.parse_partial.fetch_add(1, Ordering::Relaxed);
             tracing::debug!(
@@ -679,6 +796,7 @@ impl InteractionWorker {
                 data,
                 details,
                 entitlements,
+                invoker,
             }),
             responder,
             states: inner.states.clone(),
@@ -789,5 +907,64 @@ impl InteractionWorker {
             }
         }));
         body
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn payload(json: &str) -> RawValue {
+        RawValue::from_json(&mut json.as_bytes().to_vec()).unwrap()
+    }
+
+    fn user_id(id: u64) -> Option<UserId> {
+        UserId::new(id)
+    }
+
+    #[test]
+    fn a_dm_invoker_is_the_user() {
+        let payload = payload(r#"{"user": {"id": "7", "username": "ada", "discriminator": "0"}}"#);
+        let (invoker, unparsed) = read_invoker(&payload, user_id(7));
+        let invoker = invoker.unwrap();
+        assert_eq!(unparsed, 0);
+        assert_eq!(invoker.user.username, "ada");
+        assert!(invoker.member.is_none());
+    }
+
+    #[test]
+    fn a_guild_invoker_has_the_member_and_its_permissions() {
+        let payload = payload(
+            r#"{"member": {"user": {"id": "7", "username": "ada", "discriminator": "0"},
+                "nick": "Ada", "roles": ["9"], "joined_at": null, "flags": 0,
+                "deaf": false, "mute": false, "permissions": "2048"}}"#,
+        );
+        let (invoker, unparsed) = read_invoker(&payload, user_id(7));
+        let invoker = invoker.unwrap();
+        assert_eq!(unparsed, 0);
+        assert_eq!(invoker.user.username, "ada");
+        let member = invoker.member.as_ref().unwrap();
+        assert_eq!(member.display_name(), "Ada");
+        assert_eq!(member.user.id.get(), 7);
+        assert_eq!(member.permissions, Some(Permissions::SEND_MESSAGES));
+    }
+
+    #[test]
+    fn an_unreadable_user_keeps_its_id_and_an_unreadable_member_is_left_out() {
+        let payload =
+            payload(r#"{"member": {"user": {"id": "7", "username": 5}, "roles": "none"}}"#);
+        let (invoker, unparsed) = read_invoker(&payload, user_id(7));
+        let invoker = invoker.unwrap();
+        assert_eq!(unparsed, 2);
+        assert_eq!(invoker.user.id.get(), 7);
+        assert!(invoker.user.username.is_empty());
+        assert!(invoker.member.is_none());
+    }
+
+    #[test]
+    fn a_ping_has_no_invoker() {
+        let (invoker, unparsed) = read_invoker(&payload("{}"), None);
+        assert!(invoker.is_none());
+        assert_eq!(unparsed, 0);
     }
 }

@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_http::builders::Reply;
-use rda_model::id::{ChannelId, GenericId, GuildId, UserId};
+use rda_model::id::{ChannelId, GenericId, GuildId, InteractionId, UserId};
 use rda_model::interaction::{InteractionDetails, Parsed};
 use rda_model::message::Message;
 use rda_model::permissions::Permissions;
@@ -41,6 +41,7 @@ use rda_model::user::Locale;
 use super::IncomingInteraction;
 use super::command::Options;
 use super::reply::{ReplyBuilder, ReplyHandle, ReplyKind};
+use super::worker::Invoker;
 use crate::error::{Error, Result};
 use crate::sync::SharedAny;
 
@@ -203,7 +204,7 @@ impl<'a> Origin<'a> {
 #[derive(Clone)]
 pub struct Ctx {
     source: Source,
-    user_id: UserId,
+    invoker: Arc<Invoker>,
 }
 
 /// What a [`Ctx`] answers.
@@ -225,21 +226,39 @@ impl Ctx {
     /// An internal [`Error`] when the interaction names no user, which
     /// Discord only does for PING interactions.
     pub fn new(interaction: IncomingInteraction) -> Result<Self> {
-        let user_id = interaction
-            .core
-            .user_id
+        let invoker = interaction
+            .invoker()
+            .cloned()
             .ok_or_else(|| Error::internal("the interaction has no user"))?;
         Ok(Self {
             source: Source::Interaction(Arc::new(interaction)),
-            user_id,
+            invoker,
         })
     }
 
     /// The context of a prefix command invoked by `source`'s message.
     #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     pub(crate) fn from_message(source: super::prefix::MessageSource) -> Self {
+        let message = &source.message;
+        // discord: developers/resources/message.mdx, "Message Create": a
+        // guild message carries the author's `member` without its user.
+        let member = message.member.as_ref().and_then(|member| {
+            // The same fields as an interaction's membership, so it reads
+            // as one; `None` (no membership) if that ever fails.
+            let mut json = rda_model::json::to_vec(member).ok()?;
+            let member = rda_model::json::from_slice(&mut json).ok()?;
+            Some(super::resolved::Member {
+                user: message.author.clone(),
+                member,
+                permissions: None,
+            })
+        });
+        let invoker = Arc::new(Invoker {
+            user: message.author.clone(),
+            member,
+        });
         Self {
-            user_id: source.message.author.id,
+            invoker,
             source: Source::Message(Arc::new(source)),
         }
     }
@@ -384,14 +403,111 @@ impl Ctx {
             }
             source @ Source::Message(_) => Err(Self {
                 source,
-                user_id: self.user_id,
+                invoker: self.invoker,
             }),
         }
     }
 
-    /// The user who used the command.
+    /// The ID of the user who used the command; the same as
+    /// `ctx.user().id`.
     pub fn user_id(&self) -> UserId {
-        self.user_id
+        self.invoker.user.id
+    }
+
+    /// The user who used the command: the interaction's user, or the
+    /// author of the message that invoked a prefix command. Discord sends
+    /// it with every use, so reading it makes no request and is never
+    /// stale. Take an [`Author`] parameter to get it as a command
+    /// parameter instead.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Says hello
+    /// #[command]
+    /// async fn hello(ctx: Ctx) -> Result {
+    ///     ctx.reply(format!("Hello, {}!", ctx.user().username)).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = hello;
+    /// ```
+    pub fn user(&self) -> &rda_model::user::User {
+        &self.invoker.user
+    }
+
+    /// The server membership of the user who used the command, as Discord
+    /// sent it with the use: nickname, roles, join date and, for an
+    /// interaction, the member's [permissions](super::resolved::Member::permissions)
+    /// in the channel (overwrites included). Reading it makes no request
+    /// and is never stale.
+    ///
+    /// `None` outside a server. For a prefix command the membership comes
+    /// from the message, which carries no permissions; it is also `None`
+    /// for a message sent by a webhook.
+    ///
+    /// This is the same [`Member`](super::resolved::Member) type a USER
+    /// option reads as. For the cached member or a member of someone else,
+    /// use [`resolve`](Self::resolve)`().member(..)`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Shows your name in this server
+    /// #[command]
+    /// async fn whoami(ctx: Ctx) -> Result {
+    ///     let name = match ctx.member() {
+    ///         Some(member) => member.display_name().to_owned(),
+    ///         None => ctx.user().username.to_string(),
+    ///     };
+    ///     ctx.reply(format!("You are {name}.")).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = whoami;
+    /// ```
+    pub fn member(&self) -> Option<&super::resolved::Member> {
+        self.invoker.member.as_ref()
+    }
+
+    /// The snowflake ID of this use: the interaction's ID, or the ID of
+    /// the message that invoked a prefix command. It is different for
+    /// every use and carries the time of the use, so it serves as a key
+    /// for per-use data (a custom ID that must be unique, a log line) or
+    /// as a seed.
+    ///
+    /// [`interaction_id`](Self::interaction_id) gives the typed
+    /// interaction ID where only an interaction will do.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Rolls a six-sided die
+    /// #[command]
+    /// async fn roll(ctx: Ctx) -> Result {
+    ///     // Not random, but different for every use.
+    ///     let number = ctx.id().get() % 6 + 1;
+    ///     ctx.reply(format!("You rolled a {number}.")).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = roll;
+    /// ```
+    pub fn id(&self) -> GenericId {
+        match &self.source {
+            Source::Interaction(interaction) => interaction.core.id.cast(),
+            Source::Message(source) => source.message.id.cast(),
+        }
+    }
+
+    /// The ID of the interaction this context answers; `None` for a
+    /// prefix command, which has no interaction. See also
+    /// [`id`](Self::id), which has a value for both.
+    pub fn interaction_id(&self) -> Option<InteractionId> {
+        self.interaction().map(|interaction| interaction.core.id)
     }
 
     /// The guild the command was used in.
@@ -402,7 +518,7 @@ impl Ctx {
     /// so `?` answers the user. Make the whole command guild-only with
     /// `#[command(guild_only)]` to hide it from DMs instead.
     pub fn guild_id(&self) -> Result<GuildId> {
-        self.guild()
+        self.maybe_guild_id()
             .ok_or_else(|| Error::user_text(super::messages::GUILD_ONLY, GUILD_ONLY))
     }
 
@@ -420,11 +536,11 @@ impl Ctx {
     ) -> Option<Arc<M>> {
         cache_from(self.states())
             .ok()?
-            .member_model::<M>(self.guild()?, self.user_id)
+            .member_model::<M>(self.maybe_guild_id()?, self.user_id())
     }
 
     /// The guild, if the command was used in one.
-    fn guild(&self) -> Option<GuildId> {
+    fn maybe_guild_id(&self) -> Option<GuildId> {
         match &self.source {
             Source::Interaction(interaction) => interaction.core.guild_id,
             Source::Message(source) => source.message.guild_id,
@@ -437,6 +553,137 @@ impl Ctx {
         match &self.source {
             Source::Interaction(interaction) => interaction.core.channel_id,
             Source::Message(source) => Some(source.message.channel_id),
+        }
+    }
+
+    /// The guild the command was used in, with its metadata and roles,
+    /// looked up through [`resolve`](Self::resolve): from the client's
+    /// cache when it holds the guild (no request), else from the external
+    /// store, else with a REST request each time (a guild fetched over
+    /// REST is not added to the cache).
+    ///
+    /// A cached guild is as current as the gateway events the bot
+    /// received; a fetched one as of the request. Use it for display and
+    /// lookups; for the guild's ID alone, [`guild_id`](Self::guild_id)
+    /// costs nothing. Take a [`CurrentGuild`] parameter to get it as a
+    /// command parameter instead.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Shows the server's name
+    /// #[command]
+    /// async fn server(ctx: Ctx) -> Result {
+    ///     let guild = ctx.guild().await?;
+    ///     ctx.reply(format!("This is {}.", guild.name)).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = server;
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// A user [`Error`] ("This only works in a server.") outside a guild,
+    /// as for [`guild_id`](Self::guild_id); otherwise as for
+    /// [`Resolver::guild`](crate::resolve::Resolver::guild), such as a
+    /// REST error for a guild the bot is not in (a user-installed app's
+    /// command used in a foreign server).
+    #[cfg(feature = "cache")]
+    pub async fn guild(&self) -> Result<Arc<rda_model::guild::Guild>> {
+        let guild = self.guild_id()?;
+        self.resolve().guild(guild).await
+    }
+
+    /// The channel the command was used in: a server channel, a thread,
+    /// or a DM.
+    ///
+    /// A server channel or thread is looked up through
+    /// [`resolve`](Self::resolve): from the client's cache when it holds
+    /// it (no request), else from the external store, else with a REST
+    /// request, whose answer is offered to the cache. A DM, which the
+    /// cache does not keep, always costs a REST request. As with
+    /// [`guild`](Self::guild), a cached channel is as current as the
+    /// gateway events the bot received. The value is a copy; for the ID
+    /// alone, [`channel_id`](Self::channel_id) costs nothing. Take a
+    /// [`CurrentChannel`] parameter to get it as a command parameter
+    /// instead.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Shows where you are
+    /// #[command]
+    /// async fn here(ctx: Ctx) -> Result {
+    ///     let text = match ctx.channel().await? {
+    ///         Channel::Guild(channel) => format!("You are in #{}.", channel.name),
+    ///         Channel::Thread(thread) => format!("You are in the thread {}.", thread.name),
+    ///         _ => "You are in a DM.".to_owned(),
+    ///     };
+    ///     ctx.reply(text).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = here;
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when Discord named no channel for the use;
+    /// otherwise as for [`Resolver::channel`](crate::resolve::Resolver::channel)
+    /// and [`Resolver::thread`](crate::resolve::Resolver::thread), such as
+    /// a REST error for a channel the bot cannot see.
+    #[cfg(feature = "cache")]
+    pub async fn channel(&self) -> Result<rda_model::channel::Channel> {
+        use rda_model::channel::{Channel, ChannelType};
+
+        let channel = self
+            .channel_id()
+            .ok_or_else(|| Error::internal("Discord named no channel for this use"))?;
+        if self.maybe_guild_id().is_none() {
+            return Ok(self.http().api().get_channel(channel).await?);
+        }
+        let resolver = self.resolve();
+        match self.channel_kind() {
+            Some(
+                ChannelType::PublicThread
+                | ChannelType::PrivateThread
+                | ChannelType::AnnouncementThread,
+            ) => Ok(Channel::Thread((*resolver.thread(channel).await?).clone())),
+            Some(
+                ChannelType::GuildText
+                | ChannelType::GuildVoice
+                | ChannelType::GuildCategory
+                | ChannelType::GuildAnnouncement
+                | ChannelType::GuildStageVoice
+                | ChannelType::GuildDirectory
+                | ChannelType::GuildForum
+                | ChannelType::GuildMedia,
+            ) => Ok(Channel::Guild((*resolver.channel(channel).await?).clone())),
+            // A kind Discord did not send or RDA does not know: ask for
+            // the channel as whatever it is.
+            _ => Ok(self.http().api().get_channel(channel).await?),
+        }
+    }
+
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Interaction Structure": `channel` is the partial channel the
+    // interaction was sent from; developers/events/gateway-events.mdx,
+    // "Message Create": the optional `channel_type` of the message's
+    // channel.
+    /// The kind of channel the command was used in, if Discord said.
+    #[cfg(feature = "cache")]
+    fn channel_kind(&self) -> Option<rda_model::channel::ChannelType> {
+        match &self.source {
+            Source::Interaction(interaction) => interaction
+                .payload
+                .get("channel")?
+                .get("type")?
+                .as_i64()
+                .map(rda_model::channel::ChannelType::from_value),
+            Source::Message(source) => source.message.channel_type,
         }
     }
 
@@ -735,7 +982,7 @@ impl Ctx {
     /// As for [`views`](Self::views).
     pub fn open_view(&self, view: impl super::view::View) -> Result<Reply> {
         let views = self.views()?;
-        Ok(views.open_with_states(view, Some(self.user_id), Some(self.states().clone())))
+        Ok(views.open_with_states(view, Some(self.user_id()), Some(self.states().clone())))
     }
 
     /// Opens `view` as with [`open_view`](Self::open_view) and answers
@@ -751,7 +998,7 @@ impl Ctx {
     /// click it.
     pub async fn reply_view(&self, view: impl super::view::View) -> Result<ReplyHandle> {
         let views = self.views()?;
-        let (id, reply) = views.open_slot(view, Some(self.user_id), Some(self.states().clone()));
+        let (id, reply) = views.open_slot(view, Some(self.user_id()), Some(self.states().clone()));
         let sent = self.reply(reply).await;
         if sent.is_err() {
             views.close(id);
@@ -778,7 +1025,7 @@ impl Ctx {
     pub async fn check_cooldown(&self, cooldown: &super::cooldown::Cooldown) -> Result {
         use super::cooldown::CooldownStore;
 
-        let key = cooldown.key(self.user_id(), self.guild(), self.channel_id());
+        let key = cooldown.key(self.user_id(), self.maybe_guild_id(), self.channel_id());
         if cooldown.cooldown_store() == CooldownStore::Shared {
             match self.states().get::<crate::store::Store>() {
                 Ok(store) => {
@@ -811,7 +1058,7 @@ impl Ctx {
         &self,
         limit: &super::concurrency::Concurrency,
     ) -> Result<super::concurrency::ConcurrencyPermit> {
-        let key = limit.key(self.user_id(), self.guild(), self.channel_id());
+        let key = limit.key(self.user_id(), self.maybe_guild_id(), self.channel_id());
         limit.acquire(key).await.ok_or_else(|| {
             Error::user_text(
                 super::messages::ALREADY_RUNNING,
@@ -1045,7 +1292,7 @@ impl fmt::Debug for Ctx {
         f.debug_struct("Ctx")
             .field("name", &self.command_name())
             .field("from_message", &self.origin().is_message())
-            .field("user_id", &self.user_id)
+            .field("user_id", &self.user_id())
             .finish_non_exhaustive()
     }
 }
@@ -1199,6 +1446,154 @@ impl Extract for Target<Message> {
     }
 }
 
+/// The user who used the command, as a parameter: the same as
+/// [`Ctx::user`], which Discord sends with every use, so it makes no
+/// request. It derefs to the [`User`](rda_model::user::User).
+///
+/// A [`User`](rda_model::user::User) parameter is a USER option the user
+/// fills in; `Author` is always the one who used the command. It works in
+/// commands (prefix commands included: the message's author), component
+/// and modal handlers.
+///
+/// # Examples
+///
+/// ```no_run
+/// use rda::interaction::ctx::Author;
+/// use rda::prelude::*;
+///
+/// /// Says hello
+/// #[command]
+/// async fn hello(ctx: Ctx, author: Author) -> Result {
+///     ctx.reply(format!("Hello, {}!", author.username)).await?;
+///     Ok(())
+/// }
+/// # let _ = hello;
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct Author(pub rda_model::user::User);
+
+impl Deref for Author {
+    type Target = rda_model::user::User;
+
+    fn deref(&self) -> &rda_model::user::User {
+        &self.0
+    }
+}
+
+impl Author {
+    /// The user.
+    pub fn into_inner(self) -> rda_model::user::User {
+        self.0
+    }
+}
+
+impl Extract for Author {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        Ok(Self(ctx.user().clone()))
+    }
+}
+
+/// The guild the command was used in, as a parameter: the same as
+/// [`Ctx::guild`], from the client's cache when it holds the guild, else
+/// from the external store, else with a REST request. It derefs to the
+/// [`Guild`](rda_model::guild::Guild).
+///
+/// Outside a guild the command does not run: the user gets "This only
+/// works in a server.", as from [`Ctx::guild_id`]. Add `guild_only` to
+/// the command (`#[command(guild_only)]`) to hide it from DMs as well.
+/// `Option<CurrentGuild>` is `None` instead, outside a guild and when the
+/// lookup fails.
+///
+/// # Examples
+///
+/// ```no_run
+/// use rda::interaction::ctx::CurrentGuild;
+/// use rda::prelude::*;
+///
+/// /// Shows the server's name
+/// #[command(guild_only)]
+/// async fn server(ctx: Ctx, guild: CurrentGuild) -> Result {
+///     ctx.reply(format!("This is {}.", guild.name)).await?;
+///     Ok(())
+/// }
+/// # let _ = server;
+/// ```
+#[cfg(feature = "cache")]
+#[derive(Clone, Debug)]
+pub struct CurrentGuild(pub Arc<rda_model::guild::Guild>);
+
+#[cfg(feature = "cache")]
+impl Deref for CurrentGuild {
+    type Target = rda_model::guild::Guild;
+
+    fn deref(&self) -> &rda_model::guild::Guild {
+        &self.0
+    }
+}
+
+#[cfg(feature = "cache")]
+impl CurrentGuild {
+    /// The guild, shared.
+    pub fn into_inner(self) -> Arc<rda_model::guild::Guild> {
+        self.0
+    }
+}
+
+#[cfg(feature = "cache")]
+impl Extract for CurrentGuild {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        ctx.guild().await.map(Self)
+    }
+}
+
+/// The channel the command was used in, as a parameter: the same as
+/// [`Ctx::channel`] (a server channel or thread from the cache when it
+/// holds it, else from the external store or REST; a DM always from
+/// REST). It derefs to the [`Channel`](rda_model::channel::Channel).
+///
+/// # Examples
+///
+/// ```no_run
+/// use rda::interaction::ctx::CurrentChannel;
+/// use rda::prelude::*;
+///
+/// /// Tells whether this channel is a thread
+/// #[command]
+/// async fn is_thread(ctx: Ctx, channel: CurrentChannel) -> Result {
+///     let thread = matches!(*channel, Channel::Thread(_));
+///     ctx.reply(format!("Thread: {thread}")).await?;
+///     Ok(())
+/// }
+/// # let _ = is_thread;
+/// ```
+#[cfg(feature = "cache")]
+#[derive(Clone, Debug, PartialEq)]
+pub struct CurrentChannel(pub rda_model::channel::Channel);
+
+#[cfg(feature = "cache")]
+impl Deref for CurrentChannel {
+    type Target = rda_model::channel::Channel;
+
+    fn deref(&self) -> &rda_model::channel::Channel {
+        &self.0
+    }
+}
+
+#[cfg(feature = "cache")]
+impl CurrentChannel {
+    /// The channel.
+    pub fn into_inner(self) -> rda_model::channel::Channel {
+        self.0
+    }
+}
+
+#[cfg(feature = "cache")]
+impl Extract for CurrentChannel {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        ctx.channel().await.map(Self)
+    }
+}
+
 impl<E: Extract> Extract for Option<E> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
         Ok(E::extract(ctx).await.ok())
@@ -1257,6 +1652,14 @@ impl<T: MaybeSend + MaybeSync + 'static> HybridExtract for State<T> {}
 impl HybridExtract for Arc<rda_cache::Cache> {}
 
 impl HybridExtract for rda_http::client::Http {}
+
+impl HybridExtract for Author {}
+
+#[cfg(feature = "cache")]
+impl HybridExtract for CurrentGuild {}
+
+#[cfg(feature = "cache")]
+impl HybridExtract for CurrentChannel {}
 
 #[cfg(feature = "cache")]
 impl HybridExtract for crate::resolve::Resolver {}

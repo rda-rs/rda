@@ -132,11 +132,9 @@ async fn feedback_sent(ctx: ModalCtx, form: Feedback) -> Result {
 /// Guess the number I am thinking of
 #[command]
 async fn guess(ctx: Ctx) -> Result {
-    // Not random, to keep the example free of extra dependencies. A slash
-    // command always has an interaction; `interaction()` is `None` only
-    // when a command with the `prefix` key runs from a message.
-    let interaction = ctx.interaction().ok_or_else(Error::needs_interaction)?;
-    let secret = interaction.core.id.get() % 10 + 1;
+    // Not random, to keep the example free of extra dependencies: the ID
+    // of the use is different every time.
+    let secret = ctx.id().get() % 10 + 1;
     let user = ctx.user_id();
     let channel = ctx.channel_id();
     // Start waiting before asking, so a quick answer is not missed.

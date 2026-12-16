@@ -29,12 +29,7 @@ async fn roll(
     let sides = sides.unwrap_or(6);
     let count = count.unwrap_or(1);
     // Not random, to keep the example free of extra dependencies.
-    let seed = ctx
-        .interaction()
-        .ok_or_else(Error::needs_interaction)?
-        .core
-        .id
-        .get();
+    let seed = ctx.id().get();
     let rolls: Vec<String> = (0..u64::from(count))
         .map(|index| ((seed / (index + 1)) % sides.unsigned_abs() + 1).to_string())
         .collect();

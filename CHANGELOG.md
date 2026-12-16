@@ -30,6 +30,24 @@ All crates in the workspace share one version and one changelog.
 - `Reply::embeds` adds several embeds; `Reply::embed` takes an `Embed`
   or a `RichEmbed`.
 - `Color::from_hex` reads a color written as `#RRGGBB` or `RRGGBB`.
+- `Ctx::user` and `Ctx::member` give the user who used a command and
+  their server membership (with their channel permissions for an
+  interaction), read from the use itself without a request; prefix
+  commands take them from the invoking message. `IncomingInteraction`
+  has the same `user` and `member` accessors. `Ctx::id` is the
+  snowflake of the use (the interaction's or the invoking message's ID)
+  and `Ctx::interaction_id` the typed interaction ID, replacing
+  `ctx.interaction().ok_or_else(..)?.core.id`.
+- `Ctx::guild` and `Ctx::channel` look up the guild and channel a
+  command was used in through the resolver: the cache first, then the
+  external store, then REST. `Ctx::channel` returns a `Channel` and
+  covers server channels, threads and DMs; `Ctx::guild` answers
+  "This only works in a server." outside a server.
+- The extractors `Author`, `CurrentGuild` and `CurrentChannel` (in the
+  prelude) give the invoking user, the guild and the channel as command,
+  component and modal parameters, prefix commands included.
+  `CurrentGuild` stops the command with "This only works in a server."
+  in a DM.
 - `SessionPark::park` is public, so a shard loop of one's own (or a
   test of the code that saves sessions) can park a `ParkedSession`.
 - `EntitlementEvent::is_active` tells whether an entitlement change of
