@@ -3293,6 +3293,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Received audio of a member whose client starts its RTP sequence
+  numbers anew on the same SSRC (for example after a restart) is no
+  longer dropped for good. The jitter buffer took every packet of the
+  new count for a late one; after ten such packets in a row it now
+  releases what it holds and follows the new sequence numbers.
+
 - `rda-voice` IP discovery no longer gives up on an ICMP error. A
   connected UDP socket reports a stray ICMP "port unreachable" as a
   reset (Windows) or refused connection on its next receive, which
