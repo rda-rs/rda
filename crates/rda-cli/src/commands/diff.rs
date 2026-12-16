@@ -48,11 +48,17 @@ pub(crate) fn compare(
     for command in local {
         match remote.iter().find(|other| key(other) == key(command)) {
             None => changes.push((key(command), Change::Create)),
-            Some(registered) if registered != command => changes.push((
-                key(command),
-                Change::Update(changed_fields(command.as_value(), registered.as_value())),
-            )),
-            Some(_) => {}
+            Some(registered) => {
+                // As the sync engine compares: what the definition leaves
+                // to Discord's default is whatever is registered.
+                let command = command.with_registered_defaults(registered);
+                if *registered != command {
+                    changes.push((
+                        key(&command),
+                        Change::Update(changed_fields(command.as_value(), registered.as_value())),
+                    ));
+                }
+            }
         }
     }
     for command in remote {
@@ -149,14 +155,24 @@ impl Place {
         }
     }
 
-    /// Keeps the commands this place can take: a guild cannot have an
-    /// entry point command.
+    /// Keeps the commands this place can take, in the form it compares
+    /// them in: a guild cannot have an entry point command, and its
+    /// commands have no `contexts` or `integration_types`.
     pub(crate) fn filter(self, commands: &[NormalizedCommand]) -> Vec<NormalizedCommand> {
         commands
             .iter()
             .filter(|command| self == Self::Global || command.kind() != ENTRY_POINT)
-            .cloned()
+            .map(|command| self.scoped(command))
             .collect()
+    }
+
+    /// `command` as this place compares it: without `contexts` and
+    /// `integration_types` in a guild, which uses neither.
+    pub(crate) fn scoped(self, command: &NormalizedCommand) -> NormalizedCommand {
+        match self {
+            Self::Global => command.clone(),
+            Self::Guild(_) => command.guild_scoped(),
+        }
     }
 
     /// The sync settings for this place.
@@ -207,7 +223,7 @@ pub(crate) async fn registered(
     match serde_json::from_slice::<Value>(response.bytes()) {
         Ok(Value::Array(items)) => Ok(items
             .into_iter()
-            .map(NormalizedCommand::from_value)
+            .map(|item| place.scoped(&NormalizedCommand::from_value(item)))
             .collect()),
         _ => Err("Discord returned an unreadable command list".to_owned()),
     }

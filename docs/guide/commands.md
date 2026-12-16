@@ -392,6 +392,12 @@ subcommands. See the
 | `admins_only` | Only administrators by default |
 | `nsfw` | Only in age-restricted channels |
 
+`contexts` and `install` apply to global commands only; commands synced to
+a guild (such as the development guild of a debug build) are sent without
+them. Without `install`, a new command gets the installation types the
+application is configured for, and the sync leaves those of a registered
+command as they are; write `install = [..]` to change them.
+
 ```rust
 /// Bans a member
 #[command(guild_only, default_permissions = BAN_MEMBERS)]

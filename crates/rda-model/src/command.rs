@@ -502,13 +502,20 @@ impl CommandSpec {
     }
 
     /// Where the command can be used (servers, the bot's DMs, other DMs).
+    /// Only global commands use it; guild commands are synced without it.
     pub fn contexts(mut self, contexts: impl IntoIterator<Item = InteractionContextType>) -> Self {
         self.contexts = Some(contexts.into_iter().collect());
         self
     }
 
     /// Which installations offer the command (server install, user
-    /// install).
+    /// install). Only global commands use it.
+    ///
+    /// Left out, a new command gets the installation types the
+    /// application is configured for, and command sync keeps those of an
+    /// already registered command as they are (see
+    /// [`NormalizedCommand::with_registered_defaults`]); set it to change
+    /// them.
     pub fn integration_types(
         mut self,
         types: impl IntoIterator<Item = ApplicationIntegrationType>,
@@ -1087,11 +1094,18 @@ impl std::error::Error for CommandError {}
 /// Built from a local [`CommandSpec`] or from a command Discord returned;
 /// both normalize the same way, so equal values mean registering again
 /// changes nothing. Server-assigned fields (IDs, version), defaults
-/// (`nsfw: false`, `required: false`, empty lists and maps, server-only
-/// installation), translations equal to the default text (Discord ignores
+/// (`nsfw: false`, `required: false`, empty lists and maps), translations
+/// equal to the default text (Discord ignores
 /// them) and `null` values are removed, and numbers with no
 /// fraction are written as integers. Option and choice order is kept: it is
-/// the order users see.
+/// the order users see; the sets `contexts`, `integration_types` and
+/// `channel_types` are sorted and deduplicated.
+///
+/// Two differences depend on where the command is registered, and command
+/// sync applies them on top: [`guild_scoped`](Self::guild_scoped) for
+/// guild commands, and
+/// [`with_registered_defaults`](Self::with_registered_defaults) for a
+/// command already registered.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NormalizedCommand {
     value: Value,
@@ -1122,11 +1136,6 @@ impl NormalizedCommand {
         };
         object.retain(|key, _| COMMAND_FIELDS.contains(&key.as_str()));
         object.entry("type").or_insert(Value::from(1));
-        // A command without installation types is installed with the server
-        // only; Discord fills in `[0]`.
-        if object.get("integration_types") == Some(&Value::from(vec![0])) {
-            object.remove("integration_types");
-        }
         let mut value = Value::Object(object);
         clean(&mut value);
         Self { value }
@@ -1152,6 +1161,73 @@ impl NormalizedCommand {
     pub fn to_json(&self) -> String {
         self.value.to_string()
     }
+
+    /// The command as a guild command: without `contexts` and
+    /// `integration_types`.
+    ///
+    /// Discord uses both only for global commands (a guild command is
+    /// used in its guild, through the server installation), so whatever
+    /// a guild command holds for them has no effect and may differ from
+    /// the local definition. Command sync compares and sends guild
+    /// commands in this form.
+    // discord: developers/interactions/application-commands.mdx,
+    // "Application Command Object": `integration_types` and `contexts` are
+    // "only for globally-scoped commands"; "Guild commands don't support
+    // the `BOT_DM` interaction context."
+    #[must_use]
+    pub fn guild_scoped(&self) -> Self {
+        let mut value = self.value.clone();
+        if let Value::Object(object) = &mut value {
+            object.remove("contexts");
+            object.remove("integration_types");
+        }
+        Self { value }
+    }
+
+    /// The command with the fields it leaves to Discord's default taken
+    /// from `registered`, the same command as Discord has it registered.
+    ///
+    /// This covers `integration_types`: a command created without it gets
+    /// the installation types the application is configured for (`[0]`,
+    /// server installation, for most bots). Leaving the field out of the local definition therefore means
+    /// "whatever is registered": command sync compares and sends the
+    /// registered value, so the command does not count as changed.
+    /// To change the installation types of a registered command, set
+    /// them explicitly with [`CommandSpec::integration_types`].
+    // discord: developers/interactions/application-commands.mdx,
+    // "Application Command Object": `integration_types` "Defaults to your
+    // app's configured contexts".
+    #[must_use]
+    pub fn with_registered_defaults(&self, registered: &Self) -> Self {
+        let mut value = self.value.clone();
+        if let (Value::Object(object), Some(types)) =
+            (&mut value, registered.value.get("integration_types"))
+        {
+            object
+                .entry("integration_types")
+                .or_insert_with(|| types.clone());
+        }
+        Self { value }
+    }
+}
+
+/// Fields holding a set of numbers, whose order means nothing: sorted and
+/// deduplicated, so a reordered list is not a change.
+// discord: developers/interactions/application-commands.mdx: `contexts`,
+// `integration_types` and an option's `channel_types` restrict where a
+// command is shown; Discord may return them in another order.
+const SET_FIELDS: [&str; 3] = ["contexts", "integration_types", "channel_types"];
+
+/// Sorts and deduplicates the [`SET_FIELDS`] of `object`.
+fn sort_sets(object: &mut Map<String, Value>) {
+    for key in SET_FIELDS {
+        if let Some(Value::Array(items)) = object.get_mut(key)
+            && items.iter().all(Value::is_u64)
+        {
+            items.sort_by_key(|item| item.as_u64());
+            items.dedup();
+        }
+    }
 }
 
 /// Removes defaults, `null`s and empty containers, and writes whole
@@ -1163,6 +1239,7 @@ fn clean(value: &mut Value) {
                 clean(child);
             }
             drop_default_translations(object);
+            sort_sets(object);
             object.retain(|key, child| match child {
                 Value::Null => false,
                 Value::Bool(false) => !matches!(key.as_str(), "nsfw" | "required" | "autocomplete"),
@@ -1369,7 +1446,13 @@ mod tests {
                  "min_value": 0, "max_value": 7}
             ]
         });
-        assert_eq!(NormalizedCommand::from_value(remote), ban().normalized());
+        let remote = NormalizedCommand::from_value(remote);
+        assert_ne!(
+            remote,
+            ban().normalized(),
+            "Discord filled in the installation"
+        );
+        assert_eq!(ban().normalized().with_registered_defaults(&remote), remote);
         let renamed = ban().option(CommandOption::new(OptionKind::Boolean, "silent", "Quietly"));
         let nested = CommandSpec::slash("mod", "Moderation").option(ban().into_option());
         assert_eq!(nested.validate(), Ok(()));
@@ -1437,6 +1520,58 @@ mod tests {
         }));
         assert_eq!(local, remote);
         assert!(!local.to_json().contains("en-GB"), "{}", local.to_json());
+    }
+
+    #[test]
+    fn sets_compare_in_any_order_and_guild_commands_without_global_fields() {
+        let local = CommandSpec::slash("ping", "Check the bot")
+            .contexts([
+                InteractionContextType::PrivateChannel,
+                InteractionContextType::Guild,
+                InteractionContextType::Guild,
+            ])
+            .integration_types([
+                ApplicationIntegrationType::UserInstall,
+                ApplicationIntegrationType::GuildInstall,
+            ])
+            .option(CommandOption::channel("where", "Where").channel_types([5, 0]));
+        let remote = NormalizedCommand::from_value(serde_json::json!({
+            "id": "1", "type": 1, "name": "ping", "description": "Check the bot",
+            "contexts": [0, 2], "integration_types": [0, 1],
+            "options": [{"type": 7, "name": "where", "description": "Where",
+                "channel_types": [0, 5]}]
+        }));
+        assert_eq!(local.normalized(), remote);
+
+        let guild = NormalizedCommand::from_value(serde_json::json!({
+            "id": "1", "type": 1, "name": "ping", "description": "Check the bot",
+            "contexts": [0, 1, 2], "integration_types": [0],
+            "options": [{"type": 7, "name": "where", "description": "Where",
+                "channel_types": [0, 5]}]
+        }));
+        assert_ne!(local.normalized(), guild);
+        assert_eq!(local.normalized().guild_scoped(), guild.guild_scoped());
+        assert!(!guild.guild_scoped().to_json().contains("contexts"));
+    }
+
+    #[test]
+    fn missing_installation_types_take_the_registered_ones() {
+        let local = CommandSpec::slash("ping", "Check the bot").normalized();
+        let registered = NormalizedCommand::from_value(serde_json::json!({
+            "id": "1", "type": 1, "name": "ping", "description": "Check the bot",
+            "integration_types": [0, 1]
+        }));
+        assert_ne!(local, registered);
+        assert_eq!(local.with_registered_defaults(&registered), registered);
+        let server_only = CommandSpec::slash("ping", "Check the bot")
+            .integration_types([ApplicationIntegrationType::GuildInstall])
+            .normalized();
+        assert_ne!(
+            server_only.with_registered_defaults(&registered),
+            registered,
+            "a value set in code is kept"
+        );
+        assert!(server_only.to_json().contains(r#""integration_types":[0]"#));
     }
 
     #[test]

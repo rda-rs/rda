@@ -124,16 +124,17 @@ fn channel_parameters_set_the_option_type_and_channel_types() {
             )
         })
         .collect();
+    // Normalized form sorts the channel types.
     assert_eq!(
         summary,
         [
             ("to".to_owned(), 7, serde_json::json!([0, 5]), true),
             ("voice".to_owned(), 7, serde_json::json!([2, 13]), false),
-            ("other".to_owned(), 7, serde_json::json!([11, 5]), false),
+            ("other".to_owned(), 7, serde_json::json!([5, 11]), false),
             (
                 "thread".to_owned(),
                 7,
-                serde_json::json!([11, 12, 10]),
+                serde_json::json!([10, 11, 12]),
                 false
             ),
         ]

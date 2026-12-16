@@ -16,6 +16,15 @@
 //! An Activity's entry-point command that exists remotely but not locally
 //! is carried over unchanged, because Discord rejects an overwrite without
 //! it.
+//!
+//! Two fields compare by where the command is registered: a guild sync
+//! leaves out `contexts` and `integration_types` on both sides (Discord
+//! uses them only for global commands, see
+//! [`NormalizedCommand::guild_scoped`]), and a local definition without
+//! `integration_types` takes the registered command's value (Discord
+//! fills in the application's default, see
+//! [`NormalizedCommand::with_registered_defaults`]); set the field to
+//! change it.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -326,7 +335,19 @@ impl Http {
             Request::<RawResponse>::new(self, self.commands_route(application, sync, Method::Get))
                 .query("with_localizations", true)
                 .await?;
-        let remote = parse(list.bytes())?;
+        let mut remote = parse(list.bytes())?;
+        // Guild commands ignore `contexts` and `integration_types`, so
+        // neither side's values for them count.
+        let guild_scoped: Vec<NormalizedCommand>;
+        let local = if sync.guild.is_some() {
+            for existing in &mut remote {
+                existing.command = existing.command.guild_scoped();
+            }
+            guild_scoped = local.iter().map(NormalizedCommand::guild_scoped).collect();
+            guild_scoped.as_slice()
+        } else {
+            local
+        };
         let by_key: HashMap<_, _> = remote
             .iter()
             .map(|remote| ((remote.command.kind(), remote.command.name()), remote))
@@ -338,7 +359,11 @@ impl Http {
             let mut value = command.as_value().clone();
             match by_key.get(&(command.kind(), command.name())) {
                 Some(existing) => {
-                    if existing.command != *command {
+                    // What the definition leaves to Discord's default is
+                    // whatever is registered now.
+                    let command = command.with_registered_defaults(&existing.command);
+                    value = command.as_value().clone();
+                    if existing.command != command {
                         report.updated.push(command.name().to_owned());
                     }
                     if let Value::Object(object) = &mut value {

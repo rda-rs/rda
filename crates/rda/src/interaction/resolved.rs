@@ -709,7 +709,8 @@ mod tests {
         };
         assert_eq!(types(TextChannel::option("to", "Where")), "[0,5]");
         assert_eq!(types(VoiceChannel::option("to", "Where")), "[2,13]");
-        assert_eq!(types(Thread::option("to", "Where")), "[11,12,10]");
+        // Normalized form sorts the set.
+        assert_eq!(types(Thread::option("to", "Where")), "[10,11,12]");
         assert_eq!(
             types(Option::<ForumChannel>::option("to", "Where")),
             "[15,16]"

@@ -3470,6 +3470,22 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Command sync no longer sees a change, and re-registers every start,
+  where Discord fills in or reorders values the definition leaves to it:
+  - a guild sync (including the debug-build development guild) compares
+    and sends commands without `contexts` and `integration_types`,
+    which Discord uses only for global commands
+    (`NormalizedCommand::guild_scoped`);
+  - `contexts`, `integration_types` and an option's `channel_types`
+    compare in any order and without duplicates;
+  - a command without `integration_types` takes the registered
+    command's value, which Discord fills in from the application's
+    configured installation contexts
+    (`NormalizedCommand::with_registered_defaults`). Set the field to
+    change the installation types of a registered command. Normalized
+    commands therefore keep an explicit `integration_types: [0]`, so a
+    command can be moved back to server installation only.
+  `rda commands diff` compares the same way.
 - Command sync no longer re-registers commands on every start because a
   translation equals the default text. Discord ignores such translations
   and never returns them, so the local definition always differed from

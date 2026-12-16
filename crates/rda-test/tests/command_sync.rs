@@ -6,14 +6,17 @@ use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::commands::{CommandSync, SyncError};
 use rda_http::route::Method;
+use rda_model::application::ApplicationIntegrationType;
 use rda_model::command::{CommandOption, CommandSpec, OptionKind};
 use rda_model::id::{ApplicationId, GuildId};
+use rda_model::interaction::InteractionContextType;
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
 use rda_test::mock::{MockDiscord, MockResponse};
 
 const GUILD: &str = "/applications/{application_id}/guilds/{guild_id}/commands";
+const GLOBAL: &str = "/applications/{application_id}/commands";
 
 fn client(discord: &MockDiscord) -> Http {
     let runtime = TokioRuntime::new(TaskTracker::new());
@@ -113,6 +116,75 @@ async fn translations_equal_to_the_default_do_not_count_as_a_change() {
         .unwrap();
     assert!(!report.changed && report.updated.is_empty(), "{report:?}");
     assert!(discord.calls_to(Method::Put, GUILD).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn defaults_discord_fills_in_do_not_count_as_a_change() {
+    let discord = MockDiscord::new();
+    // Discord returns guild commands with default contexts, and fills in
+    // the application's installation types for a command without them.
+    discord.respond_always(
+        Method::Get,
+        GUILD,
+        MockResponse::json(
+            200,
+            r#"[{"id": "11", "type": 1, "name": "ping", "description": "Check the bot",
+                 "contexts": [0, 1, 2], "integration_types": [0]}]"#,
+        ),
+    );
+    discord.respond_always(
+        Method::Get,
+        GLOBAL,
+        MockResponse::json(
+            200,
+            r#"[{"id": "11", "type": 1, "name": "ping", "description": "Check the bot",
+                 "contexts": [2, 0], "integration_types": [1, 0]}]"#,
+        ),
+    );
+    discord.respond(
+        Method::Put,
+        GUILD,
+        MockResponse::json(
+            200,
+            r#"[{"id": "11", "type": 1, "name": "ping", "description": "Check the bot v2"}]"#,
+        ),
+    );
+    let http = client(&discord);
+    let application = ApplicationId::new(1).unwrap();
+    let guild = CommandSync::guild(GuildId::new(5).unwrap());
+    let in_guild = ping().contexts([InteractionContextType::Guild]);
+    let report = http
+        .sync_commands(application, &guild, std::slice::from_ref(&in_guild))
+        .await
+        .unwrap();
+    assert!(!report.changed, "{report:?}");
+
+    let global = CommandSync::global();
+    let anywhere_but_the_bot_dm = ping().contexts([
+        InteractionContextType::Guild,
+        InteractionContextType::PrivateChannel,
+    ]);
+    let report = http
+        .sync_commands(application, &global, &[anywhere_but_the_bot_dm])
+        .await
+        .unwrap();
+    assert!(!report.changed, "{report:?}");
+    assert!(discord.calls_to(Method::Put, GLOBAL).is_empty());
+
+    // A real change to a guild command sends it without the global-only
+    // fields.
+    let changed = CommandSpec::slash("ping", "Check the bot v2")
+        .contexts([InteractionContextType::Guild])
+        .integration_types([ApplicationIntegrationType::GuildInstall]);
+    let report = http
+        .sync_commands(application, &guild, &[changed])
+        .await
+        .unwrap();
+    assert_eq!(report.updated, ["ping"]);
+    let body: serde_json::Value =
+        serde_json::from_slice(&discord.calls_to(Method::Put, GUILD)[0].body).unwrap();
+    assert!(body[0].get("contexts").is_none(), "{body}");
+    assert!(body[0].get("integration_types").is_none(), "{body}");
 }
 
 #[tokio::test(start_paused = true)]
