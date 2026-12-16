@@ -57,6 +57,9 @@ can run.
 18. [Serverless and Cloudflare Workers](workers.md): HTTP-mode bots
     without the gateway, on Cloudflare Workers with `rda new --template
     http-worker`, and the platform's limits.
+19. [Cookbook](cookbook.md): complete bots for common tasks: welcome
+    messages, a role menu, tickets, moderation commands, reminders, a
+    leaderboard, autocomplete, cooldowns and translations.
 
 Reference:
 
@@ -90,3 +93,4 @@ RDA_TOKEN=... cargo run -p rda-examples --example hello
 | `music` | A Lavalink music bot with a queue per server |
 | `basic` | A bit of everything in one bot |
 | `basic_without_macros` | The same building blocks without procedural macros |
+| `cookbook_*` | The recipes of the [cookbook](cookbook.md), one per example |

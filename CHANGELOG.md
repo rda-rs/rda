@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The guide's "Cookbook" page (`docs/guide/cookbook.md`): complete bots
+  for a welcome message, a role menu that survives restarts, private
+  ticket threads with a guarded close button, `/ban`, `/kick` and
+  `/timeout` with confirmation and a role hierarchy check, durable
+  reminders on a store on disk, a paginated leaderboard, autocomplete from
+  a list, cooldowns, and translated commands with German samples. Each
+  recipe is also a `cookbook_*` example, and a test keeps the page's code
+  identical to the compiled files.
 - `ctx.confirm(question)` asks the invoking user a yes/no question with
   two buttons and waits for the answer: awaited, `true` for yes and
   `false` for no or no answer in time (one minute by default);

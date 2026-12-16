@@ -2957,6 +2957,9 @@ name = "rda-examples"
 version = "0.1.0"
 dependencies = [
  "rda",
+ "rda-rt",
+ "rda-store",
+ "serde",
  "tokio",
 ]
 
