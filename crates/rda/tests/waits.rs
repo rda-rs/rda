@@ -191,3 +191,60 @@ async fn a_submission_that_does_not_read_is_still_answered() {
         answers[0]
     );
 }
+
+fn click(clock: &dyn Clock, id: u64, user: u64, custom_id: &str) -> InteractionFrame {
+    frame(
+        clock,
+        id,
+        user,
+        &format!(
+            r#""type":3,"message":{{"id":"9"}},"data":{{"custom_id":"{custom_id}","component_type":2}}"#
+        ),
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_wait_takes_no_click_before_its_user_filter_is_set() {
+    use rda_model::id::UserId;
+
+    let proceed = Arc::new(tokio::sync::Notify::new());
+    let clicked_by = Arc::new(Mutex::new(None));
+    let setup = setup({
+        let proceed = Arc::clone(&proceed);
+        let clicked_by = Arc::clone(&clicked_by);
+        move |router: Router| {
+            router.command("ask", move |interaction: IncomingInteraction| {
+                let proceed = Arc::clone(&proceed);
+                let clicked_by = Arc::clone(&clicked_by);
+                async move {
+                    let ctx = Ctx::new(interaction)?;
+                    let wait = ctx.wait_for_component("ask-yes");
+                    // A click can arrive while the wait is still being
+                    // built.
+                    proceed.notified().await;
+                    let click = wait
+                        .user(UserId::new(42).unwrap())
+                        .timeout(Duration::from_secs(60))
+                        .await?;
+                    *clicked_by.lock().unwrap() = click.map(|click| click.user_id().get());
+                    Ok(())
+                }
+            })
+        }
+    });
+    let clock = Arc::clone(&setup.clock);
+    setup.worker.accept(command(&*clock, 8, "ask"));
+    settle().await;
+    setup.worker.accept(click(&*clock, 12, 7, "ask-yes"));
+    settle().await;
+    assert_eq!(
+        setup.answers(12).len(),
+        1,
+        "someone else's click went on to the handlers"
+    );
+    proceed.notify_one();
+    settle().await;
+    setup.worker.accept(click(&*clock, 13, 42, "ask-yes"));
+    settle().await;
+    assert_eq!(*clicked_by.lock().unwrap(), Some(42));
+}

@@ -622,14 +622,21 @@ impl Ctx {
     /// }
     /// ```
     ///
-    /// The wait starts when this is called, not at `.await`, so a click
-    /// between the call and the `.await` is not missed; waiting by custom
-    /// ID can start before the message is sent. A click the wait takes
-    /// does not reach any `#[component]` handler. Without a user filter
+    /// The wait is registered at the `.await`, with every filter set by
+    /// then, so no click is taken under a filter that was still being
+    /// set; clicks before that go to the handlers. Its timeout counts
+    /// from this call. A click the wait takes does not reach any
+    /// `#[component]` handler. Without a user filter
     /// ([`only_invoker`](super::collect::WaitForComponent::only_invoker) or
     /// [`user`](super::collect::WaitForComponent::user)) anyone's click
     /// counts. The wait counts against the invoking user's limit of open
     /// waits (16 by default).
+    ///
+    /// A wait by custom ID takes the clicks on every message with that
+    /// custom ID, also those sent by other uses of the same command at
+    /// the same time. Wait on the sent message, as above, or put
+    /// something unique to this use (such as the interaction's ID) into
+    /// the custom ID.
     ///
     /// Errors (outside a gateway client, too many open waits) surface at
     /// the `.await`.
@@ -647,8 +654,10 @@ impl Ctx {
     /// (default five minutes), an
     /// [`idle`](super::collect::CollectComponents::idle) gap, or the
     /// client's shutdown. Like [`wait_for_component`](Self::wait_for_component)
-    /// it starts at the call, takes clicks before the handlers do and
-    /// accepts the same filters.
+    /// it takes clicks before the handlers do, from its registration at
+    /// the `.await` or [`stream`](super::collect::CollectComponents::stream)
+    /// on, and accepts the same filters; a collection by custom ID is
+    /// shared by every message with that custom ID in the same way.
     ///
     /// ```no_run
     /// use rda::prelude::*;
@@ -657,9 +666,14 @@ impl Ctx {
     /// #[command]
     /// async fn clicker(ctx: Ctx) -> Result {
     ///     let button = Component::row([Button::primary("Click", "clicker-click")]);
-    ///     ctx.reply("Clicks: 0").component(button).await?;
+    ///     let sent = ctx
+    ///         .reply("Clicks: 0")
+    ///         .component(button)
+    ///         .await?
+    ///         .message()
+    ///         .await?;
     ///     let mut clicks = ctx
-    ///         .collect_components("clicker-click")
+    ///         .collect_components(&sent)
     ///         .timeout(mins(1))
     ///         .max(100)
     ///         .stream()?;

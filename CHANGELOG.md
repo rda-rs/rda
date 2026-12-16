@@ -2963,6 +2963,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** component waits built from a handler's context
+  (`Ctx::wait_for_component`, `Ctx::collect_components`,
+  `ReplyHandle::wait_for_click`, `ReplyHandle::clicks`) are registered
+  at the `.await` or `stream()`, with every filter set by then, instead
+  of when they are created. A click that arrived while `.user()`,
+  `.only_invoker()` or `.filter()` was still being set could be taken
+  without the filter, such as another user's click on a wait meant for
+  the invoker. Clicks before the registration go to the handlers; the
+  timeout still counts from the creation. The docs now point out that a
+  wait by custom ID takes the clicks on every message with that ID, and
+  the examples wait on the sent message.
 - **Breaking:** `EventCtx::collect` holds at most `COLLECT_CAPACITY`
   (256) events its collector has not taken yet. A matching event that
   finds it full ends the collection; `CollectStream::overflowed` tells
