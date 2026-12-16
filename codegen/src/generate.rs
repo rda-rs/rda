@@ -107,7 +107,7 @@ pub fn generate(
         modules.entry(module).or_default().push(EnumDef {
             name,
             spec_name: spec_name.clone(),
-            description: None,
+            description: overrides.schema_doc.get(spec_name).cloned(),
             kind,
             variants,
         });
@@ -455,6 +455,11 @@ fn check_entries(
             return Err(format!("[tolerant] `{schema}` is not a generated schema"));
         }
     }
+    for schema in overrides.schema_doc.keys() {
+        if !locations.contains_key(schema) {
+            return Err(format!("[schema_doc] `{schema}` is not a generated schema"));
+        }
+    }
     for entry in &overrides.extra_field {
         if !locations.contains_key(&entry.schema) {
             return Err(format!(
@@ -686,7 +691,7 @@ fn struct_def(
     Ok(StructDef {
         name,
         spec_name: spec_name.to_owned(),
-        description: None,
+        description: overrides.schema_doc.get(spec_name).cloned(),
         fields,
         tolerant: overrides.tolerant.iter().any(|t| t == spec_name),
     })
@@ -778,6 +783,65 @@ mod tests {
         // A deliberate rename in overrides.toml beats the lock.
         assert_eq!(locations["ShapeResponse"].name, "Form");
         assert!(names_lock(&locations).contains("ColorResponse = \"Colour\"\n"));
+    }
+
+    #[test]
+    fn schema_docs_replace_the_generic_type_doc() {
+        let schema = Schema::Object {
+            properties: Vec::new(),
+            required: Vec::new(),
+            additional: None,
+        };
+        let overrides: Overrides =
+            toml::from_str("[schema_doc]\nShape = \"a shape with sides\"\n").unwrap();
+        let def = struct_def(
+            "Shape",
+            &schema,
+            "Shape".to_owned(),
+            &BTreeMap::new(),
+            &Unions::new(),
+            &overrides,
+        )
+        .unwrap();
+        assert_eq!(def.description.as_deref(), Some("a shape with sides"));
+        let other = struct_def(
+            "Other",
+            &schema,
+            "Other".to_owned(),
+            &BTreeMap::new(),
+            &Unions::new(),
+            &overrides,
+        )
+        .unwrap();
+        assert_eq!(other.description, None);
+    }
+
+    #[test]
+    fn schema_docs_must_name_a_generated_schema() {
+        let mut spec = Spec::default();
+        spec.schemas.insert(
+            "ColorResponse".to_owned(),
+            Schema::Enum {
+                base: "integer".to_owned(),
+                variants: Vec::new(),
+            },
+        );
+        let overrides: Overrides = toml::from_str(
+            "[domain.exact]\nColorResponse = \"guild\"\n\
+             [schema_doc]\nColorResponse = \"a color\"\n",
+        )
+        .unwrap();
+        let known = locations(&spec, &overrides).unwrap();
+        check_entries(&spec, &known, &overrides).unwrap();
+
+        let overrides: Overrides = toml::from_str(
+            "[domain.exact]\nColorResponse = \"guild\"\n\
+             [schema_doc]\nColourResponse = \"a colour\"\n",
+        )
+        .unwrap();
+        let known = locations(&spec, &overrides).unwrap();
+        let error = check_entries(&spec, &known, &overrides).unwrap_err();
+        assert!(error.contains("[schema_doc] `ColourResponse`"), "{error}");
     }
 
     #[test]

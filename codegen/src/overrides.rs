@@ -97,6 +97,12 @@ pub struct Overrides {
     /// a schema inherit the docs of its fields unless they have their own.
     #[serde(default)]
     pub field_doc: BTreeMap<String, String>,
+    /// Type docs, by schema name: the `[schema_doc]` table of overrides.toml.
+    /// They replace the generic "Discord's `X` object." (or "values.") doc
+    /// of a generated struct or enum; every entry must name a generated
+    /// schema.
+    #[serde(default)]
+    pub schema_doc: BTreeMap<String, String>,
     /// The Rust type names pinned in `names.lock`, by schema name. Not part of
     /// overrides.toml: loaded from the lock file with [`Overrides::load_lock`].
     #[serde(skip)]

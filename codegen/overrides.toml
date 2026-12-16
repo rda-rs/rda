@@ -374,6 +374,11 @@ Discord echoes the IDs back in the form the request sent them, so an ID
 sent as a JSON number comes back as a number; both forms read as user
 IDs."""
 
+# Docs for generated structs and enums, by schema name, replacing the generic
+# "Discord's `X` object." line. Written for RDA, not copied from Discord's
+# documentation.
+[schema_doc]
+
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]
 type = "kind"
