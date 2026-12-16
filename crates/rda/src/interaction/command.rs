@@ -583,6 +583,35 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
     fn all_bot_permissions(&self) -> Permissions {
         self.permissions().bot
     }
+
+    /// Whether the command (for a group: the whole group) is left out of
+    /// help listings such as the built-in
+    /// [`help`](crate::builtins::help) command (the `hidden` key of
+    /// `#[command]` and `#[group]`, or the builders' `hidden`).
+    ///
+    /// Hiding only changes what help shows: a hidden command is still
+    /// registered with Discord, appears in Discord's command picker as
+    /// usual and runs for everyone allowed to use it. Use
+    /// `default_permissions` or `owners_only` to limit who sees or runs
+    /// it. Default: `false`.
+    fn is_hidden(&self) -> bool {
+        false
+    }
+
+    /// Whether the subcommand at `path` below this command is hidden from
+    /// help listings: `[]` is the command itself, `["add"]` its
+    /// subcommand `add`, `["admin", "purge"]` the subcommand `purge` of
+    /// its subcommand group `admin`.
+    ///
+    /// The default answers [`is_hidden`](Self::is_hidden) for every path.
+    /// A group answers `true` when it is hidden itself, and otherwise asks
+    /// the child named first in `path` with the rest of it, so hiding a
+    /// group hides all of its subcommands and hiding a subcommand hides
+    /// only that one.
+    fn is_hidden_at(&self, path: &[&str]) -> bool {
+        let _ = path;
+        self.is_hidden()
+    }
 }
 
 /// The subcommand name at `depth` of `interaction`'s path, for groups.

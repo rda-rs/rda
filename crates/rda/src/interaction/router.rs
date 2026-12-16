@@ -448,19 +448,61 @@ impl Breaker {
 /// The definitions of a router's commands, kept in its states so that
 /// handlers (the built-in `/help`) can list them. Updated as commands are
 /// registered and translated.
-#[derive(Debug, Default)]
-pub(crate) struct Catalog(std::sync::RwLock<Vec<CommandSpec>>);
+#[derive(Default)]
+pub(crate) struct Catalog(std::sync::RwLock<Vec<Listed>>);
+
+impl fmt::Debug for Catalog {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Catalog").field(&self.specs()).finish()
+    }
+}
+
+/// One registered command in the [`Catalog`]: its definition and the
+/// command itself, asked which of its paths are hidden from help.
+#[derive(Clone)]
+pub(crate) struct Listed {
+    /// The definition, translations included.
+    pub(crate) spec: CommandSpec,
+    command: Arc<dyn Command>,
+}
+
+impl Listed {
+    /// The entry of `command`, with its current definition.
+    pub(crate) fn new(command: Arc<dyn Command>) -> Self {
+        Self {
+            spec: command.spec(),
+            command,
+        }
+    }
+
+    /// Whether the subcommand at `path` below the command is hidden from
+    /// help (see [`Command::is_hidden_at`]).
+    pub(crate) fn is_hidden_at(&self, path: &[&str]) -> bool {
+        self.command.is_hidden_at(path)
+    }
+}
 
 impl Catalog {
     /// A copy of the definitions.
     pub(crate) fn specs(&self) -> Vec<CommandSpec> {
+        self.read()
+            .iter()
+            .map(|listed| listed.spec.clone())
+            .collect()
+    }
+
+    /// A copy of the entries.
+    pub(crate) fn listed(&self) -> Vec<Listed> {
+        self.read().clone()
+    }
+
+    fn read(&self) -> std::sync::RwLockReadGuard<'_, Vec<Listed>> {
         self.0
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
     }
 
-    fn write(&self) -> std::sync::RwLockWriteGuard<'_, Vec<CommandSpec>> {
+    fn write(&self) -> std::sync::RwLockWriteGuard<'_, Vec<Listed>> {
         self.0
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -591,12 +633,14 @@ impl Router {
     pub fn register(mut self, command: impl Command) -> Self {
         let spec = command.spec();
         let name = spec.name().to_owned();
-        if let Ok(catalog) = self.states.get::<Catalog>() {
-            catalog.write().push(spec.clone());
-        }
-        self.specs.push(spec);
         self.bot_permissions |= command.all_bot_permissions();
         let command = Arc::new(command);
+        if let Ok(catalog) = self.states.get::<Catalog>() {
+            catalog
+                .write()
+                .push(Listed::new(Arc::clone(&command) as Arc<dyn Command>));
+        }
+        self.specs.push(spec);
         if let Some(spec) = command.prefix() {
             let for_prefix = Arc::clone(&command);
             self.prefix_routes
@@ -685,7 +729,11 @@ impl Router {
             .map(&mut change)
             .collect();
         if let Ok(catalog) = self.states.get::<Catalog>() {
-            *catalog.write() = self.specs.clone();
+            // The catalog holds the registered commands in the order of
+            // `specs`, so the translated definitions line up.
+            for (listed, spec) in catalog.write().iter_mut().zip(&self.specs) {
+                listed.spec = spec.clone();
+            }
         }
     }
 

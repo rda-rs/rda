@@ -32,6 +32,19 @@ All crates in the workspace share one version and one changelog.
   every join, move and mute is a write. The gateway proxy turns it on
   with `--project-voice-states on` (Helm:
   `gatewayProxy.projection.voiceStates`).
+- Hidden commands: `#[command(hidden)]`, `#[group(hidden)]` and
+  `CommandBuilder::hidden` / `GroupBuilder::hidden` (with `hidden_if`)
+  leave a command, group or single subcommand out of
+  `rda::builtins::help`. Hidden commands are still registered and run;
+  asked for by name, help shows them to the bot's owners only. Custom
+  `Command` implementations report it through `Command::is_hidden` and
+  `Command::is_hidden_at`. The owner-only built-ins `register` and
+  `servers` are hidden by default; `BuiltinCommand::hidden_if(false)`
+  lists them.
+- `register clear-global confirm` (`/register target:clear-global
+  confirm:True`) removes every global command of the bot. Without
+  `confirm` it only explains what it would do. New texts:
+  `rda-register-confirm`, `rda-register-cleared-global`.
 - Every handler context has `resolve()`, which returns a
   `rda::resolve::Resolver` built from the bot's REST client, its cache
   and its external store: `ctx.resolve().role(guild, role).await?`

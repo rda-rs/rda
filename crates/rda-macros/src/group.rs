@@ -132,6 +132,33 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         .required_permissions(&private)
         .unwrap_or_else(|| quote!(#private::RequiredPermissions::new()));
     let scope = top.scope(&private);
+    // A hidden group hides every subcommand; otherwise the subcommand
+    // named first on the path decides.
+    let is_hidden = if top.hidden {
+        quote! {
+            fn is_hidden(&self) -> bool {
+                true
+            }
+
+            fn is_hidden_at(&self, _path: &[&str]) -> bool {
+                true
+            }
+        }
+    } else {
+        quote! {
+            fn is_hidden_at(&self, path: &[&str]) -> bool {
+                let ::core::option::Option::Some((name, rest)) = path.split_first() else {
+                    return false;
+                };
+                #(
+                    if #private::Command::spec(&#subcommands).name() == *name {
+                        return #private::Command::is_hidden_at(&#subcommands, rest);
+                    }
+                )*
+                false
+            }
+        }
+    };
     let call = dispatch(quote!(call_at), checked);
     // The group's `check` functions run on autocomplete too, unless the
     // focused option opted out; cooldowns and concurrency limits do not.
@@ -288,6 +315,8 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 #private::Command::permissions(self).bot
                     #( | #private::Command::all_bot_permissions(&#subcommands) )*
             }
+
+            #is_hidden
         }
     }
 }

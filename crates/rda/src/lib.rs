@@ -408,7 +408,11 @@ pub use rda_base::metrics;
 /// the most helpful check last), `defer = off | auto | ephemeral` (whether a command
 /// with no answer after 2.5 s is deferred, and how; default `auto`),
 /// `ephemeral` (replies, followups and the automatic defer are seen only
-/// by the user), `cooldown = per_user(secs(5))` (also `per_member`,
+/// by the user), `hidden` (left out of help listings such as
+/// [`builtins::help`]; the command is still
+/// registered and works, see
+/// [`Command::is_hidden`](crate::interaction::command::Command::is_hidden)),
+/// `cooldown = per_user(secs(5))` (also `per_member`,
 /// `per_channel`, `per_guild`, `global`, and `.uses(3)` for 3 uses per
 /// period; see [`Cooldown`](crate::interaction::cooldown::Cooldown); on a
 /// group one count covers all its subcommands), `concurrency =
@@ -426,8 +430,8 @@ pub use rda_base::metrics;
 /// The same keys work on `#[group]`, where checks run before every
 /// subcommand's own, `defer`/`ephemeral` are inherited by subcommands that
 /// do not set them, `on_error` gets every subcommand's errors after the
-/// subcommand's own error handler, and `middleware` runs around every
-/// subcommand.
+/// subcommand's own error handler, `middleware` runs around every
+/// subcommand, and `hidden` hides the group with all its subcommands.
 ///
 /// ```
 /// use rda::interaction::ctx::Ctx;

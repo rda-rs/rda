@@ -656,6 +656,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             }
         });
     let scope = args.top.scope(&quote!(#krate::__private));
+    let is_hidden = args.top.is_hidden();
     let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
     let reads = options.iter().map(|option| {
         let OptionParam {
@@ -724,6 +725,8 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             #permissions
 
             #scope
+
+            #is_hidden
 
             #autocomplete
 
@@ -1160,6 +1163,21 @@ mod tests {
         )
         .to_string();
         assert!(!plain.contains("fn scope"), "{plain}");
+    }
+
+    #[test]
+    fn the_hidden_key_overrides_is_hidden() {
+        let item = || {
+            quote! {
+                /// Restarts the bot
+                async fn restart(interaction: I) -> R { Ok(()) }
+            }
+        };
+        let output = expand(quote!(hidden, owners_only), item()).to_string();
+        assert!(output.contains("fn is_hidden"), "{output}");
+        assert!(!output.contains("compile_error"), "{output}");
+        let plain = expand(quote!(owners_only), item()).to_string();
+        assert!(!plain.contains("fn is_hidden"), "{plain}");
     }
 
     #[test]

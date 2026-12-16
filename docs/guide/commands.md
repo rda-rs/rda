@@ -576,6 +576,22 @@ Client::builder(Token::from_env()?)
 - `/ping` answers "Pong!" and then shows the gateway heartbeat latency of
   the user's shard and the REST round trip of that answer. In HTTP mode it
   shows only the REST round trip.
+- `register` and `servers` are for the bot's owners only, as slash
+  commands and, with prefixes set up, as prefix commands (`!register
+  guild`). `register` syncs the commands globally, to the current server
+  (`register guild`), or removes the server's commands (`register
+  clear-guild`). `register clear-global confirm` removes every global
+  command, in every server; without `confirm` it only explains what it
+  would do. `servers` shows how many servers the bot is in and the
+  largest ten.
+
+`/help` leaves out commands marked `hidden` (`#[command(hidden)]`,
+`#[group(hidden)]`, or `.hidden()` on a builder); `register` and
+`servers` are hidden by default, and `.hidden_if(false)` lists them.
+Hidden commands are still registered and work for everyone allowed to
+use them; hiding only keeps them out of the list. Asked for by name
+(`/help command:register`), a hidden command is shown to the bot's
+owners and is "no such command" for everyone else.
 
 Their texts ship in English and German. Your Fluent files can replace
 them like RDA's other texts (see [RDA's own texts](#rdas-own-texts)); the

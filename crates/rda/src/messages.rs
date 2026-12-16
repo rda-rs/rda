@@ -399,6 +399,18 @@ fn german(text: &Text) -> Option<String> {
             "Die Befehle dieses Servers wurden entfernt.".to_owned()
         }
         #[cfg(feature = "framework")]
+        crate::builtins::REGISTER_CLEARED_GLOBAL => {
+            "Die globalen Befehle des Bots wurden entfernt. Eine globale Übertragung \
+             (`register` oder ein Neustart) registriert sie wieder."
+                .to_owned()
+        }
+        #[cfg(feature = "framework")]
+        crate::builtins::REGISTER_CONFIRM => {
+            "Das entfernt alle globalen Befehle des Bots auf allen Servern. Benutze dafür `register clear-global confirm` (oder \
+             `/register target:clear-global confirm:True`)."
+                .to_owned()
+        }
+        #[cfg(feature = "framework")]
         crate::builtins::REGISTER_FAILED => {
             format!(
                 "Die Übertragung ist fehlgeschlagen: {}",
@@ -407,7 +419,9 @@ fn german(text: &Text) -> Option<String> {
         }
         #[cfg(feature = "framework")]
         crate::builtins::REGISTER_USAGE => {
-            "Benutze `register`, `register guild` oder `register clear-guild`.".to_owned()
+            "Benutze `register`, `register guild`, `register clear-guild` oder \
+             `register clear-global confirm`."
+                .to_owned()
         }
         #[cfg(feature = "framework")]
         crate::builtins::SERVERS_COUNT => match number(text, "count") {
@@ -473,6 +487,14 @@ mod tests {
             synced,
             "4 Befehle global übertragen: 1 neu, 2 geändert, 0 entfernt."
         );
+        let plain = |key| german(&text(key, Vec::new())).unwrap();
+        assert!(
+            plain(crate::builtins::REGISTER_CONFIRM).contains("`register clear-global confirm`")
+        );
+        assert!(
+            plain(crate::builtins::REGISTER_CLEARED_GLOBAL).starts_with("Die globalen Befehle")
+        );
+        assert!(plain(crate::builtins::REGISTER_USAGE).contains("clear-global confirm"));
     }
 
     #[test]
