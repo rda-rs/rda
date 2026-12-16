@@ -2510,6 +2510,136 @@ client."""
 The auto moderation rules the entries refer to; an item is `None` where
 Discord sends `null` in place of a rule."""
 
+# discord: discord-api-docs developers/resources/webhook.mdx, "Webhook
+# Structure" and "Webhook Types".
+"{ApplicationIncomingWebhookResponse,ChannelFollowerWebhookResponse,GuildIncomingWebhookResponse}.id" = "The ID of the webhook."
+"{ApplicationIncomingWebhookResponse,ChannelFollowerWebhookResponse,GuildIncomingWebhookResponse}.type" = "The kind of webhook: incoming, channel follower, or application (interaction) webhook."
+"{ApplicationIncomingWebhookResponse,ChannelFollowerWebhookResponse,GuildIncomingWebhookResponse}.guild_id" = "The ID of the guild the webhook belongs to; `None` when it belongs to none or Discord leaves it out."
+"{ApplicationIncomingWebhookResponse,ChannelFollowerWebhookResponse,GuildIncomingWebhookResponse}.channel_id" = "The ID of the channel the webhook posts to; `None` when it is tied to no channel."
+"{ApplicationIncomingWebhookResponse,ChannelFollowerWebhookResponse,GuildIncomingWebhookResponse}.user" = """
+The user who created the webhook; `None` when Discord leaves it out, as
+it does when the webhook is fetched with its token."""
+"{ApplicationIncomingWebhookResponse,ChannelFollowerWebhookResponse,GuildIncomingWebhookResponse}.name" = "The default name messages from the webhook are shown with (1 to 80 characters)."
+"{ApplicationIncomingWebhookResponse,ChannelFollowerWebhookResponse,GuildIncomingWebhookResponse}.avatar" = "The hash of the webhook's default avatar; `None` when it uses the default avatar."
+"{ApplicationIncomingWebhookResponse,ChannelFollowerWebhookResponse,GuildIncomingWebhookResponse}.application_id" = "The ID of the application that created the webhook; `None` when a user created it."
+"GuildIncomingWebhookResponse.token" = """
+The webhook's secret token, which lets anyone who has it post with the
+webhook; `None` when Discord leaves it out. `Debug` output hides it."""
+"GuildIncomingWebhookResponse.url" = """
+The URL that executes the webhook; `None` unless the webhook was made
+through the `webhook.incoming` OAuth2 flow. It contains the token, so
+`Debug` output hides it."""
+"ChannelFollowerWebhookResponse.source_guild" = "The guild of the followed channel, as a partial guild; `None` when Discord leaves it out."
+"ChannelFollowerWebhookResponse.source_channel" = "The announcement channel the webhook follows, as a partial channel; `None` when Discord leaves it out."
+"WebhookSourceChannelResponse.id" = "The ID of the followed channel."
+"WebhookSourceChannelResponse.name" = "The name of the followed channel."
+"WebhookSourceGuildResponse.id" = "The ID of the guild."
+"WebhookSourceGuildResponse.name" = "The name of the guild."
+"WebhookSourceGuildResponse.icon" = "The hash of the guild's icon; `None` when it has none."
+
+# discord: discord-api-docs developers/resources/voice.mdx, "Voice State
+# Structure" and "Voice Region Structure".
+"VoiceStateResponse.guild_id" = """
+The ID of the guild the voice state is in; `None` for a call outside a
+guild, and in the voice states of a `GUILD_CREATE`, which leave it out."""
+"VoiceStateResponse.channel_id" = "The ID of the voice channel the user is connected to; `None` when they left voice."
+"VoiceStateResponse.user_id" = "The ID of the user the voice state belongs to."
+"VoiceStateResponse.member" = "The user's guild member object; `None` outside a guild or when Discord leaves it out."
+"VoiceStateResponse.session_id" = "The ID of the user's voice session."
+"VoiceStateResponse.deaf" = "Whether a moderator deafened the user in the guild."
+"VoiceStateResponse.mute" = "Whether a moderator muted the user in the guild."
+"VoiceStateResponse.self_deaf" = "Whether the user deafened themselves."
+"VoiceStateResponse.self_mute" = "Whether the user muted themselves."
+"VoiceStateResponse.self_stream" = "Whether the user is streaming with Go Live; `None` when Discord leaves it out."
+"VoiceStateResponse.self_video" = "Whether the user's camera is on."
+"VoiceStateResponse.suppress" = "Whether the user may not speak, such as an audience member in a stage channel."
+"VoiceStateResponse.request_to_speak_timestamp" = "When the user asked to speak in a stage channel; `None` when they have not asked."
+"VoiceRegionResponse.id" = "The ID of the region, such as `rotterdam`."
+"VoiceRegionResponse.name" = "The name of the region."
+"VoiceRegionResponse.optimal" = "Whether this is the region closest to the current user's client; only one region is."
+"VoiceRegionResponse.deprecated" = "Whether the region is deprecated; avoid switching to it."
+"VoiceRegionResponse.custom" = "Whether the region is a custom one, such as for events."
+
+# discord: discord-api-docs developers/resources/lobby.mdx, "Lobby
+# Structure", "Lobby Member Structure", "Lobby Member Flags", "Lobby
+# Message Object" and "Create Linked Channel Guild Invite"; discord-api-spec
+# for the fields the docs leave out (flags, override_event_webhooks_url).
+"LobbyResponse.id" = "The ID of the lobby."
+"LobbyResponse.application_id" = "The ID of the application that created the lobby."
+"LobbyResponse.metadata" = """
+Key-value pairs the application stores on the lobby, at most 1000
+characters in total; `None` when there are none."""
+"LobbyResponse.members" = "The members of the lobby."
+"LobbyResponse.linked_channel" = "The guild channel linked to the lobby; `None` when no channel is linked."
+"LobbyResponse.flags" = "The raw flag bits of the lobby; Discord does not document them."
+"LobbyResponse.override_event_webhooks_url" = """
+A URL that receives the lobby's webhook events in place of the
+application's own, as the field name suggests; not documented by
+Discord. `None` when not set."""
+"LobbyMemberResponse.id" = "The ID of the user."
+"LobbyMemberResponse.metadata" = """
+Key-value pairs the application stores on the member, at most 1000
+characters in total; `None` when there are none."""
+"LobbyMemberResponse.flags" = """
+The member's flags as raw bits; bit 0 (`CanLinkLobby`) lets the member
+link a text channel to the lobby."""
+"LobbyMemberResponse.additional_name" = """
+An extra display name of the member (1 to 80 characters), such as an
+in-game character name; set only through the HTTP API. `None` when not
+set."""
+"LobbyGuildInviteResponse.code" = """
+The code of a single-use guild invite to the lobby's linked channel; the
+invite expires after one hour."""
+"LobbyMessageResponse.id" = "The ID of the message."
+"LobbyMessageResponse.type" = "The kind of message."
+"LobbyMessageResponse.content" = "The text of the message."
+"LobbyMessageResponse.lobby_id" = "The ID of the lobby the message was sent to."
+"LobbyMessageResponse.channel_id" = "The same ID as [`lobby_id`](Self::lobby_id), sent so a lobby message reads like a channel message."
+"LobbyMessageResponse.author" = "The user who sent the message."
+"LobbyMessageResponse.lobby_member" = """
+The author's additional lobby name at the time of sending; `None` when
+they had none."""
+"LobbyMessageResponse.metadata" = """
+Key-value pairs sent along with the message to active Social SDK clients
+and not stored; `None` when there are none."""
+"LobbyMessageResponse.moderation_metadata" = "Key-value pairs a moderation service stored on the message; `None` when there are none."
+"LobbyMessageResponse.flags" = "The message's flags."
+"LobbyMessageResponse.application_id" = "The ID of the application that sent the message; `None` when Discord leaves it out."
+
+# discord: discord-api-docs developers/resources/entitlement.mdx,
+# "Entitlement Structure" and "Consume an Entitlement"; subscription.mdx,
+# "Subscription Structure" and "Subscription Statuses"; discord-api-spec
+# for the fields the docs leave out (fulfilled_at, fulfillment_status,
+# gifter_user_id, parent_id).
+"EntitlementResponse.id" = "The ID of the entitlement."
+"EntitlementResponse.sku_id" = "The ID of the SKU the entitlement grants access to."
+"EntitlementResponse.application_id" = "The ID of the application the SKU belongs to."
+"EntitlementResponse.user_id" = "The ID of the user who has access; `None` for an entitlement granted to a guild."
+"EntitlementResponse.guild_id" = "The ID of the guild that has access; `None` for an entitlement granted to a user."
+"EntitlementResponse.type" = "How the entitlement came about, such as a purchase, an app subscription or a developer gift."
+"EntitlementResponse.deleted" = "Whether the entitlement was deleted."
+"EntitlementResponse.starts_at" = "When the entitlement becomes valid; `None` when it is valid from the start, such as a test entitlement."
+"EntitlementResponse.ends_at" = "When the entitlement stops being valid; `None` when it does not expire."
+"EntitlementResponse.consumed" = "Whether a consumable item was used up; `None` for entitlements that are not consumable."
+"EntitlementResponse.fulfilled_at" = "When the entitlement was fulfilled; not documented by Discord. `None` when not fulfilled or left out."
+"EntitlementResponse.fulfillment_status" = "The fulfillment state of the entitlement; not documented by Discord. `None` when left out."
+"EntitlementResponse.gifter_user_id" = "The ID of the user who gifted the entitlement, as the field name suggests; not documented by Discord. `None` when it was no gift."
+"EntitlementResponse.parent_id" = "The ID of a parent entitlement; not documented by Discord. `None` when there is none."
+"SubscriptionResponse.id" = "The ID of the subscription."
+"SubscriptionResponse.user_id" = "The ID of the subscribed user."
+"SubscriptionResponse.sku_ids" = "The IDs of the SKUs subscribed to."
+"SubscriptionResponse.entitlement_ids" = "The IDs of the entitlements the subscription granted."
+"SubscriptionResponse.renewal_sku_ids" = "The IDs of the SKUs the user will be subscribed to at renewal; `None` when Discord gives none."
+"SubscriptionResponse.current_period_start" = "When the current billing period started."
+"SubscriptionResponse.current_period_end" = "When the current billing period ends."
+"SubscriptionResponse.status" = """
+Whether the subscription is active and renews, active but ending, or
+inactive. The status can change at any time within a period."""
+"SubscriptionResponse.canceled_at" = "When the user canceled the subscription; `None` when it was not canceled."
+"SubscriptionResponse.country" = """
+The ISO 3166-1 alpha-2 code of the country of the payment method used;
+`None` unless fetched with a private OAuth2 scope."""
+
 # Docs for generated structs and enums, by schema name, replacing the generic
 # "Discord's `X` object." line. Written for RDA, not copied from Discord's
 # documentation.
@@ -2885,6 +3015,30 @@ AuditLogActionTypes = "The kind of action an audit log entry records, such as a 
 AuditLogEntryResponse = "One entry of a guild's audit log: an administrative action, who took it, what it changed and why."
 AuditLogObjectChangeResponse = "One changed field of an audit log entry, with its value before and after the change."
 GuildAuditLogResponse = "A page of a guild's audit log: the entries, with the users, webhooks, threads and other objects they refer to."
+# discord: discord-api-docs developers/resources/webhook.mdx, voice.mdx,
+# lobby.mdx, entitlement.mdx, subscription.mdx and sku.mdx (object and
+# enum tables); discord-api-spec for the values the docs leave out.
+WebhookTypes = "The kind of a webhook: an incoming webhook, a channel follower webhook, or an application webhook used for interactions."
+EntitlementOwnerTypes = "Whether a test entitlement is granted to a guild or to a user."
+EntitlementTenantFulfillmentStatusResponse = "The fulfillment state of an entitlement; Discord does not document these values."
+EntitlementTypes = "How an entitlement came about, such as a purchase, an app subscription or a developer gift."
+SKUIneligibilityReason = "Why a user cannot buy a SKU, such as already owning it."
+SubscriptionResponseStatusType = "Whether a subscription is active and renews, active but ending, or inactive."
+ApplicationIncomingWebhookResponse = "A webhook an application uses to answer interactions."
+ChannelFollowerWebhookResponse = "A webhook Discord creates when a channel follows an announcement channel, to repost its messages."
+GuildIncomingWebhookResponse = "An incoming webhook: posts messages to a guild channel for anyone who has its token."
+WebhookSourceChannelResponse = "The announcement channel a channel follower webhook follows, as a partial channel."
+WebhookSourceGuildResponse = "The guild of the channel a channel follower webhook follows, as a partial guild."
+VoiceRegionResponse = "A voice region: a group of voice servers a call can use."
+VoiceStateResponse = """
+A user's connection to voice: the channel and the mute, deafen, video
+and stream states. Also the payload of `VOICE_STATE_UPDATE`."""
+LobbyResponse = "A lobby of the Social SDK: a group of users of a game that can chat and talk, optionally linked to a guild channel."
+LobbyGuildInviteResponse = "A guild invite to a lobby's linked channel."
+LobbyMemberResponse = "A member of a lobby, with the metadata and flags the application set on them."
+LobbyMessageResponse = "A message sent in a lobby."
+EntitlementResponse = "An entitlement: a user's or guild's access to a premium offering (SKU) of an application."
+SubscriptionResponse = "A user's recurring subscription to one or more SKUs of an application."
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

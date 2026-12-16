@@ -2,7 +2,7 @@
 // Regenerate with `cargo run -p rda-codegen -- generate`.
 
 use crate::unknown::UnknownValue;
-/// Discord's `EntitlementOwnerTypes` values.
+/// Whether a test entitlement is granted to a guild or to a user.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -54,7 +54,7 @@ impl<'de> serde_core::Deserialize<'de> for EntitlementOwnerType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `EntitlementTenantFulfillmentStatusResponse` values.
+/// The fulfillment state of an entitlement; Discord does not document these values.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -142,7 +142,7 @@ impl<'de> serde_core::Deserialize<'de> for EntitlementTenantFulfillmentStatus {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `EntitlementTypes` values.
+/// How an entitlement came about, such as a purchase, an app subscription or a developer gift.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -194,7 +194,7 @@ impl<'de> serde_core::Deserialize<'de> for EntitlementType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `SKUIneligibilityReason` values.
+/// Why a user cannot buy a SKU, such as already owning it.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -252,7 +252,7 @@ impl<'de> serde_core::Deserialize<'de> for SkuIneligibilityReason {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `SubscriptionResponseStatusType` values.
+/// Whether a subscription is active and renews, active but ending, or inactive.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -310,39 +310,39 @@ impl<'de> serde_core::Deserialize<'de> for SubscriptionResponseStatusType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `EntitlementResponse` object.
+/// An entitlement: a user's or guild's access to a premium offering (SKU) of an application.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Entitlement {
-    /// The `application_id` field.
+    /// The ID of the application the SKU belongs to.
     pub application_id: crate::id::Id<crate::id::marker::ApplicationMarker>,
-    /// The `consumed` field.
+    /// Whether a consumable item was used up; `None` for entitlements that are not consumable.
     pub consumed: Option<bool>,
-    /// The `deleted` field.
+    /// Whether the entitlement was deleted.
     pub deleted: bool,
-    /// The `ends_at` field.
+    /// When the entitlement stops being valid; `None` when it does not expire.
     pub ends_at: Option<crate::timestamp::Timestamp>,
-    /// The `fulfilled_at` field.
+    /// When the entitlement was fulfilled; not documented by Discord. `None` when not fulfilled or left out.
     pub fulfilled_at: Option<crate::timestamp::Timestamp>,
-    /// The `fulfillment_status` field.
+    /// The fulfillment state of the entitlement; not documented by Discord. `None` when left out.
     pub fulfillment_status: Option<
         crate::monetization::EntitlementTenantFulfillmentStatus,
     >,
-    /// The `gifter_user_id` field.
+    /// The ID of the user who gifted the entitlement, as the field name suggests; not documented by Discord. `None` when it was no gift.
     pub gifter_user_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
-    /// The `guild_id` field.
+    /// The ID of the guild that has access; `None` for an entitlement granted to a user.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `id` field.
+    /// The ID of the entitlement.
     pub id: crate::id::Id<crate::id::marker::EntitlementMarker>,
-    /// The `parent_id` field.
+    /// The ID of a parent entitlement; not documented by Discord. `None` when there is none.
     pub parent_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-    /// The `sku_id` field.
+    /// The ID of the SKU the entitlement grants access to.
     pub sku_id: crate::id::Id<crate::id::marker::SkuMarker>,
-    /// The `starts_at` field.
+    /// When the entitlement becomes valid; `None` when it is valid from the start, such as a test entitlement.
     pub starts_at: Option<crate::timestamp::Timestamp>,
-    /// The `type` field.
+    /// How the entitlement came about, such as a purchase, an app subscription or a developer gift.
     pub kind: crate::monetization::EntitlementType,
-    /// The `user_id` field.
+    /// The ID of the user who has access; `None` for an entitlement granted to a guild.
     pub user_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -539,29 +539,31 @@ impl<'de> serde_core::Deserialize<'de> for Entitlement {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `SubscriptionResponse` object.
+/// A user's recurring subscription to one or more SKUs of an application.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Subscription {
-    /// The `canceled_at` field.
+    /// When the user canceled the subscription; `None` when it was not canceled.
     pub canceled_at: Option<crate::timestamp::Timestamp>,
-    /// The `country` field.
+    /// The ISO 3166-1 alpha-2 code of the country of the payment method used;
+    /// `None` unless fetched with a private OAuth2 scope.
     pub country: Option<crate::str::Str>,
-    /// The `current_period_end` field.
+    /// When the current billing period ends.
     pub current_period_end: crate::timestamp::Timestamp,
-    /// The `current_period_start` field.
+    /// When the current billing period started.
     pub current_period_start: crate::timestamp::Timestamp,
-    /// The `entitlement_ids` field.
+    /// The IDs of the entitlements the subscription granted.
     pub entitlement_ids: Vec<crate::id::Id<crate::id::marker::EntitlementMarker>>,
-    /// The `id` field.
+    /// The ID of the subscription.
     pub id: crate::id::Id<crate::id::marker::SubscriptionMarker>,
-    /// The `renewal_sku_ids` field.
+    /// The IDs of the SKUs the user will be subscribed to at renewal; `None` when Discord gives none.
     pub renewal_sku_ids: Option<Vec<crate::id::Id<crate::id::marker::SkuMarker>>>,
-    /// The `sku_ids` field.
+    /// The IDs of the SKUs subscribed to.
     pub sku_ids: Vec<crate::id::Id<crate::id::marker::SkuMarker>>,
-    /// The `status` field.
+    /// Whether the subscription is active and renews, active but ending, or
+    /// inactive. The status can change at any time within a period.
     pub status: crate::monetization::SubscriptionResponseStatusType,
-    /// The `user_id` field.
+    /// The ID of the subscribed user.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of

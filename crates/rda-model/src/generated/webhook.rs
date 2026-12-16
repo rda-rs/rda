@@ -2,7 +2,7 @@
 // Regenerate with `cargo run -p rda-codegen -- generate`.
 
 use crate::unknown::UnknownValue;
-/// Discord's `WebhookTypes` values.
+/// The kind of a webhook: an incoming webhook, a channel follower webhook, or an application webhook used for interactions.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -60,25 +60,26 @@ impl<'de> serde_core::Deserialize<'de> for WebhookType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ApplicationIncomingWebhookResponse` object.
+/// A webhook an application uses to answer interactions.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationIncomingWebhook {
-    /// The `application_id` field.
+    /// The ID of the application that created the webhook; `None` when a user created it.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// The `avatar` field.
+    /// The hash of the webhook's default avatar; `None` when it uses the default avatar.
     pub avatar: Option<crate::image_hash::ImageHash>,
-    /// The `channel_id` field.
+    /// The ID of the channel the webhook posts to; `None` when it is tied to no channel.
     pub channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `guild_id` field.
+    /// The ID of the guild the webhook belongs to; `None` when it belongs to none or Discord leaves it out.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `id` field.
+    /// The ID of the webhook.
     pub id: crate::id::Id<crate::id::marker::WebhookMarker>,
-    /// The `name` field.
+    /// The default name messages from the webhook are shown with (1 to 80 characters).
     pub name: crate::str::Str,
-    /// The `type` field.
+    /// The kind of webhook: incoming, channel follower, or application (interaction) webhook.
     pub kind: crate::webhook::WebhookType,
-    /// The `user` field.
+    /// The user who created the webhook; `None` when Discord leaves it out, as
+    /// it does when the webhook is fetched with its token.
     pub user: Option<crate::user::User>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -213,29 +214,30 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIncomingWebhook {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ChannelFollowerWebhookResponse` object.
+/// A webhook Discord creates when a channel follows an announcement channel, to repost its messages.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ChannelFollowerWebhook {
-    /// The `application_id` field.
+    /// The ID of the application that created the webhook; `None` when a user created it.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// The `avatar` field.
+    /// The hash of the webhook's default avatar; `None` when it uses the default avatar.
     pub avatar: Option<crate::image_hash::ImageHash>,
-    /// The `channel_id` field.
+    /// The ID of the channel the webhook posts to; `None` when it is tied to no channel.
     pub channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `guild_id` field.
+    /// The ID of the guild the webhook belongs to; `None` when it belongs to none or Discord leaves it out.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `id` field.
+    /// The ID of the webhook.
     pub id: crate::id::Id<crate::id::marker::WebhookMarker>,
-    /// The `name` field.
+    /// The default name messages from the webhook are shown with (1 to 80 characters).
     pub name: crate::str::Str,
-    /// The `source_channel` field.
+    /// The announcement channel the webhook follows, as a partial channel; `None` when Discord leaves it out.
     pub source_channel: Option<crate::webhook::WebhookSourceChannel>,
-    /// The `source_guild` field.
+    /// The guild of the followed channel, as a partial guild; `None` when Discord leaves it out.
     pub source_guild: Option<crate::webhook::WebhookSourceGuild>,
-    /// The `type` field.
+    /// The kind of webhook: incoming, channel follower, or application (interaction) webhook.
     pub kind: crate::webhook::WebhookType,
-    /// The `user` field.
+    /// The user who created the webhook; `None` when Discord leaves it out, as
+    /// it does when the webhook is fetched with its token.
     pub user: Option<crate::user::User>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -392,29 +394,33 @@ impl<'de> serde_core::Deserialize<'de> for ChannelFollowerWebhook {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `GuildIncomingWebhookResponse` object.
+/// An incoming webhook: posts messages to a guild channel for anyone who has its token.
 #[derive(Clone, PartialEq)]
 #[non_exhaustive]
 pub struct GuildIncomingWebhook {
-    /// The `application_id` field.
+    /// The ID of the application that created the webhook; `None` when a user created it.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// The `avatar` field.
+    /// The hash of the webhook's default avatar; `None` when it uses the default avatar.
     pub avatar: Option<crate::image_hash::ImageHash>,
-    /// The `channel_id` field.
+    /// The ID of the channel the webhook posts to; `None` when it is tied to no channel.
     pub channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `guild_id` field.
+    /// The ID of the guild the webhook belongs to; `None` when it belongs to none or Discord leaves it out.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `id` field.
+    /// The ID of the webhook.
     pub id: crate::id::Id<crate::id::marker::WebhookMarker>,
-    /// The `name` field.
+    /// The default name messages from the webhook are shown with (1 to 80 characters).
     pub name: crate::str::Str,
-    /// The `token` field.
+    /// The webhook's secret token, which lets anyone who has it post with the
+    /// webhook; `None` when Discord leaves it out. `Debug` output hides it.
     pub token: Option<crate::str::Str>,
-    /// The `type` field.
+    /// The kind of webhook: incoming, channel follower, or application (interaction) webhook.
     pub kind: crate::webhook::WebhookType,
-    /// The `url` field.
+    /// The URL that executes the webhook; `None` unless the webhook was made
+    /// through the `webhook.incoming` OAuth2 flow. It contains the token, so
+    /// `Debug` output hides it.
     pub url: Option<crate::str::Str>,
-    /// The `user` field.
+    /// The user who created the webhook; `None` when Discord leaves it out, as
+    /// it does when the webhook is fetched with its token.
     pub user: Option<crate::user::User>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -580,13 +586,13 @@ impl<'de> serde_core::Deserialize<'de> for GuildIncomingWebhook {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `WebhookSourceChannelResponse` object.
+/// The announcement channel a channel follower webhook follows, as a partial channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct WebhookSourceChannel {
-    /// The `id` field.
+    /// The ID of the followed channel.
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
-    /// The `name` field.
+    /// The name of the followed channel.
     pub name: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -658,15 +664,15 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceChannel {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `WebhookSourceGuildResponse` object.
+/// The guild of the channel a channel follower webhook follows, as a partial guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct WebhookSourceGuild {
-    /// The `icon` field.
+    /// The hash of the guild's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
-    /// The `id` field.
+    /// The ID of the guild.
     pub id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `name` field.
+    /// The name of the guild.
     pub name: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
