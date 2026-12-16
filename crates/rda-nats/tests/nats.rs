@@ -81,4 +81,5 @@ suite!(
     commands,
     reply_partition,
     hooks,
+    handover,
 );

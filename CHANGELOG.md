@@ -3653,6 +3653,20 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The log broker's `LogConsumer` (used by the NATS JetStream and Kafka
+  brokers) no longer lets two workers deliver one partition at the same
+  time when the partition moves. A worker giving a partition up released
+  it as soon as no event it had handed out was still being handled, while
+  its reader could still be in the middle of a batch (waiting for room in
+  a full pipeline), and that reader went on handing out the rest of the
+  batch after the release, while the new owner delivered the same events
+  from the committed offset. The reader is now stopped at once, also
+  between two events of a batch and while it waits for room, and the
+  partition is released only after it has returned. The commit written at
+  the release counts only the events actually handed out as delivered, so
+  the rest of an interrupted batch reaches the new owner as a first
+  delivery instead of a redelivery. The conformance suite gains a
+  `handover` test for this case.
 - The Redis broker's `RedisConsumer` keeps a partition's events in order
   when the partition moves to another worker. A worker could give a
   partition up while one of its blocking reads still listed it; Redis

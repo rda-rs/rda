@@ -116,6 +116,24 @@ impl LogConsumerStats {
 /// compare-and-set: once another member took a partition over, this one's
 /// writes fail and it stops reading there.
 ///
+/// # Handing a partition over
+///
+/// When a partition belongs to another member after a rebalance, its
+/// reader is stopped at once, even in the middle of a batch: it hands out
+/// no further event, also not one it was waiting to fit into a full
+/// pipeline. The consumer keeps renewing the partition's lease until the
+/// reader has returned and every event it handed out was acknowledged, or
+/// half a TTL has passed. Only then does it commit and release the lease,
+/// never while the reader could still hand an event out, so the next owner
+/// cannot deliver the partition at the same time. The commit written at
+/// the release marks done exactly the events whose tokens were dropped,
+/// and counts as earlier delivery attempts only the events actually handed
+/// out: the next owner resumes after the last handled event, and the rest
+/// of an interrupted batch reaches it as a first delivery. Events still
+/// being handled when half a TTL has passed are delivered again by the
+/// next owner (their late acknowledgements are ignored); that is the one
+/// case in which a partition's events are handled in two places at once.
+///
 /// When stopped, it waits up to 10 seconds for the events still being
 /// handled, commits, gives up its partitions and leaves the group. The
 /// partitions of a consumer that crashed move after one lease TTL.
@@ -277,6 +295,15 @@ impl Drop for AbortReaders {
     }
 }
 
+/// Marks a partition's reader as stopped when it returns or is aborted.
+struct Stopped<'a>(&'a AtomicBool);
+
+impl Drop for Stopped<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
 /// One acknowledgement for the acknowledging loop.
 struct Ack {
     partition: u32,
@@ -298,6 +325,12 @@ struct Progress {
     queue: VecDeque<(u64, bool)>,
     /// Offsets finished by an earlier holding and not read yet.
     skip: BTreeSet<u64>,
+    /// One past the highest offset actually handed to the pipeline (or
+    /// marked done without a handler); starts at the `delivered_to` the
+    /// take-over found. `commit.delivered_to` is raised before a batch is
+    /// handed out, so it can run ahead of this when a reader stops in the
+    /// middle of a batch; a release lowers it back to this.
+    handed_to: u64,
     /// Bumped on every change; a commit clears `dirty` only if nothing
     /// changed while it was written.
     changes: u64,
@@ -350,6 +383,9 @@ struct Part {
     lost: AtomicBool,
     /// Stops the partition's reader.
     cancel: Cancellation,
+    /// Set once the partition's reader has returned (or was aborted): it
+    /// hands out none of the partition's events any more.
+    stopped: AtomicBool,
     in_flight: Arc<AtomicUsize>,
     progress: Mutex<Progress>,
     /// Serializes the commit writes.
@@ -493,18 +529,27 @@ impl Run {
             let leaving = {
                 let mut leaving = part.leaving.lock().unwrap_or_else(PoisonError::into_inner);
                 if leaving.is_none() && !mine(partition) {
-                    // Stop reading, and give it up once its events are
-                    // handled (or after half a TTL).
+                    // Stop the reader at once, even in the middle of a
+                    // batch, and give the partition up once its events
+                    // are handled (or after half a TTL).
                     *leaving = Some(now.saturating_add(ttl / 2));
+                    part.cancel.cancel();
                 }
                 *leaving
             };
-            let idle = part.in_flight.load(Ordering::Acquire) == 0;
             if part.lost.load(Ordering::Acquire) {
                 self.drop_part(&part, false).await;
                 continue;
             }
+            // Never before the reader stopped, deadline or not: until then
+            // it may still hand out events, and the lease (renewed below
+            // meanwhile) is what keeps the next owner from delivering the
+            // same ones. The reader sets `stopped` before it returns, so
+            // once it is seen no event can be added to `in_flight`.
+            let stopped = part.stopped.load(Ordering::Acquire);
+            let idle = part.in_flight.load(Ordering::Acquire) == 0;
             if let Some(deadline) = leaving
+                && stopped
                 && (idle || now >= deadline)
             {
                 self.drop_part(&part, true).await;
@@ -549,12 +594,14 @@ impl Run {
                 fenced: AtomicBool::new(false),
                 lost: AtomicBool::new(false),
                 cancel: cancel.child(),
+                stopped: AtomicBool::new(false),
                 in_flight: Arc::default(),
                 progress: Mutex::new(Progress {
                     commit: Commit::default(),
                     version: None,
                     queue: VecDeque::new(),
                     skip: BTreeSet::new(),
+                    handed_to: 0,
                     changes: 0,
                     written: 0,
                     recent: VecDeque::new(),
@@ -575,10 +622,24 @@ impl Run {
 
     /// Stops reading `part`, commits its progress (when `graceful`), gives
     /// up its lease and tells the hooks.
+    ///
+    /// A graceful drop must only happen once the partition's reader has
+    /// stopped: the commit it writes then covers exactly the events handed
+    /// out, so the next owner resumes right after the last one handled.
     async fn drop_part(&self, part: &Arc<Part>, graceful: bool) {
         part.cancel.cancel();
         self.held().remove(&part.partition);
         if graceful {
+            {
+                // Events claimed as handed out but never handed out (the
+                // rest of a batch the reader stopped in) are no delivery
+                // attempt for the next owner to count.
+                let mut progress = part.progress();
+                if progress.commit.delivered_to > progress.handed_to {
+                    progress.commit.delivered_to = progress.handed_to;
+                    progress.changes += 1;
+                }
+            }
             self.commit(part).await;
             let lease = part
                 .lease
@@ -774,6 +835,7 @@ impl Run {
             Ok(version) => {
                 let mut progress = part.progress();
                 progress.skip = commit.above.iter().copied().collect();
+                progress.handed_to = commit.delivered_to;
                 progress.commit = commit;
                 progress.version = Some(version);
                 Ok(Some((attempts, delivered_to)))
@@ -827,6 +889,7 @@ impl Run {
     /// The reader of one partition: takes it over, then hands its events
     /// to the pipeline until the partition is given up or lost.
     async fn read(self: Arc<Self>, part: Arc<Part>, deliveries: Deliveries) {
+        let _stopped = Stopped(&part.stopped);
         let Some((head_attempts, delivered_to)) = self.take_over(&part).await else {
             return;
         };
@@ -906,6 +969,11 @@ impl Run {
                 return;
             }
             for entry in entries {
+                // A partition being given up stops between two events; the
+                // rest of the batch goes to the next owner.
+                if part.cancel.is_cancelled() {
+                    return;
+                }
                 let attempt = if entry.offset < delivered_to {
                     if std::mem::take(&mut head) {
                         head_attempts.max(1)
@@ -949,7 +1017,9 @@ impl Run {
     }
 
     /// Hands one record to the pipeline, or marks it done when it is to be
-    /// skipped; `false` once the pipeline stopped.
+    /// skipped; `false` once the pipeline stopped or the reader was
+    /// cancelled while it waited for room in the pipeline (the record is
+    /// then not handed out).
     async fn deliver(
         &self,
         part: &Arc<Part>,
@@ -976,7 +1046,12 @@ impl Run {
             }
             finished
         };
+        let handed = |part: &Part| {
+            let mut progress = part.progress();
+            progress.handed_to = progress.handed_to.max(offset + 1);
+        };
         if finished {
+            handed(part);
             let _ = self.acks.send(skip(false));
             return true;
         }
@@ -985,6 +1060,7 @@ impl Run {
             Err(error) => {
                 tracing::warn!(partition, offset, %error, "dropped a broker record");
                 self.config.stats.rejected.fetch_add(1, Ordering::Relaxed);
+                handed(part);
                 let _ = self.acks.send(skip(false));
                 return true;
             }
@@ -1011,9 +1087,20 @@ impl Run {
         };
         if repeat {
             self.config.stats.duplicates.fetch_add(1, Ordering::Relaxed);
+            handed(part);
             let _ = self.acks.send(skip(false));
             return true;
         }
+        // Wait for room before the token exists: a reader stopped while it
+        // waits drops nothing that could acknowledge the record.
+        let permit = tokio::select! {
+            biased;
+            () = part.cancel.cancelled() => return false,
+            permit = deliveries.reserve() => permit,
+        };
+        let Some(permit) = permit else {
+            return false;
+        };
         if attempt > 0 {
             self.config
                 .stats
@@ -1039,10 +1126,8 @@ impl Run {
         // publisher's cache records the same positions.
         .ordered_at(offset, 0);
         self.config.stats.delivered.fetch_add(1, Ordering::Relaxed);
-        if let Err(delivery) = deliveries.send(Delivery::new(envelope, token)).await {
-            delivery.leave_unfinished();
-            return false;
-        }
+        permit.send(Delivery::new(envelope, token));
+        handed(part);
         true
     }
 

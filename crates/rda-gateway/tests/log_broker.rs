@@ -4,6 +4,7 @@
 #![cfg(feature = "unstable-conformance")]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
@@ -11,8 +12,10 @@ use rda_gateway::source::conformance::{
     self, BrokerFactory, LogTestBroker, PARTITIONS, TestBroker,
 };
 use rda_gateway::source::log::{LogBroker, MemoryLog, Topic};
-use rda_rt::tokio::RealClock;
+use rda_gateway::source::{Deliveries, Delivery, EventSource};
+use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::Memory;
+use tokio::sync::mpsc;
 
 fn clock() -> Arc<dyn Clock> {
     Arc::new(RealClock::new())
@@ -75,6 +78,7 @@ suite!(
     commands,
     reply_partition,
     hooks,
+    handover,
 );
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -83,4 +87,65 @@ async fn a_quarantined_event_lands_in_the_quarantine_log() {
     conformance::quarantine(&LogTestBroker::new(broker(&log)), &clock()).await;
     let partition = conformance::envelope(1, 5).partition;
     assert_eq!(log.len(Topic::Quarantine, partition), 1);
+}
+
+/// The next delivery of `receiver`, within 30 seconds.
+async fn next(receiver: &mut mpsc::Receiver<Delivery>, clock: &Arc<dyn Clock>) -> Delivery {
+    tokio::select! {
+        delivery = receiver.recv() => delivery.expect("the consumer keeps running"),
+        () = clock.sleep(Duration::from_secs(30)) => panic!("no delivery arrived in time"),
+    }
+}
+
+/// The new owner of a partition taken over in the middle of a batch counts
+/// only the events the old owner actually handed out as delivered before;
+/// the rest of the batch arrives as a first delivery.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_handover_counts_only_events_handed_out_as_delivered() {
+    let clock = clock();
+    let broker = broker(&MemoryLog::new());
+    // A guild whose partition goes to "a", the first of two members.
+    let guild = (1..)
+        .find(|&guild| conformance::envelope(1, guild).partition.is_multiple_of(2))
+        .expect("some guild maps to an even partition");
+    let events: Vec<_> = (1..=10)
+        .map(|seq| conformance::envelope(seq, guild))
+        .collect();
+    broker
+        .publish(&events)
+        .await
+        .expect("the events are published");
+
+    let start = |name: &str, slots: usize| {
+        let consumer = broker
+            .consumer("bot")
+            .name(name)
+            .lease_ttl(Duration::from_secs(1));
+        let (sender, receiver) = Deliveries::channel(slots);
+        let cancel = Cancellation::new();
+        let task = tokio::spawn(Box::new(consumer).run(sender, cancel.clone()));
+        (receiver, cancel, task)
+    };
+    // The old owner hands out events 1 and 2 and waits with the rest.
+    let (mut old, old_cancel, old_task) = start("b", 1);
+    let first = next(&mut old, &clock).await;
+    assert_eq!(first.envelope.seq, 1);
+    let (mut new, new_cancel, new_task) = start("a", 64);
+    let mut attempts = Vec::new();
+    while attempts.len() < events.len() {
+        let delivery = next(&mut new, &clock).await;
+        attempts.push((delivery.envelope.seq, delivery.envelope.attempt));
+    }
+    let expected: Vec<(u64, u32)> = (1..=10).map(|seq| (seq, u32::from(seq <= 2))).collect();
+    assert_eq!(
+        attempts, expected,
+        "only the two events handed out count as delivered before"
+    );
+    // Event 2 still waits in the old owner's pipeline: drop it with the
+    // receiver, so the old owner stops without waiting for it.
+    drop((first, old));
+    old_cancel.cancel();
+    new_cancel.cancel();
+    old_task.await.expect("joins").expect("stops cleanly");
+    new_task.await.expect("joins").expect("stops cleanly");
 }

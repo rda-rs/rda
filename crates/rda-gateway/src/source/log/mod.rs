@@ -25,7 +25,7 @@
 //! | Contract | How the log broker keeps it |
 //! |---|---|
 //! | Order per partition | One reader per held partition, delivering in offset order |
-//! | One consumer per partition | Fenced lease per partition, self-fencing at 60% of the TTL |
+//! | One consumer per partition | Fenced lease per partition, self-fencing at 60% of the TTL; a partition moving away is released only after its reader stopped handing out events |
 //! | Acknowledgement | A dropped token marks its offset done; the committed offset advances over the done prefix after each batch |
 //! | Crash redelivery | The next owner reads from the committed offset; offsets done above it are skipped |
 //! | Delivery count | The commit record holds how far events were handed out and how often the oldest unfinished one was |

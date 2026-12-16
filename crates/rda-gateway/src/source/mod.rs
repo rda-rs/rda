@@ -217,6 +217,18 @@ impl Deliveries {
         self.sender.send(delivery).await.map_err(|error| error.0)
     }
 
+    /// Waits for room for one delivery and returns the slot; `None` when
+    /// the pipeline has stopped.
+    ///
+    /// Unlike [`send`](Self::send) this can be abandoned while it waits
+    /// without dropping a delivery (and with it an acknowledging token):
+    /// a source that must stop handing out events at once (for example
+    /// because it is giving a partition up) races the reservation against
+    /// its stop signal and builds the delivery only once it has a slot.
+    pub(crate) async fn reserve(&self) -> Option<mpsc::Permit<'_, Delivery>> {
+        self.sender.reserve().await.ok()
+    }
+
     /// Whether the pipeline has stopped taking deliveries.
     pub fn is_closed(&self) -> bool {
         self.sender.is_closed()

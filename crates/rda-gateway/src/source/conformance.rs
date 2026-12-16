@@ -17,7 +17,10 @@
 //! - [`commands`] and [`reply_partition`]: worker commands reach the
 //!   gateway process, with the partition their answers must go to;
 //! - [`hooks`]: partition hooks run before a partition is read, and every
-//!   delivery carries a cache position that grows within its partition.
+//!   delivery carries a cache position that grows within its partition;
+//! - [`handover`]: a consumer that gives a partition up while it is in the
+//!   middle of handing out a batch stops there, so the partition is never
+//!   delivered by two consumers at once.
 //!
 //! Run them from the backend's tests with [`all`]:
 //!
@@ -189,6 +192,7 @@ pub async fn all(factory: &dyn BrokerFactory, clock: Arc<dyn Clock>) {
     commands(&*factory.broker("commands").await, &clock).await;
     reply_partition(&*factory.broker("reply").await, &clock).await;
     hooks(&*factory.broker("hooks").await, &clock).await;
+    handover(&*factory.broker("handover").await, &clock).await;
 }
 
 /// A MESSAGE_CREATE of guild `guild` with sequence number `seq` on shard 0.
@@ -226,7 +230,13 @@ struct Running {
 
 impl Running {
     fn start(consumer: TestConsumer) -> Self {
-        let (sender, deliveries) = Deliveries::channel(64);
+        Self::start_with(consumer, 64)
+    }
+
+    /// Starts `consumer` with room for `slots` deliveries the test has not
+    /// received yet.
+    fn start_with(consumer: TestConsumer, slots: usize) -> Self {
+        let (sender, deliveries) = Deliveries::channel(slots);
         let cancel = Cancellation::new();
         let source = consumer.source;
         let task = tokio::spawn({
@@ -687,6 +697,71 @@ pub async fn hooks(broker: &dyn TestBroker, clock: &Arc<dyn Clock>) {
     );
     first.stop().await;
     second.stop().await;
+    broker.cleanup().await;
+}
+
+/// A consumer is in the middle of handing out a batch of a partition when
+/// a second consumer joins and the partition moves to it. The first
+/// consumer stops handing out the partition's events before it gives the
+/// partition up: once the new owner delivers the partition, the old one
+/// delivers nothing more of it, and the new owner delivers every event in
+/// order.
+///
+/// # Panics
+///
+/// Panics when the contract is violated.
+pub async fn handover(broker: &dyn TestBroker, clock: &Arc<dyn Clock>) {
+    const EVENTS: u64 = 20;
+    // A guild whose partition goes to "a", the first of two members.
+    let guild = (1..)
+        .find(|&guild| envelope(1, guild).partition.is_multiple_of(2))
+        .expect("some guild maps to an even partition");
+    let events: Vec<_> = (1..=EVENTS).map(|seq| envelope(seq, guild)).collect();
+    broker.publish(&events, None).await;
+
+    // One slot: the old owner hands out event 1, then event 2, and then
+    // waits with the rest of its batch still to hand out.
+    let mut old = Running::start_with(broker.consumer(ConsumerSetup::named("b")), 1);
+    let first = old.next(clock).await;
+    assert_eq!(
+        first.envelope.seq, 1,
+        "the partition starts at its first event"
+    );
+
+    // The partition moves to the new consumer while event 1 is still
+    // being handled at the old one.
+    let mut new = Running::start(broker.consumer(ConsumerSetup::named("a")));
+    let mut taken = Vec::new();
+    let deadline = clock.mono() + LIMIT;
+    while taken.last() != Some(&EVENTS) {
+        let delivery = tokio::select! {
+            Some(delivery) = new.deliveries.recv() => delivery,
+            () = clock.sleep_until(deadline) => panic!("the new owner did not deliver every event: {taken:?}"),
+        };
+        taken.push(delivery.envelope.seq);
+    }
+    assert!(
+        taken.is_sorted() && taken.first() == Some(&1),
+        "the new owner delivers the partition in order from its first unfinished event: {taken:?}"
+    );
+
+    // Whatever the old owner still hands out now was handed out after the
+    // partition moved.
+    let mut late = Vec::new();
+    let quiet = clock.mono() + Duration::from_millis(500);
+    loop {
+        tokio::select! {
+            Some(delivery) = old.deliveries.recv() => late.push(delivery.envelope.seq),
+            () = clock.sleep_until(quiet) => break,
+        }
+    }
+    assert!(
+        late.iter().all(|&seq| seq <= 2),
+        "the old owner kept delivering a partition it gave up: {late:?}"
+    );
+    drop(first);
+    old.stop().await;
+    new.stop().await;
     broker.cleanup().await;
 }
 
