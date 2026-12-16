@@ -3534,6 +3534,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- With `persist_sessions`, a lease renewal that fails because the store
+  is briefly unavailable is retried instead of giving the shard's lease
+  up for the rest of the run. A lease is now given up only when the
+  store reports it lost or no renewal was confirmed for 0.6 of the TTL,
+  and that is logged as an error.
 - With `persist_sessions`, a shutdown whose drain takes longer than
   the lease TTL saves the sessions again: the shard leases are now
   renewed from the moment they are taken until the sessions are saved,
