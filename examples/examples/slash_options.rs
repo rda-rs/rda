@@ -60,9 +60,9 @@ async fn greet(
     #[option(desc = "Something to add", max_length = 100)] note: Option<String>,
 ) -> Result {
     let text = match tone {
-        Tone::Friendly => format!("Hi <@{user}>!"),
-        Tone::Formal => format!("Good day, <@{user}>."),
-        Tone::Pirate => format!("Ahoy, <@{user}>!"),
+        Tone::Friendly => format!("Hi {}!", user.mention()),
+        Tone::Formal => format!("Good day, {}.", user.mention()),
+        Tone::Pirate => format!("Ahoy, {}!", user.mention()),
     };
     let text = match note {
         Some(note) => format!("{text} {note}"),
@@ -87,29 +87,27 @@ struct Target {
 async fn point(ctx: Ctx, target: Target) -> Result {
     let role = target
         .role
-        .map(|role| format!(" (for <@&{role}>)"))
+        .map(|role| format!(" (for {})", role.mention()))
         .unwrap_or_default();
-    ctx.reply(format!("Look over there: <#{}>{role}", target.channel))
-        .await?;
+    ctx.reply(format!(
+        "Look over there: {}{role}",
+        target.channel.mention()
+    ))
+    .await?;
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut builder = Client::builder(Token::from_env()?)
+#[rda::main]
+async fn main() -> Result {
+    // `Client::from_env` reads `RDA_DEV_GUILD`; a value that is not a
+    // server ID stops the bot with an error naming the variable.
+    Client::from_env()?
         // A tuple registers several commands at once.
         .commands((roll, greet, point))
         .on(async |ready: Ready| {
             println!("Logged in as {}", ready.user.username);
             Ok(())
-        });
-    if let Some(guild) = std::env::var("RDA_DEV_GUILD")
-        .ok()
-        .and_then(|id| id.parse().ok())
-        .and_then(GuildId::new)
-    {
-        builder = builder.dev_guild(guild);
-    }
-    builder.run().await.map_err(|error| error.to_string())?;
-    Ok(())
+        })
+        .run()
+        .await
 }

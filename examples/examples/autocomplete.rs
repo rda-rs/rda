@@ -86,9 +86,9 @@ async fn find(
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    Client::builder(Token::from_env()?)
+#[rda::main]
+async fn main() -> Result {
+    Client::from_env()?
         .commands(find)
         .on(async |ready: Ready| {
             println!("Logged in as {}", ready.user.username);
@@ -96,6 +96,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .run()
         .await
-        .map_err(|error| error.to_string())?;
-    Ok(())
 }

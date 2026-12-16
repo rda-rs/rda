@@ -60,12 +60,9 @@ async fn feedback_sent(ctx: ModalCtx, form: Feedback, is_bug: bool) -> Result {
         form.subject,
         form.details.as_deref().unwrap_or("-")
     );
-    ctx.reply(
-        Reply::new()
-            .content(format!("Thanks for the {kind} “{}”!", form.subject))
-            .ephemeral(),
-    )
-    .await?;
+    ctx.reply(format!("Thanks for the {kind} “{}”!", form.subject))
+        .ephemeral()
+        .await?;
     Ok(())
 }
 
@@ -85,18 +82,15 @@ async fn rename(ctx: Ctx) -> Result {
     let (form, submitted) = ctx.modal::<Nickname>().timeout(mins(5)).await?;
     // Answer the submission through its own context.
     submitted
-        .reply(
-            Reply::new()
-                .content(format!("“{}” is a fine name.", form.name))
-                .ephemeral(),
-        )
+        .reply(format!("“{}” is a fine name.", form.name))
+        .ephemeral()
         .await?;
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    Client::builder(Token::from_env()?)
+#[rda::main]
+async fn main() -> Result {
+    Client::from_env()?
         .commands((feedback, rename))
         // Routed modal handlers are registered like components.
         .modals(feedback_sent)
@@ -106,6 +100,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .run()
         .await
-        .map_err(|error| error.to_string())?;
-    Ok(())
 }

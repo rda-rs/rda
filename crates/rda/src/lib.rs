@@ -14,18 +14,21 @@
 //! /// Says hello
 //! #[command]
 //! async fn hello(ctx: Ctx) -> Result {
-//!     ctx.reply(format!("Hello, <@{}>!", ctx.user_id())).await?;
+//!     ctx.reply(format!("Hello, {}!", ctx.user_id().mention()))
+//!         .await?;
 //!     Ok(())
 //! }
 //!
-//! # async fn run() -> Result {
-//! Client::builder(Token::from_env()?)
-//!     .commands(hello)
-//!     .run()
-//!     .await?;
-//! # Ok(())
-//! # }
+//! #[rda::main]
+//! async fn main() -> Result {
+//!     Client::from_env()?.commands(hello).run().await
+//! }
 //! ```
+//!
+//! `Client::from_env` reads the bot token from `RDA_TOKEN`,
+//! `RDA_TOKEN_FILE` or `DISCORD_TOKEN`, and a test server to sync the
+//! commands to from `RDA_DEV_GUILD`; `#[rda::main]` starts the async
+//! runtime.
 //!
 //! [`prelude`] holds the names most bots need. The modules hold the rest:
 //! [`interaction`] for commands, components and modals, `event` for gateway
@@ -916,7 +919,7 @@ pub use rda_macros::Args;
 ///
 /// #[rda::main]
 /// async fn main() -> Result {
-///     Client::builder(Token::from_env()?).commands(ping).run().await
+///     Client::from_env()?.commands(ping).run().await
 /// }
 /// ```
 ///

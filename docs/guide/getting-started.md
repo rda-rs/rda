@@ -74,13 +74,14 @@ use rda::prelude::*;
 /// Says hello
 #[command]
 async fn hello(ctx: Ctx) -> Result {
-    ctx.reply(format!("Hello, <@{}>!", ctx.user_id())).await?;
+    ctx.reply(format!("Hello, {}!", ctx.user_id().mention()))
+        .await?;
     Ok(())
 }
 
 #[rda::main]
 async fn main() -> Result {
-    Client::builder(Token::from_env()?)
+    Client::from_env()?
         .commands(hello)
         .on(async |ready: Ready| {
             println!("Logged in as {}", ready.user.username);
@@ -101,13 +102,16 @@ What happens here:
   dependency needed). When `main` returns an error, it is printed and the
   process exits with a code that tells a wrong setup (78) from a failure
   worth retrying later (75).
-- `Client::builder(..)` sets up the bot; `.commands(..)` registers
-  commands, `.on(..)` registers an event handler.
+- `Client::from_env()` sets up the bot with the token from the
+  environment; `.commands(..)` registers commands, `.on(..)` registers an
+  event handler. To take the token from somewhere else, use
+  `Client::builder(token)`.
 - `.run()` connects, makes Discord's list of commands match yours (only
   changes are sent), and runs until you press Ctrl-C.
 
-Mentions such as `<@id>` show a name but ping nobody: RDA's messages
-never ping anyone unless you ask for it.
+Mentions such as `ctx.user_id().mention()` (written `<@id>` in the
+message) show a name but ping nobody: RDA's messages never ping anyone
+unless you ask for it.
 
 ## 5. Run it
 
@@ -123,8 +127,8 @@ On Windows PowerShell:
 $env:RDA_TOKEN = "your-token"; cargo run
 ```
 
-`Token::from_env` reads `RDA_TOKEN`, then the file named by
-`RDA_TOKEN_FILE`, then `DISCORD_TOKEN`. When none is set, or the value does
+`Client::from_env` reads the token from `RDA_TOKEN`, then the file named
+by `RDA_TOKEN_FILE`, then `DISCORD_TOKEN`. When none is set, or the value does
 not look like a token, the error says what is wrong without printing the
 token.
 
@@ -135,22 +139,16 @@ You should see `Logged in as ...`. Type `/hello` in your server.
 Commands are synced globally by default. While you develop, sync them to
 your test server instead, where changes show immediately: copy the
 server's ID (enable Developer Mode in Discord's settings, then right-click
-the server and choose **Copy Server ID**) and pass it to `dev_guild`:
+the server and choose **Copy Server ID**) and set it in `RDA_DEV_GUILD`:
 
-```rust
-let mut builder = Client::builder(Token::from_env()?).commands(hello);
-if let Some(guild) = std::env::var("RDA_DEV_GUILD")
-    .ok()
-    .and_then(|id| id.parse().ok())
-    .and_then(GuildId::new)
-{
-    builder = builder.dev_guild(guild);
-}
-builder.run().await.map_err(|error| error.to_string())?;
+```sh
+RDA_TOKEN=your-token RDA_DEV_GUILD=your-server-id cargo run
 ```
 
-`dev_guild` only applies to debug builds; a release build always syncs
-globally. See [Deploying](deploying.md#command-sync).
+`Client::from_env` reads it; a value that is not a server ID stops the
+bot with an error naming the variable. To set the server in code
+instead, call `.dev_guild(guild)` on the builder. The dev guild only
+applies to debug builds; a release build always syncs globally. See [Deploying](deploying.md#command-sync).
 
 ## Keeping the token safe
 

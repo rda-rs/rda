@@ -174,8 +174,8 @@ async fn play_queued(lavalink: Lavalink, queues: Queues) {
     }
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+#[rda::main]
+async fn main() -> Result {
     let password = std::env::var("LAVALINK_PASSWORD").unwrap_or_else(|_| "youshallnotpass".into());
     let lavalink = Lavalink::builder()
         .node(NodeConfig::new("local", "localhost:2333", password))
@@ -183,7 +183,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let queues = Queues::default();
     tokio::spawn(play_queued(lavalink.clone(), queues.clone()));
 
-    Client::builder(Token::from_env()?)
+    Client::from_env()?
         // Connects Lavalink to the bot's voice events and provides it to
         // commands as `State<Lavalink>`.
         .lavalink(lavalink)
@@ -194,6 +194,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .commands((play, skip, pause, resume, volume, leave))
         .run()
         .await
-        .map_err(|error| error.to_string())?;
-    Ok(())
 }
