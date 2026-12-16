@@ -3526,6 +3526,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A filter of `EventCtx::wait_for` or `EventCtx::collect` that panics no
+  longer stops the shard's event processing: the panic is caught, logged
+  and ends only that wait. Filters also run without the lock of the
+  whole wait list, so a filter may start another wait.
 - An event that the handler executor had no room for no longer reaches
   `EventCtx::wait_for` and `EventCtx::collect` again each time the
   pipeline offers it once more: a collection got duplicates, and the

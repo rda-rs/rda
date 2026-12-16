@@ -1739,6 +1739,10 @@ pub const MAX_WAITERS: usize = 10_000;
 
 type Waiter = Box<dyn FnMut(&Payload, &Http, &Chain<point::Outgoing>) -> bool + Send>;
 
+/// A wait, behind a lock of its own so that its filter runs without the
+/// lock of the whole list (a filter may then start another wait).
+type SharedWaiter = Arc<std::sync::Mutex<Waiter>>;
+
 /// Which envelope of a shard was offered to the waits but handed back by
 /// the executor: the pipeline offers the same envelope again, and the
 /// waits must not see it twice.
@@ -1763,7 +1767,7 @@ impl HandedBack {
 /// handler waiting for the next message of its own channel does not wait
 /// for itself.
 pub(crate) struct EventWaiters {
-    waiters: std::sync::Mutex<Vec<Waiter>>,
+    waiters: std::sync::Mutex<Vec<SharedWaiter>>,
     /// Per shard, the envelope the executor handed back after the waits
     /// saw it (at most one per shard: the pipeline retries it before it
     /// offers the next).
@@ -1804,12 +1808,43 @@ impl EventWaiters {
         if let Some(entry) = GuildAuditLogEntryCreate::from_payload(payload) {
             self.recent_audit.push(entry, self.clock.mono());
         }
-        let mut waiters = self
-            .waiters
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !waiters.is_empty() {
-            waiters.retain_mut(|waiter| waiter(payload, http, outgoing));
+        // Copied out, so that filters run without the list's lock.
+        let candidates: Vec<SharedWaiter> = {
+            let waiters = self
+                .waiters
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if waiters.is_empty() {
+                return;
+            }
+            waiters.clone()
+        };
+        let mut finished = Vec::new();
+        for waiter in candidates {
+            let keep = {
+                let mut waiter = waiter
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                // A panicking filter must not end the shard's processing
+                // task, which feeds every wait and handler.
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    (*waiter)(payload, http, outgoing)
+                }))
+            };
+            match keep {
+                Ok(true) => {}
+                Ok(false) => finished.push(waiter),
+                Err(_) => {
+                    tracing::warn!("an event wait's filter panicked; the wait was ended");
+                    finished.push(waiter);
+                }
+            }
+        }
+        if !finished.is_empty() {
+            self.waiters
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .retain(|waiter| !finished.iter().any(|done| Arc::ptr_eq(waiter, done)));
         }
     }
 
@@ -1908,7 +1943,7 @@ impl EventWaiters {
                 "{MAX_WAITERS} waits for events are open already; give waits a timeout"
             )));
         }
-        waiters.push(waiter);
+        waiters.push(Arc::new(std::sync::Mutex::new(waiter)));
         Ok(())
     }
 }
@@ -2313,6 +2348,33 @@ mod tests {
         assert!(dispatch.try_dispatch(guild_delete(0, 2)).is_ok());
         assert!(dispatch.try_dispatch(guild_delete(1, 2)).is_ok());
         assert_eq!(received(&mut events), 2);
+    }
+
+    #[tokio::test]
+    async fn a_panicking_wait_filter_ends_only_its_own_wait() {
+        let clock: Arc<dyn Clock> = Arc::new(rda_rt::test::TestClock::new(
+            rda_base::time::Wall::from_unix_millis(0),
+        ));
+        let waiters = EventWaiters::new(clock);
+        let http = test_http();
+        let outgoing = Chain::default();
+        let mut broken = waiters
+            .register_many(|_: &AnyEvent| -> bool { panic!("filter bug") })
+            .unwrap();
+        let mut events = waiters.register_many(|_: &AnyEvent| true).unwrap();
+
+        waiters.feed(&guild_delete(0, 1).payload, &http, &outgoing);
+        waiters.feed(&guild_delete(0, 2).payload, &http, &outgoing);
+        assert_eq!(received(&mut events), 2, "later events still arrive");
+        assert_eq!(received(&mut broken), 0);
+        assert!(
+            matches!(
+                broken.try_recv(),
+                Err(tokio::sync::mpsc::error::TryRecvError::Disconnected)
+            ),
+            "the panicking wait was removed"
+        );
+        assert_eq!(waiters.waiters.lock().unwrap().len(), 1);
     }
 
     #[cfg(feature = "cache")]
