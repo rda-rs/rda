@@ -411,7 +411,6 @@ async fn next_with_token(
 
 #[tokio::test]
 async fn a_parked_session_resumes_in_a_new_shard_from_its_watermark() {
-    use rda_base::time::Wall;
     use rda_gateway::persist::{self, SessionPark};
 
     let gateway = FakeGateway::start().await.unwrap();
@@ -461,14 +460,7 @@ async fn a_parked_session_resumes_in_a_new_shard_from_its_watermark() {
         number: 0,
         total: 1,
     };
-    let now = Wall::from_unix_millis(1_700_000_000_000);
-    let record = parked.record(
-        shard_id,
-        Intents::GUILDS,
-        &token,
-        now,
-        RealClock::new().mono(),
-    );
+    let record = parked.record(shard_id, Intents::GUILDS, &token, RealClock::new().mono());
     assert_eq!(record.watermark_seq, 2, "event 3 is unfinished");
     drop(three);
 
@@ -477,7 +469,7 @@ async fn a_parked_session_resumes_in_a_new_shard_from_its_watermark() {
         shard_id,
         Intents::GUILDS,
         &token,
-        now,
+        record.saved_at,
         persist::DEFAULT_MAX_SESSION_AGE,
     )
     .unwrap();
