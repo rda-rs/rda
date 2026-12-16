@@ -1,0 +1,290 @@
+//! [`Drain`]: runs the jobs that are due now, one at a time, and returns,
+//! for platforms where no task stays up to run a [`Worker`].
+//!
+//! [`Worker`]: super::Worker
+
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::time::Duration;
+
+use rda_base::metrics::MetricsSink;
+use rda_base::time::Wall;
+use rda_http::client::Http;
+#[cfg(not(target_arch = "wasm32"))]
+use rda_rt::tokio::Cancellation;
+#[cfg(target_arch = "wasm32")]
+use rda_rt::wasm::Cancellation;
+use rda_store::queue::ClaimedJob;
+
+use super::settle::{self, Finished, Outcome, Start};
+use super::{JobCtx, Jobs, random};
+use crate::error::{Error, Result};
+use crate::interaction::ctx::States;
+use crate::sync::{Either, first};
+use crate::unwind::CatchUnwind;
+
+/// What a claim needs on top of a job's timeout, for the time between the
+/// claim and the start of the run and between its end and the result
+/// being recorded.
+const CLAIM_MARGIN: Duration = Duration::from_secs(30);
+
+/// How long dead jobs are kept by default ([`Drain::dead_retention`]).
+const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
+
+/// Runs the jobs of a [`Jobs`] that are due now, one after the other,
+/// until none is left or a limit is reached, and tells when the next one
+/// is due. Made with [`Jobs::drain`]; await [`run`](Self::run).
+///
+/// This is how jobs run where nothing stays up between events: a
+/// Cloudflare Durable Object runs a drain from its alarm and sets the next
+/// alarm to [`DrainReport::next_due`] (`rda::workers::JobQueue` does
+/// this), and a serverless function or a scheduled task can do the same.
+/// A long-running bot uses a [`Worker`](super::Worker) instead, which runs
+/// jobs concurrently and sleeps until the next one.
+///
+/// # Semantics
+///
+/// The same as a worker's, decided by the same code: a job runs at least
+/// once; a failed run is retried after its [backoff](super::Backoff) until
+/// its attempts are used up, then moves to the dead set; [`GiveUp`],
+/// payloads that do not parse and runs that never finished go to the dead
+/// set too; [misfire](super::Misfire) policies expire late jobs; a job
+/// saved by a newer payload version, or of a type that is not
+/// registered, is put back for a minute without using an attempt (a drain
+/// keeps no memory between runs, so unlike a worker it never moves an
+/// unregistered job to the dead set). Each run is bounded by its
+/// [timeout](super::JobOptions::timeout), and its claim lasts that long
+/// plus 30 seconds, so a drain that dies in the middle (an evicted
+/// isolate) leaves the job to the next drain once the claim lapses.
+///
+/// Jobs of every queue of the registered job types are run, in queue
+/// order and by priority within a queue. A drain also deletes dead jobs
+/// older than the [`dead_retention`](Self::dead_retention).
+///
+/// [`GiveUp`]: super::GiveUp
+#[must_use = "a drain does nothing until it is run"]
+pub struct Drain {
+    jobs: Jobs,
+    http: Option<Http>,
+    states: States,
+    max_jobs: usize,
+    time_budget: Duration,
+    dead_retention: Duration,
+}
+
+/// What a [`Drain`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DrainReport {
+    /// How many claimed jobs were handled: run, or settled without a run
+    /// (expired, put back, or moved to the dead set).
+    pub handled: usize,
+    /// Whether the drain stopped at its [job](Drain::max_jobs) or
+    /// [time](Drain::time_budget) limit while jobs were still due: run
+    /// another drain soon.
+    pub more: bool,
+    /// When the next job becomes due (possibly in the past when
+    /// [`more`](Self::more) is set), or `None` when the queues are empty.
+    pub next_due: Option<Wall>,
+}
+
+impl std::fmt::Debug for Drain {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Drain")
+            .field("jobs", &self.jobs)
+            .field("max_jobs", &self.max_jobs)
+            .field("time_budget", &self.time_budget)
+            .field("dead_retention", &self.dead_retention)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Jobs {
+    /// A [`Drain`] that runs the jobs due now and returns.
+    pub fn drain(&self) -> Drain {
+        Drain {
+            jobs: self.clone(),
+            http: None,
+            states: States::default(),
+            max_jobs: 50,
+            time_budget: Duration::from_secs(30),
+            dead_retention: DEAD_RETENTION,
+        }
+    }
+}
+
+impl Drain {
+    /// The REST client jobs reach with [`JobCtx::http`].
+    pub fn http(mut self, http: Http) -> Self {
+        self.http = Some(http);
+        self
+    }
+
+    /// Adds `value` to the shared values jobs reach with
+    /// [`JobCtx::state`], replacing an earlier value of the same type.
+    pub fn state<T: rda_base::rt::MaybeSend + rda_base::rt::MaybeSync + 'static>(
+        mut self,
+        value: T,
+    ) -> Self {
+        self.states.insert(value);
+        self
+    }
+
+    /// The most jobs one drain handles (default 50, at least 1). Bounds
+    /// the work of one invocation where that is limited, such as the CPU
+    /// time of a Workers alarm.
+    pub fn max_jobs(mut self, jobs: usize) -> Self {
+        self.max_jobs = jobs.max(1);
+        self
+    }
+
+    /// How long a drain starts new jobs (default 30 seconds), measured on
+    /// the store's clock. A job that started in time runs to its end or
+    /// its timeout. On Cloudflare Workers the clock advances only across
+    /// I/O, so this counts the time jobs spend waiting for Discord and
+    /// the store, not the computation between.
+    pub fn time_budget(mut self, budget: Duration) -> Self {
+        self.time_budget = budget;
+        self
+    }
+
+    /// How long dead jobs are kept before a drain deletes them (default
+    /// 30 days).
+    pub fn dead_retention(mut self, retention: Duration) -> Self {
+        self.dead_retention = retention;
+        self
+    }
+
+    /// Runs the due jobs; see [`Drain`].
+    ///
+    /// # Errors
+    ///
+    /// A store error while claiming jobs or reading when the next one is
+    /// due. Jobs handled before it are settled; the others stay due.
+    /// Failures of single jobs are not errors: they are retried or moved
+    /// to the dead set, and logged.
+    pub async fn run(self) -> Result<DrainReport> {
+        let store = self.jobs.store();
+        let clock = Arc::clone(store.clock());
+        let queues = Arc::clone(store.queues());
+        let deadline = clock.wall().saturating_add(self.time_budget);
+        let name = format!("rda-drain-{:016x}", random(clock.mono()));
+        let store_queues = self.jobs.store_queues(None);
+        let mut handled = 0;
+        let mut stopped = false;
+        'queues: for queue in &store_queues {
+            loop {
+                if handled >= self.max_jobs || clock.wall() >= deadline {
+                    stopped = true;
+                    break 'queues;
+                }
+                let claimed = queues
+                    .claim(queue, &name, 1, CLAIM_MARGIN)
+                    .await
+                    .map_err(Error::from)?;
+                let Some(claim) = claimed.into_iter().next() else {
+                    break;
+                };
+                handled += 1;
+                self.handle(claim).await;
+            }
+        }
+        let before = clock.wall().saturating_sub(self.dead_retention);
+        let mut next_due: Option<Wall> = None;
+        for queue in &store_queues {
+            if let Err(error) = queues.purge_dead(queue, before).await {
+                tracing::warn!(%error, queue, "could not purge old dead jobs");
+            }
+            if let Some(due) = queues.next_due(queue).await.map_err(Error::from)? {
+                next_due = Some(next_due.map_or(due, |next| next.min(due)));
+            }
+        }
+        let now = clock.wall();
+        Ok(DrainReport {
+            handled,
+            more: stopped && next_due.is_some_and(|due| due <= now),
+            next_due,
+        })
+    }
+
+    /// The metrics sink of the REST client, if it has one.
+    fn sink(&self) -> Option<&Arc<dyn MetricsSink>> {
+        self.http.as_ref().and_then(Http::metrics)
+    }
+
+    /// Runs or settles one claimed job.
+    async fn handle(&self, mut claim: ClaimedJob) {
+        let jobs = &self.jobs;
+        let store = jobs.store();
+        let clock = Arc::clone(store.clock());
+        let queues = &**store.queues();
+        let mut payload = claim.payload.clone();
+        let ready = match settle::start(jobs, &claim, &mut payload, clock.wall()) {
+            Start::Run(ready) => ready,
+            Start::Settle(write) => {
+                return settle::apply(jobs, queues, self.sink(), &claim, write).await;
+            }
+            Start::Unknown(name) => {
+                let write = settle::snooze_unknown(&claim, &name, clock.wall());
+                return settle::apply(jobs, queues, self.sink(), &claim, write).await;
+            }
+        };
+        let (name, options) = (ready.name, ready.options);
+        // The claim was made for a short time before the job's type was
+        // known; make it last the whole run.
+        match queues
+            .heartbeat(&claim, options.timeout.saturating_add(CLAIM_MARGIN))
+            .await
+        {
+            Ok(until) => claim.locked_until = until,
+            Err(error) if error.is_conflict() => {
+                tracing::debug!(job = %claim.id, name, "the job was cancelled before it ran");
+                return;
+            }
+            Err(error) => {
+                tracing::warn!(job = %claim.id, name, %error, "could not extend a job's claim; it runs again when the claim lapses");
+                return;
+            }
+        }
+        let ctx = JobCtx::new(
+            claim.clone(),
+            Arc::new(AtomicU64::new(claim.claim)),
+            name,
+            options.max_attempts,
+            ready.late_by,
+            jobs.clone(),
+            Cancellation::new(),
+            self.http.clone(),
+            self.states.clone(),
+            #[cfg(not(target_arch = "wasm32"))]
+            super::Pacer::new(
+                Arc::clone(&clock),
+                clock.mono().saturating_add(options.timeout),
+            ),
+        );
+        let run = match ready.handler.start(ctx, ready.version, ready.body) {
+            Ok(run) => run,
+            Err(error) => {
+                let write = settle::undecodable(&claim, name, &error);
+                return settle::apply(jobs, queues, self.sink(), &claim, write).await;
+            }
+        };
+        let outcome = match first(CatchUnwind(run), clock.sleep(options.timeout)).await {
+            Either::Left(Ok(Ok(()))) => Outcome::Done,
+            Either::Left(Ok(Err(error))) => Outcome::Failed(error),
+            Either::Left(Err(())) => Outcome::Panicked,
+            Either::Right(()) => Outcome::TimedOut,
+        };
+        let finished = Finished {
+            id: claim.id,
+            name,
+            attempt: claim.attempt,
+            options: &options,
+            stopping: false,
+            stop_signalled: false,
+            adopted: false,
+        };
+        let write = settle::finish(outcome, &finished, clock.wall());
+        settle::apply(jobs, queues, self.sink(), &claim, write).await;
+    }
+}

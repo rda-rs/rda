@@ -1366,3 +1366,96 @@ fn merging_a_taken_name_panics() {
     let store = Store::memory(Arc::new(TestClock::new(Wall::from_unix_millis(START))));
     let _ = (Noop::<0>, Jobs::new(store.clone()).register(Noop::<0>)).add_to(Jobs::new(store));
 }
+
+mod drain {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn runs_due_jobs_and_reports_the_next_one() {
+        let Setup { clock, jobs, log } = setup(Act::Succeed, fast());
+        jobs.enqueue_as::<Probe>("now".into()).await.unwrap();
+        jobs.enqueue_as::<Probe>("later".into())
+            .after(mins(5))
+            .await
+            .unwrap();
+        let report = jobs.drain().run().await.unwrap();
+        assert_eq!((report.handled, report.more), (1, false));
+        assert_eq!(report.next_due, Some(clock.wall().saturating_add(mins(5))));
+        assert_eq!(log.lock().unwrap().len(), 1);
+
+        clock.advance(mins(5)).await;
+        let report = jobs.drain().run().await.unwrap();
+        assert_eq!((report.handled, report.next_due), (1, None));
+        assert_eq!(jobs.counters().done, 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn retries_with_backoff_and_buries_after_the_last_attempt() {
+        let Setup { clock, jobs, log } = setup(Act::FailUntil(9), fast().max_attempts(2));
+        jobs.enqueue_as::<Probe>("job".into()).await.unwrap();
+        let report = jobs.drain().run().await.unwrap();
+        // The first failure waits one second (the backoff without jitter).
+        assert_eq!(report.next_due, Some(clock.wall().saturating_add(secs(1))));
+        assert!(jobs.dead(10).await.unwrap().is_empty());
+
+        clock.advance(secs(1)).await;
+        let report = jobs.drain().run().await.unwrap();
+        assert_eq!((report.handled, report.next_due), (1, None));
+        let dead = jobs.dead(10).await.unwrap();
+        assert_eq!(dead.len(), 1);
+        assert_eq!(dead[0].reason, DeadReason::AttemptsExhausted);
+        assert_eq!(dead[0].errors.len(), 2);
+        assert_eq!(log.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stops_at_the_job_limit_and_says_more_are_due() {
+        let Setup { jobs, log, .. } = setup(Act::Succeed, fast());
+        for n in 0..3 {
+            jobs.enqueue_as::<Probe>(n.to_string()).await.unwrap();
+        }
+        let report = jobs.drain().max_jobs(2).run().await.unwrap();
+        assert_eq!((report.handled, report.more), (2, true));
+        let report = jobs.drain().max_jobs(2).run().await.unwrap();
+        assert_eq!((report.handled, report.more), (1, false));
+        assert_eq!(log.lock().unwrap().len(), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_run_past_its_timeout_is_retried() {
+        let options = fast().timeout(secs(10));
+        let Setup { clock, jobs, .. } = setup(Act::Work(mins(1), false), options);
+        jobs.enqueue_as::<Probe>("slow".into()).await.unwrap();
+        let started = clock.wall();
+        let report = jobs.drain().run().await.unwrap();
+        assert_eq!(clock.wall(), started.saturating_add(secs(10)));
+        assert_eq!(report.next_due, Some(clock.wall().saturating_add(secs(1))));
+        assert_eq!(jobs.counters().retried, 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn panics_and_give_ups_are_settled() {
+        let Setup { jobs, .. } = setup(Act::Panic, fast());
+        jobs.enqueue_as::<Probe>("p".into()).await.unwrap();
+        jobs.drain().run().await.unwrap();
+        assert_eq!(jobs.counters().retried, 1);
+
+        let Setup { jobs, .. } = setup(Act::GiveUp, fast());
+        jobs.enqueue_as::<Probe>("g".into()).await.unwrap();
+        jobs.drain().run().await.unwrap();
+        assert_eq!(jobs.dead(10).await.unwrap()[0].reason, DeadReason::GaveUp);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn jobs_of_unknown_types_are_put_back_without_an_attempt() {
+        let Setup { clock, jobs, log } = setup(Act::Succeed, fast());
+        let other = Jobs::new(jobs.store().clone()).register(Noop::<0>);
+        other.enqueue_as::<Noop<0>>(()).await.unwrap();
+        let report = jobs.drain().run().await.unwrap();
+        assert_eq!(report.handled, 1);
+        assert_eq!(report.next_due, Some(clock.wall().saturating_add(mins(1))));
+        assert!(log.lock().unwrap().is_empty());
+        let listed = jobs.list(&JobFilter::new()).await.unwrap();
+        assert_eq!(listed.items[0].attempt, 0);
+    }
+}

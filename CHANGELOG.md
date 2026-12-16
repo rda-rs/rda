@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Jobs::drain()` returns a `Drain` that runs the jobs due now, one at a
+  time with the same retries, backoff, misfire handling and dead set as a
+  `Worker`, and reports in a `DrainReport` how many it handled, whether
+  more are due and when the next job is due. It is how jobs run where no
+  task stays up (serverless functions, Durable Object alarms); `max_jobs`
+  and `time_budget` bound one run.
 - `rda_store::tables::TableStore`: `Kv`, `LeaseStore` and `QueueStore`
   with the exact semantics of `Memory` on any synchronous, transactional
   ordered key-value storage. A backend implements `Tables` (run a closure

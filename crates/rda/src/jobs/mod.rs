@@ -249,14 +249,32 @@
 //!
 //! Jobs are kept by the store: with [`Store::memory`] they are lost when
 //! the process ends; a durable backend keeps them across restarts.
+//!
+//! # Without a worker
+//!
+//! Where nothing stays up between events (a Cloudflare Worker, a
+//! serverless function), [`Jobs::drain`] runs the jobs that are due now,
+//! one at a time with the same retries and dead set, and tells when the
+//! next one is due, so the platform's timer can call it again then. On
+//! Cloudflare Workers (feature `worker-09`, wasm32), a Durable Object does
+//! this from its alarm: see `rda::workers::JobQueue`. There the module has
+//! no [`Worker`] and no [`Pacer`], and jobs run one after the other.
+
+// On wasm32 (Cloudflare Workers) jobs run through `Drain`; the parts the
+// gateway client uses are compiled but unused there.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
 mod bulk;
 mod cap;
 mod counters;
 mod ctx;
+mod drain;
 mod manage;
+#[cfg(not(target_arch = "wasm32"))]
 mod pacer;
 mod queues;
+mod settle;
+#[cfg(not(target_arch = "wasm32"))]
 mod worker;
 
 use std::collections::HashMap;
@@ -264,8 +282,10 @@ use std::fmt;
 use std::future::IntoFuture;
 use std::hash::{BuildHasher, RandomState};
 use std::marker::PhantomData;
+use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
-use std::sync::{Arc, Mutex, PoisonError};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
@@ -279,9 +299,12 @@ pub use self::bulk::{BulkProgress, Chunk, JobProgress};
 pub use self::cap::MAX_GLOBAL_LIMIT;
 pub use self::counters::JobCounters;
 pub use self::ctx::JobCtx;
+pub use self::drain::{Drain, DrainReport};
 pub use self::manage::{JobFilter, JobPage, JobState, JobStats, MAX_PAGE, QueuedJob};
+#[cfg(not(target_arch = "wasm32"))]
 pub use self::pacer::{MAX_CONCURRENCY, Pacer};
 pub use self::queues::DEFAULT_QUEUE;
+#[cfg(not(target_arch = "wasm32"))]
 pub use self::worker::Worker;
 use crate::error::{Error, Result};
 use crate::store::Store;
@@ -920,6 +943,7 @@ struct Shared {
     counters: counters::Counters,
     /// Wakes the waiting workers of this process, by store queue, when a
     /// job is enqueued.
+    #[cfg(not(target_arch = "wasm32"))]
     wakes: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     /// The bot's number of shards, for shard routing; 0 until known.
     shard_total: AtomicU32,
@@ -927,6 +951,7 @@ struct Shared {
     metrics: std::sync::OnceLock<Arc<dyn rda_base::metrics::MetricsSink>>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Shared {
     /// The in-process wake-up of the workers of `store_queue`.
     fn wake(&self, store_queue: &str) -> Arc<tokio::sync::Notify> {
@@ -942,6 +967,7 @@ impl Jobs {
             shared: Arc::new(Shared {
                 store,
                 counters: counters::Counters::default(),
+                #[cfg(not(target_arch = "wasm32"))]
                 wakes: Mutex::default(),
                 shard_total: AtomicU32::new(0),
                 metrics: std::sync::OnceLock::new(),
@@ -1205,6 +1231,7 @@ impl Jobs {
                 .retry_dead(&queue, id, now)
                 .await?;
             if retried.is_some() {
+                #[cfg(not(target_arch = "wasm32"))]
                 if matches!(retried, Some(Enqueued::Created(_))) {
                     self.shared.wake(&queue).notify_one();
                 }
@@ -1249,7 +1276,9 @@ impl Jobs {
         Ok(purged)
     }
 
-    /// A worker that runs these jobs; see [`Worker`].
+    /// A worker that runs these jobs; see [`Worker`]. Not on wasm32, where
+    /// no task stays up to run one: use [`drain`](Self::drain) there.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn worker(&self) -> Worker {
         Worker::new(self.clone())
     }
@@ -1402,6 +1431,7 @@ impl<J: JobHandler> Schedule<'_, J> {
                 sink.increment(rda_base::metrics::JOBS_ENQUEUED_TOTAL, &[J::NAME]);
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
         jobs.shared.wake(&queue).notify_one();
         Ok(enqueued)
     }
