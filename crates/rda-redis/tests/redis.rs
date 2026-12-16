@@ -14,7 +14,7 @@ use std::time::Duration;
 use rda_base::time::{Boot, Clock, ClockEpoch, ClockJumps, Mono, Sleep, Wall, secs};
 use rda_redis::RedisStore;
 use rda_rt::test::TestClock;
-use rda_store::queue::{NewJob, QueueStore};
+use rda_store::queue::{JobState, NewJob, QueueStore, Retry};
 use rda_store::{Expect, Kv, LeaseStore, conformance};
 
 /// A clock whose wall time stands still unless moved, so store times in
@@ -102,6 +102,152 @@ async fn passes_the_conformance_suite() {
         std::future::ready(())
     })
     .await;
+    cleanup(&url, &prefix).await;
+}
+
+/// One way a job record can be damaged: a field written with a value
+/// the store cannot read, or the field deleted (`None`).
+enum Damage {
+    Field(&'static str, Option<&'static [u8]>),
+    /// An entry of the job's error list that is not `attempt|time|text`.
+    Error(&'static [u8]),
+}
+
+#[tokio::test]
+async fn unreadable_job_records_are_quarantined() {
+    let Some(url) = url() else { return };
+    let damages = [
+        Damage::Field("a", Some(b"x")),
+        Damage::Field("a", Some(b"-1")),
+        Damage::Field("p", Some(b"7")),
+        Damage::Field("r", Some(b"1.5e+20")),
+        Damage::Field("c", Some(b"")),
+        Damage::Field("l", Some(b"99999999999999999999")),
+        Damage::Field("u", Some(b"\xff\xfe")),
+        Damage::Field("d", None),
+        Damage::Error(b"garbage"),
+    ];
+    for damage in damages {
+        let prefix = prefix("corrupt");
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let client = redis::Client::open(url.as_str()).unwrap();
+        let connection = client.get_multiplexed_async_connection().await.unwrap();
+        conformance::corrupt_records(&store, |queue, id| {
+            let base = format!("{prefix}{{q:{queue}}}");
+            let mut connection = connection.clone();
+            let command = match &damage {
+                Damage::Field(field, Some(value)) => redis::cmd("HSET")
+                    .arg(format!("{base}:job:{id}"))
+                    .arg(*field)
+                    .arg(*value)
+                    .clone(),
+                Damage::Field(field, None) => redis::cmd("HDEL")
+                    .arg(format!("{base}:job:{id}"))
+                    .arg(*field)
+                    .clone(),
+                Damage::Error(entry) => redis::cmd("RPUSH")
+                    .arg(format!("{base}:err:{id}"))
+                    .arg(*entry)
+                    .clone(),
+            };
+            async move {
+                let _: () = command.query_async(&mut connection).await.unwrap();
+            }
+        })
+        .await;
+        cleanup(&url, &prefix).await;
+    }
+}
+
+#[tokio::test]
+async fn unreadable_records_are_kept_aside_and_dead_ones_skipped() {
+    let Some(url) = url() else { return };
+    let prefix = prefix("corrupt-dead");
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    let client = redis::Client::open(url.as_str()).unwrap();
+    let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+    let base = format!("{prefix}{{q:q}}");
+    let damage = |key: String| redis::cmd("HSET").arg(key).arg("a").arg("x").clone();
+
+    // Text beyond ASCII is readable.
+    let job = NewJob::new(vec![0]).unique("Über");
+    let id = store.enqueue("q", job).await.unwrap().id();
+    let claimed = store.claim("q", "Größe", 1, secs(10)).await.unwrap();
+    store
+        .fail(
+            &claimed[0],
+            Retry::at(Wall::from_unix_millis(0)),
+            "Fehler: ü",
+        )
+        .await
+        .unwrap();
+    let claimed = store.claim("q", "Größe", 1, secs(10)).await.unwrap();
+    let listed = store.list("q", 10).await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].unique_key.as_deref(), Some("Über"));
+    assert_eq!(listed[0].errors[0].message.as_ref(), "Fehler: ü");
+    assert!(matches!(&listed[0].state, JobState::Claimed { worker, .. } if &**worker == "Größe"));
+    assert_eq!(claimed[0].id, id);
+    store.complete(&claimed[0]).await.unwrap();
+
+    // A claim that meets an unreadable job moves it to the quarantine set.
+    let bad = store.enqueue("q", NewJob::new(vec![1])).await.unwrap().id();
+    let _: () = damage(format!("{base}:job:{bad}"))
+        .query_async(&mut connection)
+        .await
+        .unwrap();
+    assert!(
+        store
+            .claim("q", "w", 10, secs(10))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let quarantined: Vec<String> = redis::cmd("ZRANGE")
+        .arg(format!("{base}:quarantine"))
+        .arg(0)
+        .arg(-1)
+        .query_async(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(quarantined, [format!("{:020}", bad.0)]);
+    assert_eq!(
+        store
+            .stats("q", Kv::now(&store).await.unwrap())
+            .await
+            .unwrap()
+            .scheduled,
+        0
+    );
+    assert!(store.remove("q", bad).await.unwrap());
+
+    // An unreadable dead job is left out of the dead set's listing, cannot
+    // be retried, and can be deleted.
+    let mut ids = Vec::new();
+    for n in 0..2u8 {
+        ids.push(store.enqueue("q", NewJob::new(vec![n])).await.unwrap().id());
+    }
+    for job in store.claim("q", "w", 2, secs(10)).await.unwrap() {
+        store.bury(&job, "gave_up", None).await.unwrap();
+    }
+    let _: () = damage(format!("{base}:dead:{}", ids[0]))
+        .query_async(&mut connection)
+        .await
+        .unwrap();
+    let dead = store.dead_after("q", None, 1).await.unwrap();
+    assert_eq!(dead.iter().map(|job| job.id).collect::<Vec<_>>(), [ids[1]]);
+    let now = Kv::now(&store).await.unwrap();
+    let error = store.retry_dead("q", ids[0], now).await.unwrap_err();
+    assert_eq!(error.kind(), rda_store::StoreErrorKind::Corrupt);
+    assert!(store.delete_dead("q", ids[0]).await.unwrap());
     cleanup(&url, &prefix).await;
 }
 

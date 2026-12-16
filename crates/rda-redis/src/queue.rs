@@ -17,7 +17,11 @@
 //! - `:ids` sorted set of all jobs by ID, `:claimed` sorted set of claimed
 //!   jobs by claim lapse, `:unique` hash of unique keys to job IDs;
 //! - dead jobs keep their hash and error list as `:dead:<id>` and
-//!   `:derr:<id>`, indexed by `:dead` (by ID) and `:died` (by death time).
+//!   `:derr:<id>`, indexed by `:dead` (by ID) and `:died` (by death time);
+//! - `:quarantine` sorted set (by ID) of jobs whose record cannot be read:
+//!   a claim that meets one takes it out of `:ids`, `:due:<level>` and
+//!   `:claimed`, so it is never due again, and leaves its hash for
+//!   inspection until `remove` deletes it.
 //!
 //! Sorted set members are zero-padded IDs, so jobs due at the same time
 //! sort by ID. Scores are 64-bit floats, so they are held within 2^53 ms
@@ -63,12 +67,6 @@ local function free_unique(id)
     redis.call('HDEL', b .. ':unique', u)
   end
 end
--- The live job holding a unique key, or nil.
-local function holder(u)
-  local id = redis.call('HGET', b .. ':unique', u)
-  if id and redis.call('EXISTS', job(id)) == 1 then return id end
-  return nil
-end
 local function push_error(id, attempt, at, message)
   redis.call('RPUSH', errors(id), attempt .. '|' .. at .. '|' .. message)
   redis.call('LTRIM', errors(id), -10, -1)
@@ -102,12 +100,85 @@ local function score(at)
   if n < -9007199254740992 then return '-9007199254740992' end
   return at
 end
--- The exact due time of job `id` (decimal text), or nil when it is gone.
+-- Whether `s` is the decimal text of an i64.
+local function int(s)
+  if type(s) ~= 'string' then return false end
+  local digits = string.match(s, '^%-?(%d+)$')
+  if not digits or #digits > 19 then return false end
+  if #digits < 19 then return true end
+  if string.sub(s, 1, 1) == '-' then return digits <= '9223372036854775808' end
+  return digits <= '9223372036854775807'
+end
+-- Whether `s` is the decimal text of a u32.
+local function u32(s)
+  return type(s) == 'string' and string.match(s, '^%d+$') ~= nil and #s <= 10
+    and tonumber(s) <= 4294967295
+end
+-- Whether `s` is valid UTF-8.
+local function utf8(s)
+  if type(s) ~= 'string' then return false end
+  if not string.find(s, '[\128-\255]') then return true end
+  local i, n = 1, #s
+  while i <= n do
+    local c = string.byte(s, i)
+    local len, lo, hi = 0, 128, 191
+    if c < 128 then len = 0
+    elseif c >= 194 and c <= 223 then len = 1
+    elseif c >= 224 and c <= 239 then
+      len = 2
+      if c == 224 then lo = 160 elseif c == 237 then hi = 159 end
+    elseif c >= 240 and c <= 244 then
+      len = 3
+      if c == 240 then lo = 144 elseif c == 244 then hi = 143 end
+    else return false end
+    for k = 1, len do
+      local d = string.byte(s, i + k)
+      if not d or d < lo or d > hi then return false end
+      lo, hi = 128, 191
+    end
+    i = i + len + 1
+  end
+  return true
+end
+-- Whether the job hash `key` and its error list `err` hold a record the
+-- store can read: every field it reads, in the form it writes them.
+local function readable(key, err)
+  local h = redis.call('HMGET', key, 'a', 'p', 'r', 'c', 'w', 'l', 'u', 'd')
+  if not (u32(h[1]) and type(h[2]) == 'string' and string.match(h[2], '^[0-3]$')
+      and int(h[3]) and int(h[4]) and string.match(h[4], '^%d+$') and int(h[6])
+      and type(h[8]) == 'string' and (not h[7] or utf8(h[7]))) then
+    return false
+  end
+  if h[4] ~= '0' and not utf8(h[5]) then return false end
+  for _, entry in ipairs(redis.call('LRANGE', err, 0, -1)) do
+    local attempt, at = string.match(entry, '^(%d+)|(%-?%d+)|')
+    if not (u32(attempt) and int(at) and utf8(entry)) then return false end
+  end
+  return true
+end
+-- The exact due time of job `id` (decimal text), or nil when it is gone
+-- or unreadable.
 local function due_time(id)
   local h = redis.call('HMGET', job(id), 'c', 'r', 'l')
-  if not h[1] then return nil end
-  if h[1] == '0' then return h[2] end
-  return h[3]
+  local due = h[3]
+  if h[1] == '0' then due = h[2] end
+  if int(due) then return due end
+  return nil
+end
+-- The live job holding a unique key, or nil. An unreadable job never
+-- runs, so it does not hold its key: a new job takes it over.
+local function holder(u)
+  local id = redis.call('HGET', b .. ':unique', u)
+  if id and readable(job(id), errors(id)) then return id end
+  return nil
+end
+-- Takes job `id` of priority `level` out of every index: it stays for
+-- inspection but is never due again.
+local function quarantine(id, level)
+  redis.call('ZREM', b .. ':due:' .. level, pad(id))
+  redis.call('ZREM', b .. ':claimed', pad(id))
+  redis.call('ZREM', b .. ':ids', pad(id))
+  redis.call('ZADD', b .. ':quarantine', id, pad(id))
 end
 ";
 
@@ -145,19 +216,41 @@ return {1, tonumber(id)}
 });
 
 /// `ARGV[2]` worker, `[3]` max, `[4]` visibility ms, `[5]` aging ms per
-/// level. Returns `{id, attempt, level, claim, lapse, due, payload,
-/// checkpoint}` per job.
+/// level. Returns `{jobs, quarantined}`: `{id, attempt, level, claim,
+/// lapse, due, payload, checkpoint}` per claimed job, and the IDs of the
+/// unreadable jobs it quarantined on the way.
 static CLAIM: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
 local t = now()
 local max = tonumber(ARGV[3])
-local candidates = {}
+local candidates, quarantined = {}, {}
+-- Within a level the index is in claim order, so the first `max` usable
+-- entries of each level hold the `max` best overall. Unusable entries
+-- (gone or unreadable jobs) leave the index, so the next batch starts
+-- after the usable ones found so far.
 for level = 0, 3 do
-  local due = redis.call('ZRANGEBYSCORE', b .. ':due:' .. level, '-inf', text(t), 'WITHSCORES', 'LIMIT', 0, ARGV[3])
-  for i = 1, #due, 2 do
-    local at = tonumber(due[i + 1])
-    table.insert(candidates, {tonumber(due[i]), at + level * tonumber(ARGV[5]), level})
+  local key = b .. ':due:' .. level
+  local found = 0
+  while found < max do
+    local want = math.min(max - found, 512)
+    local due = redis.call('ZRANGEBYSCORE', key, '-inf', text(t), 'WITHSCORES', 'LIMIT', found, want)
+    local skipped = false
+    for i = 1, #due, 2 do
+      local id = tonumber(due[i])
+      if redis.call('EXISTS', job(id)) == 0 then
+        redis.call('ZREM', key, due[i])
+        skipped = true
+      elseif not readable(job(id), errors(id)) then
+        quarantine(id, level)
+        table.insert(quarantined, id)
+        skipped = true
+      else
+        found = found + 1
+        table.insert(candidates, {id, tonumber(due[i + 1]) + level * tonumber(ARGV[5]), level})
+      end
+    end
+    if #due == 0 or (#due < 2 * want and not skipped) then break end
   end
 end
 table.sort(candidates, function(x, y)
@@ -168,20 +261,18 @@ local out = {}
 for i = 1, math.min(max, #candidates) do
   local c = candidates[i]
   local due = due_time(c[1])
-  if not due then
-    redis.call('ZREM', b .. ':due:' .. c[3], pad(c[1]))
-  else
-    local claim = redis.call('INCR', b .. ':seq')
-    local attempt = redis.call('HINCRBY', job(c[1]), 'a', 1)
-    local lapse = later(t, ARGV[4])
-    redis.call('HSET', job(c[1]), 'c', claim, 'w', ARGV[2], 'l', lapse)
-    redis.call('ZADD', b .. ':due:' .. c[3], score(lapse), pad(c[1]))
-    redis.call('ZADD', b .. ':claimed', score(lapse), pad(c[1]))
-    local h = redis.call('HMGET', job(c[1]), 'd', 'cp')
-    table.insert(out, {c[1], attempt, c[3], claim, lapse, due, h[1], h[2]})
-  end
+  local claim = redis.call('INCR', b .. ':seq')
+  -- The attempt count saturates at u32::MAX, as on the other backends.
+  local attempt = tonumber(redis.call('HGET', job(c[1]), 'a'))
+  if attempt < 4294967295 then attempt = redis.call('HINCRBY', job(c[1]), 'a', 1) end
+  local lapse = later(t, ARGV[4])
+  redis.call('HSET', job(c[1]), 'c', claim, 'w', ARGV[2], 'l', lapse)
+  redis.call('ZADD', b .. ':due:' .. c[3], score(lapse), pad(c[1]))
+  redis.call('ZADD', b .. ':claimed', score(lapse), pad(c[1]))
+  local h = redis.call('HMGET', job(c[1]), 'd', 'cp')
+  table.insert(out, {c[1], attempt, c[3], claim, lapse, due, h[1], h[2]})
 end
-return out
+return {out, quarantined}
 ",
     )
 });
@@ -252,15 +343,16 @@ return 1
     )
 });
 
-/// `ARGV[2]` id. Returns 1 when the job was removed.
+/// `ARGV[2]` id. Returns 1 when the job was removed. Also removes an
+/// unreadable job, whose priority level may be unknown.
 static REMOVE: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
 local id = ARGV[2]
-local level = redis.call('HGET', job(id), 'p')
-if not level then return 0 end
+if redis.call('EXISTS', job(id)) == 0 then return 0 end
 free_unique(id)
-unindex(id, level)
+for level = 0, 3 do unindex(id, level) end
+redis.call('ZREM', b .. ':quarantine', pad(id))
 redis.call('DEL', job(id), errors(id))
 return 1
 ",
@@ -269,20 +361,27 @@ return 1
 
 /// `ARGV[2]` first ID or '', `[3]` limit. Returns `{id, attempt, level,
 /// run time, claim, worker, lapse, unique, payload, errors, checkpoint}`
-/// per job.
+/// per job, skipping jobs that are gone or unreadable without letting
+/// them take a place.
 static LIST: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
 local from = '-inf'
 if ARGV[2] ~= '' then from = '(' .. ARGV[2] end
-local ids = redis.call('ZRANGEBYSCORE', b .. ':ids', from, '+inf', 'LIMIT', 0, ARGV[3])
+local limit = tonumber(ARGV[3])
 local out = {}
-for _, id in ipairs(ids) do
-  local n = tonumber(id)
-  local h = redis.call('HMGET', job(n), 'a', 'p', 'r', 'c', 'w', 'l', 'u', 'd', 'cp')
-  if h[1] then
-    table.insert(out, {n, h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], redis.call('LRANGE', errors(n), 0, -1), h[9]})
+while #out < limit do
+  local want = math.min(limit - #out, 512)
+  local ids = redis.call('ZRANGEBYSCORE', b .. ':ids', from, '+inf', 'LIMIT', 0, want)
+  for _, id in ipairs(ids) do
+    local n = tonumber(id)
+    if #out < limit and readable(job(n), errors(n)) then
+      local h = redis.call('HMGET', job(n), 'a', 'p', 'r', 'c', 'w', 'l', 'u', 'd', 'cp')
+      table.insert(out, {n, h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], redis.call('LRANGE', errors(n), 0, -1), h[9]})
+    end
   end
+  if #ids < want then break end
+  from = '(' .. ids[#ids]
 end
 return out
 ",
@@ -328,37 +427,54 @@ return {total - due - running, due, running, redis.call('ZCARD', b .. ':dead'), 
     )
 });
 
+/// Whether dead job `id` has a record the store can read.
+const READABLE_DEAD: &str = r"
+local function readable_dead(id)
+  local dead = b .. ':dead:' .. id
+  local h = redis.call('HMGET', dead, 'reason', 'died')
+  return utf8(h[1]) and int(h[2]) and readable(dead, b .. ':derr:' .. id)
+end
+";
+
 /// `ARGV[2]` first ID or '', `[3]` limit. Returns `{id, attempt, level,
-/// unique, checkpoint, payload, reason, death time, errors}` per job.
-static DEAD: LazyLock<Script> = LazyLock::new(|| {
-    queue_script(
-        r"
+/// unique, checkpoint, payload, reason, death time, errors}` per job,
+/// skipping unreadable ones like [`LIST`].
+static DEAD: LazyLock<Script> =
+    LazyLock::new(|| queue_script(&[READABLE_DEAD, DEAD_BODY].concat()));
+
+const DEAD_BODY: &str = r"
 local from = '-inf'
 if ARGV[2] ~= '' then from = '(' .. ARGV[2] end
-local ids = redis.call('ZRANGEBYSCORE', b .. ':dead', from, '+inf', 'LIMIT', 0, ARGV[3])
+local limit = tonumber(ARGV[3])
 local out = {}
-for _, id in ipairs(ids) do
-  local n = tonumber(id)
-  local h = redis.call('HMGET', b .. ':dead:' .. n, 'a', 'p', 'u', 'cp', 'd', 'reason', 'died')
-  if h[1] then
-    table.insert(out, {n, h[1], h[2], h[3], h[4], h[5], h[6], h[7], redis.call('LRANGE', b .. ':derr:' .. n, 0, -1)})
+while #out < limit do
+  local want = math.min(limit - #out, 512)
+  local ids = redis.call('ZRANGEBYSCORE', b .. ':dead', from, '+inf', 'LIMIT', 0, want)
+  for _, id in ipairs(ids) do
+    local n = tonumber(id)
+    if #out < limit and readable_dead(n) then
+      local h = redis.call('HMGET', b .. ':dead:' .. n, 'a', 'p', 'u', 'cp', 'd', 'reason', 'died')
+      table.insert(out, {n, h[1], h[2], h[3], h[4], h[5], h[6], h[7], redis.call('LRANGE', b .. ':derr:' .. n, 0, -1)})
+    end
   end
+  if #ids < want then break end
+  from = '(' .. ids[#ids]
 end
 return out
-",
-    )
-});
+";
 
 /// `ARGV[2]` id, `[3]` run time, `[4]` the signal channel, `[5]` the
-/// queue's name. Returns nil when there is no such dead job, else
-/// `{created, id}`.
-static RETRY_DEAD: LazyLock<Script> = LazyLock::new(|| {
-    queue_script(
-        r"
+/// queue's name. Returns nil when there is no such dead job, `{2, id}`
+/// when its record cannot be read, else `{created, id}`.
+static RETRY_DEAD: LazyLock<Script> =
+    LazyLock::new(|| queue_script(&[READABLE_DEAD, RETRY_DEAD_BODY].concat()));
+
+const RETRY_DEAD_BODY: &str = r"
 local id = ARGV[2]
 local dead = b .. ':dead:' .. id
+if redis.call('EXISTS', dead) == 0 then return nil end
+if not readable_dead(id) then return {2, tonumber(id)} end
 local h = redis.call('HMGET', dead, 'p', 'u')
-if not h[1] then return nil end
 if h[2] then
   local other = holder(h[2])
   if other then return {0, tonumber(other)} end
@@ -376,9 +492,7 @@ redis.call('ZADD', b .. ':due:' .. h[1], score(ARGV[3]), pad(id))
 redis.call('ZADD', b .. ':ids', id, pad(id))
 redis.call('PUBLISH', ARGV[4], ARGV[5])
 return {1, tonumber(id)}
-",
-    )
-});
+";
 
 /// `ARGV[2]` 'id' with `[3]` an ID, or 'before' with `[3]` a time.
 /// Deletes those dead jobs and returns how many there were.
@@ -552,6 +666,71 @@ fn fields<const N: usize>(value: Value, what: &str) -> Result<[Value; N], StoreE
         .map_err(|_| corrupt(what))
 }
 
+/// One entry of the reply of [`LIST`].
+fn job_info(value: Value) -> Result<JobInfo, StoreError> {
+    let what = "list";
+    let [
+        id,
+        attempt,
+        level,
+        run_at,
+        claim,
+        worker,
+        lapse,
+        unique,
+        payload,
+        errors,
+        checkpoint,
+    ] = fields(value, what)?;
+    let state = if reply::int(&claim, what)? == 0 {
+        JobState::Waiting {
+            run_at: wall(&run_at, what)?,
+        }
+    } else {
+        JobState::Claimed {
+            worker: reply::text(worker, what)?.into(),
+            locked_until: wall(&lapse, what)?,
+        }
+    };
+    Ok(JobInfo::new(
+        JobId(number(&id, what)?),
+        state,
+        reply::bytes(payload, what)?,
+    )
+    .attempt(number(&attempt, what)?)
+    .unique_key(optional_text(unique, what)?)
+    .priority(priority(&level, what)?)
+    .errors(attempt_errors(errors)?)
+    .checkpoint(reply::optional_bytes(checkpoint, what)?))
+}
+
+/// One entry of the reply of [`DEAD`].
+fn dead_job(value: Value) -> Result<DeadJob, StoreError> {
+    let what = "dead";
+    let [
+        id,
+        attempt,
+        level,
+        unique,
+        checkpoint,
+        payload,
+        reason,
+        died,
+        errors,
+    ] = fields(value, what)?;
+    Ok(DeadJob::new(
+        JobId(number(&id, what)?),
+        reply::bytes(payload, what)?,
+        reply::text(reason, what)?,
+        wall(&died, what)?,
+    )
+    .checkpoint(reply::optional_bytes(checkpoint, what)?)
+    .attempt(number(&attempt, what)?)
+    .unique_key(optional_text(unique, what)?)
+    .priority(priority(&level, what)?)
+    .errors(attempt_errors(errors)?))
+}
+
 impl QueueStore for RedisStore {
     fn listen(&self, queue: &str) -> Option<QueueListener> {
         self.queue_listener(queue)
@@ -598,7 +777,17 @@ impl QueueStore for RedisStore {
                 arg(millis(JobPriority::AGING)),
             ];
             let what = "claim";
-            reply::array(self.run(&CLAIM, queue, args).await?, what)?
+            let [jobs, quarantined] = fields(self.run(&CLAIM, queue, args).await?, what)?;
+            for id in reply::array(quarantined, what)? {
+                tracing::warn!(
+                    queue,
+                    job = %JobId(number(&id, what)?),
+                    "a stored job cannot be read (a damaged store, or data from an incompatible \
+                     version); it was quarantined and never runs. Inspect it in the store or \
+                     delete it with `QueueStore::remove`"
+                );
+            }
+            reply::array(jobs, what)?
                 .into_iter()
                 .map(|job| {
                     let [id, attempt, level, claim, lapse, due, payload, checkpoint] =
@@ -704,46 +893,13 @@ impl QueueStore for RedisStore {
         limit: usize,
     ) -> BoxFuture<'a, Result<Vec<JobInfo>, StoreError>> {
         Box::pin(async move {
-            let what = "list";
             let args = vec![after_arg(after), self::limit(limit)];
-            reply::array(self.run(&LIST, queue, args).await?, what)?
+            // The script leaves out records it cannot read; one that still
+            // does not map is skipped too rather than failing the listing.
+            Ok(reply::array(self.run(&LIST, queue, args).await?, "list")?
                 .into_iter()
-                .map(|job| {
-                    let [
-                        id,
-                        attempt,
-                        level,
-                        run_at,
-                        claim,
-                        worker,
-                        lapse,
-                        unique,
-                        payload,
-                        errors,
-                        checkpoint,
-                    ] = fields(job, what)?;
-                    let state = if reply::int(&claim, what)? == 0 {
-                        JobState::Waiting {
-                            run_at: wall(&run_at, what)?,
-                        }
-                    } else {
-                        JobState::Claimed {
-                            worker: reply::text(worker, what)?.into(),
-                            locked_until: wall(&lapse, what)?,
-                        }
-                    };
-                    Ok(JobInfo::new(
-                        JobId(number(&id, what)?),
-                        state,
-                        reply::bytes(payload, what)?,
-                    )
-                    .attempt(number(&attempt, what)?)
-                    .unique_key(optional_text(unique, what)?)
-                    .priority(priority(&level, what)?)
-                    .errors(attempt_errors(errors)?)
-                    .checkpoint(reply::optional_bytes(checkpoint, what)?))
-                })
-                .collect()
+                .filter_map(|job| job_info(job).ok())
+                .collect())
         })
     }
 
@@ -771,35 +927,12 @@ impl QueueStore for RedisStore {
         limit: usize,
     ) -> BoxFuture<'a, Result<Vec<DeadJob>, StoreError>> {
         Box::pin(async move {
-            let what = "dead";
             let args = vec![after_arg(after), self::limit(limit)];
-            reply::array(self.run(&DEAD, queue, args).await?, what)?
+            // Skips unreadable records like `list_after`.
+            Ok(reply::array(self.run(&DEAD, queue, args).await?, "dead")?
                 .into_iter()
-                .map(|job| {
-                    let [
-                        id,
-                        attempt,
-                        level,
-                        unique,
-                        checkpoint,
-                        payload,
-                        reason,
-                        died,
-                        errors,
-                    ] = fields(job, what)?;
-                    Ok(DeadJob::new(
-                        JobId(number(&id, what)?),
-                        reply::bytes(payload, what)?,
-                        reply::text(reason, what)?,
-                        wall(&died, what)?,
-                    )
-                    .checkpoint(reply::optional_bytes(checkpoint, what)?)
-                    .attempt(number(&attempt, what)?)
-                    .unique_key(optional_text(unique, what)?)
-                    .priority(priority(&level, what)?)
-                    .errors(attempt_errors(errors)?))
-                })
-                .collect()
+                .filter_map(|job| dead_job(job).ok())
+                .collect())
         })
     }
 
@@ -818,6 +951,13 @@ impl QueueStore for RedisStore {
             ];
             match self.run(&RETRY_DEAD, queue, args).await? {
                 Value::Nil => Ok(None),
+                Value::Array(fields) if fields.first() == Some(&Value::Int(2)) => {
+                    Err(StoreError::corrupt(format!(
+                        "redis: dead job {id} of queue `{queue}` cannot be read (a damaged \
+                         store, or data from an incompatible version); delete it with \
+                         `QueueStore::delete_dead`"
+                    )))
+                }
                 value => enqueued(value).map(Some),
             }
         })

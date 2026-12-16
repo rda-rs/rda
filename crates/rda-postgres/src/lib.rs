@@ -45,6 +45,15 @@
 //!   the queue and unique key deduplicates jobs. Every later call matches
 //!   the claim token, so a worker whose claim was taken over changes
 //!   nothing. Payloads and checkpoints are `bytea`, errors `jsonb`.
+//!   Every job field has its own typed column (the priority with a range
+//!   check), so the unreadable records that the other backends quarantine
+//!   (see [`claim`](rda_store::queue::QueueStore::claim)) cannot come from
+//!   a damaged file or an older encoding here, and the store does not run
+//!   [`conformance::corrupt_records`](rda_store::conformance::corrupt_records).
+//!   Rows edited by hand must keep the forms the store writes: a negative
+//!   `attempt` or an `errors` entry that is not
+//!   `{"attempt": int, "at": ms, "message": text}` makes listing the queue
+//!   fail.
 //! - Workers find out when to look for jobs by
 //!   [`next_due`](rda_store::queue::QueueStore::next_due), and are woken
 //!   early through `LISTEN`/`NOTIFY`

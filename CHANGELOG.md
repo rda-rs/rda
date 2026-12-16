@@ -3293,6 +3293,19 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The Redis job queue skips and quarantines job records it cannot read,
+  as the `QueueStore` contract requires, instead of failing. One damaged
+  record (a field that is not a number, an unknown priority, a missing
+  payload, text that is not UTF-8, a malformed error entry) made every
+  listing of the queue fail, and a non-numeric attempt count made every
+  claim fail, so the queue stopped. Listings now leave such records out
+  without letting them take a place on a page, a claim moves them to the
+  queue's quarantine set (logging a warning) and goes on with the next
+  due jobs, their unique keys can be used again, and `remove` deletes
+  them. Unreadable dead jobs are left out of `dead_after`, and
+  `retry_dead` reports them as `Corrupt`. The attempt count now
+  saturates at `u32::MAX`. The check is available to every backend as
+  `conformance::corrupt_records`, with a hook that plants the damage.
 - The Postgres job queue accepts times at the end of the range. A job
   with a run time near `i64::MAX` ms could not be enqueued (its claim
   order index overflowed bigint), and a claim or heartbeat for a long
