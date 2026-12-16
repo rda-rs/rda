@@ -2963,6 +2963,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** translated messages no longer wrap their arguments in
+  Unicode isolation marks (U+2068, U+2069) by default. The marks broke
+  Discord markup built from arguments, such as `<@{ $user }>`,
+  `<t:{ $time }:R>`, custom emoji, links and custom IDs, while Discord's
+  clients lay out mixed-direction text on their own. Turn them back on
+  with the new `Locales::isolating(true)`, or isolate single values
+  with `format::isolate`.
 - **Breaking:** component waits built from a handler's context
   (`Ctx::wait_for_component`, `Ctx::collect_components`,
   `ReplyHandle::wait_for_click`, `ReplyHandle::clicks`) are registered

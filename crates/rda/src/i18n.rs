@@ -66,9 +66,26 @@ const DISCORD_LOCALES: [&str; 32] = [
 
 /// Translations for every loaded locale. Cheap to share with an `Arc`;
 /// the client keeps one.
+///
+/// # Bidirectional isolation
+///
+/// Fluent can wrap every argument in Unicode isolation marks (U+2068 and
+/// U+2069), so that a right-to-left value such as an Arabic or Hebrew
+/// username cannot reorder the sentence around it. This is off by
+/// default: Discord parses its markup in message text before it lays out
+/// the text, and the invisible marks break markup built from arguments,
+/// such as mentions (`<@{ $user }>`), timestamps (`<t:{ $time }:R>`),
+/// custom emoji, links and anything used as a custom ID, while Discord's
+/// clients already lay out mixed-direction text on their own. Turn it on
+/// with [`isolating`](Self::isolating) for texts that never build markup
+/// from arguments and show user-controlled right-to-left values inside
+/// left-to-right sentences (or the other way round). To isolate a single
+/// value, pass it through
+/// [`format::isolate`](rda_model::format::isolate) instead.
 pub struct Locales {
     default: String,
     bundles: BTreeMap<String, FluentBundle<FluentResource>>,
+    isolating: bool,
 }
 
 impl Locales {
@@ -84,7 +101,21 @@ impl Locales {
         Ok(Self {
             default: default.to_owned(),
             bundles: BTreeMap::new(),
+            isolating: false,
         })
+    }
+
+    /// Whether arguments are wrapped in Unicode isolation marks, for
+    /// every locale, loaded or added later. Default `false`; see
+    /// [Bidirectional isolation](Self#bidirectional-isolation) for when
+    /// to turn it on and why it breaks Discord markup.
+    #[must_use]
+    pub fn isolating(mut self, isolating: bool) -> Self {
+        self.isolating = isolating;
+        for bundle in self.bundles.values_mut() {
+            bundle.set_use_isolating(isolating);
+        }
+        self
     }
 
     /// Loads `dir/<locale>/*.ftl` for every locale folder in `dir`, with
@@ -141,9 +172,12 @@ impl Locales {
                 locale: locale.to_owned(),
                 message: errors.first().map(ToString::to_string).unwrap_or_default(),
             })?;
+        let isolating = self.isolating;
         let bundle = self.bundles.entry(locale.to_owned()).or_insert_with(|| {
             let tag = locale.parse().unwrap_or_default();
-            FluentBundle::new_concurrent(vec![tag])
+            let mut bundle = FluentBundle::new_concurrent(vec![tag]);
+            bundle.set_use_isolating(isolating);
+            bundle
         });
         bundle
             .add_resource(resource)
@@ -175,9 +209,8 @@ impl Locales {
     /// when no locale has the key, returns the key itself, so a missing
     /// translation shows up instead of an empty message.
     ///
-    /// Arguments are isolated from the surrounding text with Unicode
-    /// direction marks, so a right-to-left username cannot reorder the
-    /// sentence.
+    /// Arguments are inserted as they are, unless
+    /// [`isolating`](Self::isolating) is on.
     pub fn message(&self, locale: Option<&str>, key: &str, args: &[(&str, Arg<'_>)]) -> String {
         self.find(locale, key, args)
             .unwrap_or_else(|| key.to_owned())
@@ -234,6 +267,7 @@ impl fmt::Debug for Locales {
         f.debug_struct("Locales")
             .field("default", &self.default)
             .field("locales", &self.bundles.keys().collect::<Vec<_>>())
+            .field("isolating", &self.isolating)
             .finish()
     }
 }
@@ -475,12 +509,40 @@ mod tests {
         let args = [("user", Arg::from("Ana")), ("number", Arg::from(4))];
         assert_eq!(
             locales.message(Some("de"), "rolled", &args),
-            "\u{2068}Ana\u{2069} hat \u{2068}4\u{2069} geworfen."
+            "Ana hat 4 geworfen."
         );
         assert_eq!(locales.message(Some("es-419"), "hello", &[]), "¡Hola!");
         assert_eq!(locales.message(Some("fr"), "hello", &[]), "Hello!");
         assert_eq!(locales.message(None, "hello", &[]), "Hello!");
         assert_eq!(locales.message(Some("de"), "missing", &[]), "missing");
+    }
+
+    #[test]
+    fn markup_built_from_arguments_survives_unless_isolation_is_on() {
+        let source = "pinged = <@{ $user }> rolled at <t:{ $time }:R>.";
+        let args = [
+            ("user", Arg::from("80351110224678912")),
+            ("time", Arg::from(1_700_000_000)),
+        ];
+        let plain = Locales::new("en-US").unwrap().add("en-US", source).unwrap();
+        assert_eq!(
+            plain.message(None, "pinged", &args),
+            "<@80351110224678912> rolled at <t:1700000000:R>."
+        );
+        // Turned on before or after a locale is added, it applies to all.
+        for isolated in [
+            Locales::new("en-US")
+                .unwrap()
+                .isolating(true)
+                .add("en-US", source)
+                .unwrap(),
+            plain.isolating(true),
+        ] {
+            assert_eq!(
+                isolated.message(None, "pinged", &args),
+                "<@\u{2068}80351110224678912\u{2069}> rolled at <t:\u{2068}1700000000\u{2069}:R>."
+            );
+        }
     }
 
     #[test]

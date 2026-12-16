@@ -70,13 +70,10 @@ async fn replies_follow_the_user_language() {
         .await;
     assert_eq!(
         german.reply().unwrap().content(),
-        Some("\u{2068}Ana\u{2069} hat \u{2068}20\u{2069} geworfen.")
+        Some("Ana hat 20 geworfen.")
     );
     let other = bot.slash("roll").locale("ja").send().await;
-    assert_eq!(
-        other.reply().unwrap().content(),
-        Some("\u{2068}Ana\u{2069} rolled \u{2068}6\u{2069}.")
-    );
+    assert_eq!(other.reply().unwrap().content(), Some("Ana rolled 6."));
 }
 
 #[tokio::test(start_paused = true)]
