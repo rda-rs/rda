@@ -1739,11 +1739,35 @@ pub const MAX_WAITERS: usize = 10_000;
 
 type Waiter = Box<dyn FnMut(&Payload, &Http, &Chain<point::Outgoing>) -> bool + Send>;
 
+/// Which envelope of a shard was offered to the waits but handed back by
+/// the executor: the pipeline offers the same envelope again, and the
+/// waits must not see it twice.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct HandedBack {
+    shard: u32,
+    seq: Option<u64>,
+    received_at: rda_base::time::Mono,
+}
+
+impl HandedBack {
+    fn of(envelope: &Envelope) -> Self {
+        Self {
+            shard: envelope.shard,
+            seq: envelope.seq,
+            received_at: envelope.received_at,
+        }
+    }
+}
+
 /// The open waits of a client, fed before the executor's lanes so a
 /// handler waiting for the next message of its own channel does not wait
 /// for itself.
 pub(crate) struct EventWaiters {
     waiters: std::sync::Mutex<Vec<Waiter>>,
+    /// Per shard, the envelope the executor handed back after the waits
+    /// saw it (at most one per shard: the pipeline retries it before it
+    /// offers the next).
+    handed_back: std::sync::Mutex<Vec<HandedBack>>,
     clock: Arc<dyn Clock>,
     /// Audit log entries kept for [`EventCtx::audit_for`].
     recent_audit: audit::RecentEntries,
@@ -1755,6 +1779,7 @@ impl EventWaiters {
     pub(crate) fn new(clock: Arc<dyn Clock>) -> Self {
         Self {
             waiters: std::sync::Mutex::default(),
+            handed_back: std::sync::Mutex::default(),
             clock,
             recent_audit: audit::RecentEntries::default(),
             audit_log: std::sync::atomic::AtomicBool::new(false),
@@ -1786,6 +1811,38 @@ impl EventWaiters {
         if !waiters.is_empty() {
             waiters.retain_mut(|waiter| waiter(payload, http, outgoing));
         }
+    }
+
+    /// [`feed`](Self::feed), unless the waits saw `envelope` already: it
+    /// is the one the executor handed back last on its shard.
+    fn feed_once(&self, envelope: &Envelope, http: &Http, outgoing: &Chain<point::Outgoing>) {
+        let mark = HandedBack::of(envelope);
+        let seen = {
+            let mut handed_back = self
+                .handed_back
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match handed_back.iter().position(|back| back.shard == mark.shard) {
+                // Whatever the shard offers next settles its mark.
+                Some(index) => handed_back.swap_remove(index) == mark,
+                None => false,
+            }
+        };
+        if !seen {
+            self.feed(&envelope.payload, http, outgoing);
+        }
+    }
+
+    /// Remembers that the executor handed `envelope` back after the waits
+    /// saw it.
+    fn handed_back(&self, envelope: &Envelope) {
+        let mark = HandedBack::of(envelope);
+        let mut handed_back = self
+            .handed_back
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        handed_back.retain(|back| back.shard != mark.shard);
+        handed_back.push(mark);
     }
 
     fn register<E, F>(&self, filter: F) -> Result<tokio::sync::oneshot::Receiver<E>>
@@ -2067,7 +2124,8 @@ pub(crate) struct WaitingDispatch {
     pub(crate) http: Http,
     /// The outgoing middleware, for the helpers of the events waits take.
     pub(crate) outgoing: Chain<point::Outgoing>,
-    pub(crate) executor: Arc<crate::executor::Executor>,
+    /// The executor (in tests, any dispatcher).
+    pub(crate) executor: Arc<dyn rda_gateway::dispatch::Dispatch>,
 }
 
 impl rda_gateway::dispatch::Dispatch for WaitingDispatch {
@@ -2075,9 +2133,16 @@ impl rda_gateway::dispatch::Dispatch for WaitingDispatch {
         &self,
         envelope: Envelope,
     ) -> std::result::Result<(), rda_gateway::dispatch::Overflow> {
+        // An envelope the executor handed back is offered again; the waits
+        // took their copy the first time.
         self.waiters
-            .feed(&envelope.payload, &self.http, &self.outgoing);
-        self.executor.try_dispatch(envelope)
+            .feed_once(&envelope, &self.http, &self.outgoing);
+        self.executor
+            .try_dispatch(envelope)
+            .map_err(|rda_gateway::dispatch::Overflow(envelope)| {
+                self.waiters.handed_back(&envelope);
+                rda_gateway::dispatch::Overflow(envelope)
+            })
     }
 
     fn abandon_heaviest_key(&self) -> usize {
@@ -2166,6 +2231,88 @@ mod tests {
         let event = MessageDeleteBulk::from_dispatch(&bulk).unwrap();
         assert!(event.old.is_empty());
         assert_eq!(event.ids.len(), 2);
+    }
+
+    /// A REST client for tests that never sends anything.
+    fn test_http() -> Http {
+        let runtime = rda_rt::tokio::TokioRuntime::new(rda_rt::tokio::TaskTracker::new());
+        let clock = rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(0));
+        let (http, _limiter) = Http::builder(rda_model::secret::Token::new("token").unwrap())
+            .build(&runtime, Arc::new(clock))
+            .unwrap();
+        http
+    }
+
+    fn guild_delete(shard: u32, seq: u64) -> Envelope {
+        let frame = format!(
+            r#"{{"op":0,"s":{seq},"t":"GUILD_DELETE","d":{{"id":"1","unavailable":true}}}}"#
+        );
+        let mut envelope = Envelope::new(
+            shard,
+            rda_base::time::Mono::from_nanos(seq),
+            rda_gateway::pipeline::process::parse(bytes::Bytes::from(frame)),
+        );
+        envelope.seq = Some(seq);
+        envelope
+    }
+
+    /// Hands the first `full` envelopes back, then takes everything.
+    struct FullAtFirst(std::sync::atomic::AtomicUsize);
+
+    impl rda_gateway::dispatch::Dispatch for FullAtFirst {
+        fn try_dispatch(
+            &self,
+            envelope: Envelope,
+        ) -> std::result::Result<(), rda_gateway::dispatch::Overflow> {
+            let left = self.0.load(Ordering::Relaxed);
+            if left == 0 {
+                return Ok(());
+            }
+            self.0.store(left - 1, Ordering::Relaxed);
+            Err(rda_gateway::dispatch::Overflow(envelope))
+        }
+
+        fn abandon_heaviest_key(&self) -> usize {
+            0
+        }
+    }
+
+    fn received<E>(receiver: &mut tokio::sync::mpsc::UnboundedReceiver<E>) -> usize {
+        std::iter::from_fn(|| receiver.try_recv().ok()).count()
+    }
+
+    #[tokio::test]
+    async fn an_envelope_the_executor_hands_back_reaches_the_waits_once() {
+        use rda_gateway::dispatch::Dispatch;
+
+        let clock: Arc<dyn Clock> = Arc::new(rda_rt::test::TestClock::new(
+            rda_base::time::Wall::from_unix_millis(0),
+        ));
+        let mut states = States::default();
+        states.insert(EventWaiters::new(clock));
+        let waiters: State<EventWaiters> = states.get().unwrap();
+        let mut events = waiters.register_many(|_: &AnyEvent| true).unwrap();
+        let dispatch = WaitingDispatch {
+            waiters,
+            http: test_http(),
+            outgoing: Chain::default(),
+            executor: Arc::new(FullAtFirst(std::sync::atomic::AtomicUsize::new(2))),
+        };
+
+        let mut envelope = guild_delete(0, 1);
+        for _ in 0..2 {
+            let Err(rda_gateway::dispatch::Overflow(back)) = dispatch.try_dispatch(envelope) else {
+                panic!("the executor is full");
+            };
+            envelope = back;
+        }
+        assert!(dispatch.try_dispatch(envelope).is_ok());
+        assert_eq!(received(&mut events), 1, "three offers, one event");
+
+        // The next envelopes are new events again.
+        assert!(dispatch.try_dispatch(guild_delete(0, 2)).is_ok());
+        assert!(dispatch.try_dispatch(guild_delete(1, 2)).is_ok());
+        assert_eq!(received(&mut events), 2);
     }
 
     #[cfg(feature = "cache")]

@@ -3526,6 +3526,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- An event that the handler executor had no room for no longer reaches
+  `EventCtx::wait_for` and `EventCtx::collect` again each time the
+  pipeline offers it once more: a collection got duplicates, and the
+  audit log entries kept for `EventCtx::audit_for` were stored twice.
 - `HttpError`'s `Debug` output no longer includes raw response bodies,
   only their length: a failed OAuth2 token request or webhook request
   could print access, refresh or webhook tokens into logs.
