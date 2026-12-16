@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
+use crate::emit::{docs, sentence};
 use crate::openapi::Schema;
 use crate::overrides::Overrides;
 use crate::types::Location;
@@ -178,20 +179,14 @@ fn split_words(text: &str) -> Vec<String> {
 }
 
 /// Emits a generated request union: the enum, a `From` impl per variant
-/// type and a `Serialize` impl.
-pub fn emit(union: &RequestUnion) -> TokenStream {
+/// type and a `Serialize` impl. The type doc is the union's `[schema_doc]`
+/// entry (keyed by its Rust name), else a generic line naming its users.
+pub fn emit(union: &RequestUnion, overrides: &Overrides) -> TokenStream {
     let name = format_ident!("{}", union.location.name);
-    let users = union
-        .users
-        .iter()
-        .map(|u| format!("`{u}`"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let summary = format!(
-        " One of several request object shapes.\n\n Used by {users}. Each variant is sent as \
-         its object; [`Raw`](Self::Raw) sends any JSON object as it is."
-    );
-    let summary = summary.lines().map(|line| quote! { #[doc = #line] });
+    let summary = docs(&union_doc(
+        union,
+        overrides.schema_doc.get(&union.location.name),
+    ));
     let variants = union.variants.iter().map(|(variant, ty)| {
         let variant = format_ident!("{variant}");
         let doc = format!(" The [`{ty}`](crate::api::{ty}) shape.");
@@ -214,7 +209,7 @@ pub fn emit(union: &RequestUnion) -> TokenStream {
         quote! { Self::#variant(value) => value.serialize(serializer), }
     });
     quote! {
-        #( #summary )*
+        #summary
         #[derive(Clone, Debug, PartialEq)]
         #[non_exhaustive]
         #[allow(clippy::large_enum_variant)]
@@ -244,9 +239,45 @@ pub fn emit(union: &RequestUnion) -> TokenStream {
     }
 }
 
+/// The type doc of a generated request union: `description` (its
+/// `[schema_doc]` entry), or a generic line naming the fields that use it,
+/// followed by how its variants are sent.
+fn union_doc(union: &RequestUnion, description: Option<&String>) -> String {
+    let sent = "Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object \
+                as it is.";
+    match description {
+        Some(text) => format!("{}\n\n{sent}", sentence(text)),
+        None => format!(
+            "One of several request object shapes.\n\nUsed by {}. {sent}",
+            union
+                .users
+                .iter()
+                .map(|u| format!("`{u}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn union_docs_come_from_schema_doc_or_are_generic() {
+        let union = RequestUnion {
+            location: location("ShapeRequest"),
+            users: vec!["Owner.shapes".to_owned()],
+            variants: Vec::new(),
+        };
+        let generic = union_doc(&union, None);
+        assert!(generic.starts_with("One of several request object shapes."));
+        assert!(generic.contains("`Owner.shapes`"), "{generic}");
+        let described = union_doc(&union, Some(&"a shape to send".to_owned()));
+        assert!(described.starts_with("A shape to send.\n\n"), "{described}");
+        assert!(!described.contains("Owner.shapes"), "{described}");
+        assert!(described.ends_with("sends any JSON object as it is."));
+    }
 
     #[test]
     fn variant_names_drop_shared_words() {
@@ -305,7 +336,7 @@ mod tests {
             ]
         );
         assert!(taken.contains("DefaultValueRequest"));
-        let tokens = emit(union).to_string();
+        let tokens = emit(union, &named).to_string();
         assert!(tokens.contains("Raw (rda_model :: raw :: RawValue)"));
 
         let builder: Overrides =

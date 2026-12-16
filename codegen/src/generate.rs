@@ -486,7 +486,11 @@ fn check_entries(
         }
     }
     for schema in overrides.schema_doc.keys() {
-        let is_union = unions.values().any(|u| &u.location.name == schema);
+        let is_union = unions.values().any(|u| &u.location.name == schema)
+            || overrides
+                .request_union
+                .values()
+                .any(|name| name == schema && !name.starts_with("crate::"));
         if !locations.contains_key(schema) && !is_union {
             return Err(format!(
                 "[schema_doc] `{schema}` is neither a generated schema nor a union"
@@ -895,6 +899,24 @@ mod tests {
         );
         let known = locations(&spec, &overrides).unwrap();
         check_entries(&spec, &known, &unions, &overrides).unwrap();
+
+        // So is a generated request union, but not a hand-written one.
+        let overrides: Overrides = toml::from_str(
+            "[domain.exact]\nColorResponse = \"guild\"\n\
+             [request_union]\n\"A.b\" = \"ShapeRequest\"\n\"C.d\" = \"crate::x::Shape\"\n\
+             [schema_doc]\nShapeRequest = \"a shape\"\n",
+        )
+        .unwrap();
+        let known = locations(&spec, &overrides).unwrap();
+        check_entries(&spec, &known, &Unions::new(), &overrides).unwrap();
+        let overrides: Overrides = toml::from_str(
+            "[domain.exact]\nColorResponse = \"guild\"\n\
+             [request_union]\n\"C.d\" = \"crate::x::Shape\"\n\
+             [schema_doc]\n\"crate::x::Shape\" = \"a shape\"\n",
+        )
+        .unwrap();
+        let known = locations(&spec, &overrides).unwrap();
+        assert!(check_entries(&spec, &known, &Unions::new(), &overrides).is_err());
     }
 
     #[test]

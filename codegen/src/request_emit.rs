@@ -363,7 +363,7 @@ pub fn emit(
     }
     for union in requests.unions.values() {
         if !union.hand_written() {
-            out.push(request_unions::emit(union));
+            out.push(request_unions::emit(union, overrides));
         }
     }
     Ok(quote! { #( #out )* })
