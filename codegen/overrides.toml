@@ -1637,6 +1637,253 @@ most 60 characters)."""
 "UserSelectComponentResponse.default_values" = "The users selected when the menu is shown."
 "UserSelectDefaultValueResponse.id" = "The ID of the user selected by default."
 "UserSelectDefaultValueResponse.type" = "The kind of value; always a user here."
+# discord: discord-api-docs developers/interactions/application-commands.mdx,
+# "Application Command Structure", "Retrieving localized commands" and
+# "Entry Point Command Handler Types".
+"ApplicationCommandResponse.id" = "The ID of the command."
+"ApplicationCommandResponse.type" = """
+The kind of command: a slash command, a user or message context menu
+command, or the app's Entry Point command."""
+"ApplicationCommandResponse.application_id" = "The ID of the application the command belongs to."
+"ApplicationCommandResponse.guild_id" = "The ID of the guild the command is registered in; `None` for a global command."
+"ApplicationCommandResponse.name" = """
+The name of the command (1 to 32 characters). Slash command names are
+lowercase without spaces; user and message command names may use any case
+and spaces."""
+"ApplicationCommandResponse.name_localizations" = """
+The name of the command per locale, keyed by locale code such as `de`;
+`None` when it has none or when the endpoint left the translations out
+(see [`name_localized`](Self::name_localized))."""
+"ApplicationCommandResponse.name_localized" = """
+The name of the command in the locale of the request. Endpoints that list
+an app's commands send it instead of the full
+[`name_localizations`](Self::name_localizations) unless asked for them;
+`None` otherwise."""
+"ApplicationCommandResponse.description" = """
+The description of the command (1 to 100 characters) for slash commands and
+the Entry Point command; an empty string for user and message commands."""
+"ApplicationCommandResponse.description_localizations" = """
+The description of the command per locale, keyed by locale code; `None`
+when it has none or when the endpoint left the translations out (see
+[`description_localized`](Self::description_localized))."""
+"ApplicationCommandResponse.description_localized" = """
+The description of the command in the locale of the request, sent instead
+of the full [`description_localizations`](Self::description_localizations)
+by endpoints that list commands; `None` otherwise."""
+"ApplicationCommandResponse.options" = """
+The options of a slash command (at most 25): its parameters, or its
+subcommands and subcommand groups; `None` when it has none. Only slash
+commands have options."""
+"ApplicationCommandResponse.default_member_permissions" = """
+The permissions a member needs to see and use the command unless an
+overwrite says otherwise; `None` when anyone may use it. An empty set
+hides the command from everyone but administrators."""
+"ApplicationCommandResponse.dm_permission" = """
+Whether a global command can be used in the DM with the app's bot user;
+`None` means it can. Deprecated: [`contexts`](Self::contexts) replaces it."""
+"ApplicationCommandResponse.nsfw" = """
+Whether the command is age-restricted and only usable in age-restricted
+channels; `None` means it is not."""
+"ApplicationCommandResponse.integration_types" = """
+The installation types (guild or user install) a global command is
+available for; `None` uses the app's configured installation types."""
+"ApplicationCommandResponse.contexts" = """
+Where a global command can be used: in guilds, in the DM with the app's bot
+user, or in other DMs and group DMs; `None` when it is not restricted."""
+"ApplicationCommandResponse.version" = """
+An ID that changes whenever the command is changed in a significant way;
+compare it to tell whether a stored copy is outdated."""
+"ApplicationCommandResponse.handler" = """
+Who handles the Entry Point command: the app, through an ordinary
+interaction, or Discord, which launches the Activity itself; `None` for
+every other kind of command."""
+
+# discord: discord-api-docs developers/interactions/application-commands.mdx,
+# "Application Command Option Structure", "Application Command Option Type"
+# and "Retrieving localized commands".
+"{ApplicationCommandAttachmentOptionResponse,ApplicationCommandBooleanOptionResponse,ApplicationCommandChannelOptionResponse,ApplicationCommandIntegerOptionResponse,ApplicationCommandMentionableOptionResponse,ApplicationCommandNumberOptionResponse,ApplicationCommandRoleOptionResponse,ApplicationCommandStringOptionResponse,ApplicationCommandSubcommandGroupOptionResponse,ApplicationCommandSubcommandOptionResponse,ApplicationCommandUserOptionResponse}.name" = """
+The name of the option (1 to 32 characters, lowercase), unique among its
+sibling options."""
+"{ApplicationCommandAttachmentOptionResponse,ApplicationCommandBooleanOptionResponse,ApplicationCommandChannelOptionResponse,ApplicationCommandIntegerOptionResponse,ApplicationCommandMentionableOptionResponse,ApplicationCommandNumberOptionResponse,ApplicationCommandRoleOptionResponse,ApplicationCommandStringOptionResponse,ApplicationCommandSubcommandGroupOptionResponse,ApplicationCommandSubcommandOptionResponse,ApplicationCommandUserOptionResponse}.name_localizations" = """
+The name of the option per locale, keyed by locale code such as `de`;
+`None` when it has none or when the endpoint left the translations out
+(see [`name_localized`](Self::name_localized))."""
+"{ApplicationCommandAttachmentOptionResponse,ApplicationCommandBooleanOptionResponse,ApplicationCommandChannelOptionResponse,ApplicationCommandIntegerOptionResponse,ApplicationCommandMentionableOptionResponse,ApplicationCommandNumberOptionResponse,ApplicationCommandRoleOptionResponse,ApplicationCommandStringOptionResponse,ApplicationCommandSubcommandGroupOptionResponse,ApplicationCommandSubcommandOptionResponse,ApplicationCommandUserOptionResponse}.name_localized" = """
+The name of the option in the locale of the request, sent instead of the
+full [`name_localizations`](Self::name_localizations) by endpoints that
+list commands; `None` otherwise."""
+"{ApplicationCommandAttachmentOptionResponse,ApplicationCommandBooleanOptionResponse,ApplicationCommandChannelOptionResponse,ApplicationCommandIntegerOptionResponse,ApplicationCommandMentionableOptionResponse,ApplicationCommandNumberOptionResponse,ApplicationCommandRoleOptionResponse,ApplicationCommandStringOptionResponse,ApplicationCommandSubcommandGroupOptionResponse,ApplicationCommandSubcommandOptionResponse,ApplicationCommandUserOptionResponse}.description" = "The description of the option (1 to 100 characters)."
+"{ApplicationCommandAttachmentOptionResponse,ApplicationCommandBooleanOptionResponse,ApplicationCommandChannelOptionResponse,ApplicationCommandIntegerOptionResponse,ApplicationCommandMentionableOptionResponse,ApplicationCommandNumberOptionResponse,ApplicationCommandRoleOptionResponse,ApplicationCommandStringOptionResponse,ApplicationCommandSubcommandGroupOptionResponse,ApplicationCommandSubcommandOptionResponse,ApplicationCommandUserOptionResponse}.description_localizations" = """
+The description of the option per locale, keyed by locale code; `None`
+when it has none or when the endpoint left the translations out (see
+[`description_localized`](Self::description_localized))."""
+"{ApplicationCommandAttachmentOptionResponse,ApplicationCommandBooleanOptionResponse,ApplicationCommandChannelOptionResponse,ApplicationCommandIntegerOptionResponse,ApplicationCommandMentionableOptionResponse,ApplicationCommandNumberOptionResponse,ApplicationCommandRoleOptionResponse,ApplicationCommandStringOptionResponse,ApplicationCommandSubcommandGroupOptionResponse,ApplicationCommandSubcommandOptionResponse,ApplicationCommandUserOptionResponse}.description_localized" = """
+The description of the option in the locale of the request, sent instead
+of the full [`description_localizations`](Self::description_localizations)
+by endpoints that list commands; `None` otherwise."""
+"{ApplicationCommandAttachmentOptionResponse,ApplicationCommandBooleanOptionResponse,ApplicationCommandChannelOptionResponse,ApplicationCommandIntegerOptionResponse,ApplicationCommandMentionableOptionResponse,ApplicationCommandNumberOptionResponse,ApplicationCommandRoleOptionResponse,ApplicationCommandStringOptionResponse,ApplicationCommandUserOptionResponse}.required" = """
+Whether the user must fill in the option; `None` means it is optional.
+Required options come before optional ones."""
+"{ApplicationCommandSubcommandGroupOptionResponse,ApplicationCommandSubcommandOptionResponse}.required" = """
+Whether the option is required; Discord does not use this for subcommands
+and subcommand groups, so it is normally `None`."""
+"{ApplicationCommandIntegerOptionResponse,ApplicationCommandNumberOptionResponse,ApplicationCommandStringOptionResponse}.autocomplete" = """
+Whether Discord asks the app for suggestions while the user types, with an
+autocomplete interaction; `None` means it does not. Never set together with
+`choices`, and the user may still enter a value the app did not suggest."""
+"ApplicationCommandAttachmentOptionResponse.type" = "The kind of option; always an attachment (11) here."
+"ApplicationCommandAttachmentOptionResponse.file_types" = """
+The file types the user may upload (at most 10): `image`, `video`, `audio`
+or a file extension with its dot, such as `.pdf`; `None` allows any file.
+Discord only checks the file name's extension."""
+"ApplicationCommandBooleanOptionResponse.type" = "The kind of option; always a boolean (5) here."
+"ApplicationCommandChannelOptionResponse.type" = "The kind of option; always a channel (7) here."
+"ApplicationCommandChannelOptionResponse.channel_types" = """
+The kinds of channels the user can pick; `None` allows every kind,
+categories included."""
+"ApplicationCommandIntegerOptionResponse.type" = "The kind of option; always an integer (4) here."
+"ApplicationCommandIntegerOptionResponse.choices" = """
+The only values the user can pick (at most 25); `None` when the user may
+enter any integer."""
+"ApplicationCommandIntegerOptionResponse.min_value" = "The smallest integer the user may enter; `None` when there is no lower bound."
+"ApplicationCommandIntegerOptionResponse.max_value" = "The largest integer the user may enter; `None` when there is no upper bound."
+"ApplicationCommandMentionableOptionResponse.type" = "The kind of option; always mentionable (9) here, which accepts users and roles."
+"ApplicationCommandNumberOptionResponse.type" = "The kind of option; always a number (10) here."
+"ApplicationCommandNumberOptionResponse.choices" = """
+The only values the user can pick (at most 25); `None` when the user may
+enter any number."""
+"ApplicationCommandNumberOptionResponse.min_value" = "The smallest number the user may enter; `None` when there is no lower bound."
+"ApplicationCommandNumberOptionResponse.max_value" = "The largest number the user may enter; `None` when there is no upper bound."
+"ApplicationCommandRoleOptionResponse.type" = "The kind of option; always a role (8) here."
+"ApplicationCommandStringOptionResponse.type" = "The kind of option; always a string (3) here."
+"ApplicationCommandStringOptionResponse.choices" = """
+The only values the user can pick (at most 25); `None` when the user may
+enter any text."""
+"ApplicationCommandStringOptionResponse.min_length" = """
+The fewest characters the user must enter (0 to 6000); `None` when there is
+no minimum."""
+"ApplicationCommandStringOptionResponse.max_length" = """
+The most characters the user may enter (1 to 6000); `None` when there is no
+maximum."""
+"ApplicationCommandSubcommandGroupOptionResponse.type" = "The kind of option; always a subcommand group (2) here."
+"ApplicationCommandSubcommandGroupOptionResponse.options" = "The subcommands in the group (at most 25); `None` when it has none."
+"ApplicationCommandSubcommandOptionResponse.type" = "The kind of option; always a subcommand (1) here."
+"ApplicationCommandSubcommandOptionResponse.options" = "The parameters of the subcommand (at most 25); `None` when it takes none."
+"ApplicationCommandUserOptionResponse.type" = "The kind of option; always a user (6) here."
+
+# discord: discord-api-docs developers/interactions/application-commands.mdx,
+# "Application Command Option Choice Structure".
+"{ApplicationCommandOptionIntegerChoiceResponse,ApplicationCommandOptionNumberChoiceResponse,ApplicationCommandOptionStringChoiceResponse}.name" = "The name of the choice shown to the user (1 to 100 characters)."
+"{ApplicationCommandOptionIntegerChoiceResponse,ApplicationCommandOptionNumberChoiceResponse,ApplicationCommandOptionStringChoiceResponse}.name_localizations" = """
+The name of the choice per locale, keyed by locale code such as `de`;
+`None` when it has none or when the endpoint left the translations out
+(see [`name_localized`](Self::name_localized))."""
+"{ApplicationCommandOptionIntegerChoiceResponse,ApplicationCommandOptionNumberChoiceResponse,ApplicationCommandOptionStringChoiceResponse}.name_localized" = """
+The name of the choice in the locale of the request, sent instead of the
+full [`name_localizations`](Self::name_localizations) by endpoints that
+list commands; `None` otherwise."""
+"ApplicationCommandOptionIntegerChoiceResponse.value" = "The integer the app receives when the user picks this choice."
+"ApplicationCommandOptionNumberChoiceResponse.value" = "The number the app receives when the user picks this choice."
+"ApplicationCommandOptionStringChoiceResponse.value" = """
+The text the app receives when the user picks this choice (at most 100
+characters)."""
+
+# discord: discord-api-docs developers/interactions/application-commands.mdx,
+# "Guild Application Command Permissions Structure", "Application Command
+# Permissions Structure" and "Application Command Permissions Constants".
+"CommandPermissionsResponse.id" = """
+The ID of the command the overwrites belong to, or the application's ID
+when they apply to every command of the app that has no overwrites of its
+own."""
+"CommandPermissionsResponse.application_id" = "The ID of the application the command belongs to."
+"CommandPermissionsResponse.guild_id" = "The ID of the guild the overwrites apply in."
+"CommandPermissionsResponse.permissions" = "The overwrites of the command in the guild (at most 100)."
+"CommandPermissionResponse.id" = """
+The ID of the role, user or channel the overwrite applies to. Two IDs are
+special: the guild's own ID stands for `@everyone`, and the guild's ID
+minus one for every channel in the guild."""
+"CommandPermissionResponse.type" = "What the overwrite applies to: a role, a user or a channel."
+"CommandPermissionResponse.permission" = "Whether the overwrite allows (`true`) or denies (`false`) the command."
+
+# discord: discord-api-docs developers/resources/message.mdx, "Message
+# Interaction Metadata Object"; developers/interactions/receiving-and-responding.mdx,
+# "Authorizing Integration Owners Object".
+"{ApplicationCommandInteractionMetadataResponse,ModalSubmitInteractionMetadataResponse}.id" = "The ID of the interaction."
+"ApplicationCommandInteractionMetadataResponse.type" = "The kind of interaction; always an application command here."
+"ModalSubmitInteractionMetadataResponse.type" = "The kind of interaction; always a modal submission here."
+"{ApplicationCommandInteractionMetadataResponse,ModalSubmitInteractionMetadataResponse}.user" = """
+The user who triggered the interaction; `None` when Discord leaves it
+out."""
+"{ApplicationCommandInteractionMetadataResponse,ModalSubmitInteractionMetadataResponse}.authorizing_integration_owners" = """
+The installations of the app that authorized the interaction: the guild
+and the user that installed it, where they apply. With a user install,
+that user may differ from the one who triggered the interaction."""
+"{ApplicationCommandInteractionMetadataResponse,ModalSubmitInteractionMetadataResponse}.original_response_message_id" = """
+The ID of the first response message to the interaction; only set on
+follow-up messages, `None` on the first response itself."""
+"ApplicationCommandInteractionMetadataResponse.target_user" = """
+The user a user context menu command was used on; `None` for other
+commands."""
+"ApplicationCommandInteractionMetadataResponse.target_message_id" = """
+The ID of the message a message context menu command was used on; `None`
+for other commands. The response also references that message as a
+reply."""
+"ModalSubmitInteractionMetadataResponse.triggering_interaction_metadata" = """
+What the message records about the interaction that opened the modal: a
+command or a component interaction."""
+
+# discord: discord-api-docs developers/interactions/receiving-and-responding.mdx,
+# "Interaction Callback Response Object", "Interaction Callback Object",
+# "Interaction Callback Resource Object" and "Interaction Callback Activity
+# Instance Resource".
+"InteractionCallbackResponse.interaction" = "The interaction the response answered."
+"InteractionCallbackResponse.resource" = """
+What the response created: a message or a launched Activity; `None` when
+it created neither, as for a deferred response or a modal."""
+"InteractionResponse.id" = "The ID of the interaction."
+"InteractionResponse.type" = "The kind of interaction, such as an application command or a component."
+"InteractionResponse.activity_instance_id" = """
+The instance ID of the Activity the response launched or joined; `None`
+when it did not involve an Activity."""
+"InteractionResponse.response_message_id" = "The ID of the message the response created; `None` when it created none."
+"InteractionResponse.response_message_loading" = """
+Whether the response message still shows a loading state, as after a
+deferred response; `None` when there is no response message."""
+"InteractionResponse.response_message_ephemeral" = """
+Whether the response message is only visible to the user who triggered the
+interaction; `None` when there is no response message."""
+"InteractionResponse.channel_id" = "The ID of the channel the interaction was used in; `None` when Discord leaves it out."
+"InteractionResponse.guild_id" = "The ID of the guild the interaction was used in; `None` outside a guild."
+"CreateMessageInteractionCallbackResponse.type" = "The kind of response; always a new message (`CHANNEL_MESSAGE_WITH_SOURCE`) here."
+"CreateMessageInteractionCallbackResponse.message" = "The message the response sent."
+"UpdateMessageInteractionCallbackResponse.type" = "The kind of response; always an update of the component's message (`UPDATE_MESSAGE`) here."
+"UpdateMessageInteractionCallbackResponse.message" = "The message as it reads after the update."
+"LaunchActivityInteractionCallbackResponse.type" = "The kind of response; always an Activity launch (`LAUNCH_ACTIVITY`) here."
+"LaunchActivityInteractionCallbackResponse.activity_instance" = "The Activity instance the response launched."
+"ActivityInstanceCallbackResponse.id" = "The instance ID of the Activity that was launched or joined."
+
+# discord: discord-api-docs developers/resources/application.mdx, "Activity
+# Instance Object".
+"EmbeddedActivityInstance.application_id" = "The ID of the application whose Activity runs in the instance."
+"EmbeddedActivityInstance.instance_id" = """
+The ID of the instance, which tells apart separate sessions of the same
+Activity."""
+"EmbeddedActivityInstance.launch_id" = "A unique ID of the launch that started the instance."
+"EmbeddedActivityInstance.location" = "Where the instance runs: a channel in a guild or a private channel."
+"EmbeddedActivityInstance.users" = "The IDs of the users currently connected to the instance."
+
+# discord: discord-api-docs developers/interactions/receiving-and-responding.mdx,
+# "Resolved Data Structure".
+"ResolvedObjectsResponse.users" = "The users referred to, keyed by user ID; `None` when there are none."
+"ResolvedObjectsResponse.members" = """
+The guild members referred to, keyed by user ID; `None` when there are
+none. They lack the `user`, `deaf` and `mute` fields: the user of each
+member is in [`users`](Self::users) under the same key."""
+"ResolvedObjectsResponse.roles" = "The roles referred to, keyed by role ID; `None` when there are none."
+"ResolvedObjectsResponse.channels" = """
+The channels referred to, keyed by channel ID; `None` when there are none.
+They are partial: only the ID, name, type, permissions, parent, thread
+metadata and a few other fields are filled in."""
 
 # Docs for generated structs and enums, by schema name, replacing the generic
 # "Discord's `X` object." line. Written for RDA, not copied from Discord's
@@ -1839,6 +2086,44 @@ UserPrimaryGuildResponse = "The server tag a user shows next to their name, and 
 UserProfileMetadataResponse = "The trigger settings of an auto moderation rule that checks member profiles."
 UserSelectComponentResponse = "A select menu in a message that lets the user choose users."
 UserSelectDefaultValueResponse = "A user a user select menu has selected when it is shown."
+# discord: discord-api-docs developers/interactions/application-commands.mdx,
+# receiving-and-responding.mdx, developers/resources/message.mdx ("Message
+# Interaction Metadata Object") and application.mdx ("Activity Instance
+# Object").
+ApplicationCommandHandler = "Who handles an app's Entry Point command: the app itself, or Discord, which launches the app's Activity."
+ApplicationCommandOptionType = "The kind of an application command option: a subcommand, a subcommand group, or the type of value the user enters."
+ApplicationCommandPermissionType = "What a command permission overwrite applies to: a role, a user or a channel."
+ApplicationCommandType = "The kind of an application command: a slash command, a context menu command on a user or a message, or an app's Entry Point command."
+InteractionCallbackTypes = "The kind of a response to an interaction, such as a message, a deferred answer, an update of the component's message, autocomplete choices or a modal."
+InteractionContextType = "Where an interaction can be or was used: in a guild, in the DM with the app's bot user, or in another DM or group DM."
+InteractionTypes = "The kind of an interaction: a ping, a command, a component interaction, an autocomplete request or a modal submission."
+ActivityInstanceCallbackResponse = "The Activity instance an interaction response launched or joined."
+ApplicationCommandResponse = "An application command of an app: a slash command, a user or message context menu command, or the Entry Point command."
+ApplicationCommandAttachmentOptionResponse = "An option of a slash command that takes an uploaded file."
+ApplicationCommandBooleanOptionResponse = "An option of a slash command that takes `true` or `false`."
+ApplicationCommandChannelOptionResponse = "An option of a slash command that takes a channel."
+ApplicationCommandIntegerOptionResponse = "An option of a slash command that takes an integer between -2^53 and 2^53 (exclusive)."
+ApplicationCommandInteractionMetadataResponse = "What a message records about the command interaction it answers, such as who used the command and on which user or message."
+ApplicationCommandMentionableOptionResponse = "An option of a slash command that takes a user or a role."
+ApplicationCommandNumberOptionResponse = "An option of a slash command that takes a floating-point number between -2^53 and 2^53."
+ApplicationCommandOptionIntegerChoiceResponse = "A predefined value of an integer command option, with the name shown to the user."
+ApplicationCommandOptionNumberChoiceResponse = "A predefined value of a number command option, with the name shown to the user."
+ApplicationCommandOptionStringChoiceResponse = "A predefined value of a string command option, with the name shown to the user."
+ApplicationCommandRoleOptionResponse = "An option of a slash command that takes a role."
+ApplicationCommandStringOptionResponse = "An option of a slash command that takes text."
+ApplicationCommandSubcommandGroupOptionResponse = "A subcommand group of a slash command: a named group of subcommands."
+ApplicationCommandSubcommandOptionResponse = "A subcommand of a slash command, with its own parameters."
+ApplicationCommandUserOptionResponse = "An option of a slash command that takes a user."
+CommandPermissionResponse = "A permission overwrite of an application command: it allows or denies the command for one role, user or channel."
+CommandPermissionsResponse = "The permission overwrites of one application command, or of all an app's commands, in a guild."
+CreateMessageInteractionCallbackResponse = "The message an interaction response sent, as returned after responding."
+EmbeddedActivityInstance = "A running instance of an app's Activity: where it runs and who is connected to it."
+InteractionResponse = "The interaction an interaction response answered, as returned after responding: its ID, kind and the state of the response message."
+InteractionCallbackResponse = "What Discord returns after an interaction response sent with `with_response`: the interaction and what the response created."
+LaunchActivityInteractionCallbackResponse = "The Activity an interaction response launched, as returned after responding."
+ModalSubmitInteractionMetadataResponse = "What a message records about the modal submission it answers, including the interaction that opened the modal."
+ResolvedObjectsResponse = "The full users, members, roles and channels behind IDs a message refers to, such as the values picked in a select menu, keyed by ID."
+UpdateMessageInteractionCallbackResponse = "The message an interaction response updated, as returned after responding."
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

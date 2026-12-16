@@ -2,7 +2,7 @@
 // Regenerate with `cargo run -p rda-codegen -- generate`.
 
 use crate::unknown::UnknownValue;
-/// Discord's `ApplicationCommandHandler` values.
+/// Who handles an app's Entry Point command: the app itself, or Discord, which launches the app's Activity.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -54,7 +54,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandHandler {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ApplicationCommandOptionType` values.
+/// The kind of an application command option: a subcommand, a subcommand group, or the type of value the user enters.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -160,7 +160,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ApplicationCommandPermissionType` values.
+/// What a command permission overwrite applies to: a role, a user or a channel.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -218,7 +218,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandPermissionType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ApplicationCommandType` values.
+/// The kind of an application command: a slash command, a context menu command on a user or a message, or an app's Entry Point command.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -282,7 +282,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `InteractionCallbackTypes` values.
+/// The kind of a response to an interaction, such as a message, a deferred answer, an update of the component's message, autocomplete choices or a modal.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -376,7 +376,7 @@ impl<'de> serde_core::Deserialize<'de> for InteractionCallbackType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `InteractionContextType` values.
+/// Where an interaction can be or was used: in a guild, in the DM with the app's bot user, or in another DM or group DM.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -434,7 +434,7 @@ impl<'de> serde_core::Deserialize<'de> for InteractionContextType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `InteractionTypes` values.
+/// The kind of an interaction: a ping, a command, a component interaction, an autocomplete request or a modal submission.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -510,11 +510,11 @@ impl<'de> serde_core::Deserialize<'de> for InteractionType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ActivityInstanceCallbackResponse` object.
+/// The Activity instance an interaction response launched or joined.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ActivityInstanceCallback {
-    /// The `id` field.
+    /// The instance ID of the Activity that was launched or joined.
     pub id: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -578,49 +578,73 @@ impl<'de> serde_core::Deserialize<'de> for ActivityInstanceCallback {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandResponse` object.
+/// An application command of an app: a slash command, a user or message context menu command, or the Entry Point command.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommand {
-    /// The `application_id` field.
+    /// The ID of the application the command belongs to.
     pub application_id: crate::id::Id<crate::id::marker::ApplicationMarker>,
-    /// The `contexts` field.
+    /// Where a global command can be used: in guilds, in the DM with the app's bot
+    /// user, or in other DMs and group DMs; `None` when it is not restricted.
     pub contexts: Option<Vec<crate::interaction::InteractionContextType>>,
-    /// The `default_member_permissions` field.
+    /// The permissions a member needs to see and use the command unless an
+    /// overwrite says otherwise; `None` when anyone may use it. An empty set
+    /// hides the command from everyone but administrators.
     pub default_member_permissions: Option<crate::permissions::Permissions>,
-    /// The `description` field.
+    /// The description of the command (1 to 100 characters) for slash commands and
+    /// the Entry Point command; an empty string for user and message commands.
     pub description: crate::str::Str,
-    /// The `description_localizations` field.
+    /// The description of the command per locale, keyed by locale code; `None`
+    /// when it has none or when the endpoint left the translations out (see
+    /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `description_localized` field.
+    /// The description of the command in the locale of the request, sent instead
+    /// of the full [`description_localizations`](Self::description_localizations)
+    /// by endpoints that list commands; `None` otherwise.
     pub description_localized: Option<crate::str::Str>,
-    /// The `dm_permission` field.
+    /// Whether a global command can be used in the DM with the app's bot user;
+    /// `None` means it can. Deprecated: [`contexts`](Self::contexts) replaces it.
     pub dm_permission: Option<bool>,
-    /// The `guild_id` field.
+    /// The ID of the guild the command is registered in; `None` for a global command.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `handler` field.
+    /// Who handles the Entry Point command: the app, through an ordinary
+    /// interaction, or Discord, which launches the Activity itself; `None` for
+    /// every other kind of command.
     pub handler: Option<crate::interaction::ApplicationCommandHandler>,
-    /// The `id` field.
+    /// The ID of the command.
     pub id: crate::id::Id<crate::id::marker::CommandMarker>,
-    /// The `integration_types` field.
+    /// The installation types (guild or user install) a global command is
+    /// available for; `None` uses the app's configured installation types.
     pub integration_types: Option<Vec<crate::application::ApplicationIntegrationType>>,
-    /// The `name` field.
+    /// The name of the command (1 to 32 characters). Slash command names are
+    /// lowercase without spaces; user and message command names may use any case
+    /// and spaces.
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the command per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the command in the locale of the request. Endpoints that list
+    /// an app's commands send it instead of the full
+    /// [`name_localizations`](Self::name_localizations) unless asked for them;
+    /// `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `nsfw` field.
+    /// Whether the command is age-restricted and only usable in age-restricted
+    /// channels; `None` means it is not.
     pub nsfw: Option<bool>,
-    /// The `options` field.
+    /// The options of a slash command (at most 25): its parameters, or its
+    /// subcommands and subcommand groups; `None` when it has none. Only slash
+    /// commands have options.
     pub options: Option<Vec<crate::interaction::ApplicationCommandOption>>,
-    /// The `type` field.
+    /// The kind of command: a slash command, a user or message context menu
+    /// command, or the app's Entry Point command.
     pub kind: crate::interaction::ApplicationCommandType,
-    /// The `version` field.
+    /// An ID that changes whenever the command is changed in a significant way;
+    /// compare it to tell whether a stored copy is outdated.
     pub version: crate::id::Id<crate::id::marker::GenericMarker>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -860,31 +884,43 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommand {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandAttachmentOptionResponse` object.
+/// An option of a slash command that takes an uploaded file.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandAttachmentOption {
-    /// The `description` field.
+    /// The description of the option (1 to 100 characters).
     pub description: crate::str::Str,
-    /// The `description_localizations` field.
+    /// The description of the option per locale, keyed by locale code; `None`
+    /// when it has none or when the endpoint left the translations out (see
+    /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `description_localized` field.
+    /// The description of the option in the locale of the request, sent instead
+    /// of the full [`description_localizations`](Self::description_localizations)
+    /// by endpoints that list commands; `None` otherwise.
     pub description_localized: Option<crate::str::Str>,
-    /// The `file_types` field.
+    /// The file types the user may upload (at most 10): `image`, `video`, `audio`
+    /// or a file extension with its dot, such as `.pdf`; `None` allows any file.
+    /// Discord only checks the file name's extension.
     pub file_types: Option<Vec<crate::str::Str>>,
-    /// The `name` field.
+    /// The name of the option (1 to 32 characters, lowercase), unique among its
+    /// sibling options.
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the option per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the option in the locale of the request, sent instead of the
+    /// full [`name_localizations`](Self::name_localizations) by endpoints that
+    /// list commands; `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `required` field.
+    /// Whether the user must fill in the option; `None` means it is optional.
+    /// Required options come before optional ones.
     pub required: Option<bool>,
-    /// The `type` field.
+    /// The kind of option; always an attachment (11) here.
     pub kind: crate::interaction::ApplicationCommandOptionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1026,29 +1062,39 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandAttachmentOption {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandBooleanOptionResponse` object.
+/// An option of a slash command that takes `true` or `false`.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandBooleanOption {
-    /// The `description` field.
+    /// The description of the option (1 to 100 characters).
     pub description: crate::str::Str,
-    /// The `description_localizations` field.
+    /// The description of the option per locale, keyed by locale code; `None`
+    /// when it has none or when the endpoint left the translations out (see
+    /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `description_localized` field.
+    /// The description of the option in the locale of the request, sent instead
+    /// of the full [`description_localizations`](Self::description_localizations)
+    /// by endpoints that list commands; `None` otherwise.
     pub description_localized: Option<crate::str::Str>,
-    /// The `name` field.
+    /// The name of the option (1 to 32 characters, lowercase), unique among its
+    /// sibling options.
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the option per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the option in the locale of the request, sent instead of the
+    /// full [`name_localizations`](Self::name_localizations) by endpoints that
+    /// list commands; `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `required` field.
+    /// Whether the user must fill in the option; `None` means it is optional.
+    /// Required options come before optional ones.
     pub required: Option<bool>,
-    /// The `type` field.
+    /// The kind of option; always a boolean (5) here.
     pub kind: crate::interaction::ApplicationCommandOptionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1181,31 +1227,42 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandBooleanOption {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandChannelOptionResponse` object.
+/// An option of a slash command that takes a channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandChannelOption {
-    /// The `channel_types` field.
+    /// The kinds of channels the user can pick; `None` allows every kind,
+    /// categories included.
     pub channel_types: Option<Vec<crate::channel::ChannelType>>,
-    /// The `description` field.
+    /// The description of the option (1 to 100 characters).
     pub description: crate::str::Str,
-    /// The `description_localizations` field.
+    /// The description of the option per locale, keyed by locale code; `None`
+    /// when it has none or when the endpoint left the translations out (see
+    /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `description_localized` field.
+    /// The description of the option in the locale of the request, sent instead
+    /// of the full [`description_localizations`](Self::description_localizations)
+    /// by endpoints that list commands; `None` otherwise.
     pub description_localized: Option<crate::str::Str>,
-    /// The `name` field.
+    /// The name of the option (1 to 32 characters, lowercase), unique among its
+    /// sibling options.
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the option per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the option in the locale of the request, sent instead of the
+    /// full [`name_localizations`](Self::name_localizations) by endpoints that
+    /// list commands; `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `required` field.
+    /// Whether the user must fill in the option; `None` means it is optional.
+    /// Required options come before optional ones.
     pub required: Option<bool>,
-    /// The `type` field.
+    /// The kind of option; always a channel (7) here.
     pub kind: crate::interaction::ApplicationCommandOptionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1348,37 +1405,50 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandChannelOption {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandIntegerOptionResponse` object.
+/// An option of a slash command that takes an integer between -2^53 and 2^53 (exclusive).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandIntegerOption {
-    /// The `autocomplete` field.
+    /// Whether Discord asks the app for suggestions while the user types, with an
+    /// autocomplete interaction; `None` means it does not. Never set together with
+    /// `choices`, and the user may still enter a value the app did not suggest.
     pub autocomplete: Option<bool>,
-    /// The `choices` field.
+    /// The only values the user can pick (at most 25); `None` when the user may
+    /// enter any integer.
     pub choices: Option<Vec<crate::interaction::ApplicationCommandOptionIntegerChoice>>,
-    /// The `description` field.
+    /// The description of the option (1 to 100 characters).
     pub description: crate::str::Str,
-    /// The `description_localizations` field.
+    /// The description of the option per locale, keyed by locale code; `None`
+    /// when it has none or when the endpoint left the translations out (see
+    /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `description_localized` field.
+    /// The description of the option in the locale of the request, sent instead
+    /// of the full [`description_localizations`](Self::description_localizations)
+    /// by endpoints that list commands; `None` otherwise.
     pub description_localized: Option<crate::str::Str>,
-    /// The `max_value` field.
+    /// The largest integer the user may enter; `None` when there is no upper bound.
     pub max_value: Option<i64>,
-    /// The `min_value` field.
+    /// The smallest integer the user may enter; `None` when there is no lower bound.
     pub min_value: Option<i64>,
-    /// The `name` field.
+    /// The name of the option (1 to 32 characters, lowercase), unique among its
+    /// sibling options.
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the option per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the option in the locale of the request, sent instead of the
+    /// full [`name_localizations`](Self::name_localizations) by endpoints that
+    /// list commands; `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `required` field.
+    /// Whether the user must fill in the option; `None` means it is optional.
+    /// Required options come before optional ones.
     pub required: Option<bool>,
-    /// The `type` field.
+    /// The kind of option; always an integer (4) here.
     pub kind: crate::interaction::ApplicationCommandOptionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1550,25 +1620,32 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandIntegerOption {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandInteractionMetadataResponse` object.
+/// What a message records about the command interaction it answers, such as who used the command and on which user or message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandInteractionMetadata {
-    /// The `authorizing_integration_owners` field.
+    /// The installations of the app that authorized the interaction: the guild
+    /// and the user that installed it, where they apply. With a user install,
+    /// that user may differ from the one who triggered the interaction.
     pub authorizing_integration_owners: crate::interaction::AuthorizingIntegrationOwners,
-    /// The `id` field.
+    /// The ID of the interaction.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `original_response_message_id` field.
+    /// The ID of the first response message to the interaction; only set on
+    /// follow-up messages, `None` on the first response itself.
     pub original_response_message_id: Option<
         crate::id::Id<crate::id::marker::MessageMarker>,
     >,
-    /// The `target_message_id` field.
+    /// The ID of the message a message context menu command was used on; `None`
+    /// for other commands. The response also references that message as a
+    /// reply.
     pub target_message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
-    /// The `target_user` field.
+    /// The user a user context menu command was used on; `None` for other
+    /// commands.
     pub target_user: Option<crate::user::User>,
-    /// The `type` field.
+    /// The kind of interaction; always an application command here.
     pub kind: crate::interaction::InteractionType,
-    /// The `user` field.
+    /// The user who triggered the interaction; `None` when Discord leaves it
+    /// out.
     pub user: Option<crate::user::User>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1696,29 +1773,39 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandInteractionMetadata
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandMentionableOptionResponse` object.
+/// An option of a slash command that takes a user or a role.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandMentionableOption {
-    /// The `description` field.
+    /// The description of the option (1 to 100 characters).
     pub description: crate::str::Str,
-    /// The `description_localizations` field.
+    /// The description of the option per locale, keyed by locale code; `None`
+    /// when it has none or when the endpoint left the translations out (see
+    /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `description_localized` field.
+    /// The description of the option in the locale of the request, sent instead
+    /// of the full [`description_localizations`](Self::description_localizations)
+    /// by endpoints that list commands; `None` otherwise.
     pub description_localized: Option<crate::str::Str>,
-    /// The `name` field.
+    /// The name of the option (1 to 32 characters, lowercase), unique among its
+    /// sibling options.
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the option per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the option in the locale of the request, sent instead of the
+    /// full [`name_localizations`](Self::name_localizations) by endpoints that
+    /// list commands; `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `required` field.
+    /// Whether the user must fill in the option; `None` means it is optional.
+    /// Required options come before optional ones.
     pub required: Option<bool>,
-    /// The `type` field.
+    /// The kind of option; always mentionable (9) here, which accepts users and roles.
     pub kind: crate::interaction::ApplicationCommandOptionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1851,37 +1938,50 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandMentionableOption {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandNumberOptionResponse` object.
+/// An option of a slash command that takes a floating-point number between -2^53 and 2^53.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandNumberOption {
-    /// The `autocomplete` field.
+    /// Whether Discord asks the app for suggestions while the user types, with an
+    /// autocomplete interaction; `None` means it does not. Never set together with
+    /// `choices`, and the user may still enter a value the app did not suggest.
     pub autocomplete: Option<bool>,
-    /// The `choices` field.
+    /// The only values the user can pick (at most 25); `None` when the user may
+    /// enter any number.
     pub choices: Option<Vec<crate::interaction::ApplicationCommandOptionNumberChoice>>,
-    /// The `description` field.
+    /// The description of the option (1 to 100 characters).
     pub description: crate::str::Str,
-    /// The `description_localizations` field.
+    /// The description of the option per locale, keyed by locale code; `None`
+    /// when it has none or when the endpoint left the translations out (see
+    /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `description_localized` field.
+    /// The description of the option in the locale of the request, sent instead
+    /// of the full [`description_localizations`](Self::description_localizations)
+    /// by endpoints that list commands; `None` otherwise.
     pub description_localized: Option<crate::str::Str>,
-    /// The `max_value` field.
+    /// The largest number the user may enter; `None` when there is no upper bound.
     pub max_value: Option<f64>,
-    /// The `min_value` field.
+    /// The smallest number the user may enter; `None` when there is no lower bound.
     pub min_value: Option<f64>,
-    /// The `name` field.
+    /// The name of the option (1 to 32 characters, lowercase), unique among its
+    /// sibling options.
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the option per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the option in the locale of the request, sent instead of the
+    /// full [`name_localizations`](Self::name_localizations) by endpoints that
+    /// list commands; `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `required` field.
+    /// Whether the user must fill in the option; `None` means it is optional.
+    /// Required options come before optional ones.
     pub required: Option<bool>,
-    /// The `type` field.
+    /// The kind of option; always a number (10) here.
     pub kind: crate::interaction::ApplicationCommandOptionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2053,19 +2153,23 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandNumberOption {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandOptionIntegerChoiceResponse` object.
+/// A predefined value of an integer command option, with the name shown to the user.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandOptionIntegerChoice {
-    /// The `name` field.
+    /// The name of the choice shown to the user (1 to 100 characters).
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the choice per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the choice in the locale of the request, sent instead of the
+    /// full [`name_localizations`](Self::name_localizations) by endpoints that
+    /// list commands; `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `value` field.
+    /// The integer the app receives when the user picks this choice.
     pub value: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2158,19 +2262,23 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionIntegerChoice
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandOptionNumberChoiceResponse` object.
+/// A predefined value of a number command option, with the name shown to the user.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandOptionNumberChoice {
-    /// The `name` field.
+    /// The name of the choice shown to the user (1 to 100 characters).
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the choice per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the choice in the locale of the request, sent instead of the
+    /// full [`name_localizations`](Self::name_localizations) by endpoints that
+    /// list commands; `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `value` field.
+    /// The number the app receives when the user picks this choice.
     pub value: f64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2263,19 +2371,24 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionNumberChoice 
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandOptionStringChoiceResponse` object.
+/// A predefined value of a string command option, with the name shown to the user.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandOptionStringChoice {
-    /// The `name` field.
+    /// The name of the choice shown to the user (1 to 100 characters).
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the choice per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the choice in the locale of the request, sent instead of the
+    /// full [`name_localizations`](Self::name_localizations) by endpoints that
+    /// list commands; `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `value` field.
+    /// The text the app receives when the user picks this choice (at most 100
+    /// characters).
     pub value: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2368,29 +2481,39 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionStringChoice 
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandRoleOptionResponse` object.
+/// An option of a slash command that takes a role.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandRoleOption {
-    /// The `description` field.
+    /// The description of the option (1 to 100 characters).
     pub description: crate::str::Str,
-    /// The `description_localizations` field.
+    /// The description of the option per locale, keyed by locale code; `None`
+    /// when it has none or when the endpoint left the translations out (see
+    /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `description_localized` field.
+    /// The description of the option in the locale of the request, sent instead
+    /// of the full [`description_localizations`](Self::description_localizations)
+    /// by endpoints that list commands; `None` otherwise.
     pub description_localized: Option<crate::str::Str>,
-    /// The `name` field.
+    /// The name of the option (1 to 32 characters, lowercase), unique among its
+    /// sibling options.
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the option per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the option in the locale of the request, sent instead of the
+    /// full [`name_localizations`](Self::name_localizations) by endpoints that
+    /// list commands; `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `required` field.
+    /// Whether the user must fill in the option; `None` means it is optional.
+    /// Required options come before optional ones.
     pub required: Option<bool>,
-    /// The `type` field.
+    /// The kind of option; always a role (8) here.
     pub kind: crate::interaction::ApplicationCommandOptionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2523,37 +2646,52 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandRoleOption {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandStringOptionResponse` object.
+/// An option of a slash command that takes text.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandStringOption {
-    /// The `autocomplete` field.
+    /// Whether Discord asks the app for suggestions while the user types, with an
+    /// autocomplete interaction; `None` means it does not. Never set together with
+    /// `choices`, and the user may still enter a value the app did not suggest.
     pub autocomplete: Option<bool>,
-    /// The `choices` field.
+    /// The only values the user can pick (at most 25); `None` when the user may
+    /// enter any text.
     pub choices: Option<Vec<crate::interaction::ApplicationCommandOptionStringChoice>>,
-    /// The `description` field.
+    /// The description of the option (1 to 100 characters).
     pub description: crate::str::Str,
-    /// The `description_localizations` field.
+    /// The description of the option per locale, keyed by locale code; `None`
+    /// when it has none or when the endpoint left the translations out (see
+    /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `description_localized` field.
+    /// The description of the option in the locale of the request, sent instead
+    /// of the full [`description_localizations`](Self::description_localizations)
+    /// by endpoints that list commands; `None` otherwise.
     pub description_localized: Option<crate::str::Str>,
-    /// The `max_length` field.
+    /// The most characters the user may enter (1 to 6000); `None` when there is no
+    /// maximum.
     pub max_length: Option<i64>,
-    /// The `min_length` field.
+    /// The fewest characters the user must enter (0 to 6000); `None` when there is
+    /// no minimum.
     pub min_length: Option<i64>,
-    /// The `name` field.
+    /// The name of the option (1 to 32 characters, lowercase), unique among its
+    /// sibling options.
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the option per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the option in the locale of the request, sent instead of the
+    /// full [`name_localizations`](Self::name_localizations) by endpoints that
+    /// list commands; `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `required` field.
+    /// Whether the user must fill in the option; `None` means it is optional.
+    /// Required options come before optional ones.
     pub required: Option<bool>,
-    /// The `type` field.
+    /// The kind of option; always a string (3) here.
     pub kind: crate::interaction::ApplicationCommandOptionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2725,31 +2863,41 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandStringOption {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandSubcommandGroupOptionResponse` object.
+/// A subcommand group of a slash command: a named group of subcommands.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandSubcommandGroupOption {
-    /// The `description` field.
+    /// The description of the option (1 to 100 characters).
     pub description: crate::str::Str,
-    /// The `description_localizations` field.
+    /// The description of the option per locale, keyed by locale code; `None`
+    /// when it has none or when the endpoint left the translations out (see
+    /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `description_localized` field.
+    /// The description of the option in the locale of the request, sent instead
+    /// of the full [`description_localizations`](Self::description_localizations)
+    /// by endpoints that list commands; `None` otherwise.
     pub description_localized: Option<crate::str::Str>,
-    /// The `name` field.
+    /// The name of the option (1 to 32 characters, lowercase), unique among its
+    /// sibling options.
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the option per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the option in the locale of the request, sent instead of the
+    /// full [`name_localizations`](Self::name_localizations) by endpoints that
+    /// list commands; `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `options` field.
+    /// The subcommands in the group (at most 25); `None` when it has none.
     pub options: Option<Vec<crate::interaction::ApplicationCommandSubcommandOption>>,
-    /// The `required` field.
+    /// Whether the option is required; Discord does not use this for subcommands
+    /// and subcommand groups, so it is normally `None`.
     pub required: Option<bool>,
-    /// The `type` field.
+    /// The kind of option; always a subcommand group (2) here.
     pub kind: crate::interaction::ApplicationCommandOptionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2898,31 +3046,41 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandSubcommandGroupOpti
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandSubcommandOptionResponse` object.
+/// A subcommand of a slash command, with its own parameters.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandSubcommandOption {
-    /// The `description` field.
+    /// The description of the option (1 to 100 characters).
     pub description: crate::str::Str,
-    /// The `description_localizations` field.
+    /// The description of the option per locale, keyed by locale code; `None`
+    /// when it has none or when the endpoint left the translations out (see
+    /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `description_localized` field.
+    /// The description of the option in the locale of the request, sent instead
+    /// of the full [`description_localizations`](Self::description_localizations)
+    /// by endpoints that list commands; `None` otherwise.
     pub description_localized: Option<crate::str::Str>,
-    /// The `name` field.
+    /// The name of the option (1 to 32 characters, lowercase), unique among its
+    /// sibling options.
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the option per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the option in the locale of the request, sent instead of the
+    /// full [`name_localizations`](Self::name_localizations) by endpoints that
+    /// list commands; `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `options` field.
+    /// The parameters of the subcommand (at most 25); `None` when it takes none.
     pub options: Option<Vec<crate::interaction::SubcommandOption>>,
-    /// The `required` field.
+    /// Whether the option is required; Discord does not use this for subcommands
+    /// and subcommand groups, so it is normally `None`.
     pub required: Option<bool>,
-    /// The `type` field.
+    /// The kind of option; always a subcommand (1) here.
     pub kind: crate::interaction::ApplicationCommandOptionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3067,29 +3225,39 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandSubcommandOption {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationCommandUserOptionResponse` object.
+/// An option of a slash command that takes a user.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationCommandUserOption {
-    /// The `description` field.
+    /// The description of the option (1 to 100 characters).
     pub description: crate::str::Str,
-    /// The `description_localizations` field.
+    /// The description of the option per locale, keyed by locale code; `None`
+    /// when it has none or when the endpoint left the translations out (see
+    /// [`description_localized`](Self::description_localized)).
     pub description_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `description_localized` field.
+    /// The description of the option in the locale of the request, sent instead
+    /// of the full [`description_localizations`](Self::description_localizations)
+    /// by endpoints that list commands; `None` otherwise.
     pub description_localized: Option<crate::str::Str>,
-    /// The `name` field.
+    /// The name of the option (1 to 32 characters, lowercase), unique among its
+    /// sibling options.
     pub name: crate::str::Str,
-    /// The `name_localizations` field.
+    /// The name of the option per locale, keyed by locale code such as `de`;
+    /// `None` when it has none or when the endpoint left the translations out
+    /// (see [`name_localized`](Self::name_localized)).
     pub name_localizations: Option<
         std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
     >,
-    /// The `name_localized` field.
+    /// The name of the option in the locale of the request, sent instead of the
+    /// full [`name_localizations`](Self::name_localizations) by endpoints that
+    /// list commands; `None` otherwise.
     pub name_localized: Option<crate::str::Str>,
-    /// The `required` field.
+    /// Whether the user must fill in the option; `None` means it is optional.
+    /// Required options come before optional ones.
     pub required: Option<bool>,
-    /// The `type` field.
+    /// The kind of option; always a user (6) here.
     pub kind: crate::interaction::ApplicationCommandOptionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3222,15 +3390,17 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandUserOption {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `CommandPermissionResponse` object.
+/// A permission overwrite of an application command: it allows or denies the command for one role, user or channel.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct CommandPermission {
-    /// The `id` field.
+    /// The ID of the role, user or channel the overwrite applies to. Two IDs are
+    /// special: the guild's own ID stands for `@everyone`, and the guild's ID
+    /// minus one for every channel in the guild.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `permission` field.
+    /// Whether the overwrite allows (`true`) or denies (`false`) the command.
     pub permission: bool,
-    /// The `type` field.
+    /// What the overwrite applies to: a role, a user or a channel.
     pub kind: crate::interaction::ApplicationCommandPermissionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3312,17 +3482,19 @@ impl<'de> serde_core::Deserialize<'de> for CommandPermission {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `CommandPermissionsResponse` object.
+/// The permission overwrites of one application command, or of all an app's commands, in a guild.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct CommandPermissions {
-    /// The `application_id` field.
+    /// The ID of the application the command belongs to.
     pub application_id: crate::id::Id<crate::id::marker::ApplicationMarker>,
-    /// The `guild_id` field.
+    /// The ID of the guild the overwrites apply in.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `id` field.
+    /// The ID of the command the overwrites belong to, or the application's ID
+    /// when they apply to every command of the app that has no overwrites of its
+    /// own.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `permissions` field.
+    /// The overwrites of the command in the guild (at most 100).
     pub permissions: Vec<crate::interaction::CommandPermission>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3414,13 +3586,13 @@ impl<'de> serde_core::Deserialize<'de> for CommandPermissions {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `CreateMessageInteractionCallbackResponse` object.
+/// The message an interaction response sent, as returned after responding.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct CreateMessageInteractionCallback {
-    /// The `message` field.
+    /// The message the response sent.
     pub message: crate::message::Message,
-    /// The `type` field.
+    /// The kind of response; always a new message (`CHANNEL_MESSAGE_WITH_SOURCE`) here.
     pub kind: crate::interaction::InteractionCallbackType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3490,19 +3662,20 @@ impl<'de> serde_core::Deserialize<'de> for CreateMessageInteractionCallback {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `EmbeddedActivityInstance` object.
+/// A running instance of an app's Activity: where it runs and who is connected to it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct EmbeddedActivityInstance {
-    /// The `application_id` field.
+    /// The ID of the application whose Activity runs in the instance.
     pub application_id: crate::id::Id<crate::id::marker::ApplicationMarker>,
-    /// The `instance_id` field.
+    /// The ID of the instance, which tells apart separate sessions of the same
+    /// Activity.
     pub instance_id: crate::str::Str,
-    /// The `launch_id` field.
+    /// A unique ID of the launch that started the instance.
     pub launch_id: crate::str::Str,
-    /// The `location` field.
+    /// Where the instance runs: a channel in a guild or a private channel.
     pub location: crate::guild::ActivityLocation,
-    /// The `users` field.
+    /// The IDs of the users currently connected to the instance.
     pub users: Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3602,25 +3775,28 @@ impl<'de> serde_core::Deserialize<'de> for EmbeddedActivityInstance {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `InteractionResponse` object.
+/// The interaction an interaction response answered, as returned after responding: its ID, kind and the state of the response message.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Interaction {
-    /// The `activity_instance_id` field.
+    /// The instance ID of the Activity the response launched or joined; `None`
+    /// when it did not involve an Activity.
     pub activity_instance_id: Option<crate::str::Str>,
-    /// The `channel_id` field.
+    /// The ID of the channel the interaction was used in; `None` when Discord leaves it out.
     pub channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `guild_id` field.
+    /// The ID of the guild the interaction was used in; `None` outside a guild.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `id` field.
+    /// The ID of the interaction.
     pub id: crate::id::Id<crate::id::marker::InteractionMarker>,
-    /// The `response_message_ephemeral` field.
+    /// Whether the response message is only visible to the user who triggered the
+    /// interaction; `None` when there is no response message.
     pub response_message_ephemeral: Option<bool>,
-    /// The `response_message_id` field.
+    /// The ID of the message the response created; `None` when it created none.
     pub response_message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
-    /// The `response_message_loading` field.
+    /// Whether the response message still shows a loading state, as after a
+    /// deferred response; `None` when there is no response message.
     pub response_message_loading: Option<bool>,
-    /// The `type` field.
+    /// The kind of interaction, such as an application command or a component.
     pub kind: crate::interaction::InteractionType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3753,13 +3929,14 @@ impl<'de> serde_core::Deserialize<'de> for Interaction {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `InteractionCallbackResponse` object.
+/// What Discord returns after an interaction response sent with `with_response`: the interaction and what the response created.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct InteractionCallback {
-    /// The `interaction` field.
+    /// The interaction the response answered.
     pub interaction: crate::interaction::Interaction,
-    /// The `resource` field.
+    /// What the response created: a message or a launched Activity; `None` when
+    /// it created neither, as for a deferred response or a modal.
     pub resource: Option<crate::interaction::InteractionCallbackResource>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3839,13 +4016,13 @@ impl<'de> serde_core::Deserialize<'de> for InteractionCallback {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `LaunchActivityInteractionCallbackResponse` object.
+/// The Activity an interaction response launched, as returned after responding.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct LaunchActivityInteractionCallback {
-    /// The `activity_instance` field.
+    /// The Activity instance the response launched.
     pub activity_instance: crate::interaction::ActivityInstanceCallback,
-    /// The `type` field.
+    /// The kind of response; always an Activity launch (`LAUNCH_ACTIVITY`) here.
     pub kind: crate::interaction::InteractionCallbackType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -3917,23 +4094,28 @@ impl<'de> serde_core::Deserialize<'de> for LaunchActivityInteractionCallback {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ModalSubmitInteractionMetadataResponse` object.
+/// What a message records about the modal submission it answers, including the interaction that opened the modal.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ModalSubmitInteractionMetadata {
-    /// The `authorizing_integration_owners` field.
+    /// The installations of the app that authorized the interaction: the guild
+    /// and the user that installed it, where they apply. With a user install,
+    /// that user may differ from the one who triggered the interaction.
     pub authorizing_integration_owners: crate::interaction::AuthorizingIntegrationOwners,
-    /// The `id` field.
+    /// The ID of the interaction.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `original_response_message_id` field.
+    /// The ID of the first response message to the interaction; only set on
+    /// follow-up messages, `None` on the first response itself.
     pub original_response_message_id: Option<
         crate::id::Id<crate::id::marker::MessageMarker>,
     >,
-    /// The `triggering_interaction_metadata` field.
+    /// What the message records about the interaction that opened the modal: a
+    /// command or a component interaction.
     pub triggering_interaction_metadata: crate::interaction::TriggeringInteractionMetadata,
-    /// The `type` field.
+    /// The kind of interaction; always a modal submission here.
     pub kind: crate::interaction::InteractionType,
-    /// The `user` field.
+    /// The user who triggered the interaction; `None` when Discord leaves it
+    /// out.
     pub user: Option<crate::user::User>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4054,23 +4236,27 @@ impl<'de> serde_core::Deserialize<'de> for ModalSubmitInteractionMetadata {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ResolvedObjectsResponse` object.
+/// The full users, members, roles and channels behind IDs a message refers to, such as the values picked in a select menu, keyed by ID.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ResolvedObjects {
-    /// The `channels` field.
+    /// The channels referred to, keyed by channel ID; `None` when there are none.
+    /// They are partial: only the ID, name, type, permissions, parent, thread
+    /// metadata and a few other fields are filled in.
     pub channels: Option<
         std::collections::BTreeMap<crate::str::Str, crate::channel::Channel>,
     >,
-    /// The `members` field.
+    /// The guild members referred to, keyed by user ID; `None` when there are
+    /// none. They lack the `user`, `deaf` and `mute` fields: the user of each
+    /// member is in [`users`](Self::users) under the same key.
     pub members: Option<
         std::collections::BTreeMap<crate::str::Str, crate::guild::BasicGuildMember>,
     >,
-    /// The `roles` field.
+    /// The roles referred to, keyed by role ID; `None` when there are none.
     pub roles: Option<
         std::collections::BTreeMap<crate::str::Str, crate::guild::GuildRole>,
     >,
-    /// The `users` field.
+    /// The users referred to, keyed by user ID; `None` when there are none.
     pub users: Option<std::collections::BTreeMap<crate::str::Str, crate::user::User>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -4207,13 +4393,13 @@ impl<'de> serde_core::Deserialize<'de> for ResolvedObjects {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UpdateMessageInteractionCallbackResponse` object.
+/// The message an interaction response updated, as returned after responding.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UpdateMessageInteractionCallback {
-    /// The `message` field.
+    /// The message as it reads after the update.
     pub message: crate::message::Message,
-    /// The `type` field.
+    /// The kind of response; always an update of the component's message (`UPDATE_MESSAGE`) here.
     pub kind: crate::interaction::InteractionCallbackType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
