@@ -36,8 +36,12 @@
 //! /// Shows when a member joined
 //! #[command]
 //! async fn joined(ctx: Ctx, member: Member) -> Result {
-//!     ctx.reply(format!("{} joined on {}.", member.display_name(), member.member.joined_at))
-//!         .await?;
+//!     // A member invited as a guest has no join time.
+//!     let reply = match member.member.joined_at {
+//!         Some(date) => format!("{} joined on {date}.", member.display_name()),
+//!         None => format!("{} is a guest.", member.display_name()),
+//!     };
+//!     ctx.reply(reply).await?;
 //!     Ok(())
 //! }
 //! # let _ = joined;

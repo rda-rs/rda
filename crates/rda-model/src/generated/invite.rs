@@ -371,8 +371,9 @@ pub struct GroupDmInvite {
     /// About how many users are in the group DM; `None` unless the invite was
     /// fetched with counts requested.
     pub approximate_member_count: Option<i64>,
-    /// The group DM the invite adds the user to, with its name, icon and recipients.
-    pub channel: crate::invite::InviteChannel,
+    /// The group DM the invite adds the user to, with its name, icon and
+    /// recipients; `None` when Discord sends `null` for it.
+    pub channel: Option<crate::invite::InviteChannel>,
     /// The invite code, which identifies the invite; it is the last part of an
     /// invite link such as `discord.gg/<code>`.
     pub code: crate::str::Str,
@@ -405,7 +406,9 @@ impl serde_core::Serialize for GroupDmInvite {
         if let Some(value) = &self.approximate_member_count {
             state.serialize_entry("approximate_member_count", value)?;
         }
-        state.serialize_entry("channel", &self.channel)?;
+        if let Some(value) = &self.channel {
+            state.serialize_entry("channel", value)?;
+        }
         state.serialize_entry("code", &self.code)?;
         if let Some(value) = &self.created_at {
             state.serialize_entry("created_at", value)?;
@@ -469,7 +472,10 @@ impl<'de> serde_core::Deserialize<'de> for GroupDmInvite {
                 {
                     match key {
                         0u16 => field_0 = map.next_value::<Option<i64>>()?,
-                        1u16 => field_1 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<Option<crate::invite::InviteChannel>>()?;
+                        }
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => {
                             field_3 = map
@@ -487,8 +493,7 @@ impl<'de> serde_core::Deserialize<'de> for GroupDmInvite {
                 }
                 Ok(GroupDmInvite {
                     approximate_member_count: field_0,
-                    channel: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("channel"))?,
+                    channel: field_1,
                     code: field_2
                         .ok_or_else(|| serde_core::de::Error::missing_field("code"))?,
                     created_at: field_3,
@@ -513,8 +518,9 @@ pub struct GuildInvite {
     pub approximate_member_count: Option<i64>,
     /// About how many members of the guild are online; `None` unless the invite was fetched with counts requested.
     pub approximate_presence_count: Option<i64>,
-    /// The channel the invite leads to, the one the user sees first after joining.
-    pub channel: crate::invite::InviteChannel,
+    /// The channel the invite leads to, the one the user sees first after joining;
+    /// `None` when Discord sends `null` for it.
+    pub channel: Option<crate::invite::InviteChannel>,
     /// The invite code, which identifies the invite; it is the last part of an
     /// invite link such as `discord.gg/<code>`.
     pub code: crate::str::Str,
@@ -593,7 +599,9 @@ impl serde_core::Serialize for GuildInvite {
         if let Some(value) = &self.approximate_presence_count {
             state.serialize_entry("approximate_presence_count", value)?;
         }
-        state.serialize_entry("channel", &self.channel)?;
+        if let Some(value) = &self.channel {
+            state.serialize_entry("channel", value)?;
+        }
         state.serialize_entry("code", &self.code)?;
         if let Some(value) = &self.created_at {
             state.serialize_entry("created_at", value)?;
@@ -735,7 +743,10 @@ impl<'de> serde_core::Deserialize<'de> for GuildInvite {
                     match key {
                         0u16 => field_0 = map.next_value::<Option<i64>>()?,
                         1u16 => field_1 = map.next_value::<Option<i64>>()?,
-                        2u16 => field_2 = Some(map.next_value()?),
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<Option<crate::invite::InviteChannel>>()?;
+                        }
                         3u16 => field_3 = Some(map.next_value()?),
                         4u16 => {
                             field_4 = map
@@ -799,8 +810,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildInvite {
                 Ok(GuildInvite {
                     approximate_member_count: field_0,
                     approximate_presence_count: field_1,
-                    channel: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("channel"))?,
+                    channel: field_2,
                     code: field_3
                         .ok_or_else(|| serde_core::de::Error::missing_field("code"))?,
                     created_at: field_4,
@@ -2114,10 +2124,7 @@ impl<'de> serde_core::Deserialize<'de> for Invite {
                         1u16 => {
                             Invite::GroupDm(crate::invite::GroupDmInvite {
                                 approximate_member_count: field_12,
-                                channel: field_0
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "channel",
-                                    ))?,
+                                channel: field_0,
                                 code: field_1
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "code",
@@ -2134,10 +2141,7 @@ impl<'de> serde_core::Deserialize<'de> for Invite {
                             Invite::Guild(crate::invite::GuildInvite {
                                 approximate_member_count: field_12,
                                 approximate_presence_count: field_13,
-                                channel: field_0
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "channel",
-                                    ))?,
+                                channel: field_0,
                                 code: field_1
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "code",

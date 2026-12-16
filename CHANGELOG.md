@@ -3051,6 +3051,25 @@ All crates in the workspace share one version and one changelog.
   yet), and a `null` failed the whole message or onboarding response.
   Migration: read them as `Option`s, e.g. `if let Some(end) =
   poll.expiry`.
+- **Breaking:** `rda_model::guild::BasicGuildMember::joined_at` and
+  `rda_model::guild::PrivateGuildMember::joined_at` are now
+  `Option<Timestamp>` (were `Timestamp`), like the other member types:
+  Discord sends `null` for a member invited as a guest, and such a
+  member failed to parse, so a resolved interaction member read as
+  missing and `GET /users/@me/guilds/{guild.id}/member` failed. `None`
+  means the member has no join time. Migration: match on the `Option`,
+  e.g. `if let Some(joined) = member.joined_at`.
+- **Breaking:** `rda_model::invite::GuildInvite::channel` and
+  `rda_model::invite::GroupDmInvite::channel` are now
+  `Option<InviteChannel>`, the webhook `name` fields
+  (`rda_model::webhook::GuildIncomingWebhook`, `ChannelFollowerWebhook`
+  and `ApplicationIncomingWebhook`) are now `Option<Str>`, and
+  `rda_model::lobby::LobbyMember::flags` is now `Option<i64>`. Discord
+  documents the invite channel and the webhook name as nullable and a
+  lobby member's flags as optional; a `null` (or missing flags) failed
+  the whole invite, webhook list or lobby. Migration: read them as
+  `Option`s, e.g. `webhook.name.as_deref().unwrap_or("")` or
+  `member.flags.unwrap_or(0)` where unknown flags may count as none.
 
 - **Breaking:** `rda_model::gateway::GuildMemberUpdate::deaf`, `mute`,
   `pending` (now `Option<bool>`) and `flags` (now `Option<i64>`) are
