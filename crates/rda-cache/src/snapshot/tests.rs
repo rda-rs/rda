@@ -177,6 +177,43 @@ fn damaged_or_foreign_snapshots_are_refused_whole() {
 }
 
 #[test]
+fn a_damaged_body_length_is_refused_without_allocating_it() {
+    let bytes = filled().snapshot(0, 1).encode();
+    let restored = Cache::with_policy(policy());
+    // The body length sits after magic, version, codec, scope, shard and
+    // total, outside the checksum.
+    let at = 8 + 2 + 1 + 1 + 4 + 4;
+    for len in [1u64 << 40, u64::MAX >> 1] {
+        let mut damaged = bytes.clone();
+        damaged[at..at + 8].copy_from_slice(&len.to_le_bytes());
+        assert!(
+            matches!(
+                restored.restore(&damaged, 0, 1),
+                Err(SnapshotError::Corrupt(_))
+            ),
+            "length {len}"
+        );
+    }
+    assert_eq!(restored.guild_count(), 0, "nothing loaded");
+}
+
+#[test]
+fn damaged_counts_inside_the_body_are_refused() {
+    let restored = Cache::with_policy(policy());
+    // A guild count as large as the rest of the body, which holds no guild.
+    let mut body = format::Writer::default();
+    body.u64(1);
+    body.u32(4096);
+    body.0.extend_from_slice(&[0; 4096]);
+    let sealed = format::seal(&body.0, format::SCOPE_SHARD, 0, 1);
+    assert!(matches!(
+        restored.restore(&sealed, 0, 1),
+        Err(SnapshotError::Corrupt(_))
+    ));
+    assert_eq!(restored.guild_count(), 0, "nothing loaded");
+}
+
+#[test]
 fn partition_snapshots_hold_the_selected_guilds_and_their_positions() {
     let cache = filled();
     let other = (1u64 << 22) | 7;

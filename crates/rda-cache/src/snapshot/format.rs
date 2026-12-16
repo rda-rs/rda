@@ -23,6 +23,19 @@ pub(super) const SCOPE_PARTITION: u8 = 1;
 const HEADER_LEN: usize = 8 + 2 + 1 + 1 + 4 + 4 + 8 + 8;
 /// Bodies smaller than this are stored uncompressed.
 const COMPRESS_FROM: usize = 512;
+/// How many times larger than its compressed form an LZ4 block can be at
+/// most: a match token of one byte followed by 255-byte length bytes
+/// copies at most 255 bytes per input byte, plus a short literal tail.
+const LZ4_MAX_RATIO: usize = 255;
+/// The most items a decoder reserves room for up front. A count comes from
+/// the snapshot itself, so a damaged one must not reserve memory for items
+/// that are not there; larger lists grow as their items are read.
+const MAX_PREALLOCATED: usize = 1024;
+
+/// The capacity to reserve for a list of `count` decoded items.
+pub(super) fn capacity(count: usize) -> usize {
+    count.min(MAX_PREALLOCATED)
+}
 
 /// FNV-1a over `bytes`: detects a damaged or truncated file. It is not
 /// meant to resist deliberate tampering.
@@ -114,6 +127,20 @@ pub(super) fn open(
     let stored = header.rest();
     if checksum(stored) != expected {
         return Err(SnapshotError::Checksum);
+    }
+    // The length is outside the checksum: check it against what the stored
+    // bytes can hold before anything is allocated for it.
+    let most = match codec {
+        CODEC_LZ4 => stored
+            .len()
+            .saturating_mul(LZ4_MAX_RATIO)
+            .saturating_add(16),
+        _ => stored.len(),
+    };
+    if len > most {
+        return Err(SnapshotError::Corrupt(
+            "the body length is larger than the stored body can hold".into(),
+        ));
     }
     let body = match codec {
         CODEC_NONE => stored.to_vec(),

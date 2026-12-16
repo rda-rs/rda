@@ -3532,6 +3532,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Restoring a cache snapshot whose header has a damaged body length no
+  longer tries to allocate that length (which aborted the process): the
+  length is checked against what the stored bytes can decompress to
+  first, and a damaged snapshot fails with `SnapshotError::Corrupt`.
+  Item counts inside the body no longer reserve memory beyond a small
+  bound either.
 - A shard resuming a session from a store (`ShardOptions::resume`,
   `persist_sessions`) only connects to its stored resume URL when it is
   `wss://` on Discord's gateway domain (`discord.gg`) or on the same

@@ -551,12 +551,12 @@ fn decode(body: &[u8]) -> Result<Decoded, SnapshotError> {
     let mut reader = Reader::new(body);
     let current_user = reader.u64()?;
     let count = reader.len()?;
-    let mut guilds = Vec::with_capacity(count);
+    let mut guilds = Vec::with_capacity(format::capacity(count));
     for _ in 0..count {
         guilds.push(decode_guild(&mut reader)?);
     }
     let count = reader.len()?;
-    let mut users = Vec::with_capacity(count);
+    let mut users = Vec::with_capacity(format::capacity(count));
     for _ in 0..count {
         users.push(reader.json::<User>()?);
     }
@@ -578,7 +578,7 @@ fn json_map<K: std::hash::Hash + Eq, T: rda_model::json::DeserializeOwned>(
     key: impl Fn(&T) -> Option<K>,
 ) -> Result<std::collections::HashMap<K, Arc<T>>, SnapshotError> {
     let count = reader.len()?;
-    let mut map = std::collections::HashMap::with_capacity(count);
+    let mut map = std::collections::HashMap::with_capacity(format::capacity(count));
     for _ in 0..count {
         let value: T = reader.json()?;
         // Only values the cache could key were cached, so all have one.
