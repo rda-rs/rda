@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_cache::{EventPosition, ExternalStore, ExternalStoreError};
-use rda_model::channel::Channel;
+use rda_model::channel::{Channel, Thread};
 use rda_model::gateway::{DispatchEvent, GuildCreate};
 use rda_model::guild::{Guild, GuildChannel, GuildMember, GuildRole};
 use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
@@ -23,13 +23,21 @@ use crate::{RedisStore, corrupt, millis, reply, unavailable};
 pub const DEFAULT_PROJECTION_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// `KEYS[1]` the guild's meta hash (`guild` JSON and the position `pe`,
-/// `ps`), `[2]` its channels, `[3]` roles, `[4]` members (hashes of ID →
-/// JSON). `ARGV[1]`, `[2]` the event's position, `[3]` the lifetime in ms,
-/// `[4]` the most members kept, then operations as triples of name, ID and
-/// JSON.
+/// `ps`), then hashes of ID → JSON: `[2]` channels, `[3]` roles, `[4]`
+/// members, `[5]` threads. `ARGV[1]`, `[2]` the event's position, `[3]`
+/// the lifetime in ms, `[4]` the most members kept, then operations as
+/// triples of name, ID and JSON.
+///
+/// Operations on a hash are named after its kind (`channel`, `role`, ...):
+/// `<kind>` sets an entry, `<kind>?` sets it only if it is there, `<kind>-`
+/// deletes one, `<kind>*` empties the hash. `reset` deletes the whole
+/// guild, `guild` sets its metadata, `threads-sync` deletes the active
+/// threads of the parents in the JSON list (all of them for an empty
+/// string).
 ///
 /// An event older than the guild's position is ignored (`-1`); otherwise
-/// returns the IDs of the channels it removed, for the channel index.
+/// returns two lists, the IDs of the channels and of the threads it
+/// removed, for the indexes.
 static APPLY: LazyLock<Script> = LazyLock::new(|| {
     Script::new(
         r"
@@ -39,46 +47,74 @@ local old = redis.call('HMGET', KEYS[1], 'pe', 'ps')
 local oe = tonumber(old[1])
 if oe and (pe < oe or (pe == oe and ps < tonumber(old[2]))) then return -1 end
 local cap = tonumber(ARGV[4])
-local removed = {}
-local function forget_channels()
-  for _, id in ipairs(redis.call('HKEYS', KEYS[2])) do table.insert(removed, id) end
+local hashes = {channel = 2, role = 3, member = 4, thread = 5}
+local channels, threads = {}, {}
+local function forget(key, list)
+  for _, id in ipairs(redis.call('HKEYS', key)) do table.insert(list, id) end
+end
+-- Deletes the threads `matches` selects; an unreadable one goes too.
+local function drop_threads(matches)
+  local all = redis.call('HGETALL', KEYS[5])
+  for j = 1, #all, 2 do
+    local ok, thread = pcall(cjson.decode, all[j + 1])
+    if not ok or type(thread) ~= 'table' or matches(thread) then
+      redis.call('HDEL', KEYS[5], all[j])
+      table.insert(threads, all[j])
+    end
+  end
 end
 for i = 5, #ARGV, 3 do
   local op = ARGV[i]
   local id = ARGV[i + 1]
   local json = ARGV[i + 2]
+  local kind, mode = string.match(op, '^(%l+)([?*-]?)$')
+  local key = kind and hashes[kind] and KEYS[hashes[kind]]
   if op == 'reset' then
-    forget_channels()
-    redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[4])
+    forget(KEYS[2], channels)
+    forget(KEYS[5], threads)
+    redis.call('DEL', unpack(KEYS))
   elseif op == 'guild' then
     redis.call('HSET', KEYS[1], 'guild', json)
-  elseif op == 'channel' then
-    redis.call('HSET', KEYS[2], id, json)
-  elseif op == 'channel-' then
-    redis.call('HDEL', KEYS[2], id)
-    table.insert(removed, id)
-  elseif op == 'roles-reset' then
-    redis.call('DEL', KEYS[3])
-  elseif op == 'role' then
-    redis.call('HSET', KEYS[3], id, json)
-  elseif op == 'role-' then
-    redis.call('HDEL', KEYS[3], id)
-  elseif op == 'member' then
-    if redis.call('HEXISTS', KEYS[4], id) == 1 or redis.call('HLEN', KEYS[4]) < cap then
-      redis.call('HSET', KEYS[4], id, json)
+  elseif op == 'threads-sync' then
+    local parents, all = {}, json == ''
+    if not all then
+      for _, parent in ipairs(cjson.decode(json)) do parents[parent] = true end
     end
-  elseif op == 'member-' then
-    redis.call('HDEL', KEYS[4], id)
+    drop_threads(function(thread)
+      local meta = thread.thread_metadata
+      local archived = type(meta) == 'table' and meta.archived == true
+      return not archived and (all or parents[thread.parent_id] == true)
+    end)
+  elseif key and mode == '' then
+    if kind ~= 'member' or redis.call('HEXISTS', key, id) == 1 or redis.call('HLEN', key) < cap then
+      redis.call('HSET', key, id, json)
+    end
+  elseif key and mode == '?' then
+    if redis.call('HEXISTS', key, id) == 1 then redis.call('HSET', key, id, json) end
+  elseif key and mode == '-' then
+    redis.call('HDEL', key, id)
+    if kind == 'channel' then
+      table.insert(channels, id)
+      -- A channel's threads go with it.
+      drop_threads(function(thread) return thread.parent_id == id end)
+    elseif kind == 'thread' then
+      table.insert(threads, id)
+    end
+  elseif key and mode == '*' then
+    redis.call('DEL', key)
   end
 end
 redis.call('HSET', KEYS[1], 'pe', pe, 'ps', ps)
-for k = 1, 4 do
+for k = 1, #KEYS do
   if redis.call('EXISTS', KEYS[k]) == 1 then redis.call('PEXPIRE', KEYS[k], tonumber(ARGV[3])) end
 end
-return removed
+return {channels, threads}
 ",
     )
 });
+
+/// The hashes of a guild's projection, in the order of the script's keys.
+const KINDS: [&str; 5] = ["meta", "channels", "roles", "members", "threads"];
 
 /// One write of an event to a guild's projection.
 struct Op {
@@ -109,11 +145,19 @@ impl Op {
 /// | guild channels (not threads) | `GUILD_CREATE`, `CHANNEL_*` | `<prefix>proj:{g<id>}:channels` |
 /// | roles | `GUILD_CREATE`, `GUILD_UPDATE`, `GUILD_ROLE_*` | `<prefix>proj:{g<id>}:roles` |
 /// | members, up to a limit per guild (off by default) | `GUILD_CREATE`, `GUILD_MEMBER_*`, `GUILD_MEMBERS_CHUNK` | `<prefix>proj:{g<id>}:members` |
+/// | active threads, and archived ones the writer saw archived | `GUILD_CREATE`, `THREAD_*`, `THREAD_LIST_SYNC`, `THREAD_MEMBERS_UPDATE` (member count) | `<prefix>proj:{g<id>}:threads` |
 /// | channel → guild index | channel writes | `<prefix>proj:channels` |
+/// | thread → guild index | thread writes | `<prefix>proj:threads` |
 ///
 /// Values are Discord's JSON, as the model types serialize it, so other
 /// languages can read them too. A guild's keys share a hash tag (Redis
 /// Cluster); each event is applied by one Lua script, atomically.
+///
+/// Threads follow the same rules as the local cache: `THREAD_LIST_SYNC`
+/// replaces the active threads of the parent channels it names (of the
+/// whole guild when it names none) and keeps archived ones; deleting a
+/// channel deletes its threads. Threads are kept without the bot's own
+/// thread member (`member`), which says nothing to other processes.
 ///
 /// # Consistency
 ///
@@ -141,14 +185,16 @@ impl Op {
 /// and its readers use REST. Members are not kept unless
 /// [`members_per_guild`](Self::members_per_guild) allows some; past the
 /// limit new members are skipped, while kept ones are still updated and
-/// removed. The channel index holds one field per channel and is cleaned
-/// when channels and guilds are deleted and when a read finds a field
-/// pointing to a guild that no longer has the channel.
+/// removed. The channel and thread indexes hold one field per channel or
+/// thread and are cleaned when channels, threads and guilds are deleted
+/// and when a read finds a field pointing to a guild that no longer has
+/// the channel or thread.
 ///
 /// # Reading
 ///
 /// [`guild`](Self::guild), [`channel`](Self::channel),
-/// [`role`](Self::role) and [`member`](Self::member), or the same through
+/// [`thread`](Self::thread), [`role`](Self::role) and
+/// [`member`](Self::member), or the same through
 /// [`ExternalStore`] in a resolver chain.
 ///
 /// # Examples
@@ -288,17 +334,41 @@ impl RedisCacheProjection {
         Ok(Some(guild))
     }
 
-    /// A guild channel; `None` when the projection does not have it.
+    /// A guild channel (not a thread); `None` when the projection does not
+    /// have it.
     ///
     /// # Errors
     ///
     /// [`StoreError`] when Redis cannot be reached or the data is
     /// unreadable.
     pub async fn channel(&self, channel: ChannelId) -> Result<Option<GuildChannel>, StoreError> {
-        let index = self.index_key();
+        self.indexed("channels", channel, "channel").await
+    }
+
+    /// A thread, active or archived; `None` when the projection does not
+    /// have it. Its `member` (the bot's own thread member) is always
+    /// `None`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when Redis cannot be reached or the data is
+    /// unreadable.
+    pub async fn thread(&self, thread: ChannelId) -> Result<Option<Thread>, StoreError> {
+        self.indexed("threads", thread, "thread").await
+    }
+
+    /// An entry of the guild hash `kind` (`channels` or `threads`) found
+    /// through the index of the same name.
+    async fn indexed<T: FromJson>(
+        &self,
+        kind: &str,
+        id: ChannelId,
+        what: &str,
+    ) -> Result<Option<T>, StoreError> {
+        let index = self.index_key(kind);
         let guild: Option<u64> = redis::cmd("HGET")
             .arg(&index)
-            .arg(channel.get())
+            .arg(id.get())
             .query_async(&mut self.store.connection())
             .await
             .map_err(unavailable)?;
@@ -306,18 +376,18 @@ impl RedisCacheProjection {
             return Ok(None);
         };
         let json: Option<Vec<u8>> = redis::cmd("HGET")
-            .arg(self.key(guild, "channels"))
-            .arg(channel.get())
+            .arg(self.key(guild, kind))
+            .arg(id.get())
             .query_async(&mut self.store.connection())
             .await
             .map_err(unavailable)?;
         match json {
-            Some(mut json) => parse(&mut json, "channel").map(Some),
+            Some(mut json) => parse(&mut json, what).map(Some),
             None => {
-                // The guild expired or no longer has the channel.
+                // The guild expired or no longer has the entry.
                 let _: Result<i64, _> = redis::cmd("HDEL")
                     .arg(&index)
-                    .arg(channel.get())
+                    .arg(id.get())
                     .query_async(&mut self.store.connection())
                     .await;
                 Ok(None)
@@ -370,14 +440,15 @@ impl RedisCacheProjection {
         json.map(|mut json| parse(&mut json, what)).transpose()
     }
 
-    /// The key of `kind` (`meta`, `channels`, `roles`, `members`) of
-    /// `guild`.
+    /// The key of `kind` (one of [`KINDS`]) of `guild`.
     fn key(&self, guild: GuildId, kind: &str) -> String {
         format!("{}proj:{{g{}}}:{kind}", self.store.prefix(), guild.get())
     }
 
-    fn index_key(&self) -> String {
-        format!("{}proj:channels", self.store.prefix())
+    /// The key of the index from channel or thread IDs to guild IDs,
+    /// `kind` being `channels` or `threads`.
+    fn index_key(&self, kind: &str) -> String {
+        format!("{}proj:{kind}", self.store.prefix())
     }
 
     /// Deletes the projections of guilds whose writes failed.
@@ -408,7 +479,7 @@ impl RedisCacheProjection {
         ops: &[Op],
     ) -> Result<(), StoreError> {
         let mut invocation = APPLY.prepare_invoke();
-        for kind in ["meta", "channels", "roles", "members"] {
+        for kind in KINDS {
             invocation.key(self.key(guild, kind));
         }
         invocation
@@ -427,25 +498,33 @@ impl RedisCacheProjection {
             Value::Int(_) => return Ok(()),
             reply => reply::array(reply, "projection write")?,
         };
-        let index = self.index_key();
+        let [channels, threads]: [Value; 2] = removed
+            .try_into()
+            .map_err(|_| corrupt("projection write"))?;
         let mut pipe = redis::pipe();
-        for id in removed {
-            pipe.cmd("HDEL")
+        for (kind, removed, set) in [
+            ("channels", channels, "channel"),
+            ("threads", threads, "thread"),
+        ] {
+            let index = self.index_key(kind);
+            for id in reply::array(removed, "projection write")? {
+                pipe.cmd("HDEL")
+                    .arg(&index)
+                    .arg(reply::text(id, "projection write")?)
+                    .ignore();
+            }
+            for op in ops.iter().filter(|op| op.name == set) {
+                pipe.cmd("HSET")
+                    .arg(&index)
+                    .arg(op.id)
+                    .arg(guild.get())
+                    .ignore();
+            }
+            pipe.cmd("PEXPIRE")
                 .arg(&index)
-                .arg(reply::text(id, "projection write")?)
+                .arg(millis(self.ttl))
                 .ignore();
         }
-        for op in ops.iter().filter(|op| op.name == "channel") {
-            pipe.cmd("HSET")
-                .arg(&index)
-                .arg(op.id)
-                .arg(guild.get())
-                .ignore();
-        }
-        pipe.cmd("PEXPIRE")
-            .arg(&index)
-            .arg(millis(self.ttl))
-            .ignore();
         let () = pipe
             .query_async(&mut self.store.connection())
             .await
@@ -456,23 +535,24 @@ impl RedisCacheProjection {
     /// Deletes a guild's projection with its position, so the next event
     /// written for it starts afresh.
     async fn force_reset(&self, guild: GuildId) -> Result<(), StoreError> {
-        let channels: Vec<String> = redis::cmd("HKEYS")
+        let (channels, threads): (Vec<String>, Vec<String>) = redis::pipe()
+            .cmd("HKEYS")
             .arg(self.key(guild, "channels"))
+            .cmd("HKEYS")
+            .arg(self.key(guild, "threads"))
             .query_async(&mut self.store.connection())
             .await
             .map_err(unavailable)?;
         let mut pipe = redis::pipe();
-        pipe.cmd("DEL")
-            .arg(self.key(guild, "meta"))
-            .arg(self.key(guild, "channels"))
-            .arg(self.key(guild, "roles"))
-            .arg(self.key(guild, "members"))
-            .ignore();
-        if !channels.is_empty() {
-            pipe.cmd("HDEL")
-                .arg(self.index_key())
-                .arg(channels)
-                .ignore();
+        pipe.cmd("DEL");
+        for kind in KINDS {
+            pipe.arg(self.key(guild, kind));
+        }
+        pipe.ignore();
+        for (kind, ids) in [("channels", channels), ("threads", threads)] {
+            if !ids.is_empty() {
+                pipe.cmd("HDEL").arg(self.index_key(kind)).arg(ids).ignore();
+            }
         }
         let () = pipe
             .query_async(&mut self.store.connection())
@@ -498,6 +578,9 @@ impl RedisCacheProjection {
                     if let Channel::Guild(channel) = channel {
                         ops.push(Op::new("channel", channel.id.get(), json(channel)?));
                     }
+                }
+                for thread in &available.threads {
+                    ops.push(Op::new("thread", thread.id.get(), thread_json(thread)?));
                 }
                 if members {
                     let limit = usize::try_from(self.members).unwrap_or(usize::MAX);
@@ -528,6 +611,45 @@ impl RedisCacheProjection {
                 };
                 ops.push(Op::new("channel-", channel.id.get(), Vec::new()));
                 channel.guild_id
+            }
+            DispatchEvent::ThreadCreate(create) => {
+                let thread = Thread::from(&**create);
+                ops.push(Op::new("thread", thread.id.get(), thread_json(&thread)?));
+                thread.guild_id
+            }
+            DispatchEvent::ThreadUpdate(thread) => {
+                ops.push(Op::new("thread", thread.id.get(), thread_json(thread)?));
+                thread.guild_id
+            }
+            DispatchEvent::ThreadDelete(thread) => {
+                ops.push(Op::new("thread-", thread.id.get(), Vec::new()));
+                thread.guild_id
+            }
+            DispatchEvent::ThreadListSync(sync) => {
+                // discord: developers/events/gateway-events.mdx, "Thread List
+                // Sync": the active threads of `channel_ids` (of the whole
+                // guild without it) are replaced; archived ones are not sent.
+                let parents = match &sync.channel_ids {
+                    Some(parents) => json(parents)?,
+                    None => Vec::new(),
+                };
+                ops.push(Op::new("threads-sync", 0, parents));
+                for thread in &sync.threads {
+                    ops.push(Op::new("thread", thread.id.get(), thread_json(thread)?));
+                }
+                sync.guild_id
+            }
+            DispatchEvent::ThreadMembersUpdate(update) => {
+                // discord: developers/events/gateway-events.mdx, "Thread
+                // Members Update": carries the thread's new member count.
+                let mut thread: Thread = self
+                    .entry(update.guild_id, "threads", update.id.get(), "thread")
+                    .await
+                    .ok()??;
+                thread.member_count = update.member_count;
+                // Only if the thread is still there when the write runs.
+                ops.push(Op::new("thread?", update.id.get(), json(&thread)?));
+                update.guild_id
             }
             DispatchEvent::GuildRoleCreate(event) | DispatchEvent::GuildRoleUpdate(event) => {
                 ops.push(Op::new("role", event.role.id.get(), json(&event.role)?));
@@ -575,11 +697,18 @@ fn push_guild(ops: &mut Vec<Op>, guild: &Guild) -> Option<()> {
     metadata.roles = Vec::new();
     metadata.extra = None;
     ops.push(Op::new("guild", guild.id.get(), json(&metadata)?));
-    ops.push(Op::new("roles-reset", 0, Vec::new()));
+    ops.push(Op::new("role*", 0, Vec::new()));
     for role in &guild.roles {
         ops.push(Op::new("role", role.id.get(), json(role)?));
     }
     Some(())
+}
+
+/// A thread as JSON, without the bot's own thread member.
+fn thread_json(thread: &Thread) -> Option<Vec<u8>> {
+    let mut thread = thread.clone();
+    thread.member = None;
+    json(&thread)
 }
 
 /// A value as JSON; `None` (the event is skipped) if it cannot be encoded,
@@ -628,6 +757,17 @@ impl ExternalStore for RedisCacheProjection {
     ) -> BoxFuture<'_, Result<Option<GuildChannel>, ExternalStoreError>> {
         Box::pin(async move {
             Self::channel(self, channel)
+                .await
+                .map_err(ExternalStoreError::new)
+        })
+    }
+
+    fn thread(
+        &self,
+        thread: ChannelId,
+    ) -> BoxFuture<'_, Result<Option<Thread>, ExternalStoreError>> {
+        Box::pin(async move {
+            Self::thread(self, thread)
                 .await
                 .map_err(ExternalStoreError::new)
         })

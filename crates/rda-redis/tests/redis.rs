@@ -779,6 +779,166 @@ mod projection {
         cleanup(&url, &prefix).await;
     }
 
+    fn thread_json(id: u64, parent: u64, archived: bool) -> String {
+        format!(
+            r#"{{"id":"{id}","guild_id":"{GUILD}","type":11,"name":"t{id}","parent_id":"{parent}","owner_id":"{MEMBER}","message_count":0,"member_count":1,"flags":0,"rate_limit_per_user":0,"last_message_id":null,"total_message_sent":0,"thread_metadata":{{"archived":{archived},"auto_archive_duration":1440,"archive_timestamp":"2026-01-02T03:04:05.678+00:00","locked":false}}}}"#
+        )
+    }
+
+    fn thread_create(id: u64, parent: u64) -> DispatchEvent {
+        // As sent when the bot is added to a thread: with its thread member.
+        let thread = thread_json(id, parent, false);
+        let member = format!(
+            r#","member":{{"id":"{id}","user_id":"{MEMBER}","join_timestamp":"2026-01-02T03:04:05.678+00:00","flags":0}},"newly_created":true}}"#
+        );
+        let json = format!("{}{member}", &thread[..thread.len() - 1]);
+        event(EventKind::ThreadCreate, &json)
+    }
+
+    fn thread_update(id: u64, parent: u64, archived: bool) -> DispatchEvent {
+        event(EventKind::ThreadUpdate, &thread_json(id, parent, archived))
+    }
+
+    fn thread_list_sync(parents: Option<&[u64]>, threads: &[u64]) -> DispatchEvent {
+        let parents = parents.map_or(String::new(), |parents| {
+            let ids: Vec<String> = parents.iter().map(|id| format!(r#""{id}""#)).collect();
+            format!(r#""channel_ids":[{}],"#, ids.join(","))
+        });
+        let threads: Vec<String> = threads
+            .iter()
+            .map(|id| thread_json(*id, TEXT, false))
+            .collect();
+        event(
+            EventKind::ThreadListSync,
+            &format!(
+                r#"{{"guild_id":"{GUILD}",{parents}"threads":[{}],"members":[]}}"#,
+                threads.join(",")
+            ),
+        )
+    }
+
+    async fn index_len(url: &str, key: &str) -> i64 {
+        let client = redis::Client::open(url).unwrap();
+        let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+        redis::cmd("HLEN")
+            .arg(key)
+            .query_async(&mut connection)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn threads_follow_their_events_and_list_syncs() {
+        let Some(url) = url() else { return };
+        let prefix = prefix("projection-threads");
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let projection = RedisCacheProjection::new(store.clone());
+        let reader: Box<dyn ExternalStore> = Box::new(RedisCacheProjection::new(store.clone()));
+        let has = async |id: u64| reader.thread(channel(id)).await.unwrap().is_some();
+        // A parent channel that is not the fixture's text channel.
+        const OTHER: u64 = 50;
+        apply(&projection, &[(guild_create(), at(1))]).await;
+        let listed = reader.thread(channel(THREAD)).await.unwrap().unwrap();
+        assert_eq!(listed.parent_id, Some(channel(TEXT)));
+        assert!(
+            reader.channel(channel(THREAD)).await.unwrap().is_none(),
+            "threads are not channels"
+        );
+
+        apply(
+            &projection,
+            &[
+                (thread_create(100, TEXT), at(2)),
+                (thread_create(101, OTHER), at(3)),
+                (thread_create(102, TEXT), at(4)),
+                (thread_update(102, TEXT, true), at(5)),
+                (
+                    event(
+                        EventKind::ThreadMembersUpdate,
+                        &format!(
+                            r#"{{"id":"100","guild_id":"{GUILD}","member_count":7,"removed_member_ids":["6"]}}"#
+                        ),
+                    ),
+                    at(6),
+                ),
+            ],
+        )
+        .await;
+        let created = reader.thread(channel(100)).await.unwrap().unwrap();
+        assert_eq!(created.member_count, 7, "from THREAD_MEMBERS_UPDATE");
+        assert!(
+            created.member.is_none(),
+            "the bot's thread member is not kept"
+        );
+        let archived = reader.thread(channel(102)).await.unwrap().unwrap();
+        assert!(archived.thread_metadata.archived);
+
+        // The text channel's active threads are replaced; its archived
+        // thread and the other channel's thread stay.
+        apply(
+            &projection,
+            &[
+                (thread_list_sync(Some(&[TEXT]), &[103]), at(7)),
+                // Older than the guild's position: ignored.
+                (thread_create(104, OTHER), at(6)),
+            ],
+        )
+        .await;
+        assert!(!has(THREAD).await && !has(100).await, "replaced");
+        assert!(has(101).await && has(102).await && has(103).await);
+        assert!(!has(104).await, "older event");
+        let index = format!("{prefix}proj:threads");
+        assert_eq!(index_len(&url, &index).await, 3);
+
+        // A deleted thread goes, and so do the threads of a deleted channel.
+        apply(
+            &projection,
+            &[
+                (
+                    event(
+                        EventKind::ThreadDelete,
+                        &format!(
+                            r#"{{"id":"101","guild_id":"{GUILD}","parent_id":"{OTHER}","type":11}}"#
+                        ),
+                    ),
+                    at(8),
+                ),
+                (event(EventKind::ChannelDelete, &text_channel(TEXT)), at(9)),
+            ],
+        )
+        .await;
+        assert!(!has(101).await && !has(102).await && !has(103).await);
+        assert_eq!(index_len(&url, &index).await, 0);
+
+        // Without channel IDs the whole guild's active threads are synced.
+        apply(
+            &projection,
+            &[
+                (thread_create(105, OTHER), at(10)),
+                (thread_update(106, OTHER, true), at(11)),
+                (thread_list_sync(None, &[107]), at(12)),
+            ],
+        )
+        .await;
+        assert!(!has(105).await, "active, replaced");
+        assert!(has(106).await && has(107).await);
+
+        // The bot leaves: the threads and their index go.
+        let gone = format!(r#"{{"id":"{GUILD}"}}"#);
+        apply(
+            &projection,
+            &[(event(EventKind::GuildDelete, &gone), at(13))],
+        )
+        .await;
+        assert!(!has(107).await);
+        assert_eq!(index_len(&url, &index).await, 0);
+        cleanup(&url, &prefix).await;
+    }
+
     #[tokio::test]
     async fn a_guild_whose_write_failed_is_removed_and_entries_expire() {
         let Some(url) = url() else { return };

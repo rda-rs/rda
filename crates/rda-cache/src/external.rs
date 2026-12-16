@@ -5,6 +5,7 @@
 use std::fmt;
 
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
+use rda_model::channel::Thread;
 use rda_model::guild::{Guild, GuildChannel, GuildMember, GuildRole};
 use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
 
@@ -48,7 +49,8 @@ pub trait ExternalStore: MaybeSend + MaybeSync + 'static {
     /// [`ExternalStoreError`] when the store cannot answer.
     fn guild(&self, guild: GuildId) -> BoxFuture<'_, Result<Option<Guild>, ExternalStoreError>>;
 
-    /// A guild channel by its ID. Threads and DM channels are not kept.
+    /// A guild channel by its ID. Threads are read with
+    /// [`thread`](Self::thread); DM channels are not kept.
     ///
     /// # Errors
     ///
@@ -57,6 +59,24 @@ pub trait ExternalStore: MaybeSend + MaybeSync + 'static {
         &self,
         channel: ChannelId,
     ) -> BoxFuture<'_, Result<Option<GuildChannel>, ExternalStoreError>>;
+
+    /// A thread by its ID: an active one, or an archived one the store
+    /// saw being archived.
+    ///
+    /// The default implementation has no threads (`Ok(None)`), for stores
+    /// that do not keep them. The bot's own thread member (`member`) is
+    /// specific to the process that received it; stores may leave it out.
+    ///
+    /// # Errors
+    ///
+    /// [`ExternalStoreError`] when the store cannot answer.
+    fn thread(
+        &self,
+        thread: ChannelId,
+    ) -> BoxFuture<'_, Result<Option<Thread>, ExternalStoreError>> {
+        let _ = thread;
+        Box::pin(async { Ok(None) })
+    }
 
     /// A role of `guild`.
     ///
@@ -163,6 +183,8 @@ mod tests {
         let guild = GuildId::new(1).unwrap();
         let missing: Result<Option<Guild>, _> = ready(store.guild(guild));
         assert!(missing.unwrap().is_none());
+        let thread = ready(store.thread(ChannelId::new(3).unwrap()));
+        assert!(thread.unwrap().is_none(), "the default keeps no threads");
         let error = ready(store.role(guild, RoleId::new(2).unwrap())).unwrap_err();
         let message = error.to_string();
         assert!(message.contains("connection refused"), "{message}");

@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_redis::RedisCacheProjection` keeps threads: the active threads
+  of `GUILD_CREATE`, `THREAD_CREATE`/`UPDATE`/`DELETE` (archived threads
+  stay until deleted), `THREAD_LIST_SYNC` (replaces the active threads of
+  the parent channels it names, or of the whole guild) and the member
+  count of `THREAD_MEMBERS_UPDATE`; deleting a channel deletes its
+  threads. Read them with `RedisCacheProjection::thread` or the new
+  `ExternalStore::thread`, whose default implementation returns a miss,
+  so existing stores keep compiling.
 - Every handler context has `resolve()`, which returns a
   `rda::resolve::Resolver` built from the bot's REST client, its cache
   and its external store: `ctx.resolve().role(guild, role).await?`
