@@ -103,3 +103,22 @@ fn known_variants_round_trip() {
         serde_json::from_str::<serde_json::Value>(text).unwrap()
     );
 }
+
+#[test]
+fn an_unknown_webhook_hides_the_credentials_of_the_known_ones() {
+    use rda_model::webhook::Webhook;
+
+    // A webhook of a type this version does not know, carrying the token
+    // and URL an incoming webhook has (test values).
+    let webhook: Webhook = serde_json::from_str(
+        r#"{"type": 99, "id": "223704706495545344", "name": "future",
+            "token": "secret-webhook-token",
+            "url": "https://discord.com/api/webhooks/223704706495545344/secret-webhook-token"}"#,
+    )
+    .unwrap();
+    assert!(matches!(webhook, Webhook::Unknown { .. }), "{webhook:?}");
+    let shown = format!("{webhook:?}");
+    assert!(!shown.contains("secret-webhook-token"), "{shown}");
+    assert!(shown.contains("\"token\": <redacted>"), "{shown}");
+    assert!(shown.contains("223704706495545344"), "{shown}");
+}

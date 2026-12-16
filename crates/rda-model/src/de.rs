@@ -281,3 +281,26 @@ impl core::fmt::Debug for Redacted {
         f.write_str("<redacted>")
     }
 }
+
+/// Prints a raw JSON value with the values of the listed top-level keys
+/// replaced by [`Redacted`], for the `Debug` output of a generated union's
+/// `Unknown` variant whose known variants hold credentials. A value that is
+/// not an object is printed as it is.
+pub(crate) struct RedactedKeys<'a>(pub &'a RawValue, pub &'static [&'static str]);
+
+impl core::fmt::Debug for RedactedKeys<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let RawValue::Object(entries) = self.0 else {
+            return core::fmt::Debug::fmt(self.0, f);
+        };
+        let mut map = f.debug_map();
+        for (key, value) in entries {
+            if self.1.contains(&key.as_str()) {
+                map.entry(key, &Redacted);
+            } else {
+                map.entry(key, value);
+            }
+        }
+        map.finish()
+    }
+}

@@ -482,9 +482,48 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
     let expecting = format!("a Discord {} object", def.name);
     let type_docs = docs(&union_doc(def, users));
 
+    // The JSON keys any variant marks secret. The known variants hide them
+    // in their own `Debug`; the `Unknown` variant's raw object must hide
+    // the same keys, or logging an unrecognized shape would leak them.
+    let mut secret_keys: Vec<&str> = def
+        .variants
+        .iter()
+        .flat_map(|variant| &variant.fields)
+        .filter(|field| field.secret)
+        .map(|field| field.json.as_str())
+        .collect();
+    secret_keys.sort_unstable();
+    secret_keys.dedup();
+    let (derives, debug_impl) = if secret_keys.is_empty() {
+        (quote! { #[derive(Clone, Debug, PartialEq)] }, quote! {})
+    } else {
+        let debug_arms = def.variants.iter().map(|variant| {
+            let variant_name = format_ident!("{}", variant.name);
+            let label = &variant.name;
+            quote! { Self::#variant_name(value) => f.debug_tuple(#label).field(value).finish(), }
+        });
+        (
+            quote! { #[derive(Clone, PartialEq)] },
+            quote! {
+                impl core::fmt::Debug for #name {
+                    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                        match self {
+                            #( #debug_arms )*
+                            Self::Unknown { kind, raw } => f
+                                .debug_struct("Unknown")
+                                .field("kind", kind)
+                                .field("raw", &crate::de::RedactedKeys(raw, &[ #( #secret_keys ),* ]))
+                                .finish(),
+                        }
+                    }
+                }
+            },
+        )
+    };
+
     Ok(quote! {
         #type_docs
-        #[derive(Clone, Debug, PartialEq)]
+        #derives
         #[non_exhaustive]
         // Variants hold their structs inline so matching needs no `Box`; a few
         // unions differ a lot in variant size, which is accepted for now.
@@ -500,6 +539,8 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
                 raw: crate::raw::RawValue,
             },
         }
+
+        #debug_impl
 
         impl serde_core::Serialize for #name {
             fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {

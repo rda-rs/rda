@@ -766,7 +766,7 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceGuild {
 /// ([`ApplicationIncoming`](Self::ApplicationIncoming)).
 ///
 /// Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
 pub enum Webhook {
@@ -784,6 +784,27 @@ pub enum Webhook {
         /// key order may differ from what Discord sent.
         raw: crate::raw::RawValue,
     },
+}
+impl core::fmt::Debug for Webhook {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ApplicationIncoming(value) => {
+                f.debug_tuple("ApplicationIncoming").field(value).finish()
+            }
+            Self::ChannelFollower(value) => {
+                f.debug_tuple("ChannelFollower").field(value).finish()
+            }
+            Self::GuildIncoming(value) => {
+                f.debug_tuple("GuildIncoming").field(value).finish()
+            }
+            Self::Unknown { kind, raw } => {
+                f.debug_struct("Unknown")
+                    .field("kind", kind)
+                    .field("raw", &crate::de::RedactedKeys(raw, &["token", "url"]))
+                    .finish()
+            }
+        }
+    }
 }
 impl serde_core::Serialize for Webhook {
     fn serialize<S: serde_core::Serializer>(

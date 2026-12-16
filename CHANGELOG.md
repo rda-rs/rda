@@ -3458,6 +3458,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The `Debug` output of a generated union's `Unknown` variant hides the
+  keys its known variants keep secret: a `Webhook` of an unknown type
+  no longer prints its `token` and `url`.
 - Health readiness counts a guild whose `GUILD_CREATE` did not parse or
   was too large once the cache's refresher has restored it over REST.
   Such a guild used to hold its shard in `Loading` until the 15-second
