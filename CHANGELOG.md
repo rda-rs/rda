@@ -3293,6 +3293,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `rda-voice` calls wait for both halves of Discord's answer before they
+  connect. When the `VOICE_SERVER_UPDATE` came before the
+  `VOICE_STATE_UPDATE` after a new main gateway session or a move to
+  another channel, the call connected with the old voice session ID (or
+  the old channel's server) and stayed on it, since the later voice
+  state did not trigger a new connection. A join to another channel and
+  a new gateway session now forget the old session ID and server, and a
+  voice state whose session or channel differs from the running
+  connection's sets the connection up again.
+
 - Voice backends hear each voice event once. When the event dispatcher
   was full, a shard offered the same event again every 10 ms, and the
   client handed it to the voice connector each time: a `READY` made every

@@ -352,6 +352,7 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         server: None,
         fresh_server: false,
         connection: None,
+        connected_as: None,
         waiting: None,
         shut_down: false,
         #[cfg(feature = "receive")]
@@ -375,12 +376,17 @@ struct Driver {
     state: watch::Sender<CallState>,
     events: broadcast::Sender<CallEvent>,
     channel: Option<ChannelId>,
+    /// The bot's voice session ID from the latest voice state; `None`
+    /// while a join or a new main gateway session waits for a new one.
     session_id: Option<String>,
-    /// Token and endpoint of the latest voice server.
+    /// Token and endpoint of the latest voice server; `None` while a move
+    /// to another channel waits for the new one.
     server: Option<(String, String)>,
     /// Whether `server` has not been connected to yet.
     fresh_server: bool,
     connection: Option<Connection>,
+    /// The session ID and channel `connection` was set up with.
+    connected_as: Option<(String, Option<ChannelId>)>,
     /// Waiting for a new voice server until then; the call ends with the
     /// reason if none comes.
     waiting: Option<(Mono, DisconnectReason)>,
@@ -491,6 +497,16 @@ impl Driver {
         match control {
             Control::Join { channel, ack } => {
                 if self.channel != Some(channel) {
+                    // discord: voice-connections.mdx, "Retrieving Voice
+                    // Server Information": the answer is a voice state and
+                    // a voice server update, in either order, and the
+                    // library "must properly wait for both events". The
+                    // known ones belong to the old channel: wait for new
+                    // ones, so the first to arrive does not connect with
+                    // the other one's stale half.
+                    self.session_id = None;
+                    self.server = None;
+                    self.fresh_server = false;
                     let connected = *self.state.borrow() == CallState::Connected;
                     if connected {
                         self.reconnecting();
@@ -508,6 +524,16 @@ impl Driver {
                     // Out of voice without a leave from us.
                     return self.finish(DisconnectReason::Kicked, false);
                 };
+                // A connection set up before this state (the voice server
+                // update came first) used another session or channel: set
+                // it up again with this one.
+                let outdated = self.connection.is_some()
+                    && self.connected_as.as_ref().is_some_and(|(session, at)| {
+                        *session != session_id || *at != Some(channel)
+                    });
+                if outdated && self.server.is_some() {
+                    self.fresh_server = true;
+                }
                 self.channel = Some(channel);
                 self.session_id = Some(session_id);
                 self.connect();
@@ -532,6 +558,9 @@ impl Driver {
                 }
             },
             Control::Rejoin => {
+                // The new main gateway session gives the bot a new voice
+                // session ID: wait for it as well as for the server.
+                self.session_id = None;
                 self.fresh_server = false;
                 self.wait_for_server(DisconnectReason::Unreachable);
                 self.send_voice_state(self.channel);
@@ -566,6 +595,7 @@ impl Driver {
             plain: self.settings.plain,
         };
         self.fresh_server = false;
+        self.connected_as = Some((session_id.clone(), self.channel));
         self.waiting = None;
         self.disconnect_audio();
         #[cfg(feature = "receive")]
