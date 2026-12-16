@@ -1933,6 +1933,45 @@ impl EventWaiters {
         Ok(receiver)
     }
 
+    /// Registers a wait for [`Collect`]: it takes every matching event
+    /// until its receiver is dropped, holding at most
+    /// [`COLLECT_CAPACITY`] events the collector has not taken yet. A
+    /// matching event that finds the buffer full ends the wait and sets
+    /// `overflowed`.
+    fn register_bounded<E, F>(
+        &self,
+        filter: F,
+        overflowed: Arc<std::sync::atomic::AtomicBool>,
+    ) -> Result<tokio::sync::mpsc::Receiver<E>>
+    where
+        E: Event,
+        F: Fn(&E) -> bool + Send + 'static,
+    {
+        let (sender, receiver) = tokio::sync::mpsc::channel(COLLECT_CAPACITY);
+        let waiter: Waiter = Box::new(move |payload, http, outgoing| {
+            if sender.is_closed() {
+                return false;
+            }
+            let Some(event) = E::from_payload(payload).map(|event| event.with_http(http, outgoing))
+            else {
+                return true;
+            };
+            if !filter(&event) {
+                return true;
+            }
+            match sender.try_send(event) {
+                Ok(()) => true,
+                Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                    overflowed.store(true, Ordering::Relaxed);
+                    false
+                }
+                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => false,
+            }
+        });
+        self.push(waiter)?;
+        Ok(receiver)
+    }
+
     fn push(&self, waiter: Waiter) -> Result<()> {
         let mut waiters = self
             .waiters
@@ -1948,6 +1987,19 @@ impl EventWaiters {
     }
 }
 
+/// The most events a [`Collect`] holds that its collector has not taken
+/// yet; see [`CollectStream::overflowed`].
+pub const COLLECT_CAPACITY: usize = 256;
+
+/// A collection's registration: its events, its clock and when it
+/// started.
+struct Registered<E> {
+    receiver: tokio::sync::mpsc::Receiver<E>,
+    clock: Arc<dyn Clock>,
+    started: rda_base::time::Mono,
+    overflowed: Arc<std::sync::atomic::AtomicBool>,
+}
+
 /// Starts collecting every `E` that `filter` accepts; see
 /// [`EventCtx::collect`].
 pub(crate) fn collect<E, F>(states: &States, filter: F) -> Collect<E>
@@ -1955,9 +2007,16 @@ where
     E: Event,
     F: Fn(&E) -> bool + Send + 'static,
 {
-    let registered = states
-        .get::<EventWaiters>()
-        .and_then(|waiters| Ok((waiters.register_many(filter)?, Arc::clone(&waiters.clock))));
+    let registered = states.get::<EventWaiters>().and_then(|waiters| {
+        let overflowed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let receiver = waiters.register_bounded(filter, Arc::clone(&overflowed))?;
+        Ok(Registered {
+            receiver,
+            clock: Arc::clone(&waiters.clock),
+            started: waiters.clock.mono(),
+            overflowed,
+        })
+    });
     Collect {
         registered,
         timeout: DEFAULT_WAIT,
@@ -1968,10 +2027,15 @@ where
 
 /// A collection of events: see [`EventCtx::collect`]. It ends at the first
 /// of: [`max`](Self::max) events, the [`timeout`](Self::timeout) (default
-/// [`DEFAULT_WAIT`]), or no new event for the [`idle`](Self::idle) time.
+/// [`DEFAULT_WAIT`]), no new event for the [`idle`](Self::idle) time, or
+/// more than [`COLLECT_CAPACITY`] events waiting to be taken (see
+/// [`CollectStream::overflowed`]).
+///
+/// The collection is registered when it is created, and its timeout
+/// counts from then, not from the `.await` or [`stream`](Self::stream).
 #[must_use = "a collection does nothing until it is awaited"]
 pub struct Collect<E> {
-    registered: Result<(tokio::sync::mpsc::UnboundedReceiver<E>, Arc<dyn Clock>)>,
+    registered: Result<Registered<E>>,
     timeout: Duration,
     idle: Option<Duration>,
     max: Option<usize>,
@@ -1984,7 +2048,8 @@ impl<E> Collect<E> {
         self
     }
 
-    /// Stops when the whole collection has taken `timeout`.
+    /// Stops when the whole collection has taken `timeout`, counted from
+    /// the call that started it.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -2016,15 +2081,25 @@ impl<E: Send + 'static> Collect<E> {
     ///
     /// Outside a gateway client, or when too many waits are open.
     pub fn stream(self) -> Result<CollectStream<E>> {
-        let (receiver, clock) = self.registered?;
-        let deadline = Box::pin(clock.sleep(self.timeout));
-        Ok(CollectStream {
+        let Registered {
             receiver,
+            clock,
+            started,
+            overflowed,
+        } = self.registered?;
+        let deadline = Box::pin(clock.sleep_until(started.saturating_add(self.timeout)));
+        let mut stream = CollectStream {
+            receiver: Some(receiver),
             clock,
             deadline,
             idle: self.idle,
             left: self.max.unwrap_or(usize::MAX),
-        })
+            overflowed,
+        };
+        if stream.left == 0 {
+            stream.finish();
+        }
+        Ok(stream)
     }
 }
 
@@ -2051,38 +2126,69 @@ impl<E: Send + 'static> std::future::IntoFuture for Collect<E> {
 
 /// Collected events one at a time, from [`Collect::stream`]. Dropping it
 /// ends the collection.
+///
+/// It holds up to [`COLLECT_CAPACITY`] events that [`next`](Self::next)
+/// has not given out yet. A matching event that finds it full ends the
+/// collection (rather than piling up events without bound): `next` gives
+/// the events already held, then `None`, and
+/// [`overflowed`](Self::overflowed) tells this end apart.
 pub struct CollectStream<E> {
-    receiver: tokio::sync::mpsc::UnboundedReceiver<E>,
+    /// `None` once the collection ended; dropping the receiver removes
+    /// the wait at the next event.
+    receiver: Option<tokio::sync::mpsc::Receiver<E>>,
     clock: Arc<dyn Clock>,
     deadline: BoxFuture<'static, ()>,
     idle: Option<Duration>,
     left: usize,
+    overflowed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl<E> CollectStream<E> {
     /// The next matching event, or `None` once the collection reached its
-    /// maximum, its timeout or an idle gap.
+    /// maximum, its timeout or an idle gap, or overflowed; later calls
+    /// give `None` too.
     pub async fn next(&mut self) -> Option<E> {
-        if self.left == 0 {
-            return None;
-        }
+        let clock = &self.clock;
+        let idle_time = self.idle;
+        let receiver = self.receiver.as_mut()?;
         let idle = async {
-            match self.idle {
-                Some(idle) => self.clock.sleep(idle).await,
+            match idle_time {
+                Some(idle) => clock.sleep(idle).await,
                 None => std::future::pending().await,
             }
         };
         let event = tokio::select! {
-            event = self.receiver.recv() => event,
+            // An event already held wins over a timer that fired at the
+            // same time.
+            biased;
+            event = receiver.recv() => event,
             () = &mut self.deadline => None,
             () = idle => None,
         };
         match event {
-            Some(_) => self.left -= 1,
-            // Ended: later calls give `None` too.
-            None => self.left = 0,
+            Some(_) => {
+                self.left -= 1;
+                if self.left == 0 {
+                    self.finish();
+                }
+            }
+            None => self.finish(),
         }
         event
+    }
+
+    /// Whether the collection ended because more than
+    /// [`COLLECT_CAPACITY`] events were waiting to be taken: the
+    /// collector did not keep up, and events after that were not
+    /// collected.
+    pub fn overflowed(&self) -> bool {
+        self.overflowed.load(Ordering::Relaxed)
+    }
+
+    /// Ends the collection: drops the receiver, so the wait is removed
+    /// and buffers nothing more.
+    fn finish(&mut self) {
+        self.receiver = None;
     }
 }
 
@@ -2090,6 +2196,8 @@ impl<E> fmt::Debug for CollectStream<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CollectStream")
             .field("left", &self.left)
+            .field("ended", &self.receiver.is_none())
+            .field("overflowed", &self.overflowed())
             .finish_non_exhaustive()
     }
 }
@@ -2375,6 +2483,72 @@ mod tests {
             "the panicking wait was removed"
         );
         assert_eq!(waiters.waiters.lock().unwrap().len(), 1);
+    }
+
+    /// Shared values with the waits of a test clock.
+    fn waiting_states() -> (States, rda_rt::test::TestClock) {
+        let clock = rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(0));
+        let mut states = States::default();
+        states.insert(EventWaiters::new(Arc::new(clock.clone())));
+        (states, clock)
+    }
+
+    fn open_waits(states: &States) -> usize {
+        states
+            .get::<EventWaiters>()
+            .unwrap()
+            .waiters
+            .lock()
+            .unwrap()
+            .len()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_collection_lets_go_of_its_wait_when_it_ends() {
+        let (states, _clock) = waiting_states();
+        let waiters = states.get::<EventWaiters>().unwrap();
+        let (http, outgoing) = (test_http(), Chain::default());
+        let mut stream = collect(&states, |_: &AnyEvent| true)
+            .max(1)
+            .stream()
+            .unwrap();
+        waiters.feed(&guild_delete(0, 1).payload, &http, &outgoing);
+        assert!(stream.next().await.is_some());
+        assert!(stream.next().await.is_none(), "ended after one event");
+        // The next event finds the wait's receiver gone and removes it,
+        // instead of buffering events nobody takes.
+        waiters.feed(&guild_delete(0, 2).payload, &http, &outgoing);
+        assert_eq!(open_waits(&states), 0);
+        drop(stream);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_collection_that_overflows_ends_after_the_held_events() {
+        let (states, _clock) = waiting_states();
+        let waiters = states.get::<EventWaiters>().unwrap();
+        let (http, outgoing) = (test_http(), Chain::default());
+        let mut stream = collect(&states, |_: &AnyEvent| true).stream().unwrap();
+        for seq in 0..=COLLECT_CAPACITY as u64 {
+            waiters.feed(&guild_delete(0, seq).payload, &http, &outgoing);
+        }
+        assert_eq!(open_waits(&states), 0, "the full collection ended");
+        let mut taken = 0;
+        while stream.next().await.is_some() {
+            taken += 1;
+        }
+        assert_eq!(taken, COLLECT_CAPACITY);
+        assert!(stream.overflowed());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_collection_times_out_counting_from_its_start() {
+        let (states, clock) = waiting_states();
+        let collection = collect(&states, |_: &AnyEvent| true).timeout(Duration::from_secs(10));
+        clock.advance(Duration::from_secs(10)).await;
+        let started = clock.mono();
+        let events = collection.await.unwrap();
+        assert!(events.is_empty());
+        assert_eq!(clock.mono(), started, "no further wait at the `.await`");
     }
 
     #[cfg(feature = "cache")]

@@ -2963,6 +2963,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `EventCtx::collect` holds at most `COLLECT_CAPACITY`
+  (256) events its collector has not taken yet. A matching event that
+  finds it full ends the collection; `CollectStream::overflowed` tells
+  this end apart. It used to buffer without bound.
+- `EventCtx::collect` counts its timeout from the call that started the
+  collection, as the wait is registered then; it used to start at the
+  `.await` or `stream()`.
 - **Breaking:** `EntitlementExt::is_test` now goes by the entitlement
   type only (`TEST_MODE_PURCHASE`). It used to count every entitlement
   without a start date as a test, which marked every entitlement read
@@ -3526,6 +3533,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A finished `EventCtx::collect` stream lets go of its wait at once, so
+  later matching events are no longer buffered for a collection nobody
+  reads.
 - A filter of `EventCtx::wait_for` or `EventCtx::collect` that panics no
   longer stops the shard's event processing: the panic is caught, logged
   and ends only that wait. Filters also run without the lock of the
