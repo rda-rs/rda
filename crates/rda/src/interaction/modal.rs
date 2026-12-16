@@ -350,6 +350,12 @@ impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
     /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
     /// for a prefix command, which cannot open a modal; an internal error
     /// outside a gateway client, which alone can receive the submission.
+    ///
+    /// The error of [`Modal::read`] when the submission does not match
+    /// `M` (the form sent and the struct differ). The submission has been
+    /// answered then, with the same short ephemeral failure note a failed
+    /// handler gets, since no handler receives it; the returned error is
+    /// for logging and the error handlers.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let interaction = self
@@ -387,8 +393,18 @@ impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
             // in its shared values; give it the handler's, for `state` and
             // translations.
             submitted.states = interaction.states.clone();
+            let form = match M::read(&submitted) {
+                Ok(form) => form,
+                Err(error) => {
+                    // Nobody else answers a submission a wait took: tell
+                    // the user instead of leaving them on "thinking…".
+                    let translator =
+                        super::messages::Translator::new(&submitted.states, &submitted.payload);
+                    submitted.responder.answer_failure(&translator).await;
+                    return Err(error);
+                }
+            };
             let ctx = ModalCtx::new(Ctx::new(submitted)?)?;
-            let form = ctx.form::<M>()?;
             Ok((form, ctx))
         })
     }

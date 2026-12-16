@@ -3533,6 +3533,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A submission of a modal opened with `Ctx::modal` that does not match
+  the form's struct is now answered with the short ephemeral failure
+  note before the error is returned; the user used to be left on
+  "thinking…" since no handler receives such a submission.
 - The `ModalCtx` that `Ctx::modal` returns sees the handler's shared
   values: `state` no longer fails, and `t` uses the client's
   translations.

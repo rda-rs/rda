@@ -169,3 +169,25 @@ async fn a_modal_opened_from_a_context_shares_the_handlers_values() {
     let (subject, greeting) = outcome.lock().unwrap().take().unwrap().unwrap();
     assert_eq!((subject.as_str(), greeting), ("Hi", "Hello"));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_submission_that_does_not_read_is_still_answered() {
+    let outcome = Outcome::default();
+    let setup = setup(modal_router(&outcome));
+    let clock = Arc::clone(&setup.clock);
+    setup.worker.accept(command(&*clock, 8, "feedback"));
+    settle().await;
+    // The required `subject` is missing.
+    setup
+        .worker
+        .accept(submission(&*clock, 11, "rda:modal:8", None));
+    settle().await;
+    assert!(outcome.lock().unwrap().take().unwrap().is_err());
+    let answers = setup.answers(11);
+    assert_eq!(answers.len(), 1, "{answers:?}");
+    assert!(
+        answers[0].contains("Something went wrong") && answers[0].contains(r#""flags":64"#),
+        "{}",
+        answers[0]
+    );
+}
