@@ -104,6 +104,16 @@ impl Stages {
     /// its data may be torn, and the event is processed once more; a second
     /// panic [quarantines](crate::pipeline::quarantine) it.
     ///
+    /// When a queued [`CacheCommand::RemoveGuild`](rda_cache::CacheCommand::RemoveGuild)
+    /// removes a guild (the bot is no longer in it, but its `GUILD_DELETE`
+    /// was lost), the task dispatches a `GUILD_DELETE` for that guild in
+    /// its place, right after the command ran and before the next event:
+    /// `unavailable` unset, no sequence number (`Envelope::seq` is `None`)
+    /// and the removed guild as the old value. Everything downstream that
+    /// reacts to the bot leaving a guild (per-guild state, readiness, event
+    /// handlers that keep copies of the cache) then sees the removal as if
+    /// Discord had sent it. The cache itself is not touched again.
+    ///
     /// A known event that does not parse never reaches the cache, so the
     /// cache misses whatever it changed. Its guild
     /// ([`DispatchParseError::guild_id`]) is marked `Suspect` as well; for a
@@ -165,12 +175,23 @@ impl Stages {
     }
 
     /// Runs the queued cache commands of `shard`; returns how many ran.
-    fn run_commands(&self, shard: u32) -> usize {
+    /// The events that announce what the commands changed (see
+    /// [`Stages::cache`]) are appended to `announce`.
+    fn run_commands(
+        &self,
+        shard: u32,
+        clock: &dyn Clock,
+        announce: &mut VecDeque<Envelope>,
+    ) -> usize {
         #[cfg(feature = "cache")]
         if let Some(cache) = &self.cache {
-            return cache.run_commands(shard);
+            return cache.run_commands_with(shard, |outcome| {
+                if let Some(envelope) = announcement(shard, clock, outcome) {
+                    announce.push_back(envelope);
+                }
+            });
         }
-        let _ = shard;
+        let _ = (shard, clock, announce);
         0
     }
 
@@ -250,6 +271,31 @@ impl Stages {
         let _ = seq;
         (payload, Old::default())
     }
+}
+
+/// The event that tells the consumers of shard `shard` about `outcome`, a
+/// change a cache command made: a `GUILD_DELETE` for a removed guild.
+#[cfg(feature = "cache")]
+fn announcement(
+    shard: u32,
+    clock: &dyn Clock,
+    outcome: rda_cache::CommandOutcome,
+) -> Option<Envelope> {
+    let rda_cache::CommandOutcome::GuildRemoved {
+        guild_id,
+        last_known,
+    } = outcome
+    else {
+        return None;
+    };
+    // discord: developers/events/gateway-events.mdx, "Guild Delete": an
+    // unavailable guild object whose `unavailable` is not set means the bot
+    // was removed from the guild.
+    let mut json = format!(r#"{{"id":"{}"}}"#, guild_id.get()).into_bytes();
+    let event = DispatchEvent::from_json(EventKind::GuildDelete, &mut json).ok()?;
+    let mut envelope = Envelope::new(shard, clock.mono(), Payload::Event(event));
+    envelope.old = last_known.map(rda_cache::OldValue::Guild);
+    Some(envelope)
 }
 
 /// Marks the guild of the event `failed`, which did not parse, for a
@@ -335,6 +381,9 @@ async fn drive(
     buffer: &mut Reorder,
 ) {
     let mut closed = false;
+    // Events announcing what cache commands changed. They carry no
+    // sequence number or charge, so a shutdown simply drops them.
+    let mut announce = VecDeque::new();
     loop {
         if let Some(envelope) = pending.take() {
             if let Err(Overflow(envelope)) = offer(dispatch, envelope) {
@@ -345,6 +394,11 @@ async fn drive(
                     () = clock.sleep(RETRY_AFTER_OVERFLOW) => {}
                 }
             }
+            continue;
+        }
+        // What a cache command changed is announced before the next event.
+        if let Some(envelope) = announce.pop_front() {
+            *pending = Some(envelope);
             continue;
         }
         // The stages and the dispatcher take events strictly in order.
@@ -365,8 +419,11 @@ async fn drive(
             return;
         }
         // Cache commands run between events, a bounded number at a time.
-        if stages.run_commands(shard) > 0 {
+        if stages.run_commands(shard, &**clock, &mut announce) > 0 {
             tokio::task::yield_now().await;
+            if !announce.is_empty() {
+                continue;
+            }
         }
         let take_frames = !closed && buffer.has_room();
         let idle = buffer.is_idle();
@@ -1407,6 +1464,93 @@ mod tests {
             tokio::task::yield_now().await;
         }
         assert!(guild.structure().channel(channel_id).is_some());
+        cancel.cancel();
+        task.await.unwrap();
+    }
+
+    /// Keeps every dispatched envelope.
+    #[derive(Default)]
+    struct Keeps {
+        envelopes: Mutex<Vec<Envelope>>,
+    }
+
+    impl Dispatch for Keeps {
+        fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
+            self.envelopes.lock().unwrap().push(envelope);
+            Ok(())
+        }
+
+        fn abandon_heaviest_key(&self) -> usize {
+            0
+        }
+    }
+
+    #[cfg(feature = "cache")]
+    #[tokio::test(start_paused = true)]
+    async fn a_guild_a_command_removed_is_announced_as_a_guild_delete() {
+        let cache = Arc::new(rda_cache::Cache::new());
+        let mut ready = br#"{"v":10,"session_id":"s","resume_gateway_url":"wss://x","guilds":[],"user":{"id":"1","username":"b","discriminator":"0","global_name":null,"avatar":null},"application":{"id":"1","flags":0}}"#.to_vec();
+        cache.apply(&DispatchEvent::from_json(EventKind::Ready, &mut ready).unwrap());
+        let mut create =
+            include_bytes!("../../../rda-model/tests/fixtures/guild_create.json").to_vec();
+        cache.apply(&DispatchEvent::from_json(EventKind::GuildCreate, &mut create).unwrap());
+        let guild = rda_model::id::GuildId::new(197_038_439_483_310_086).unwrap();
+        let base_version = cache.guild(guild).unwrap().version();
+        // A REST request showed the bot is no longer in the guild.
+        cache
+            .submit(rda_cache::CacheCommand::RemoveGuild {
+                guild_id: guild,
+                base_version,
+            })
+            .unwrap();
+
+        let (_sender, receiver) = mpsc::channel(1);
+        let dispatch = Arc::new(Keeps::default());
+        let cancel = Cancellation::new();
+        let clock = rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(0));
+        let task = tokio::spawn(run(
+            0,
+            receiver,
+            dispatch.clone(),
+            Stages::new().cache(cache.clone()),
+            Arc::new(clock.clone()),
+            cancel.clone(),
+        ));
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        assert!(cache.guild(guild).is_none());
+        {
+            let envelopes = dispatch.envelopes.lock().unwrap();
+            let [envelope] = &envelopes[..] else {
+                panic!("one announcement expected: {envelopes:?}");
+            };
+            assert_eq!((envelope.shard, envelope.seq), (0, None));
+            let Payload::Event(DispatchEvent::GuildDelete(deleted)) = &envelope.payload else {
+                panic!("not a GUILD_DELETE: {:?}", envelope.payload);
+            };
+            assert_eq!((deleted.id, deleted.unavailable), (guild, None));
+            assert!(
+                matches!(&envelope.old, Some(rda_cache::OldValue::Guild(old)) if old.name == "Discord Testers")
+            );
+        }
+        // A removal that is skipped (the bot was added back since the
+        // request) announces nothing.
+        let mut create =
+            include_bytes!("../../../rda-model/tests/fixtures/guild_create.json").to_vec();
+        cache.apply(&DispatchEvent::from_json(EventKind::GuildCreate, &mut create).unwrap());
+        cache
+            .submit(rda_cache::CacheCommand::RemoveGuild {
+                guild_id: guild,
+                base_version,
+            })
+            .unwrap();
+        clock.advance(COMMAND_TICK).await;
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        assert!(cache.guild(guild).is_some());
+        assert_eq!(dispatch.envelopes.lock().unwrap().len(), 1);
         cancel.cancel();
         task.await.unwrap();
     }

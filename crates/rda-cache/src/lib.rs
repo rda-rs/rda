@@ -82,7 +82,8 @@ use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::permissions::{ChannelPermissions, MemberView, UnknownReason};
 
 pub use self::command::{
-    COMMANDS_PER_RUN, CacheCommand, CacheEntity, GuildRefresh, MAILBOX_CAPACITY, SubmitError,
+    COMMANDS_PER_RUN, CacheCommand, CacheEntity, CommandOutcome, GuildRefresh, MAILBOX_CAPACITY,
+    SubmitError,
 };
 pub use self::dm::CachedDmChannel;
 pub use self::event::{CacheEvent, EventPosition, OldValue};
@@ -267,7 +268,24 @@ impl Cache {
     /// Only the shard's processing task calls this, between events: it is
     /// the writer of the shard's guilds. Commands for guilds the cache no
     /// longer knows are dropped.
+    ///
+    /// What the commands changed is not reported; an event pipeline that
+    /// has to tell its consumers (a guild was removed) uses
+    /// [`run_commands_with`](Self::run_commands_with).
     pub fn run_commands(&self, shard: u32) -> usize {
+        self.run_commands_with(shard, |_| {})
+    }
+
+    /// Executes up to [`COMMANDS_PER_RUN`] queued commands of shard
+    /// `shard`, as [`run_commands`](Self::run_commands) does, and hands
+    /// every change that consumers of the event stream would otherwise
+    /// only learn from a gateway event to `outcome`, right after the
+    /// command made it: see [`CommandOutcome`]. Returns how many commands
+    /// ran.
+    ///
+    /// A command that changed nothing (a skipped removal, for example)
+    /// reports nothing.
+    pub fn run_commands_with(&self, shard: u32, mut outcome: impl FnMut(CommandOutcome)) -> usize {
         let Some(mailbox) = self.mailboxes.pin().get(&u64::from(shard)).cloned() else {
             return 0;
         };
@@ -277,8 +295,10 @@ impl Cache {
                 break;
             };
             ran += 1;
-            if let Some(cache) = self.guild(command.guild_id()) {
-                command::execute(self, &cache, command);
+            if let Some(cache) = self.guild(command.guild_id())
+                && let Some(done) = command::execute(self, &cache, command)
+            {
+                outcome(done);
             }
         }
         ran

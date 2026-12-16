@@ -21,7 +21,9 @@
 //! A guild the bot is no longer in (Discord answers `Unknown Guild`, see
 //! [`RefreshError::Gone`]) is removed from the cache and not fetched again:
 //! a `GUILD_DELETE` that did not parse would otherwise leave it suspect,
-//! and fetched every minute, for good.
+//! and fetched every minute, for good. The gateway pipeline announces the
+//! removal with a `GUILD_DELETE` of its own, so everything that reacts to
+//! the bot leaving a guild sees it.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -461,6 +463,89 @@ mod tests {
         clock.advance(MAX_BACKOFF * 2).await;
         settle().await;
         assert_eq!(discord.calls().len(), 1, "a ready guild is not fetched");
+    }
+
+    /// Hands each event to the health monitor, as the client does.
+    struct Observe(Arc<crate::health::HealthMonitor>);
+
+    impl rda_gateway::dispatch::Dispatch for Observe {
+        fn try_dispatch(
+            &self,
+            envelope: rda_gateway::dispatch::Envelope,
+        ) -> Result<(), rda_gateway::dispatch::Overflow> {
+            self.0.observe(&envelope);
+            Ok(())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_guild_found_gone_reaches_everything_a_guild_delete_reaches() {
+        use crate::health::ShardReadiness;
+        use crate::interaction::guild_state::{GuildStateEviction, GuildValues};
+        use std::sync::atomic::{AtomicU32, Ordering};
+
+        let (discord, cache) = setup();
+        // Only being a member is needed for this request.
+        discord.respond(
+            Method::Get,
+            "/guilds/{guild_id}",
+            MockResponse::error(403, 50001, "Missing Access"),
+        );
+        let (clock, registry, _stop) = start(&discord, &cache);
+        // The shard waits for the guild READY listed, and a handler keeps a
+        // value for it.
+        let health = Arc::new(crate::health::HealthMonitor::new(Arc::new(clock.clone())));
+        health.begin();
+        health.set_shards(0..1, true);
+        health.ready(0, [guild()]);
+        let mut states = crate::interaction::ctx::States::default();
+        states.insert(GuildValues::default());
+        let values = states.get::<GuildValues>().unwrap();
+        values
+            .get_or_default::<AtomicU32>(guild())
+            .fetch_add(5, Ordering::Relaxed);
+        let (_frames, receiver) = tokio::sync::mpsc::channel(1);
+        let pipeline = Cancellation::new();
+        let dispatch = GuildStateEviction {
+            values: states.get::<GuildValues>().unwrap(),
+            inner: Arc::new(Observe(Arc::clone(&health))),
+        };
+        drop(tokio::spawn(rda_gateway::pipeline::process::run(
+            0,
+            receiver,
+            Arc::new(dispatch),
+            rda_gateway::pipeline::process::Stages::new().cache(Arc::clone(&cache)),
+            Arc::new(clock.clone()),
+            pipeline.clone(),
+        )));
+
+        // The bot was removed, but the `GUILD_DELETE` saying so was lost.
+        lose(
+            &cache,
+            "GUILD_DELETE",
+            r#"{"id":"197038439483310086","unavailable":"no"}"#,
+        );
+        settle().await;
+        assert_eq!(discord.calls().len(), 1);
+        assert_eq!(counted(&registry, "gone"), 1.0);
+        // The processing task runs the removal on its next tick and
+        // announces it as a `GUILD_DELETE`.
+        clock.advance(Duration::from_millis(250)).await;
+        settle().await;
+        assert!(cache.guild(guild()).is_none());
+        assert_eq!(
+            health.snapshot().shards(),
+            &[ShardReadiness::Ready],
+            "the guild no longer holds the shard back"
+        );
+        assert_eq!(
+            values
+                .get_or_default::<AtomicU32>(guild())
+                .load(Ordering::Relaxed),
+            0,
+            "the guild's values were dropped"
+        );
+        pipeline.cancel();
     }
 
     /// Runs the dispatch frame of event `kind` with payload `data` through

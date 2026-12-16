@@ -99,6 +99,10 @@ mod refresh {
     /// bot left would remove it (its `GUILD_DELETE` may have been lost):
     /// see [`RefreshError::Gone`]. The removal is skipped if events changed
     /// the guild meanwhile, for example because the bot was added back.
+    /// When the guild's writer removes it, the gateway pipeline dispatches a
+    /// `GUILD_DELETE` for it in place of the lost one, so per-guild handler
+    /// state, health readiness and `GuildDelete` handlers learn of the
+    /// removal as they would from Discord.
     ///
     /// # Errors
     ///

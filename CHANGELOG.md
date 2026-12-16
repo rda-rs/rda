@@ -3297,6 +3297,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A guild removed from the cache because a REST refresh showed the bot
+  is no longer in it (its `GUILD_DELETE` did not parse) is now announced
+  like a real removal: the gateway pipeline dispatches a `GUILD_DELETE`
+  for it (`unavailable` unset, no sequence number, the removed guild as
+  the old value), so per-guild handler state is dropped, health
+  readiness stops waiting for the guild, and `GuildDelete` handlers run.
+  The new `Cache::run_commands_with` reports such changes as
+  `CommandOutcome::GuildRemoved`.
 - `workers::serve` (and `workers::handle`) no longer buffers a request
   body of any size before the 1 MiB check: a `Content-Length` above it
   is refused with `413` before the body is read, a longer body without

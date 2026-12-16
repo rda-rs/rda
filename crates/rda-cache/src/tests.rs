@@ -1302,6 +1302,35 @@ fn removing_a_gone_guild_drops_it_like_leaving_does() {
 }
 
 #[test]
+fn a_removal_is_reported_with_the_guild_and_a_skipped_one_is_not() {
+    let cache = cache_with_member();
+    let base = cache.guild(guild_id()).unwrap().version();
+    cache.apply(&event(EventKind::ChannelUpdate, &channel(TEXT, 0)));
+    cache.submit(remove_guild(base)).unwrap();
+    let mut outcomes = Vec::new();
+    assert_eq!(cache.run_commands_with(0, |done| outcomes.push(done)), 1);
+    assert!(outcomes.is_empty(), "a skipped removal reports nothing");
+
+    let base = cache.guild(guild_id()).unwrap().version();
+    cache.submit(remove_guild(base)).unwrap();
+    assert_eq!(cache.run_commands_with(0, |done| outcomes.push(done)), 1);
+    let [
+        CommandOutcome::GuildRemoved {
+            guild_id: removed,
+            last_known,
+        },
+    ] = &outcomes[..]
+    else {
+        panic!("one removal expected: {outcomes:?}");
+    };
+    assert_eq!(*removed, guild_id());
+    assert_eq!(
+        last_known.as_ref().map(|guild| guild.name.as_str()),
+        Some("Discord Testers")
+    );
+}
+
+#[test]
 fn a_guild_changed_or_added_back_since_the_request_is_not_removed() {
     let cache = cache_with_member();
     let base = cache.guild(guild_id()).unwrap().version();

@@ -92,6 +92,12 @@ deletes! {
     /// A guild became unavailable, or the bot left it (`GUILD_DELETE`); see
     /// [`is_unavailable`](Self::is_unavailable). `old` is the guild's last
     /// known state (guilds are always cached).
+    ///
+    /// With the cache, the client also delivers this event for a guild
+    /// whose real `GUILD_DELETE` was lost (it did not parse) once a REST
+    /// refresh of the guild shows the bot is no longer in it: such an event
+    /// has no sequence number, and [`is_removed`](Self::is_removed) is
+    /// true.
     GuildDelete => GuildDelete(rda_model::gateway::UnavailableGuild),
         old Guild(rda_model::guild::Guild);
     /// A user left or was removed from a guild (`GUILD_MEMBER_REMOVE`;

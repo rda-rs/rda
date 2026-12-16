@@ -136,7 +136,7 @@ struct Values {
 
 impl GuildValues {
     /// The `T` of `guild`, made with `T::default()` on first use.
-    fn get_or_default<T: Default + MaybeSend + MaybeSync + 'static>(
+    pub(crate) fn get_or_default<T: Default + MaybeSend + MaybeSync + 'static>(
         &self,
         guild: GuildId,
     ) -> Arc<T> {

@@ -125,6 +125,12 @@ pub enum CacheCommand {
     /// `GUILD_CREATE` because the bot was added back, and the guild stays.
     /// A guild that was removed and added again in between is a new entry
     /// with a new version, so it stays too.
+    ///
+    /// Consumers of the event stream learn of a removal from the guild's
+    /// `GUILD_DELETE`, which never came: a removal reports
+    /// [`CommandOutcome::GuildRemoved`] through
+    /// [`Cache::run_commands_with`](crate::Cache::run_commands_with), and
+    /// the gateway pipeline dispatches a `GUILD_DELETE` for it in its place.
     RemoveGuild {
         /// The guild to remove.
         guild_id: GuildId,
@@ -144,6 +150,27 @@ impl CacheCommand {
             Self::RemoveGuild { guild_id, .. } => *guild_id,
         }
     }
+}
+
+/// A change made by a [`CacheCommand`] that consumers of the event stream
+/// need to hear about, because the gateway event that would have told them
+/// was lost. Reported by
+/// [`Cache::run_commands_with`](crate::Cache::run_commands_with).
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum CommandOutcome {
+    /// A [`CacheCommand::RemoveGuild`] removed the guild: the bot is no
+    /// longer in it, but its `GUILD_DELETE` was lost. Whatever reacts to the
+    /// bot leaving a guild (per-guild state, readiness, copies of the cache
+    /// elsewhere) should react now as it would to that `GUILD_DELETE`.
+    GuildRemoved {
+        /// The removed guild.
+        guild_id: GuildId,
+        /// The guild's metadata as the cache last had it, if it had any
+        /// (a guild known only from `READY` has none): what a
+        /// `GUILD_DELETE` would carry as its old value.
+        last_known: Option<Arc<Guild>>,
+    },
 }
 
 /// A guild's data fetched over REST: `GET /guilds/{id}`,
@@ -275,7 +302,11 @@ impl Tombstones {
 }
 
 /// Executes `command` on `cache`, the guild it writes to.
-pub(crate) fn execute(owner: &Cache, cache: &GuildCache, command: CacheCommand) {
+pub(crate) fn execute(
+    owner: &Cache,
+    cache: &GuildCache,
+    command: CacheCommand,
+) -> Option<CommandOutcome> {
     match command {
         CacheCommand::FillIfAbsent(entity) => fill_if_absent(cache, entity),
         CacheCommand::Sweep {
@@ -291,10 +322,16 @@ pub(crate) fn execute(owner: &Cache, cache: &GuildCache, command: CacheCommand) 
             // `cache` is the guild's current entry: this runs on its writer,
             // so nothing replaces it before the removal below.
             if cache.version() == base_version {
+                let last_known = cache.structure().guild().cloned();
                 owner.remove_guild(guild_id);
+                return Some(CommandOutcome::GuildRemoved {
+                    guild_id,
+                    last_known,
+                });
             }
         }
     }
+    None
 }
 
 fn fill_if_absent(cache: &GuildCache, entity: CacheEntity) {
