@@ -20,7 +20,8 @@
 //!
 //! - a key of the default locale that a translation lacks.
 //!
-//! Command keys (`cmd-...`) need not be in the default locale, since the
+//! Command keys (`cmd-...`, `user-cmd-...`, `msg-cmd-...`,
+//! `entry-cmd-...`) need not be in the default locale, since the
 //! default command texts are written in code; a command key that one
 //! translation has is expected in every other translation.
 

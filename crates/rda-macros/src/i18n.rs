@@ -20,10 +20,11 @@ const DISCORD_LOCALES: [&str; 32] = [
     "zh-CN", "ja", "zh-TW", "ko",
 ];
 
-/// Prefixes of keys that get no struct: command translations (`cmd-`),
-/// read by the command localization, and RDA's own texts (`rda-`), read
-/// by the framework.
-const RESERVED_PREFIXES: [&str; 2] = ["cmd-", "rda-"];
+/// Prefixes of keys that get no struct: command translations (`cmd-`,
+/// and `user-cmd-`, `msg-cmd-` and `entry-cmd-` for the other kinds of
+/// commands), read by the command localization, and RDA's own texts
+/// (`rda-`), read by the framework.
+const RESERVED_PREFIXES: [&str; 5] = ["cmd-", "user-cmd-", "msg-cmd-", "entry-cmd-", "rda-"];
 
 struct Input {
     dir: LitStr,

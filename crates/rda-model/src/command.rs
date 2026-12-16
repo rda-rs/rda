@@ -658,8 +658,14 @@ impl CommandSpec {
     /// | Option name and description | `cmd-roll-opt-sides-name`, `cmd-roll-opt-sides-desc` |
     /// | Choice name (by its value) | `cmd-roll-opt-color-choice-red` |
     /// | Subcommand or group | `cmd-tag-add-name`, `cmd-tag-add-opt-text-desc` |
+    /// | User menu `Report user` | `user-cmd-report-user-name` |
+    /// | Message menu `Report` | `msg-cmd-report-name` |
+    /// | Entry point `Launch` | `entry-cmd-launch-name`, `entry-cmd-launch-desc` |
     ///
-    /// Context-menu commands have only a name key. Call
+    /// Each kind of command has its own prefix ([`localization_prefix`]):
+    /// Discord lets a slash command, a user menu and a message menu share a
+    /// name, and each needs its own translations. Context-menu commands
+    /// have only a name key. Call
     /// [`validate`](Self::validate) afterwards: translated names follow
     /// the same rules as the default ones.
     ///
@@ -687,7 +693,11 @@ impl CommandSpec {
         locales: &[&str],
         lookup: impl Fn(&str, &str) -> Option<String>,
     ) -> Self {
-        let path = format!("cmd-{}", localization_key(&self.name.default));
+        let path = format!(
+            "{}{}",
+            localization_prefix(self.kind),
+            localization_key(&self.name.default)
+        );
         let has_description = matches!(self.kind, CommandKind::Slash | CommandKind::EntryPoint);
         for locale in locales {
             translate(&mut self.name, locale, &format!("{path}-name"), &lookup);
@@ -900,6 +910,21 @@ fn check_description(description: &Text, path: &str) -> Result<(), CommandError>
         }
     }
     check_locales(description, path)
+}
+
+/// The start of the translation keys of a command of `kind` (see
+/// [`CommandSpec::localized`]): `cmd-` for slash commands, `user-cmd-`
+/// for user menus, `msg-cmd-` for message menus and `entry-cmd-` for
+/// entry points. Slash command keys use every name a slash command can
+/// have after `cmd-`, so the other kinds need a prefix of their own to
+/// never share a key with one.
+pub fn localization_prefix(kind: CommandKind) -> &'static str {
+    match kind {
+        CommandKind::Slash => "cmd-",
+        CommandKind::User => "user-cmd-",
+        CommandKind::Message => "msg-cmd-",
+        CommandKind::EntryPoint => "entry-cmd-",
+    }
 }
 
 /// `text` as a part of a translation key: lowercase, with spaces turned
@@ -1457,13 +1482,39 @@ mod localize_tests {
     #[test]
     fn menus_have_only_a_name_and_keys_are_ascii() {
         let menu = CommandSpec::user("Report user").localized(&["de"], |_, key| {
-            (key == "cmd-report-user-name").then(|| "Melden".to_owned())
+            (key == "user-cmd-report-user-name").then(|| "Melden".to_owned())
         });
         assert_eq!(
             menu.normalized().as_value()["name_localizations"]["de"],
             "Melden"
         );
         assert_eq!(localization_key("Über Ä"), "_ber-_");
+    }
+
+    #[test]
+    fn commands_of_different_kinds_never_share_keys() {
+        let lookup = |_: &str, key: &str| Some(key.to_owned());
+        let name = |spec: CommandSpec| {
+            spec.localized(&["de"], lookup).normalized().as_value()["name_localizations"]["de"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let keys = [
+            name(CommandSpec::slash("report", "Report something")),
+            name(CommandSpec::user("Report")),
+            name(CommandSpec::message("Report")),
+            name(CommandSpec::entry_point("Report", "Open the app")),
+        ];
+        assert_eq!(
+            keys,
+            [
+                "cmd-report-name",
+                "user-cmd-report-name",
+                "msg-cmd-report-name",
+                "entry-cmd-report-name"
+            ]
+        );
     }
 }
 

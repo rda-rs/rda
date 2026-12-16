@@ -671,8 +671,12 @@ let client = Client::builder(token)
 - **Commands** get their translations from keys that follow their shape:
   `cmd-<command>-name` and `-desc`, `cmd-<command>-opt-<option>-name` and
   `-desc`, `cmd-<command>-opt-<option>-choice-<value>` for a choice, and
-  `cmd-<command>-<subcommand>-...` inside groups. Names with spaces use `-`
-  (`cmd-report-user-name` for the `Report user` menu). Missing keys are
+  `cmd-<command>-<subcommand>-...` inside groups. Context menus and entry
+  points have keys of their own, so they never share one with a slash
+  command of the same name: `user-cmd-<menu>-name` for a user menu,
+  `msg-cmd-<menu>-name` for a message menu and `entry-cmd-<command>-name`
+  and `-desc` for an entry point. Names with spaces use `-`
+  (`user-cmd-report-user-name` for the `Report user` menu). Missing keys are
   fine; translations set in code win. `build()` checks translated names
   against Discord's rules, so a capital letter in a translated name is
   caught before the bot starts.

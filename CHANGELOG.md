@@ -2952,6 +2952,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** context-menu and entry point commands read their
+  translations from keys of their own: `user-cmd-<name>-name` for a user
+  menu, `msg-cmd-<name>-name` for a message menu and
+  `entry-cmd-<name>-name`/`-desc` for an entry point, instead of
+  `cmd-<name>-name`. Discord lets a slash command and menus share a
+  name, and they used to read the same key (the `/report` command and a
+  `Report` message menu both took `cmd-report-name`), so one
+  translation applied to both. Slash command keys are unchanged; rename
+  the menu keys in your Fluent files. The new
+  `rda_model::command::localization_prefix` gives the prefix of each
+  kind; `i18n!` makes no structs for the new prefixes and
+  `rda i18n check` treats them like `cmd-` keys.
 - **Breaking:** a subcommand can no longer carry settings that Discord
   applies only to a whole command (default member permissions,
   contexts, installation types, the age restriction). They used to be

@@ -427,7 +427,9 @@ impl ClientBuilder {
 
     /// Uses `locales` for translations (see [`i18n`](mod@crate::i18n)):
     /// [`build`](Self::build) fills in every command's names, descriptions
-    /// and choice names from the `cmd-...` keys, and handlers translate
+    /// and choice names from the `cmd-...` keys (`user-cmd-...`,
+    /// `msg-cmd-...` and `entry-cmd-...` for menus and entry points), and
+    /// handlers translate
     /// messages with [`Ctx::t`](crate::interaction::ctx::Ctx::t).
     /// Translations set in code win. Translated names are checked like the
     /// default ones, so a bad one makes `build()` fail with the command
