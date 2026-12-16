@@ -6674,11 +6674,13 @@ pub struct IntegrationApplication {
     /// The description of the application, possibly empty.
     pub description: crate::str::Str,
     /// The application's public flags as a bit set, in the legacy integer form
-    /// that holds no bits above 30.
-    pub flags: i64,
+    /// that holds no bits above 30; `None` when Discord leaves them out, which
+    /// does not mean that no flags are set.
+    pub flags: Option<i64>,
     /// The application's public flags as a decimal string holding every bit,
-    /// including those above 30 that [`flags`](Self::flags) cannot carry.
-    pub flags_new: crate::str::Str,
+    /// including those above 30 that [`flags`](Self::flags) cannot carry; `None`
+    /// when Discord leaves them out.
+    pub flags_new: Option<crate::str::Str>,
     /// The hash of the application's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
     /// The ID of the application.
@@ -6709,8 +6711,12 @@ impl serde_core::Serialize for IntegrationApplication {
             state.serialize_entry("cover_image", value)?;
         }
         state.serialize_entry("description", &self.description)?;
-        state.serialize_entry("flags", &self.flags)?;
-        state.serialize_entry("flags_new", &self.flags_new)?;
+        if let Some(value) = &self.flags {
+            state.serialize_entry("flags", value)?;
+        }
+        if let Some(value) = &self.flags_new {
+            state.serialize_entry("flags_new", value)?;
+        }
         if let Some(value) = &self.icon {
             state.serialize_entry("icon", value)?;
         }
@@ -6782,8 +6788,8 @@ impl<'de> serde_core::Deserialize<'de> for IntegrationApplication {
                                 .next_value::<Option<crate::image_hash::ImageHash>>()?;
                         }
                         2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = Some(map.next_value()?),
+                        3u16 => field_3 = map.next_value::<Option<i64>>()?,
+                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
                         5u16 => {
                             field_5 = map
                                 .next_value::<Option<crate::image_hash::ImageHash>>()?;
@@ -6812,12 +6818,8 @@ impl<'de> serde_core::Deserialize<'de> for IntegrationApplication {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "description",
                         ))?,
-                    flags: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
-                    flags_new: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "flags_new",
-                        ))?,
+                    flags: field_3,
+                    flags_new: field_4,
                     icon: field_5,
                     id: field_6
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,

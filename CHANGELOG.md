@@ -3097,6 +3097,18 @@ All crates in the workspace share one version and one changelog.
   a resolved interaction member as missing. Migration:
   `guild.premium_subscription_count.unwrap_or(0)` and
   `member.pending.unwrap_or(false)` where a plain value is needed.
+- **Breaking:** `flags` (now `Option<i64>`) and `flags_new` (now
+  `Option<Str>`) of `rda_model::application::Application`,
+  `application::BasicApplicationResponseWithBot`,
+  `application::PrivateApplication`, `invite::InviteApplication` and
+  `guild::IntegrationApplication` were `i64` and `Str`. Discord
+  documents an application's flags as optional, and documents only the
+  ID, name, icon, description and bot of an integration's application;
+  a partial application without flags failed the whole message, invite,
+  `INTEGRATION_CREATE`/`INTEGRATION_UPDATE` or integrations list.
+  `None` means unknown, not "no flags". Migration:
+  `application.flags.unwrap_or(0)` and
+  `application.flags_new.as_deref()` where needed.
 
 - **Breaking:** `rda_model::gateway::GuildMemberUpdate::deaf`, `mute`,
   `pending` (now `Option<bool>`) and `flags` (now `Option<i64>`) are

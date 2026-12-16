@@ -645,3 +645,48 @@ fn the_current_member_reads_without_pending() {
     let member: rda_model::guild::PrivateGuildMember = serde_json::from_str(json).unwrap();
     assert_eq!(member.pending, None);
 }
+
+#[test]
+fn integration_create_reads_an_application_with_only_its_documented_fields() {
+    // discord: discord-api-docs developers/resources/guild.mdx,
+    // "Integration Application Structure": `id`, `name`, `icon`,
+    // `description` and `bot?` only.
+    let json = r#"{"id": "1006577389540425738", "name": "Helper", "type": "discord",
+        "enabled": true, "account": {"id": "1006577389540425738", "name": "Helper"},
+        "application": {"id": "1006577389540425738", "name": "Helper", "icon": null,
+            "description": "",
+            "bot": {"id": "1006577389540425738", "username": "Helper",
+                "discriminator": "0", "avatar": null, "bot": true}},
+        "scopes": ["bot", "applications.commands"], "user": {"id": "80351110224678912",
+            "username": "nelly", "discriminator": "0", "avatar": null},
+        "guild_id": "41771983423143936"}"#;
+    let DispatchEvent::IntegrationCreate(integration) = parse("INTEGRATION_CREATE", json) else {
+        panic!("expected an integration");
+    };
+    let rda_model::gateway::GatewayIntegration::Discord(integration) = &*integration else {
+        panic!("expected a Discord integration");
+    };
+    assert_eq!(integration.application.flags, None);
+    assert_eq!(integration.application.flags_new, None);
+    assert_eq!(integration.application.kind, None);
+}
+
+#[test]
+fn message_create_reads_a_partial_application_without_flags() {
+    // discord: discord-api-docs developers/resources/message.mdx, "Message
+    // Structure": `application?` is a partial application object;
+    // developers/resources/application.mdx: `flags?`, `flags_new?`.
+    let mut message: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/message.json")).unwrap();
+    message["application"] = serde_json::json!({
+        "id": "356869127241072640", "name": "A Game", "icon": null,
+        "description": "A game with Rich Presence invites.", "cover_image": "ab12cd"
+    });
+    let json = serde_json::to_string(&message).unwrap();
+    let DispatchEvent::MessageCreate(message) = parse("MESSAGE_CREATE", &json) else {
+        panic!("expected a message create");
+    };
+    let application = message.application.as_ref().unwrap();
+    assert_eq!(application.flags, None);
+    assert_eq!(application.flags_new, None);
+}

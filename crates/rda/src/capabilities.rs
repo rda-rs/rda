@@ -116,9 +116,16 @@ impl Capabilities {
     /// Reads the capabilities from an application object.
     pub fn from_application(application: &PrivateApplication) -> Self {
         // `flags` stops at 31 bits; newer bits are only in the `flags_new`
-        // string.
-        let flags = application.flags_new.parse::<u64>().unwrap_or(0)
-            | u64::try_from(application.flags).unwrap_or(0);
+        // string. Either may be missing; what is missing adds no bits.
+        let flags = application
+            .flags_new
+            .as_deref()
+            .and_then(|flags| flags.parse::<u64>().ok())
+            .unwrap_or(0)
+            | application
+                .flags
+                .and_then(|flags| u64::try_from(flags).ok())
+                .unwrap_or(0);
         Self {
             application_id: application.id,
             name: application.name.to_string(),
@@ -286,5 +293,23 @@ mod tests {
             [UserId::new(10).unwrap()],
             "the invited member is not an owner yet"
         );
+    }
+
+    #[test]
+    fn missing_flags_add_no_bits() {
+        // discord: developers/resources/application.mdx, "Application
+        // Structure": `flags?` and `flags_new?`.
+        let json = r#"{"id": "3", "name": "Bot", "description": "", "verify_key": "k",
+            "redirect_uris": [], "owner": {"id": "1", "username": "o", "discriminator": "0"},
+            "approximate_guild_count": 0, "approximate_user_install_count": 0,
+            "approximate_user_authorization_count": 0, "explicit_content_filter": 0,
+            "eligible_oauth2_scopes": [], "team": null}"#;
+        let application = <PrivateApplication as rda_model::json::FromJson>::from_json(
+            &mut json.as_bytes().to_vec(),
+        )
+        .expect("an application without flags");
+        let capabilities = Capabilities::from_application(&application);
+        assert_eq!(capabilities.flags, 0);
+        assert_eq!(capabilities.message_content, Approval::Off);
     }
 }

@@ -869,11 +869,14 @@ pub struct InviteApplication {
     pub description: crate::str::Str,
     /// The application's public flags as a bit set, in the legacy integer form
     /// that holds no bits above 30. Among them are the privileged intents the
-    /// application may use and badges such as for global commands.
-    pub flags: i64,
+    /// application may use and badges such as for global commands. `None` when
+    /// Discord leaves them out, as it may for a partial application; that does
+    /// not mean that no flags are set.
+    pub flags: Option<i64>,
     /// The application's public flags as a decimal string holding every bit,
-    /// including those above 30 that [`flags`](Self::flags) cannot carry.
-    pub flags_new: crate::str::Str,
+    /// including those above 30 that [`flags`](Self::flags) cannot carry; `None`
+    /// when Discord leaves them out.
+    pub flags_new: Option<crate::str::Str>,
     /// The ID of the guild linked to the application, such as its support server; `None` when there is none.
     pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
     /// The hash of the application's icon; `None` when it has none.
@@ -948,8 +951,12 @@ impl serde_core::Serialize for InviteApplication {
             state.serialize_entry("custom_install_url", value)?;
         }
         state.serialize_entry("description", &self.description)?;
-        state.serialize_entry("flags", &self.flags)?;
-        state.serialize_entry("flags_new", &self.flags_new)?;
+        if let Some(value) = &self.flags {
+            state.serialize_entry("flags", value)?;
+        }
+        if let Some(value) = &self.flags_new {
+            state.serialize_entry("flags_new", value)?;
+        }
         if let Some(value) = &self.guild_id {
             state.serialize_entry("guild_id", value)?;
         }
@@ -1102,8 +1109,8 @@ impl<'de> serde_core::Deserialize<'de> for InviteApplication {
                         }
                         5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
                         6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
+                        7u16 => field_7 = map.next_value::<Option<i64>>()?,
+                        8u16 => field_8 = map.next_value::<Option<crate::str::Str>>()?,
                         9u16 => {
                             field_9 = map
                                 .next_value::<
@@ -1176,12 +1183,8 @@ impl<'de> serde_core::Deserialize<'de> for InviteApplication {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "description",
                         ))?,
-                    flags: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
-                    flags_new: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "flags_new",
-                        ))?,
+                    flags: field_7,
+                    flags_new: field_8,
                     guild_id: field_9,
                     icon: field_10,
                     id: field_11

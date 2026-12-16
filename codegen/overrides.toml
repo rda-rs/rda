@@ -75,9 +75,20 @@ secret = [
 # events (discord: developers/resources/guild.mdx, "Guild Member Structure":
 # `pending?`, and the note below it); an interaction's resolved member and
 # the current user's member object read that as unknown instead of failing.
+# An application object may leave out its public flags (discord:
+# developers/resources/application.mdx, "Application Structure": `flags?`,
+# `flags_new?`), and the application of an integration documents only its
+# ID, name, icon, description and bot (discord: developers/resources/
+# guild.mdx, "Integration Application Structure"); `None` keeps a partial
+# application from failing its message, invite, integration or the
+# integrations list, and does not claim the application has no flags.
 nullable = [
     "ApplicationIncomingWebhookResponse.name",
+    "ApplicationResponse.flags",
+    "ApplicationResponse.flags_new",
     "AuditLogEntryResponse.action_type",
+    "BasicApplicationResponseWithBot.flags",
+    "BasicApplicationResponseWithBot.flags_new",
     "BasicGuildMemberResponse.joined_at",
     "BasicGuildMemberResponse.pending",
     "ChannelFollowerWebhookResponse.name",
@@ -99,6 +110,10 @@ nullable = [
     "GuildWithCountsResponse.premium_subscription_count",
     "GuildWithCountsResponse.region",
     "GuildWithCountsResponse.widget_enabled",
+    "IntegrationApplicationResponse.flags",
+    "IntegrationApplicationResponse.flags_new",
+    "InviteApplicationResponse.flags",
+    "InviteApplicationResponse.flags_new",
     "InviteGuildResponse.premium_subscription_count",
     "LobbyMemberResponse.flags",
     "MessageEmbedFieldResponse.inline",
@@ -108,6 +123,8 @@ nullable = [
     "OnboardingPromptOptionResponse.description",
     "PollResponse.expiry",
     "PollResponse.results",
+    "PrivateApplicationResponse.flags",
+    "PrivateApplicationResponse.flags_new",
     "PrivateGuildMemberResponse.joined_at",
     "PrivateGuildMemberResponse.pending",
     "ThreadMemberResponse.id",
@@ -1217,10 +1234,12 @@ ends: 1, 3, 7, 14 or 30."""
 "IntegrationApplicationResponse.cover_image" = "The hash of the application's default Rich Presence invite cover image."
 "IntegrationApplicationResponse.flags" = """
 The application's public flags as a bit set, in the legacy integer form
-that holds no bits above 30."""
+that holds no bits above 30; `None` when Discord leaves them out, which
+does not mean that no flags are set."""
 "IntegrationApplicationResponse.flags_new" = """
 The application's public flags as a decimal string holding every bit,
-including those above 30 that [`flags`](Self::flags) cannot carry."""
+including those above 30 that [`flags`](Self::flags) cannot carry; `None`
+when Discord leaves them out."""
 "IntegrationApplicationResponse.primary_sku_id" = "The ID of the application's game SKU, for a game sold on Discord."
 "IntegrationApplicationResponse.type" = "The kind of application; `None` when Discord sends `null`."
 # discord: discord-api-docs developers/resources/guild.mdx, "Ban
@@ -2392,10 +2411,13 @@ for yearly events, together with [`by_month`](Self::by_month), one day."""
 "{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.flags" = """
 The application's public flags as a bit set, in the legacy integer form
 that holds no bits above 30. Among them are the privileged intents the
-application may use and badges such as for global commands."""
+application may use and badges such as for global commands. `None` when
+Discord leaves them out, as it may for a partial application; that does
+not mean that no flags are set."""
 "{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.flags_new" = """
 The application's public flags as a decimal string holding every bit,
-including those above 30 that [`flags`](Self::flags) cannot carry."""
+including those above 30 that [`flags`](Self::flags) cannot carry; `None`
+when Discord leaves them out."""
 "{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.bot" = "The application's bot user, as a partial user; `None` when it has no bot or Discord leaves it out."
 "{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.slug" = "The URL slug of the application's store page, for a game sold on Discord; `None` otherwise."
 "{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.conjure_project_id" = """
