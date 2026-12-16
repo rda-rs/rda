@@ -101,6 +101,10 @@ mod tests {
         assert_eq!(exit_code(&Error::internal("bug")), EX_SOFTWARE);
         let token = Error::from(rda_http::error::HttpError::Unauthorized);
         assert_eq!(exit_code(&token), EX_CONFIG);
+        let missing = Error::from(
+            rda_model::secret::Token::from_env_var("RDA_TEST_TOKEN_THAT_IS_NEVER_SET").unwrap_err(),
+        );
+        assert_eq!(exit_code(&missing), EX_CONFIG);
         let store = Error::from(rda_store::StoreError::new(
             rda_store::StoreErrorKind::Unavailable,
             "connection refused",

@@ -24,17 +24,14 @@ async fn account_age(ctx: Ctx, target: Target<User>) -> Result {
     // Every Discord ID holds the time it was created.
     let created = Timestamp::from_wall(target.id.created_at())
         .ok_or_else(|| Error::internal("the account creation time is out of range"))?;
-    ctx.reply(
-        Reply::new()
-            // A formatted timestamp shows in the reader's time zone and
-            // language; `Relative` reads like "3 years ago".
-            .content(format!(
-                "{}'s account was created {}.",
-                target.id.mention(),
-                created.format(TimestampStyle::Relative)
-            ))
-            .ephemeral(),
-    )
+    // A formatted timestamp shows in the reader's time zone and language;
+    // `Relative` reads like "3 years ago".
+    ctx.reply(format!(
+        "{}'s account was created {}.",
+        target.id.mention(),
+        created.format(TimestampStyle::Relative)
+    ))
+    .ephemeral()
     .await?;
     Ok(())
 }
@@ -46,18 +43,15 @@ async fn count_words(ctx: Ctx, target: Target<Message>) -> Result {
     // privileged Message Content intent.
     // discord: developers/events/gateway.mdx, "Message Content Intent".
     let words = target.content.split_whitespace().count();
-    ctx.reply(
-        Reply::new()
-            .content(format!("That message has {words} words."))
-            .ephemeral(),
-    )
-    .await?;
+    ctx.reply(format!("That message has {words} words."))
+        .ephemeral()
+        .await?;
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    Client::builder(Token::from_env()?)
+#[rda::main]
+async fn main() -> Result {
+    Client::from_env()?
         // Context menu commands are registered like slash commands.
         .commands((account_age, count_words))
         .on(async |ready: Ready| {
@@ -66,6 +60,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .run()
         .await
-        .map_err(|error| error.to_string())?;
-    Ok(())
 }

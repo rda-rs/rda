@@ -40,8 +40,8 @@ async fn account(ctx: Ctx, #[option(desc = "Whose account")] user: UserId) -> Re
     if let Some(created) = created {
         embed = embed.timestamp(created);
     }
-    // An embed is a reply of its own; `Reply::new().content(..).embed(..)`
-    // sends text with it. Discord's limits (256 characters in a title,
+    // An embed is a reply of its own; `ctx.reply("text").embed(..)` sends
+    // text with it. Discord's limits (256 characters in a title,
     // 25 fields, 6000 characters in all, ...) are checked before sending.
     ctx.reply(embed).await?;
     Ok(())
@@ -86,18 +86,13 @@ async fn palette(ctx: Ctx) -> Result {
             .description(color.to_string())
             .color(color)
     });
-    ctx.reply(
-        Reply::new()
-            .content("Discord's brand colors:")
-            .embeds(embeds),
-    )
-    .await?;
+    ctx.reply("Discord's brand colors:").embeds(embeds).await?;
     Ok(())
 }
 
 #[rda::main]
 async fn main() -> Result {
-    Client::builder(Token::from_env()?)
+    Client::from_env()?
         .commands((account, hex, palette))
         .on(async |ready: Ready| {
             println!("Logged in as {}", ready.user.username);

@@ -1,7 +1,7 @@
 //! Parts of the `basic` example written without macros: commands with
 //! `CommandBuilder`, a button with `ComponentBuilder`, and plain async
 //! closures. Use this style for commands decided at run time, or to
-//! avoid procedural macros.
+//! define commands without the attribute macros.
 //!
 //! ```text
 //! RDA_TOKEN=... cargo run -p rda-examples --example basic_without_macros
@@ -20,7 +20,6 @@ use rda::interaction::command::Defer;
 use rda::interaction::component::ComponentCtx;
 use rda::interaction::ctx::{Ctx, State};
 use rda::model::command::{ChoiceValue, CommandOption};
-use rda::model::secret::Token;
 
 /// How many conversions were made, shared by every handler.
 #[derive(Default)]
@@ -28,8 +27,10 @@ struct Stats {
     conversions: AtomicU64,
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+// `#[rda::main]` only starts the async runtime and turns the result into
+// the exit code; `#[tokio::main]` or a runtime built by hand works too.
+#[rda::main]
+async fn main() -> rda::Result {
     let ping =
         CommandBuilder::slash("ping", "Checks that the bot is alive").handler(async |ctx: Ctx| {
             let again = Component::row([Button::secondary("Ping again", "ping-again")]);
@@ -68,7 +69,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(())
         });
 
-    Client::builder(Token::from_env()?)
+    Client::from_env()?
         .commands((ping, convert))
         .components(ping_again)
         .state(Stats::default())
@@ -78,6 +79,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .run()
         .await
-        .map_err(|error| error.to_string())?;
-    Ok(())
 }

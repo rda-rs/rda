@@ -496,7 +496,9 @@ impl Error {
     /// Who is responsible for the error: the [`Culprit`] of the REST or
     /// store error it came from ([`Config`](Culprit::Config) for a shard
     /// that stopped for good, such as on an invalid token or a privileged
-    /// intent the application may not use), or else one read from its
+    /// intent the application may not use, and for a token missing from
+    /// the environment or an invalid configuration value), or else one
+    /// read from its
     /// [kind](Self::kind): [`User`](Culprit::User) for
     /// [user errors](Self::is_user) and a wait the user let time out,
     /// [`Permissions`](Culprit::Permissions) for missing permissions or
@@ -509,6 +511,16 @@ impl Error {
         }
         if let Some(error) = self.downcast_ref::<rda_store::StoreError>() {
             return error.culprit();
+        }
+        if self
+            .downcast_ref::<rda_model::secret::TokenFromEnvError>()
+            .is_some()
+        {
+            return Culprit::Config;
+        }
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        if self.downcast_ref::<crate::config::ConfigError>().is_some() {
+            return Culprit::Config;
         }
         #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
         if let Some(crate::client::ShardStopped(reason)) = self.downcast_ref() {

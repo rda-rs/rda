@@ -378,16 +378,16 @@ fn dependencies(template: Template, source: &Source) -> Result<String, String> {
             },
         )
     };
-    let tokio = "tokio = { version = \"1\", features = [\"macros\", \"rt-multi-thread\"] }\n";
+    // `#[rda::main]` starts the runtime, so the bot needs no `tokio`
+    // dependency of its own.
     Ok(match template {
-        Template::Minimal => dependency("rda", true, &[])? + tokio,
+        Template::Minimal => dependency("rda", true, &[])?,
         Template::Standard => {
             dependency("rda", true, &["persist"])?
                 + &dependency("rda-rt", true, &[])?
                 + &dependency("rda-store", true, &["local"])?
-                + tokio
         }
-        // No gateway, no tokio: the Worker runs on the JavaScript event
+        // No gateway, no runtime: the Worker runs on the JavaScript event
         // loop.
         Template::HttpWorker => {
             dependency("rda", false, &["worker-09"])?

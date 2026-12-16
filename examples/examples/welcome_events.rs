@@ -23,9 +23,9 @@ fn system_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> {
     cache.guild(guild)?.structure().guild()?.system_channel_id
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    Client::builder(Token::from_env()?)
+#[rda::main]
+async fn main() -> Result {
+    Client::from_env()?
         // The intents of the handlers below are added by themselves
         // (including Server Members for the member events); Message
         // Content affects no event of its own, so it is asked for here.
@@ -44,7 +44,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 // Outgoing messages ping nobody by default, so the mention
                 // shows the name without a notification.
                 channel
-                    .send(&http, format!("Welcome, <@{}>!", member.user.id))
+                    .send(&http, format!("Welcome, {}!", member.user.id.mention()))
                     .await?;
                 Ok(())
             },
@@ -92,6 +92,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .on_event_error(|error, event| println!("{event} handler failed: {error}"))
         .run()
         .await
-        .map_err(|error| error.to_string())?;
-    Ok(())
 }

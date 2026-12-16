@@ -121,9 +121,9 @@ async fn tag_remove(
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    Client::builder(Token::from_env()?)
+#[rda::main]
+async fn main() -> Result {
+    Client::from_env()?
         .commands(tag)
         .state(Tags::default())
         .on(async |ready: Ready| {
@@ -132,6 +132,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .run()
         .await
-        .map_err(|error| error.to_string())?;
-    Ok(())
 }

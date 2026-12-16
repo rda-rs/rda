@@ -16,18 +16,25 @@ use std::sync::Mutex;
 use rda::interaction::component::Selected;
 use rda::prelude::*;
 
-/// Vote counts per poll, shared by every handler. It lives in memory, so
-/// the counts start over when the bot restarts; a real bot would keep them
-/// in a database.
+/// The polls, shared by every handler. They live in memory, so they are
+/// gone when the bot restarts; a real bot would keep them in a database.
 #[derive(Default)]
 struct Polls {
     next: Mutex<u64>,
-    /// Poll number to (yes, no) counts.
-    votes: Mutex<HashMap<u64, (u32, u32)>>,
+    /// Poll number to the poll.
+    open: Mutex<HashMap<u64, PollState>>,
+}
+
+/// One poll: its question and the votes so far.
+struct PollState {
+    question: String,
+    yes: u32,
+    no: u32,
 }
 
 /// The poll message: the question, the counts and the two buttons.
-fn poll_message(number: u64, question: &str, (yes, no): (u32, u32)) -> Reply {
+fn poll_message(number: u64, state: &PollState) -> Reply {
+    let PollState { question, yes, no } = state;
     Reply::new()
         .content(format!(
             "**Poll #{number}:** {question}\nYes: {yes} · No: {no}"
@@ -52,12 +59,15 @@ async fn poll(
         *next += 1;
         *next
     };
-    polls
-        .votes
-        .lock()
-        .expect("poll votes lock")
-        .insert(number, (0, 0));
-    ctx.reply(poll_message(number, &question, (0, 0))).await?;
+    let state = PollState {
+        question,
+        yes: 0,
+        no: 0,
+    };
+    // Store the poll before sending it, so that no click comes first.
+    let message = poll_message(number, &state);
+    polls.open.lock().expect("polls lock").insert(number, state);
+    ctx.reply(message).await?;
     note(&ctx, "Your poll is up; the buttons count the votes.").await
 }
 
@@ -73,35 +83,23 @@ async fn note(ctx: &impl InteractionContext, text: &str) -> Result {
 /// back into the parameters of the same name.
 #[component("vote:{number}:{yes}")]
 async fn vote(ctx: ComponentCtx, State(polls): State<Polls>, number: u64, yes: bool) -> Result {
-    let counts = {
-        let mut votes = polls.votes.lock().expect("poll votes lock");
+    let message = {
+        let mut open = polls.open.lock().expect("polls lock");
         // After a restart the poll is unknown; `or_user` turns the missing
         // value into a message shown only to the user who clicked.
-        let counts = votes
+        let state = open
             .get_mut(&number)
             .or_user("This poll is closed (the bot was restarted).")?;
         if yes {
-            counts.0 += 1;
+            state.yes += 1;
         } else {
-            counts.1 += 1;
+            state.no += 1;
         }
-        *counts
+        poll_message(number, state)
     };
-    // The question is in the message the button is on; keep the first line
-    // after the poll number.
-    let question = ctx
-        .interaction()
-        .payload
-        .get("message")
-        .and_then(|message| message.get("content"))
-        .and_then(|content| content.as_str())
-        .and_then(|content| content.lines().next())
-        .and_then(|line| line.split_once(":** "))
-        .map(|(_, question)| question.to_owned())
-        .unwrap_or_default();
     // `update` edits the message the button is on, instead of sending a
     // new one.
-    ctx.update(poll_message(number, &question, counts)).await?;
+    ctx.update(message).await?;
     note(&ctx, "Your vote is counted.").await
 }
 
@@ -122,32 +120,26 @@ fn color_menu() -> Select {
 /// Picks your favourite colours
 #[command]
 async fn colors(ctx: Ctx) -> Result {
-    ctx.reply(
-        Reply::new()
-            .content("Which colours do you like?")
-            .component(Component::row([color_menu()]))
-            .ephemeral(),
-    )
-    .await?;
+    ctx.reply("Which colours do you like?")
+        .component(Component::row([color_menu()]))
+        .ephemeral()
+        .await?;
     Ok(())
 }
 
 /// A choice in the colour menu. `Selected<T>` holds the chosen values.
 #[component("colors")]
 async fn pick_colors(ctx: ComponentCtx, Selected(picked): Selected<String>) -> Result {
-    ctx.update(
-        Reply::new()
-            .content(format!("You like: {}", picked.join(", ")))
-            // Grey the menu out: the choice is made.
-            .component(Component::row([color_menu().disabled()])),
-    )
-    .await?;
+    ctx.update(format!("You like: {}", picked.join(", ")))
+        // Grey the menu out: the choice is made.
+        .component(Component::row([color_menu().disabled()]))
+        .await?;
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    Client::builder(Token::from_env()?)
+#[rda::main]
+async fn main() -> Result {
+    Client::from_env()?
         .commands((poll, colors))
         // Component handlers are registered separately from commands.
         .components((vote, pick_colors))
@@ -158,6 +150,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .run()
         .await
-        .map_err(|error| error.to_string())?;
-    Ok(())
 }

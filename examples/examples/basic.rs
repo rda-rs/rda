@@ -77,12 +77,9 @@ async fn poll_start(
         Button::success("Yes", vote::id(number, true)),
         Button::danger("No", vote::id(number, false)),
     ]);
-    ctx.reply(
-        Reply::new()
-            .content(format!("Poll #{number}: {question}"))
-            .component(buttons),
-    )
-    .await?;
+    ctx.reply(format!("Poll #{number}: {question}"))
+        .component(buttons)
+        .await?;
     Ok(())
 }
 
@@ -91,12 +88,9 @@ async fn poll_start(
 #[component("vote:{number}:{yes}")]
 async fn vote(ctx: ComponentCtx, number: u64, yes: bool) -> Result {
     let answer = if yes { "yes" } else { "no" };
-    ctx.reply(
-        Reply::new()
-            .content(format!("You voted {answer} in poll #{number}."))
-            .ephemeral(),
-    )
-    .await?;
+    ctx.reply(format!("You voted {answer} in poll #{number}."))
+        .ephemeral()
+        .await?;
     Ok(())
 }
 
@@ -120,12 +114,9 @@ async fn feedback(ctx: Ctx) -> Result {
 #[modal("feedback")]
 async fn feedback_sent(ctx: ModalCtx, form: Feedback) -> Result {
     let details = form.details.as_deref().unwrap_or("no details");
-    ctx.reply(
-        Reply::new()
-            .content(format!("Thanks! Got “{}” ({details}).", form.subject))
-            .ephemeral(),
-    )
-    .await?;
+    ctx.reply(format!("Thanks! Got “{}” ({details}).", form.subject))
+        .ephemeral()
+        .await?;
     Ok(())
 }
 
@@ -158,11 +149,12 @@ async fn guess(ctx: Ctx) -> Result {
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Logs to standard error; RUST_LOG=debug shows more.
+#[rda::main]
+async fn main() -> Result {
+    // Logs to standard error; RUST_LOG=debug shows more. Without it (or a
+    // `tracing` subscriber of your own) the library's logs go nowhere.
     rda::telemetry::init()?;
-    let mut builder = Client::builder(Token::from_env()?)
+    Client::from_env()?
         .intents(Intents::MESSAGE_CONTENT)
         .commands((ping, convert, poll, feedback, guess))
         .components(vote)
@@ -177,14 +169,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 message.reply("Pong!").await?;
             }
             Ok(())
-        });
-    if let Some(guild) = std::env::var("RDA_DEV_GUILD")
-        .ok()
-        .and_then(|id| id.parse().ok())
-        .and_then(GuildId::new)
-    {
-        builder = builder.dev_guild(guild);
-    }
-    builder.run().await.map_err(|error| error.to_string())?;
-    Ok(())
+        })
+        .run()
+        .await
 }
