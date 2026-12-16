@@ -3470,6 +3470,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Command sync no longer re-registers commands on every start because a
+  translation equals the default text. Discord ignores such translations
+  and never returns them, so the local definition always differed from
+  the registered one and each start sent a bulk overwrite. Normalized
+  commands now leave these translations out, locally and for what
+  Discord returns.
 - Health readiness counts a guild whose `GUILD_CREATE` did not parse or
   was too large once the cache's refresher has restored it over REST.
   Such a guild used to hold its shard in `Loading` until the 15-second

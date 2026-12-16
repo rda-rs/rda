@@ -370,12 +370,16 @@ impl CommandOption {
     }
 
     /// Adds a translation of the name for a Discord locale (such as `en-GB` or `de`).
+    /// A translation equal to the default name is left out of the
+    /// definition, as Discord ignores it.
     pub fn name_localization(mut self, locale: impl Into<String>, name: impl Into<String>) -> Self {
         self.name.localized.insert(locale.into(), name.into());
         self
     }
 
-    /// Adds a translation of the description for a Discord locale.
+    /// Adds a translation of the description for a Discord locale. A
+    /// translation equal to the default description is left out of the
+    /// definition, as Discord ignores it.
     pub fn description_localization(
         mut self,
         locale: impl Into<String>,
@@ -527,12 +531,16 @@ impl CommandSpec {
     }
 
     /// Adds a translation of the name for a Discord locale (such as `en-GB` or `de`).
+    /// A translation equal to the default name is left out of the
+    /// definition, as Discord ignores it.
     pub fn name_localization(mut self, locale: impl Into<String>, name: impl Into<String>) -> Self {
         self.name.localized.insert(locale.into(), name.into());
         self
     }
 
-    /// Adds a translation of the description for a Discord locale.
+    /// Adds a translation of the description for a Discord locale. A
+    /// translation equal to the default description is left out of the
+    /// definition, as Discord ignores it.
     pub fn description_localization(
         mut self,
         locale: impl Into<String>,
@@ -1080,7 +1088,8 @@ impl std::error::Error for CommandError {}
 /// both normalize the same way, so equal values mean registering again
 /// changes nothing. Server-assigned fields (IDs, version), defaults
 /// (`nsfw: false`, `required: false`, empty lists and maps, server-only
-/// installation) and `null` values are removed, and numbers with no
+/// installation), translations equal to the default text (Discord ignores
+/// them) and `null` values are removed, and numbers with no
 /// fraction are written as integers. Option and choice order is kept: it is
 /// the order users see.
 #[derive(Clone, Debug, PartialEq)]
@@ -1153,6 +1162,7 @@ fn clean(value: &mut Value) {
             for child in object.values_mut() {
                 clean(child);
             }
+            drop_default_translations(object);
             object.retain(|key, child| match child {
                 Value::Null => false,
                 Value::Bool(false) => !matches!(key.as_str(), "nsfw" | "required" | "autocomplete"),
@@ -1177,6 +1187,24 @@ fn clean(value: &mut Value) {
             }
         }
         _ => {}
+    }
+}
+
+/// Removes the translations of `name` and `description` that equal the
+/// default text.
+// discord: developers/interactions/application-commands.mdx,
+// "Localization": "Any localized values that are identical to the default
+// will be ignored." Discord never returns them, so keeping them would make
+// a local definition differ from the registered one forever.
+fn drop_default_translations(object: &mut Map<String, Value>) {
+    for key in ["name", "description"] {
+        let Some(Value::String(default)) = object.get(key) else {
+            continue;
+        };
+        let default = default.clone();
+        if let Some(Value::Object(localized)) = object.get_mut(&format!("{key}_localizations")) {
+            localized.retain(|_, text| text.as_str() != Some(default.as_str()));
+        }
     }
 }
 
@@ -1381,6 +1409,34 @@ mod tests {
             .option(CommandSpec::slash("ban", "Ban a member").into_option())
             .default_member_permissions(Permissions::BAN_MEMBERS);
         assert_eq!(plain.validate(), Ok(()));
+    }
+
+    #[test]
+    fn translations_equal_to_the_default_are_left_out() {
+        // discord: developers/interactions/application-commands.mdx,
+        // "Localization": localized values identical to the default are
+        // ignored, so Discord never returns them.
+        let local = CommandSpec::slash("ping", "Check the bot")
+            .name_localization("en-GB", "ping")
+            .name_localization("de", "pingen")
+            .description_localization("en-GB", "Check the bot")
+            .option(
+                CommandOption::string("color", "Color")
+                    .name_localization("en-US", "color")
+                    .description_localization("de", "Farbe")
+                    .choice("Red", ChoiceValue::String("red".into()))
+                    .required(),
+            );
+        let local = local.normalized();
+        let remote = NormalizedCommand::from_value(serde_json::json!({
+            "id": "1", "type": 1, "name": "ping", "description": "Check the bot",
+            "name_localizations": {"de": "pingen"}, "description_localizations": null,
+            "options": [{"type": 3, "name": "color", "description": "Color", "required": true,
+                "description_localizations": {"de": "Farbe"},
+                "choices": [{"name": "Red", "value": "red"}]}]
+        }));
+        assert_eq!(local, remote);
+        assert!(!local.to_json().contains("en-GB"), "{}", local.to_json());
     }
 
     #[test]

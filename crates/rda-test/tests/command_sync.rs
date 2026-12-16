@@ -97,6 +97,25 @@ async fn matching_commands_send_nothing_and_changes_send_one_overwrite() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn translations_equal_to_the_default_do_not_count_as_a_change() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Get, GUILD, MockResponse::json(200, REMOTE));
+    let http = client(&discord);
+    let sync = CommandSync::guild(GuildId::new(5).unwrap());
+    // Discord drops a translation that equals the default, so it never
+    // comes back in the registered command.
+    let translated = ping()
+        .name_localization("en-GB", "ping")
+        .description_localization("de", "Check the bot");
+    let report = http
+        .sync_commands(ApplicationId::new(1).unwrap(), &sync, &[translated])
+        .await
+        .unwrap();
+    assert!(!report.changed && report.updated.is_empty(), "{report:?}");
+    assert!(discord.calls_to(Method::Put, GUILD).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
 async fn guards_refuse_wiping_commands() {
     let discord = MockDiscord::new();
     let many: Vec<String> = (0..6)
