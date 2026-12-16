@@ -158,3 +158,100 @@ async fn a_malformed_view_id_gets_the_expired_note() {
         );
     }
 }
+
+#[cfg(feature = "i18n")]
+#[tokio::test(start_paused = true)]
+async fn the_views_notes_use_the_routers_translations() {
+    use rda::i18n::Locales;
+    use rda::interaction::router::Router;
+
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    let tracker = TaskTracker::new();
+    let runtime = TokioRuntime::new(tracker.clone());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let locales = Locales::new("en-US")
+        .unwrap()
+        .add("fr", "rda-view-expired = Ce menu a expiré.")
+        .unwrap();
+    let router = Router::new(Arc::clone(&clock)).state(locales);
+    let mut config = WorkerConfig::default();
+    config.auto_defer = false;
+    let worker = InteractionWorker::new(http, router, Arc::clone(&clock), tracker, config);
+
+    let frame = r#"{"op":0,"s":1,"t":"INTERACTION_CREATE","d":{"id":"8","application_id":"3",
+        "type":3,"token":"tok","locale":"fr","user":{"id":"42","username":"u",
+        "discriminator":"0"},"message":{"id":"9"},"data":{"custom_id":"v:ff:inc",
+        "component_type":2}}}"#;
+    worker.accept(InteractionFrame::new(
+        0,
+        Bytes::from_static(frame.as_bytes()),
+        clock.mono(),
+        None,
+    ));
+    RealClock::new().sleep(Duration::from_millis(10)).await;
+    let sent = bodies(&discord);
+    assert!(sent[0].contains("Ce menu a expiré."), "{}", sent[0]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_view_whose_reply_fails_is_closed_again() {
+    use rda::interaction::ctx::Ctx;
+    use rda::interaction::router::Router;
+
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Post,
+        CALLBACK,
+        MockResponse::error(400, 50035, "Invalid Form Body"),
+    );
+    let tracker = TaskTracker::new();
+    let runtime = TokioRuntime::new(tracker.clone());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let views = Views::new(Arc::clone(&clock), tracker.clone(), Duration::from_secs(60));
+    let failed = Arc::new(std::sync::Mutex::new(None));
+    let router = Router::new(Arc::clone(&clock)).command("counter", {
+        let failed = Arc::clone(&failed);
+        move |interaction: IncomingInteraction| {
+            let failed = Arc::clone(&failed);
+            async move {
+                let ctx = Ctx::new(interaction)?;
+                let seen = Arc::new(std::sync::Mutex::new(String::new()));
+                let sent = ctx.reply_view(Counter(0, seen)).await;
+                *failed.lock().unwrap() = Some(sent.is_err());
+                Ok(())
+            }
+        }
+    });
+    let mut config = WorkerConfig::default();
+    config.auto_defer = false;
+    config.views = Some(views.clone());
+    let worker = InteractionWorker::new(http, router, Arc::clone(&clock), tracker, config);
+
+    let frame = r#"{"op":0,"s":1,"t":"INTERACTION_CREATE","d":{"id":"8","application_id":"3",
+        "type":2,"token":"tok","user":{"id":"42","username":"u","discriminator":"0"},
+        "data":{"id":"4","name":"counter","type":1}}}"#;
+    worker.accept(InteractionFrame::new(
+        0,
+        Bytes::from_static(frame.as_bytes()),
+        clock.mono(),
+        None,
+    ));
+    RealClock::new().sleep(Duration::from_millis(10)).await;
+    assert_eq!(*failed.lock().unwrap(), Some(true), "the reply failed");
+    assert!(views.is_empty(), "the unsent View was closed");
+}

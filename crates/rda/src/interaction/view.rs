@@ -221,9 +221,7 @@ impl fmt::Debug for Views {
 impl Views {
     /// No open Views; Views close after `timeout` without clicks.
     pub fn new(clock: Arc<dyn Clock>, tracker: TaskTracker, timeout: Duration) -> Self {
-        // A per-process random start keeps IDs of a restarted process from
-        // matching old messages' IDs.
-        let start = clock.mono().as_nanos() ^ u64::from(std::process::id()).rotate_left(32);
+        let start = random_start(&*clock);
         Self {
             inner: Arc::new(Inner {
                 slots: Mutex::default(),
@@ -263,6 +261,17 @@ impl Views {
         owner: Option<UserId>,
         states: Option<States>,
     ) -> Reply {
+        self.open_slot(view, owner, states).1
+    }
+
+    /// [`open_with_states`](Self::open_with_states), also returning the
+    /// View's ID for [`close`](Self::close).
+    pub(crate) fn open_slot(
+        &self,
+        view: impl View,
+        owner: Option<UserId>,
+        states: Option<States>,
+    ) -> (u64, Reply) {
         let id = self.inner.next.fetch_add(1, Ordering::Relaxed);
         let reply = render(&view, id);
         let deadline = self.inner.clock.mono().saturating_add(self.inner.timeout);
@@ -274,7 +283,13 @@ impl Views {
         });
         self.slots().insert(id, Arc::clone(&slot));
         self.expire_later(id, slot);
-        reply
+        (id, reply)
+    }
+
+    /// Closes View `id` at once, such as one whose render could not be
+    /// sent. Its expiry task ends at its deadline without effect.
+    pub(crate) fn close(&self, id: u64) {
+        self.slots().remove(&id);
     }
 
     /// Whether `custom_id` belongs to a View (open or not).
@@ -302,17 +317,23 @@ impl Views {
         let (Some((id, action)), Some(slot)) = (parsed, slot) else {
             let text = super::messages::Translator::new(&interaction.states, &interaction.payload)
                 .show_key(super::messages::VIEW_EXPIRED, EXPIRED);
-            let _ = responder
+            if let Err(error) = responder
                 .reply(Reply::new().content(text).ephemeral())
-                .await;
+                .await
+            {
+                tracing::warn!(%error, "could not answer a click on a closed View");
+            }
             return;
         };
         if slot.owner.is_some() && slot.owner != interaction.core.user_id {
             let text = super::messages::Translator::new(&interaction.states, &interaction.payload)
                 .show_key(super::messages::NOT_YOURS, NOT_YOURS);
-            let _ = responder
+            if let Err(error) = responder
                 .reply(Reply::new().content(text).ephemeral())
-                .await;
+                .await
+            {
+                tracing::warn!(%error, "could not turn away a click on someone else's View");
+            }
             return;
         }
         if let Some(states) = &slot.states {
@@ -328,7 +349,9 @@ impl Views {
         // Pending: the update is the click's answer. If the action answered
         // already, the responder edits the View's message by its ID instead
         // (the action's answer is now the interaction's response).
-        let _ = responder.update(reply).await;
+        if let Err(error) = responder.update(reply).await {
+            tracing::warn!(%error, "could not update a View's message after a click");
+        }
     }
 
     fn slots(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Arc<Slot>>> {
@@ -363,6 +386,23 @@ impl Views {
     }
 }
 
+/// A random first View ID, so that the IDs of a restarted process (or of
+/// another store) do not match those on old messages: a click on a
+/// leftover message then finds no View instead of someone else's.
+///
+/// The standard library's `RandomState` is randomly keyed per thread and
+/// differs on every call; the wall clock and the process ID are mixed in
+/// for good measure.
+fn random_start(clock: &dyn Clock) -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_i64(clock.wall().as_unix_millis());
+    hasher.write_u64(clock.mono().as_nanos());
+    hasher.write_u32(std::process::id());
+    hasher.finish()
+}
+
 /// Renders `view` with the custom IDs of View `id`.
 fn render(view: &dyn View, id: u64) -> Reply {
     let mut ui = Ui {
@@ -383,6 +423,20 @@ fn parse_custom_id(custom_id: &str) -> Option<(u64, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn two_stores_start_at_different_ids() {
+        let clock: Arc<dyn Clock> = Arc::new(rda_rt::test::TestClock::new(
+            rda_base::time::Wall::from_unix_millis(0),
+        ));
+        let store = || Views::new(Arc::clone(&clock), TaskTracker::new(), DEFAULT_VIEW_TIMEOUT);
+        let (first, second) = (store(), store());
+        assert_ne!(
+            first.inner.next.load(Ordering::Relaxed),
+            second.inner.next.load(Ordering::Relaxed),
+            "same clock, same process, different starts"
+        );
+    }
 
     #[test]
     fn view_custom_ids_round_trip() {

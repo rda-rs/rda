@@ -95,17 +95,70 @@ pub const MAX_TEXT_DISPLAY_CHARS: usize = 4000;
 pub const MAX_CUSTOM_ID_CHARS: usize = 100;
 /// The most items in a media gallery.
 pub const MAX_GALLERY_ITEMS: usize = 10;
+// discord: developers/components/reference.mdx, "Legacy Message Component
+// Behavior": without Components V2 a message has up to 5 action rows.
+/// The most action rows of a message without Components V2.
+pub const MAX_LEGACY_ROWS: usize = 5;
 
-/// Checks `components` against Discord's limits for one message.
+/// Checks `components` against Discord's limits for one message, as a
+/// Components V2 message if any of them needs it (see
+/// [`Component::is_v2`]). A message that sets the `IS_COMPONENTS_V2` flag
+/// itself goes through [`validate_message`] instead, as
+/// [`Reply::validate`](super::Reply::validate) does.
+///
+/// # Errors
+///
+/// The first rule broken, as a [`ValidationError`] naming the component by
+/// its path (such as `components[1].components[0]`): see
+/// [`validate_message`].
+pub fn validate(components: &[Component]) -> Result<(), ValidationError> {
+    validate_message(components, components.iter().any(Component::is_v2))
+}
+
+/// Checks the `components` of a message against Discord's limits, as a
+/// Components V2 message when `components_v2` is set.
+///
+/// Besides each component's own limits, it checks where components sit:
+///
+/// - Without Components V2, only action rows sit at the top, at most
+///   [`MAX_LEGACY_ROWS`] of them.
+/// - With Components V2, the top holds action rows, text displays,
+///   sections, containers, separators, media galleries and files, at
+///   most [`MAX_COMPONENTS`] components in all, nested ones included.
+/// - An action row holds one to five buttons, or a single select menu,
+///   and nothing else.
+/// - A button sits in an action row or is a section's accessory; a select
+///   menu sits in an action row; a thumbnail is a section's accessory.
+/// - A section's accessory is a button or a thumbnail.
+/// - A container holds what the top of a V2 message holds, except other
+///   containers.
+///
+/// [`Component::Raw`] components are not looked into and may sit anywhere.
 ///
 /// # Errors
 ///
 /// The first rule broken, as a [`ValidationError`] naming the component by
 /// its path (such as `components[1].components[0]`).
-pub fn validate(components: &[Component]) -> Result<(), ValidationError> {
+pub fn validate_message(
+    components: &[Component],
+    components_v2: bool,
+) -> Result<(), ValidationError> {
+    if !components_v2 && components.len() > MAX_LEGACY_ROWS {
+        return Err(ValidationError::new(
+            "components",
+            "action rows in a message without Components V2",
+            MAX_LEGACY_ROWS,
+            components.len(),
+        ));
+    }
+    let top = if components_v2 {
+        Place::TopV2
+    } else {
+        Place::TopLegacy
+    };
     let mut check = Check::default();
     for (index, component) in components.iter().enumerate() {
-        check.visit(component, &format!("components[{index}]"))?;
+        check.visit(component, &format!("components[{index}]"), top)?;
     }
     if check.count > MAX_COMPONENTS {
         return Err(ValidationError::new(
@@ -193,6 +246,69 @@ pub(crate) fn accessibility(components: &[Component], issues: &mut Vec<Accessibi
     }
 }
 
+/// Where a component sits, for the placement rules of
+/// [`validate_message`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// At the top of a message without Components V2.
+    TopLegacy,
+    /// At the top of a Components V2 message.
+    TopV2,
+    /// In an action row.
+    Row,
+    /// In a container.
+    Container,
+    /// A section's accessory.
+    Accessory,
+}
+
+// discord: developers/components/reference.mdx: the child components of
+// "Action Row", "Section" (accessory) and "Container", buttons "inside an
+// Action Row or a Section's accessory", selects "inside an Action Row in
+// messages", thumbnails "as an accessory in a section".
+/// Why `component` cannot sit at `place`, if it cannot.
+fn misplaced(component: &Component, place: Place) -> Option<&'static str> {
+    use Component as C;
+    match (place, component) {
+        (_, C::Raw(_))
+        | (Place::Row, C::Button(_) | C::Select(_))
+        | (Place::Accessory, C::Button(_) | C::Thumbnail(_))
+        | (Place::TopLegacy, C::ActionRow(_))
+        | (
+            Place::TopV2,
+            C::ActionRow(_)
+            | C::TextDisplay(_)
+            | C::Section(_)
+            | C::Container(_)
+            | C::Separator(_)
+            | C::MediaGallery(_)
+            | C::File(_),
+        )
+        | (
+            Place::Container,
+            C::ActionRow(_)
+            | C::TextDisplay(_)
+            | C::Section(_)
+            | C::Separator(_)
+            | C::MediaGallery(_)
+            | C::File(_),
+        ) => None,
+        (Place::Row, _) => Some("an action row holds only buttons or a single select menu"),
+        (Place::Accessory, _) => Some("a section's accessory must be a button or a thumbnail"),
+        (_, C::Button(_)) => Some("a button must sit in an action row or be a section's accessory"),
+        (_, C::Select(_)) => Some("a select menu must sit alone in an action row"),
+        (_, C::Thumbnail(_)) => Some("a thumbnail can only be a section's accessory"),
+        (Place::Container, C::Container(_)) => Some("a container cannot hold another container"),
+        // Only an action row can sit at the top of a legacy message; the
+        // other V2 components make a message V2 unless the caller said
+        // otherwise.
+        (Place::TopLegacy, _) => Some(
+            "only action rows sit at the top of a message without Components V2; \
+             set the IS_COMPONENTS_V2 flag for layout components",
+        ),
+    }
+}
+
 #[derive(Default)]
 struct Check {
     count: usize,
@@ -201,7 +317,15 @@ struct Check {
 }
 
 impl Check {
-    fn visit(&mut self, component: &Component, path: &str) -> Result<(), ValidationError> {
+    fn visit(
+        &mut self,
+        component: &Component,
+        path: &str,
+        place: Place,
+    ) -> Result<(), ValidationError> {
+        if let Some(reason) = misplaced(component, place) {
+            return Err(ValidationError::invalid(path, reason));
+        }
         self.count += 1;
         if let Some(id) = component.custom_id() {
             let chars = id.chars().count();
@@ -220,6 +344,12 @@ impl Check {
         }
         match component {
             Component::ActionRow(children) => {
+                if children.is_empty() {
+                    return Err(ValidationError::invalid(
+                        path,
+                        "an action row needs one to five buttons or a select menu",
+                    ));
+                }
                 let selects = children
                     .iter()
                     .filter(|child| matches!(child, Component::Select(_)))
@@ -241,20 +371,11 @@ impl Check {
                     ));
                 }
                 for (index, child) in children.iter().enumerate() {
-                    self.visit(child, &format!("{path}.components[{index}]"))?;
+                    self.visit(child, &format!("{path}.components[{index}]"), Place::Row)?;
                 }
             }
             Component::Select(select) => {
-                if let Some(options) = select.choices()
-                    && options.len() > 25
-                {
-                    return Err(ValidationError::new(
-                        path,
-                        "select options",
-                        25,
-                        options.len(),
-                    ));
-                }
+                select.check(path)?;
                 select.check_defaults(path)?;
             }
             Component::Button(button) => button.check(path)?,
@@ -287,11 +408,19 @@ impl Check {
                 }
                 self.count += texts.len();
                 self.text_chars += texts.iter().map(|text| text.chars().count()).sum::<usize>();
-                self.visit(&section.accessory, &format!("{path}.accessory"))?;
+                self.visit(
+                    &section.accessory,
+                    &format!("{path}.accessory"),
+                    Place::Accessory,
+                )?;
             }
             Component::Container(container) => {
                 for (index, child) in container.children.iter().enumerate() {
-                    self.visit(child, &format!("{path}.components[{index}]"))?;
+                    self.visit(
+                        child,
+                        &format!("{path}.components[{index}]"),
+                        Place::Container,
+                    )?;
                 }
             }
             _ => {}
@@ -577,7 +706,21 @@ pub struct Select {
     defaults: Vec<DefaultValue>,
     channel_types: Vec<ChannelType>,
     disabled: bool,
+    required: bool,
 }
+
+// discord: developers/components/reference.mdx, "String Select
+// Structure" and "Select Option Structure": up to 25 options (a string
+// menu needs one), placeholders up to 150 characters, min_values 0-25,
+// max_values 1-25 (both default 1), option labels, values and
+// descriptions up to 100 characters.
+/// The most options of a string select menu, and the most items any
+/// select menu lets the user pick.
+pub const MAX_SELECT_OPTIONS: usize = 25;
+/// The longest select menu placeholder.
+pub const MAX_SELECT_PLACEHOLDER_CHARS: usize = 150;
+/// The longest label, value or description of a select option.
+pub const MAX_SELECT_OPTION_CHARS: usize = 100;
 
 /// An item a user, role, mentionable or channel select menu shows as
 /// selected when it appears.
@@ -626,6 +769,7 @@ impl Select {
             defaults: Vec::new(),
             channel_types: Vec::new(),
             disabled: false,
+            required: true,
         }
     }
 
@@ -685,6 +829,98 @@ impl Select {
                 max,
                 self.defaults.len(),
             ));
+        }
+        let min = usize::from(self.min_values.unwrap_or(1));
+        if self.defaults.len() < min {
+            return Err(ValidationError::new(
+                path,
+                "default values (at least min_values)",
+                min,
+                self.defaults.len(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Checks the menu's own limits: the values range, the placeholder,
+    /// and a string menu's options.
+    fn check(&self, path: &str) -> Result<(), ValidationError> {
+        let chars = |text: &str| text.chars().count();
+        if let Some(placeholder) = &self.placeholder
+            && chars(placeholder) > MAX_SELECT_PLACEHOLDER_CHARS
+        {
+            return Err(ValidationError::new(
+                path,
+                "placeholder characters",
+                MAX_SELECT_PLACEHOLDER_CHARS,
+                chars(placeholder),
+            ));
+        }
+        let (min, max) = (
+            usize::from(self.min_values.unwrap_or(1)),
+            usize::from(self.max_values.unwrap_or(1)),
+        );
+        if min > MAX_SELECT_OPTIONS {
+            return Err(ValidationError::new(
+                path,
+                "min_values (0 to 25)",
+                MAX_SELECT_OPTIONS,
+                min,
+            ));
+        }
+        if !(1..=MAX_SELECT_OPTIONS).contains(&max) {
+            return Err(ValidationError::new(
+                path,
+                "max_values (1 to 25)",
+                MAX_SELECT_OPTIONS,
+                max,
+            ));
+        }
+        if min > max {
+            return Err(ValidationError::new(
+                path,
+                "min_values (at most max_values, which defaults to 1)",
+                max,
+                min,
+            ));
+        }
+        let Some(options) = self.choices() else {
+            return Ok(());
+        };
+        if !(1..=MAX_SELECT_OPTIONS).contains(&options.len()) {
+            return Err(ValidationError::new(
+                path,
+                "select options (1 to 25)",
+                MAX_SELECT_OPTIONS,
+                options.len(),
+            ));
+        }
+        if options.len() < min {
+            return Err(ValidationError::new(
+                path,
+                "select options (at least min_values)",
+                min,
+                options.len(),
+            ));
+        }
+        for (index, option) in options.iter().enumerate() {
+            let texts = [
+                ("option label characters", Some(&option.label)),
+                ("option value characters", Some(&option.value)),
+                ("option description characters", option.description.as_ref()),
+            ];
+            for (what, text) in texts {
+                if let Some(text) = text
+                    && chars(text) > MAX_SELECT_OPTION_CHARS
+                {
+                    return Err(ValidationError::new(
+                        format!("{path}.options[{index}]"),
+                        what,
+                        MAX_SELECT_OPTION_CHARS,
+                        chars(text),
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -758,7 +994,8 @@ impl Select {
     // discord: developers/components/reference.mdx, "String Select
     // Structure": min_values 0-25 and max_values 1-25, both default 1.
     /// The fewest items the user must select: 0 to 25, default 1. With 0
-    /// the user can clear the selection.
+    /// the user can clear the selection; in a modal, 0 needs an
+    /// [`optional`](Self::optional) menu.
     pub fn min(mut self, min: u8) -> Self {
         self.min_values = Some(min);
         self
@@ -783,8 +1020,34 @@ impl Select {
         self
     }
 
+    /// In a modal, lets the user submit without choosing anything; then
+    /// [`min`](Self::min) may be 0. Messages ignore it.
+    pub fn optional(self) -> Self {
+        self.optional_if(true)
+    }
+
+    /// Makes the menu optional in a modal if `condition` is true and
+    /// required if it is false, undoing an earlier
+    /// [`optional`](Self::optional). Messages ignore it.
+    pub fn optional_if(mut self, condition: bool) -> Self {
+        self.required = !condition;
+        self
+    }
+
     pub(crate) fn custom_id(&self) -> &str {
         &self.custom_id
+    }
+
+    pub(crate) fn is_required(&self) -> bool {
+        self.required
+    }
+
+    pub(crate) fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
+    pub(crate) fn min_values(&self) -> Option<u8> {
+        self.min_values
     }
 
     pub(crate) fn choices(&self) -> Option<&[SelectOption]> {
@@ -1110,6 +1373,9 @@ impl serde_core::Serialize for Component {
                 }
                 if select.disabled {
                     map.serialize_entry("disabled", &true)?;
+                }
+                if !select.required {
+                    map.serialize_entry("required", &false)?;
                 }
             }
             Self::TextDisplay(content) => {
@@ -1441,6 +1707,158 @@ mod tests {
                 .validate()
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn select_menus_keep_to_their_limits() {
+        let check = |menu: Select| {
+            validate(&[Component::row([menu])])
+                .err()
+                .map(|error| error.what)
+        };
+        let fruit = || Select::string("fruit").option(SelectOption::new("Apple", "apple"));
+        assert_eq!(check(fruit()), None);
+        assert_eq!(
+            check(Select::string("none")),
+            Some("select options (1 to 25)")
+        );
+        let many = (0..26).map(|i| SelectOption::new("o", format!("{i}")));
+        assert_eq!(
+            check(Select::string("many").options(many)),
+            Some("select options (1 to 25)")
+        );
+        assert_eq!(
+            check(fruit().placeholder("p".repeat(151))),
+            Some("placeholder characters")
+        );
+        assert_eq!(check(fruit().placeholder("p".repeat(150))), None);
+        let long = "x".repeat(101);
+        assert_eq!(
+            check(Select::string("s").option(SelectOption::new(long.as_str(), "v"))),
+            Some("option label characters")
+        );
+        assert_eq!(
+            check(Select::string("s").option(SelectOption::new("l", long.as_str()))),
+            Some("option value characters")
+        );
+        assert_eq!(
+            check(fruit().option(SelectOption::new("l", "w").description(long.as_str()))),
+            Some("option description characters")
+        );
+        assert_eq!(
+            check(Select::users("u").max(0)),
+            Some("max_values (1 to 25)")
+        );
+        assert_eq!(
+            check(Select::users("u").max(26)),
+            Some("max_values (1 to 25)")
+        );
+        assert_eq!(
+            check(Select::users("u").min(26).max(25)),
+            Some("min_values (0 to 25)")
+        );
+        assert_eq!(
+            check(Select::users("u").min(3).max(2)),
+            Some("min_values (at most max_values, which defaults to 1)")
+        );
+        assert_eq!(
+            check(Select::users("u").min(2)),
+            Some("min_values (at most max_values, which defaults to 1)")
+        );
+        assert_eq!(check(Select::users("u").min(0).max(25)), None);
+        assert_eq!(
+            check(fruit().min(2).max(2)),
+            Some("select options (at least min_values)")
+        );
+        let (one, two) = (UserId::new(1).unwrap(), UserId::new(2).unwrap());
+        assert_eq!(
+            check(Select::users("u").min(2).max(3).default_values([one])),
+            Some("default values (at least min_values)")
+        );
+        assert_eq!(
+            check(Select::users("u").min(2).max(3).default_values([one, two])),
+            None
+        );
+        assert!(
+            json(&Component::from(Select::users("u").optional())).contains(r#""required":false"#)
+        );
+        assert!(!json(&Component::from(Select::users("u"))).contains("required"));
+    }
+
+    #[test]
+    fn components_sit_only_where_discord_takes_them() {
+        let button = || Component::from(Button::primary("b", "b"));
+        let menu = || Component::from(Select::users("u"));
+        let row = || Component::row([Button::primary("r", "r")]);
+        let at = |components: &[Component], v2| {
+            validate_message(components, v2)
+                .err()
+                .map(|error| error.path)
+        };
+
+        // Legacy messages: action rows only, at most five.
+        assert_eq!(at(&[button()], false).as_deref(), Some("components[0]"));
+        assert_eq!(at(&[menu()], false).as_deref(), Some("components[0]"));
+        let rows: Vec<_> = (0..6)
+            .map(|i| Component::row([Button::primary("r", format!("r{i}"))]))
+            .collect();
+        assert_eq!(
+            validate_message(&rows, false).unwrap_err().what,
+            "action rows in a message without Components V2"
+        );
+        assert!(validate_message(&rows[..5], false).is_ok());
+        assert!(
+            validate_message(&rows, true).is_ok(),
+            "V2 counts components"
+        );
+        assert!(validate(&[button()]).is_err(), "inferred: not V2");
+
+        // V2 messages: no bare buttons, selects or thumbnails at the top.
+        let thumbnail = || Component::from(Thumbnail::new("https://x.y/a.png"));
+        for bare in [button(), menu(), thumbnail()] {
+            assert!(validate_message(&[bare], true).is_err());
+        }
+
+        // Rows hold buttons or one select, never nothing or another row.
+        assert!(at(&[Component::ActionRow(Vec::new())], false).is_some());
+        assert_eq!(
+            at(&[Component::row([row()])], false).as_deref(),
+            Some("components[0].components[0]")
+        );
+        assert!(at(&[Component::row([Component::text("t")])], true).is_some());
+
+        // Accessories are buttons or thumbnails; no section in a section.
+        let section = |accessory: Component| Component::from(Section::new(["t"], accessory));
+        assert!(at(&[section(button())], true).is_none());
+        assert!(at(&[section(thumbnail())], true).is_none());
+        assert_eq!(
+            at(&[section(section(button()))], true).as_deref(),
+            Some("components[0].accessory")
+        );
+        assert!(at(&[section(row())], true).is_some());
+
+        // Containers hold V2 content and rows, but no containers or bare
+        // buttons.
+        let inner = Component::from(Container::new([Component::text("t")]));
+        assert_eq!(
+            at(&[Container::new([inner]).into()], true).as_deref(),
+            Some("components[0].components[0]")
+        );
+        assert!(at(&[Container::new([button()]).into()], true).is_some());
+        assert!(
+            at(
+                &[Container::new([row(), Component::text("t")]).into()],
+                true
+            )
+            .is_none()
+        );
+
+        // A reply that sets the flag itself is checked as V2.
+        let flagged = rows.into_iter().fold(
+            Reply::new().flags(rda_model::message::MessageFlags::IS_COMPONENTS_V2),
+            Reply::component,
+        );
+        assert!(flagged.validate().is_ok());
     }
 
     #[test]

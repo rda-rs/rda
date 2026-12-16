@@ -11,14 +11,17 @@
 //! /// Asks before doing something
 //! #[command]
 //! async fn reset(ctx: Ctx) -> Result {
-//!     ctx.reply(
-//!         Reply::new()
-//!             .content("Reset all settings?")
-//!             .component(Component::row([Button::danger("Reset", "reset-confirm")])),
-//!     )
-//!     .await?;
-//!     let click = ctx
-//!         .wait_for_component("reset-confirm")
+//!     let question = ctx
+//!         .reply(
+//!             Reply::new()
+//!                 .content("Reset all settings?")
+//!                 .component(Component::row([Button::danger("Reset", "reset-confirm")])),
+//!         )
+//!         .await?;
+//!     // Waits on this message only: another use of the command at the
+//!     // same time sends its own message, with its own wait.
+//!     let click = question
+//!         .wait_for_click()
 //!         .only_invoker()
 //!         .timeout(mins(1))
 //!         .await?;
@@ -30,14 +33,25 @@
 //! }
 //! ```
 //!
-//! A collector registers with the client's waiter registry the moment it is
-//! created, so a click that arrives before the first `next().await` is not
-//! lost. The [`InteractionWorker`](super::InteractionWorker) offers every
+//! A [`ComponentCollector`] registers with the client's waiter registry
+//! the moment it is created, so a click that arrives before the first
+//! `next().await` is not lost. A wait built from a handler's context
+//! registers when it is awaited (or [`stream`](CollectComponents::stream)
+//! is called), with every filter set by then, so no click is taken under
+//! a filter that was still being set; send the message first, then wait. The [`InteractionWorker`](super::InteractionWorker) offers every
 //! interaction to the registry before any handler sees it; an interaction a
 //! collector takes does not reach the handler, and one no collector takes
 //! goes on to the handlers as usual. Collectors always have a timeout (at
 //! most 15 minutes), run on the client's clock, unregister when dropped and
 //! end at once when the client shuts down.
+//!
+//! A wait by custom ID (`ctx.wait_for_component("reset-confirm")`) is
+//! not tied to one message or one use of the command: when two users run
+//! the command at once, both messages carry the same custom ID and the
+//! first wait can take the clicks on either. Wait on the sent message
+//! instead ([`ReplyHandle::wait_for_click`], or a [`MessageId`]), or make
+//! the custom ID unique to the use, for example with the interaction's
+//! ID: `format!("reset-confirm:{}", interaction.core.id)`.
 //!
 //! The interactions a collector returns still need an answer: use their
 //! [`responder`](super::IncomingInteraction::responder) (the automatic defer covers
@@ -45,10 +59,11 @@
 //!
 //! [`Ctx::wait_for_component`]: super::ctx::Ctx::wait_for_component
 //! [`Ctx::collect_components`]: super::ctx::Ctx::collect_components
+//! [`ReplyHandle::wait_for_click`]: super::reply::ReplyHandle::wait_for_click
 
 use std::fmt;
 use std::future::IntoFuture;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
@@ -238,9 +253,11 @@ pub(crate) fn modal_subscription(
 /// It converts from a [`MessageId`] or a sent [`Message`] (every component
 /// on that message), and from a custom ID as `&str`, `String` or
 /// [`ComponentId`] (that component, on any message). Waiting by custom ID
-/// works before the message is sent, and also when Discord did not return
-/// the sent message; give such components an ID no `#[component]` handler
-/// routes, or the handler gets the clicks nobody waits for.
+/// also works when Discord did not return the sent message; give such
+/// components an ID no `#[component]` handler routes, or the handler gets
+/// the clicks nobody waits for. Such a wait takes the clicks on every
+/// message with the custom ID, so make the ID unique to the use (see the
+/// [module docs](self)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ComponentSource {
@@ -304,32 +321,57 @@ impl From<&ComponentId> for ComponentSource {
 
 type InteractionFilter = Arc<dyn for<'a> SharedFn<&'a IncomingInteraction, bool>>;
 
-/// The filters a wait's builder sets after the wait was registered; the
-/// registered filter reads them on every candidate click.
-#[derive(Default)]
+/// The filters of a component wait besides its source.
+#[derive(Clone, Default)]
 struct Criteria {
     user: Option<UserId>,
     filter: Option<InteractionFilter>,
 }
 
-/// A registered component wait, before its limits are fixed.
+/// A component wait being built: registered once its filters are all
+/// set, at the `.await` or `stream`.
 pub(crate) struct Pending {
-    subscription: Subscription<IncomingInteraction>,
-    criteria: Arc<Mutex<Criteria>>,
-    /// The user who invoked the handler, for `only_invoker`.
+    waiters: Registry<IncomingInteraction>,
+    source: ComponentSource,
+    criteria: Criteria,
+    /// The user who invoked the handler, for `only_invoker` and the cap
+    /// of open waits.
     invoker: UserId,
     clock: Arc<dyn Clock>,
     started: Mono,
     states: States,
 }
 
-fn criteria(criteria: &Mutex<Criteria>) -> std::sync::MutexGuard<'_, Criteria> {
-    // Only plain assignments happen under this lock.
-    criteria.lock().unwrap_or_else(PoisonError::into_inner)
+/// Registers a wait for clicks on `source` that `criteria` accept,
+/// counted against `invoker`'s cap.
+fn subscribe(
+    waiters: &Registry<IncomingInteraction>,
+    source: &ComponentSource,
+    invoker: UserId,
+    criteria: Criteria,
+) -> Result<Subscription<IncomingInteraction>> {
+    let source = source.clone();
+    let wait = WaitOptions::new(Mode::Exclusive, vec![source.key()], MAX_TIMEOUT)
+        .user(invoker)
+        .filter(move |interaction: &IncomingInteraction| {
+            let core = &interaction.core;
+            core.kind == InteractionType::MessageComponent
+                && source.matches(core)
+                && criteria.user.is_none_or(|user| core.user_id == Some(user))
+                && criteria
+                    .filter
+                    .as_ref()
+                    .is_none_or(|filter| filter(interaction))
+        });
+    waiters.subscribe(wait).map_err(|_| {
+        Error::capacity_exceeded(
+            "too many open menus and waits; let some finish before opening another",
+        )
+    })
 }
 
-/// Registers a wait for clicks on `source`, at once, counted against the
-/// invoking user's cap.
+/// Starts a wait for clicks on `source`, counted against the invoking
+/// user's cap once it is registered.
 pub(crate) fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
     // A prefix command has no interaction to answer a click with.
     let Some(interaction) = ctx.origin().interaction() else {
@@ -341,32 +383,11 @@ pub(crate) fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
              with a `#[component]` handler instead",
         )
     })?;
-    let shared = Arc::new(Mutex::new(Criteria::default()));
-    let filter_criteria = Arc::clone(&shared);
-    let key = source.key();
-    let wait = WaitOptions::new(Mode::Exclusive, vec![key], MAX_TIMEOUT)
-        .user(ctx.user_id())
-        .filter(move |interaction: &IncomingInteraction| {
-            let core = &interaction.core;
-            if core.kind != InteractionType::MessageComponent || !source.matches(core) {
-                return false;
-            }
-            let (user, filter) = {
-                let criteria = criteria(&filter_criteria);
-                (criteria.user, criteria.filter.clone())
-            };
-            user.is_none_or(|user| core.user_id == Some(user))
-                && filter.is_none_or(|filter| filter(interaction))
-        });
-    let subscription = waiters.subscribe(wait).map_err(|_| {
-        Error::capacity_exceeded(
-            "too many open menus and waits; let some finish before opening another",
-        )
-    })?;
     let clock = Arc::clone(waiters.clock());
     Ok(Pending {
-        subscription,
-        criteria: shared,
+        waiters: waiters.clone(),
+        source,
+        criteria: Criteria::default(),
         invoker: ctx.user_id(),
         started: clock.mono(),
         clock,
@@ -391,22 +412,23 @@ macro_rules! component_filters {
 
         /// Takes only clicks by `user`; others' clicks go on to the
         /// handlers as if nobody waited.
-        pub fn user(self, user: UserId) -> Self {
-            if let Ok(pending) = &self.pending {
-                criteria(&pending.criteria).user = Some(user);
+        pub fn user(mut self, user: UserId) -> Self {
+            if let Ok(pending) = &mut self.pending {
+                pending.criteria.user = Some(user);
             }
             self
         }
 
         /// Takes only clicks `filter` accepts, in addition to the other
-        /// filters. It runs for every click on the source while the wait
-        /// is open, so keep it quick; a filter that panics ends the wait.
+        /// filters (a later call replaces an earlier filter). It runs for
+        /// every click on the source while the wait is open, so keep it
+        /// quick; a filter that panics ends the wait.
         pub fn filter(
-            self,
+            mut self,
             filter: impl Fn(&IncomingInteraction) -> bool + MaybeSend + MaybeSync + 'static,
         ) -> Self {
-            if let Ok(pending) = &self.pending {
-                criteria(&pending.criteria).filter = Some(Arc::new(filter));
+            if let Ok(pending) = &mut self.pending {
+                pending.criteria.filter = Some(Arc::new(filter));
             }
             self
         }
@@ -470,7 +492,7 @@ impl IntoFuture for WaitForComponent {
     /// when the invoking user or the process has too many waits open.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut stream = ComponentStream::new(self.pending?, self.timeout, None, 1);
+            let mut stream = ComponentStream::new(self.pending?, self.timeout, None, 1)?;
             Ok(stream.next().await)
         })
     }
@@ -529,12 +551,7 @@ impl CollectComponents {
     /// As for awaiting the collection: outside a gateway client, or when
     /// too many waits are open.
     pub fn stream(self) -> Result<ComponentStream> {
-        Ok(ComponentStream::new(
-            self.pending?,
-            self.timeout,
-            self.idle,
-            self.max,
-        ))
+        ComponentStream::new(self.pending?, self.timeout, self.idle, self.max)
     }
 }
 
@@ -592,34 +609,43 @@ pub struct ComponentStream {
     left: usize,
     states: States,
     end: Option<EndReason>,
-    /// Keeps the builder's filters alive with the stream.
-    _criteria: Arc<Mutex<Criteria>>,
 }
 
 impl ComponentStream {
-    fn new(pending: Pending, timeout: Duration, idle: Option<Duration>, max: usize) -> Self {
+    /// Registers the wait `pending` describes, with all its filters.
+    fn new(
+        pending: Pending,
+        timeout: Duration,
+        idle: Option<Duration>,
+        max: usize,
+    ) -> Result<Self> {
         let Pending {
-            subscription,
+            waiters,
+            source,
             criteria,
-            invoker: _,
+            invoker,
             clock,
             started,
             states,
         } = pending;
+        let subscription = if max == 0 {
+            None
+        } else {
+            Some(subscribe(&waiters, &source, invoker, criteria)?)
+        };
         let mut stream = Self {
-            subscription: Some(subscription),
+            subscription,
             deadline: started.saturating_add(timeout),
             clock,
             idle,
             left: max,
             states,
             end: None,
-            _criteria: criteria,
         };
         if max == 0 {
             stream.finish(EndReason::Max);
         }
-        stream
+        Ok(stream)
     }
 
     /// The next click, or `None` once the collection ended (see

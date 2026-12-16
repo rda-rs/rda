@@ -585,6 +585,24 @@ impl Modal {
             }
             match &label.input {
                 ModalInput::TextInput(input) => {
+                    if input.max_length == Some(0) {
+                        return Err(ValidationError::new(
+                            path,
+                            "text input max_length (1 to 4000)",
+                            MAX_INPUT_CHARS,
+                            0,
+                        ));
+                    }
+                    if let (Some(min), Some(max)) = (input.min_length, input.max_length)
+                        && min > max
+                    {
+                        return Err(ValidationError::new(
+                            path,
+                            "text input min_length (at most max_length)",
+                            usize::from(max),
+                            usize::from(min),
+                        ));
+                    }
                     let length = input
                         .max_length
                         .max(input.min_length)
@@ -611,9 +629,35 @@ impl Modal {
                     }
                 }
                 ModalInput::Select(select) => {
-                    super::component::validate(std::slice::from_ref(&Component::Select(
-                        select.clone(),
-                    )))?;
+                    // discord: developers/components/reference.mdx, "String
+                    // Select Structure": a modal cannot hold a disabled
+                    // component, and min_values must be at least 1 unless
+                    // the menu is not required.
+                    if select.is_disabled() {
+                        return Err(ValidationError::invalid(
+                            format!("{path}.component"),
+                            "a modal cannot hold a disabled select menu",
+                        ));
+                    }
+                    if select.is_required() && select.min_values() == Some(0) {
+                        return Err(ValidationError::invalid(
+                            format!("{path}.component"),
+                            "a required select menu needs min_values of at least 1; make it \
+                             `optional()` to allow choosing nothing",
+                        ));
+                    }
+                    // Checked as a message checks it, from inside a row.
+                    super::component::validate(std::slice::from_ref(&Component::row([
+                        select.clone()
+                    ])))
+                    .map_err(|mut error| {
+                        error.path = error.path.replacen(
+                            "components[0].components[0]",
+                            &format!("{path}.component"),
+                            1,
+                        );
+                        error
+                    })?;
                 }
                 ModalInput::FileUpload(upload) => {
                     let max = upload.max_values.max(upload.min_values).unwrap_or(1);
@@ -949,6 +993,37 @@ mod tests {
         assert!(
             json.contains(r#"{"type":23,"custom_id":"contact","default":true}"#),
             "{json}"
+        );
+    }
+
+    #[test]
+    fn modal_selects_and_text_inputs_keep_to_modal_rules() {
+        let with = |input: ModalInput| Modal::new("m", "t").label("Pick", input).validate();
+        let menu =
+            || Select::string("s").option(super::super::component::SelectOption::new("a", "a"));
+        assert!(with(menu().into()).is_ok());
+        assert!(with(menu().disabled().into()).is_err(), "no disabled menus");
+        let error = with(menu().min(0).into()).unwrap_err();
+        assert_eq!(error.path, "components[0].component");
+        assert!(with(menu().min(0).optional().into()).is_ok());
+        let error = with(Select::string("s").into()).unwrap_err();
+        assert_eq!(
+            (error.path.as_str(), error.what),
+            ("components[0].component", "select options (1 to 25)")
+        );
+
+        let text = |input: TextInput| with(input.into()).err().map(|error| error.what);
+        assert_eq!(
+            text(TextInput::short("t").min_length(10).max_length(5)),
+            Some("text input min_length (at most max_length)")
+        );
+        assert_eq!(
+            text(TextInput::short("t").max_length(0)),
+            Some("text input max_length (1 to 4000)")
+        );
+        assert_eq!(
+            text(TextInput::short("t").min_length(5).max_length(5)),
+            None
         );
     }
 

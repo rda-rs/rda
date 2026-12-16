@@ -2971,6 +2971,41 @@ All crates in the workspace share one version and one changelog.
   shutdown no longer makes a saved session look younger than it is and
   `Persistence::max_session_age` counts from the disconnect.
   `ParkedSession::new` is public and takes that time.
+- **Breaking:** message validation (`Reply::validate`,
+  `component::validate`) checks where components sit: a message
+  without Components V2 has only action rows at the top, at most 5; an
+  action row holds one to five buttons or a single select menu and no
+  other row; buttons, select menus and thumbnails never sit bare at the
+  top; a section's accessory is a button or a thumbnail; a container
+  holds no container. Such messages used to pass and be rejected by
+  Discord. The new `component::validate_message` takes whether the
+  message uses Components V2, so a reply that sets the flag itself is
+  checked as one.
+- **Breaking:** translated messages no longer wrap their arguments in
+  Unicode isolation marks (U+2068, U+2069) by default. The marks broke
+  Discord markup built from arguments, such as `<@{ $user }>`,
+  `<t:{ $time }:R>`, custom emoji, links and custom IDs, while Discord's
+  clients lay out mixed-direction text on their own. Turn them back on
+  with the new `Locales::isolating(true)`, or isolate single values
+  with `format::isolate`.
+- **Breaking:** component waits built from a handler's context
+  (`Ctx::wait_for_component`, `Ctx::collect_components`,
+  `ReplyHandle::wait_for_click`, `ReplyHandle::clicks`) are registered
+  at the `.await` or `stream()`, with every filter set by then, instead
+  of when they are created. A click that arrived while `.user()`,
+  `.only_invoker()` or `.filter()` was still being set could be taken
+  without the filter, such as another user's click on a wait meant for
+  the invoker. Clicks before the registration go to the handlers; the
+  timeout still counts from the creation. The docs now point out that a
+  wait by custom ID takes the clicks on every message with that ID, and
+  the examples wait on the sent message.
+- **Breaking:** `EventCtx::collect` holds at most `COLLECT_CAPACITY`
+  (256) events its collector has not taken yet. A matching event that
+  finds it full ends the collection; `CollectStream::overflowed` tells
+  this end apart. It used to buffer without bound.
+- `EventCtx::collect` counts its timeout from the call that started the
+  collection, as the wait is registered then; it used to start at the
+  `.await` or `stream()`.
 - **Breaking:** `EntitlementExt::is_test` now goes by the entitlement
   type only (`TEST_MODE_PURCHASE`). It used to count every entitlement
   without a start date as a test, which marked every entitlement read
@@ -3576,6 +3611,53 @@ All crates in the workspace share one version and one changelog.
   not replayed; such events are now tracked until they finish, and the
   watermark stays below the oldest. `Watermark::abandoned` counts the
   numbers the ring moved past.
+- Select menu validation checks Discord's limits: placeholders up to 150
+  characters, option labels, values and descriptions up to 100,
+  `min_values` 0 to 25 and `max_values` 1 to 25 with the minimum not
+  above the maximum (both default to 1), a string menu with 1 to 25
+  options and at least `min_values` of them, and default values no
+  fewer than `min_values`. In a modal, a select menu cannot be
+  disabled, and `min_values` 0 needs the new `Select::optional` (sent
+  as `required: false`); a text input's `min_length` must not exceed
+  its `max_length`, which is at least 1. The limits are exported as
+  `MAX_SELECT_OPTIONS`, `MAX_SELECT_PLACEHOLDER_CHARS` and
+  `MAX_SELECT_OPTION_CHARS`.
+- `u64`, `i64`, `usize` and `isize` message arguments beyond 2^53 are
+  passed to Fluent as text, so they keep every digit; they used to be
+  rounded through `f64`, which changed the last digits of snowflakes.
+  Discord IDs (`Id<T>`) are now message arguments too, always as text.
+- Rendering a persistent View with an action name too long for a custom
+  ID no longer writes a store record before failing, and reports the
+  action name instead of asking for a store when there is none.
+- In-memory View IDs start at a random value per store, so the IDs of a
+  restarted bot no longer tend to match the IDs on its old messages. The
+  start used to depend only on the monotonic clock and the process ID.
+- `Ctx::reply_view` closes the View again when its reply cannot be
+  sent, instead of keeping an unreachable View open until its timeout.
+  Failures to answer a click on a View are now logged as warnings
+  instead of being dropped silently.
+- The notes the interaction worker and in-memory Views send on their
+  own (an expired or someone else's View, a handler that panicked or
+  timed out) now use the client's translations; they used to come in
+  the built-in English or German only.
+- A submission of a modal opened with `Ctx::modal` that does not match
+  the form's struct is now answered with the short ephemeral failure
+  note before the error is returned; the user used to be left on
+  "thinking…" since no handler receives such a submission.
+- The `ModalCtx` that `Ctx::modal` returns sees the handler's shared
+  values: `state` no longer fails, and `t` uses the client's
+  translations.
+- A finished `EventCtx::collect` stream lets go of its wait at once, so
+  later matching events are no longer buffered for a collection nobody
+  reads.
+- A filter of `EventCtx::wait_for` or `EventCtx::collect` that panics no
+  longer stops the shard's event processing: the panic is caught, logged
+  and ends only that wait. Filters also run without the lock of the
+  whole wait list, so a filter may start another wait.
+- An event that the handler executor had no room for no longer reaches
+  `EventCtx::wait_for` and `EventCtx::collect` again each time the
+  pipeline offers it once more: a collection got duplicates, and the
+  audit log entries kept for `EventCtx::audit_for` were stored twice.
 - `HttpError`'s `Debug` output no longer includes raw response bodies,
   only their length: a failed OAuth2 token request or webhook request
   could print access, refresh or webhook tokens into logs.
