@@ -593,6 +593,14 @@ use them; hiding only keeps them out of the list. Asked for by name
 (`/help command:register`), a hidden command is shown to the bot's
 owners and is "no such command" for everyone else.
 
+Commands only the owners may run (`owners_only` on the command or on a
+group above it) are shown to the owners only: listed for them, and left
+out for everyone else, also when asked for by name. With
+`.hidden_if(false)`, `register` and `servers` appear in the owners' list
+and stay invisible to everyone else. Your own `Command` implementations
+get this from their `permissions()`; a group of your own answers for its
+subcommands with `is_owners_only_at`.
+
 Their texts ship in English and German. Your Fluent files can replace
 them like RDA's other texts (see [RDA's own texts](#rdas-own-texts)); the
 keys are listed in the `rda::builtins` documentation.

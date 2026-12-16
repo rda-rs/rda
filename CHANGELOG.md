@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::builtins::help` shows commands and subcommands that only the
+  owners may use (`owners_only` on them or on a group above them) to the
+  owners only: listed for them, left out for everyone else, also when
+  asked for by name. `Command::is_owners_only_at(path)` reports it per
+  subcommand path; its default reads `permissions().owners_only`, and
+  `#[group]` and `GroupBuilder` groups answer for their subcommands.
 - `Resolver::thread`, `Resolver::emoji`, `Resolver::sticker` and
   `Resolver::voice_state` follow the resolver chain like the guild,
   channel, role and member lookups: the local cache, then the external

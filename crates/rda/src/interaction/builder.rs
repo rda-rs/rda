@@ -967,6 +967,19 @@ impl Command for BuiltGroup {
             .find(|(child, _)| child == name)
             .is_some_and(|(_, child)| child.is_hidden_at(rest))
     }
+
+    fn is_owners_only_at(&self, path: &[&str]) -> bool {
+        if self.permissions.owners_only {
+            return true;
+        }
+        let Some((name, rest)) = path.split_first() else {
+            return false;
+        };
+        self.children
+            .iter()
+            .find(|(child, _)| child == name)
+            .is_some_and(|(_, child)| child.is_owners_only_at(rest))
+    }
 }
 
 #[cfg(test)]
@@ -1042,5 +1055,39 @@ mod tests {
         assert!(hidden.is_hidden());
         assert!(hidden.is_hidden_at(&["add"]));
         assert!(hidden.is_hidden_at(&["admin", "purge"]));
+    }
+
+    #[test]
+    fn owner_only_commands_and_subcommands_are_reported_by_path() {
+        let handler = async |_: Ctx| Ok(());
+        let info = CommandBuilder::slash("info", "Show info");
+        assert!(!info.clone().handler(handler).is_owners_only_at(&[]));
+        assert!(info.owners_only().handler(handler).is_owners_only_at(&[]));
+
+        let add = CommandBuilder::slash("add", "Add a tag").handler(handler);
+        let purge = CommandBuilder::slash("purge", "Remove all tags")
+            .owners_only()
+            .handler(handler);
+        let admin = GroupBuilder::new("admin", "Tag administration")
+            .subcommand(purge)
+            .build();
+        let tag = GroupBuilder::new("tag", "Manage tags")
+            .subcommand(add.clone())
+            .subcommand(admin.clone())
+            .build();
+        assert!(!tag.is_owners_only_at(&[]));
+        assert!(!tag.is_owners_only_at(&["add"]));
+        assert!(!tag.is_owners_only_at(&["admin"]));
+        assert!(tag.is_owners_only_at(&["admin", "purge"]));
+        assert!(!tag.is_owners_only_at(&["unknown"]));
+
+        let owners = GroupBuilder::new("tag", "Manage tags")
+            .subcommand(add)
+            .subcommand(admin)
+            .owners_only()
+            .build();
+        assert!(owners.is_owners_only_at(&[]));
+        assert!(owners.is_owners_only_at(&["add"]));
+        assert!(owners.is_owners_only_at(&["admin", "purge"]));
     }
 }

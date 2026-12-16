@@ -458,7 +458,8 @@ impl fmt::Debug for Catalog {
 }
 
 /// One registered command in the [`Catalog`]: its definition and the
-/// command itself, asked which of its paths are hidden from help.
+/// command itself, asked which of its paths are hidden from help or
+/// limited to the owners.
 #[derive(Clone)]
 pub(crate) struct Listed {
     /// The definition, translations included.
@@ -479,6 +480,12 @@ impl Listed {
     /// help (see [`Command::is_hidden_at`]).
     pub(crate) fn is_hidden_at(&self, path: &[&str]) -> bool {
         self.command.is_hidden_at(path)
+    }
+
+    /// Whether only the owners may use the subcommand at `path` below the
+    /// command (see [`Command::is_owners_only_at`]).
+    pub(crate) fn is_owners_only_at(&self, path: &[&str]) -> bool {
+        self.command.is_owners_only_at(path)
     }
 }
 

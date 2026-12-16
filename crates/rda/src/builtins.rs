@@ -22,7 +22,8 @@
 //! owners only. With [prefixes](crate::interaction::prefix) set up they
 //! are prefix commands as well (`!register guild`), so an owner can sync
 //! the slash commands before any exist. Both are left out of [`help`]'s
-//! list; [`BuiltinCommand::hidden_if`]`(false)` lists them.
+//! list; [`BuiltinCommand::hidden_if`]`(false)` lists them for the owners
+//! (everyone else never sees owner-only commands in help).
 //!
 //! Their answers are in English, or German for users with the `de`
 //! locale. With [`ClientBuilder::locales`] (feature `i18n`) your
@@ -124,10 +125,18 @@ const PAGE_CHARS: usize = 4000;
 /// hidden unless you list them with
 /// [`BuiltinCommand::hidden_if`]`(false)`.
 ///
-/// Commands limited to the owners with `owners_only` are not hidden by
-/// that alone: hide them too if others should not find them in help.
+/// # Owner-only commands
+///
+/// Commands and subcommands only the owners may use (`owners_only` on
+/// them or on a group above them, as reported by
+/// [`Command::is_owners_only_at`]) are shown to the owners only: listed
+/// for them like any other command, and left out for everyone else,
+/// listed or asked for by name ("There is no such command."). A command
+/// that is both owner-only and hidden is shown to the owners by name
+/// only. Without an [`Owners`] list nobody counts as an owner.
 ///
 /// [`Command::is_hidden`]: crate::interaction::command::Command::is_hidden
+/// [`Command::is_owners_only_at`]: crate::interaction::command::Command::is_owners_only_at
 pub fn help() -> BuiltCommand {
     let spec = CommandSpec::slash("help", "Lists the bot's commands")
         .description_localization("de", "Zeigt die Befehle des Bots")
@@ -370,11 +379,12 @@ fn help_embed(ctx: &Ctx, query: Option<&str>, page: i64) -> RichEmbed {
     let mut all = entries(&specs, locale);
     // Hidden commands are never listed; asked for by name, the owners see
     // them and everyone else gets the answer for an unknown command.
+    // Owner-only commands are shown to the owners only, listed or not.
     let owner = ctx
         .states()
         .get::<Owners>()
         .is_ok_and(|owners| owners.contains(ctx.user_id()));
-    remove_hidden(&mut all, &listed, query.is_some() && owner);
+    remove_unlisted(&mut all, &listed, query.is_some() && owner, owner);
     let ids = ctx.states().get::<CommandIds>().ok();
     let mention = |entry: &Entry| match ids
         .as_ref()
@@ -450,19 +460,24 @@ fn help_embed(ctx: &Ctx, query: Option<&str>, page: i64) -> RichEmbed {
     embed
 }
 
-/// Removes the entries of hidden commands and subcommands from `entries`,
-/// unless `keep` is set.
-fn remove_hidden(entries: &mut Vec<Entry>, listed: &[Listed], keep: bool) {
-    if keep {
+/// Removes the entries this user does not get to see from `entries`:
+/// hidden commands and subcommands unless `show_hidden`, and those only
+/// the owners may use unless the user is an `owner`.
+fn remove_unlisted(entries: &mut Vec<Entry>, listed: &[Listed], show_hidden: bool, owner: bool) {
+    if show_hidden && owner {
         return;
     }
     entries.retain(|entry| {
         let path: Vec<&str> = entry.path.split(' ').skip(1).collect();
-        !listed
+        let Some(command) = listed
             .iter()
             .filter(|listed| listed.spec.kind() == CommandKind::Slash)
             .find(|listed| listed.spec.name() == entry.root)
-            .is_some_and(|listed| listed.is_hidden_at(&path))
+        else {
+            return true;
+        };
+        (show_hidden || !command.is_hidden_at(&path))
+            && (owner || !command.is_owners_only_at(&path))
     });
 }
 
@@ -532,7 +547,7 @@ mod tests {
     }
 
     #[test]
-    fn hidden_commands_and_subcommands_are_left_out() {
+    fn hidden_and_owner_only_commands_are_left_out() {
         use std::sync::Arc;
 
         use crate::interaction::builder::GroupBuilder;
@@ -555,14 +570,17 @@ mod tests {
         ];
         let listed: Vec<Listed> = commands.into_iter().map(Listed::new).collect();
         let specs: Vec<CommandSpec> = listed.iter().map(|listed| listed.spec.clone()).collect();
-        let paths = |keep: bool| {
+        let paths = |show_hidden: bool, owner: bool| {
             let mut all = entries(&specs, None);
-            remove_hidden(&mut all, &listed, keep);
+            remove_unlisted(&mut all, &listed, show_hidden, owner);
             all.into_iter().map(|entry| entry.path).collect::<Vec<_>>()
         };
-        assert_eq!(paths(false), ["roll", "servers", "tag add"]);
+        // `register` and `servers` are owner-only; `register` is hidden too.
+        assert_eq!(paths(false, false), ["roll", "tag add"]);
+        assert_eq!(paths(true, false), ["roll", "tag add", "tag purge"]);
+        assert_eq!(paths(false, true), ["roll", "servers", "tag add"]);
         assert_eq!(
-            paths(true),
+            paths(true, true),
             ["register", "roll", "servers", "tag add", "tag purge"]
         );
     }

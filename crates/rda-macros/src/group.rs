@@ -159,6 +159,24 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             }
         }
     };
+    // An owners-only group limits every subcommand; otherwise the
+    // subcommand named first on the path decides.
+    let is_owners_only = quote! {
+        fn is_owners_only_at(&self, path: &[&str]) -> bool {
+            if #private::Command::permissions(self).owners_only {
+                return true;
+            }
+            let ::core::option::Option::Some((name, rest)) = path.split_first() else {
+                return false;
+            };
+            #(
+                if #private::Command::spec(&#subcommands).name() == *name {
+                    return #private::Command::is_owners_only_at(&#subcommands, rest);
+                }
+            )*
+            false
+        }
+    };
     let call = dispatch(quote!(call_at), checked);
     // The group's `check` functions run on autocomplete too, unless the
     // focused option opted out; cooldowns and concurrency limits do not.
@@ -317,6 +335,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             }
 
             #is_hidden
+            #is_owners_only
         }
     }
 }

@@ -155,12 +155,18 @@ async fn help_leaves_hidden_commands_out_and_shows_them_to_owners_by_name() {
             .register(builtins::register())
             .register(builtins::servers().hidden_if(false))
     });
-    let listed = "`/help`: Lists the bot's commands\n`/roll`: Rolls a die\n\
-                  `/servers`: Lists the servers the bot is in\n`/tag add`: Adds a tag";
-    for user in [42, 7] {
-        let out = bot.slash("help").user(user).send().await;
-        assert_eq!(embed(&out)["description"], listed, "user {user}");
-    }
+    // `servers` is listed, but only the owners may use it.
+    let out = bot.slash("help").user(42).send().await;
+    assert_eq!(
+        embed(&out)["description"],
+        "`/help`: Lists the bot's commands\n`/roll`: Rolls a die\n\
+         `/servers`: Lists the servers the bot is in\n`/tag add`: Adds a tag"
+    );
+    let out = bot.slash("help").user(7).send().await;
+    assert_eq!(
+        embed(&out)["description"],
+        "`/help`: Lists the bot's commands\n`/roll`: Rolls a die\n`/tag add`: Adds a tag"
+    );
 
     // Asked for by name, only an owner sees a hidden command.
     let out = bot
@@ -241,6 +247,114 @@ fn the_hidden_key_marks_commands_and_groups() {
     assert!(backstage.is_hidden_at(&["secret"]));
     assert!(tools.is_hidden());
     assert!(tools.is_hidden_at(&["show"]));
+}
+
+/// Shuts the bot down
+#[rda::command(owners_only)]
+async fn shutdown(ctx: Ctx) -> rda::Result {
+    ctx.reply("bye").await?;
+    Ok(())
+}
+
+/// Reloads the configuration
+#[rda::command(name = "reload", owners_only)]
+async fn admin_reload(ctx: Ctx) -> rda::Result {
+    ctx.reply("reloaded").await?;
+    Ok(())
+}
+
+/// Shows the configuration
+#[rda::command(name = "show")]
+async fn admin_show(ctx: Ctx) -> rda::Result {
+    ctx.reply("config").await?;
+    Ok(())
+}
+
+/// Configuration
+#[rda::group(subcommands(admin_show, admin_reload))]
+pub struct config;
+
+/// Maintenance tools
+#[rda::group(owners_only, subcommands(admin_show))]
+pub struct maintenance;
+
+#[tokio::test(start_paused = true)]
+async fn help_shows_owner_only_commands_to_the_owners_only() {
+    use rda::interaction::command::{Command, Owners};
+    use rda_model::id::UserId;
+
+    assert!(shutdown.is_owners_only_at(&[]));
+    assert!(!config.is_owners_only_at(&["show"]));
+    assert!(config.is_owners_only_at(&["reload"]));
+    assert!(maintenance.is_owners_only_at(&["show"]));
+
+    let bot = TestBot::new(|router| {
+        router
+            .state(Owners::new([UserId::new(42).unwrap()]))
+            .register(command("roll", "Rolls a die"))
+            .register(shutdown)
+            .register(config)
+            .register(maintenance)
+            .register(builtins::help())
+    });
+    let out = bot.slash("help").user(42).send().await;
+    assert_eq!(
+        embed(&out)["description"],
+        "`/config reload`: Reloads the configuration\n\
+         `/config show`: Shows the configuration\n\
+         `/help`: Lists the bot's commands\n\
+         `/maintenance show`: Shows the configuration\n\
+         `/roll`: Rolls a die\n`/shutdown`: Shuts the bot down"
+    );
+    let out = bot.slash("help").user(7).send().await;
+    assert_eq!(
+        embed(&out)["description"],
+        "`/config show`: Shows the configuration\n\
+         `/help`: Lists the bot's commands\n`/roll`: Rolls a die"
+    );
+
+    // By name: the owners see them, everyone else gets "no such command".
+    for (query, owner_title) in [
+        ("shutdown", "/shutdown"),
+        ("config reload", "/config reload"),
+        ("maintenance show", "/maintenance show"),
+    ] {
+        let out = bot
+            .slash("help")
+            .option("command", query)
+            .user(7)
+            .send()
+            .await;
+        assert_eq!(
+            embed(&out)["description"],
+            "There is no such command.",
+            "{query}"
+        );
+        let out = bot
+            .slash("help")
+            .option("command", query)
+            .user(42)
+            .send()
+            .await;
+        assert_eq!(embed(&out)["title"], owner_title);
+    }
+    let out = bot
+        .slash("help")
+        .option("command", "maintenance")
+        .user(7)
+        .send()
+        .await;
+    assert_eq!(embed(&out)["description"], "There is no such command.");
+    let out = bot
+        .slash("help")
+        .option("command", "config")
+        .user(7)
+        .send()
+        .await;
+    assert_eq!(
+        embed(&out)["description"],
+        "`/config show`: Shows the configuration"
+    );
 }
 
 const GLOBAL_COMMANDS: &str = "/applications/{application_id}/commands";

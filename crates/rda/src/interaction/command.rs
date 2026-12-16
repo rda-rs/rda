@@ -612,6 +612,25 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
         let _ = path;
         self.is_hidden()
     }
+
+    /// Whether only the application's [`Owners`] may use the subcommand at
+    /// `path` below this command (`owners_only` on it or on a group above
+    /// it); `path` is read as for [`is_hidden_at`](Self::is_hidden_at).
+    ///
+    /// Help listings such as the built-in
+    /// [`help`](crate::builtins::help) command show such commands to the
+    /// owners only. This only changes what help shows; the router decides
+    /// who may run a command from [`permissions_at`](Self::permissions_at).
+    ///
+    /// The default answers [`permissions`](Self::permissions)`().owners_only`
+    /// for every path. A group answers `true` when it is owners-only
+    /// itself, and otherwise asks the child named first in `path` with the
+    /// rest of it, matching how a group's requirements are inherited by
+    /// its subcommands.
+    fn is_owners_only_at(&self, path: &[&str]) -> bool {
+        let _ = path;
+        self.permissions().owners_only
+    }
 }
 
 /// The subcommand name at `depth` of `interaction`'s path, for groups.
