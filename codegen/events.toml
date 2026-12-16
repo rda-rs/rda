@@ -1087,6 +1087,12 @@ fields."channel_ids?" = "[snowflake]"
 fields.threads = "[ThreadResponse]"
 fields.members = "[ThreadMemberResponse]"
 
+# `id` and `user_id` are optional on the shared thread member object (missing
+# on the members embedded in GUILD_CREATE threads) but always sent here and in
+# THREAD_MEMBERS_UPDATE, so these shapes keep them required.
+# discord: developers/resources/channel.mdx, "Thread Member Structure";
+# developers/events/gateway-events.mdx, "Thread Member Update" and "Thread
+# Members Update".
 [schema.ThreadMemberUpdate]
 doc = "The bot's thread member object with the guild."
 extends = "ThreadMemberResponse"

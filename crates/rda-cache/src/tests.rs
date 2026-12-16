@@ -462,6 +462,33 @@ fn threads_follow_their_events_and_private_ones_need_membership() {
 }
 
 #[test]
+fn guild_create_threads_with_the_bots_member_are_joined() {
+    // discord: developers/resources/channel.mdx, "Thread Member Structure":
+    // the member inside each GUILD_CREATE thread has no `id` or `user_id`.
+    let cache = Cache::new();
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    let json = FIXTURE.replacen(
+        r#""total_message_sent": 1,"#,
+        r#""total_message_sent": 1, "member": {"join_timestamp": "2026-01-02T03:04:05.678+00:00", "flags": 1},"#,
+        1,
+    );
+    assert_ne!(json, FIXTURE);
+    cache.apply(&event(EventKind::GuildCreate, &json));
+    let guild = cache.guild(guild_id()).unwrap();
+    assert_eq!(guild.state(), GuildCacheState::Ready);
+    assert!(guild.joined_thread(ChannelId::new(THREAD).unwrap()));
+
+    // A synced member without its thread's ID cannot be placed; the
+    // threads are still synced.
+    cache.apply(&event(EventKind::ThreadListSync, &format!(
+        r#"{{"guild_id":"{GUILD}","channel_ids":["{TEXT}"],"threads":[{}],"members":[{{"join_timestamp":"2026-01-02T03:04:05.678+00:00","flags":0}}]}}"#,
+        thread_json(51, 11, false)
+    )));
+    assert!(guild.thread(ChannelId::new(51).unwrap()).is_some());
+    assert!(!guild.joined_thread(ChannelId::new(51).unwrap()));
+}
+
+#[test]
 fn permissions_are_unknown_until_the_guild_is_ready() {
     let cache = Cache::new();
     cache.apply(&event(EventKind::Ready, &ready_json(BOT)));

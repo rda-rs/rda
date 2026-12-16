@@ -206,3 +206,66 @@ fn voice_channel_effect_reads_sound_ids_as_strings_and_numbers() {
     assert_eq!(emoji.id, None);
     assert_eq!(emoji.name.as_deref(), Some("\u{1F389}"));
 }
+
+#[test]
+fn guild_create_reads_thread_members_without_ids() {
+    // discord: discord-api-docs developers/resources/channel.mdx, "Thread
+    // Member Structure": `id` and `user_id` are omitted on the member sent
+    // within each thread in GUILD_CREATE.
+    let mut guild: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/guild_create.json")).unwrap();
+    guild["threads"][0]["member"] = serde_json::json!({
+        "join_timestamp": "2026-01-02T03:04:05.678+00:00", "flags": 1
+    });
+    let json = serde_json::to_string(&guild).unwrap();
+    let DispatchEvent::GuildCreate(guild) = parse("GUILD_CREATE", &json) else {
+        panic!("expected a guild create");
+    };
+    let rda_model::gateway::GuildCreate::Available(guild) = &*guild else {
+        panic!("expected an available guild");
+    };
+    let member = guild.threads[0].member.as_ref().unwrap();
+    assert_eq!(member.flags, 1);
+    assert_eq!((member.id, member.user_id), (None, None));
+    // Written back without the keys, as received.
+    let written = serde_json::to_value(member).unwrap();
+    assert!(written.get("id").is_none() && written.get("user_id").is_none());
+
+    // Thread member updates always carry both IDs and keep them required.
+    let json = r#"{"id": "41771983423143939", "guild_id": "1", "user_id": "80351110224678912",
+        "join_timestamp": "2026-01-02T03:04:05.678+00:00", "flags": 0}"#;
+    let DispatchEvent::ThreadMemberUpdate(update) = parse("THREAD_MEMBER_UPDATE", json) else {
+        panic!("expected a thread member update");
+    };
+    assert_eq!(update.id.get(), 41_771_983_423_143_939);
+    assert_eq!(update.user_id.get(), 80_351_110_224_678_912);
+}
+
+#[test]
+fn message_reads_a_poll_without_results() {
+    // discord: discord-api-docs developers/resources/poll.mdx, "Poll
+    // Results Object": `results` may be missing, meaning unknown results.
+    let mut message: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/message.json")).unwrap();
+    message["guild_id"] = "1".into();
+    message["poll"] = serde_json::json!({
+        "question": {"text": "Lunch?"},
+        "answers": [
+            {"answer_id": 1, "poll_media": {"text": "Pizza"}},
+            {"answer_id": 2, "poll_media": {"text": "Salad"}}
+        ],
+        "expiry": "2026-01-03T03:04:05.678+00:00",
+        "allow_multiselect": false,
+        "layout_type": 1
+    });
+    let json = serde_json::to_string(&message).unwrap();
+    let DispatchEvent::MessageCreate(message) = parse("MESSAGE_CREATE", &json) else {
+        panic!("expected a message create");
+    };
+    let poll = message.poll.as_ref().unwrap();
+    assert_eq!(poll.answers.len(), 2);
+    assert_eq!(poll.results, None);
+    // Written back without the key, as received.
+    let written = serde_json::to_value(&*message).unwrap();
+    assert!(written["poll"].get("results").is_none());
+}

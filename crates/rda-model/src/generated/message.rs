@@ -5325,7 +5325,7 @@ pub struct Poll {
     pub question: crate::message::PollMedia,
     /// The vote counts. While the poll runs they may be slightly off; once
     /// [`is_finalized`](crate::message::PollResults::is_finalized) is set they are exact.
-    pub results: crate::message::PollResults,
+    pub results: Option<crate::message::PollResults>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -5344,7 +5344,9 @@ impl serde_core::Serialize for Poll {
         state.serialize_entry("expiry", &self.expiry)?;
         state.serialize_entry("layout_type", &self.layout_type)?;
         state.serialize_entry("question", &self.question)?;
-        state.serialize_entry("results", &self.results)?;
+        if let Some(value) = &self.results {
+            state.serialize_entry("results", value)?;
+        }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
                 state.serialize_entry(key, value)?;
@@ -5394,7 +5396,10 @@ impl<'de> serde_core::Deserialize<'de> for Poll {
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => field_3 = Some(map.next_value()?),
                         4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<Option<crate::message::PollResults>>()?;
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -5415,8 +5420,7 @@ impl<'de> serde_core::Deserialize<'de> for Poll {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "question",
                         ))?,
-                    results: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field("results"))?,
+                    results: field_5,
                     extra: extra.finish(),
                 })
             }
