@@ -7419,8 +7419,8 @@ impl<'de> serde_core::Deserialize<'de> for OnboardingPrompt {
 pub struct OnboardingPromptOption {
     /// The IDs of the channels a member is added to when they pick the option.
     pub channel_ids: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The description shown under the option.
-    pub description: crate::str::Str,
+    /// The description shown under the option; `None` when it has none.
+    pub description: Option<crate::str::Str>,
     /// The emoji shown with the option.
     pub emoji: crate::guild::SettingsEmoji,
     /// The ID of the option.
@@ -7443,7 +7443,9 @@ impl serde_core::Serialize for OnboardingPromptOption {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
         state.serialize_entry("channel_ids", &self.channel_ids)?;
-        state.serialize_entry("description", &self.description)?;
+        if let Some(value) = &self.description {
+            state.serialize_entry("description", value)?;
+        }
         state.serialize_entry("emoji", &self.emoji)?;
         state.serialize_entry("id", &self.id)?;
         state.serialize_entry("role_ids", &self.role_ids)?;
@@ -7499,7 +7501,7 @@ impl<'de> serde_core::Deserialize<'de> for OnboardingPromptOption {
                 {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => field_3 = Some(map.next_value()?),
                         4u16 => field_4 = Some(map.next_value()?),
@@ -7512,10 +7514,7 @@ impl<'de> serde_core::Deserialize<'de> for OnboardingPromptOption {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "channel_ids",
                         ))?,
-                    description: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "description",
-                        ))?,
+                    description: field_1,
                     emoji: field_2
                         .ok_or_else(|| serde_core::de::Error::missing_field("emoji"))?,
                     id: field_3

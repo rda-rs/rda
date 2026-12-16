@@ -3044,6 +3044,13 @@ All crates in the workspace share one version and one changelog.
   without them read as `0`, which claimed the user had no flags, and a
   current user (`GET /users/@me`) without them failed to parse. `None` means unknown. Migration: use
   `user.public_flags.unwrap_or(0)` where a plain bit set is needed.
+- **Breaking:** `rda_model::message::Poll::expiry` is now
+  `Option<Timestamp>` and `rda_model::guild::OnboardingPromptOption::
+  description` is now `Option<Str>`. Discord documents both as nullable
+  (`expiry` for polls that never end, which Discord does not create
+  yet), and a `null` failed the whole message or onboarding response.
+  Migration: read them as `Option`s, e.g. `if let Some(end) =
+  poll.expiry`.
 
 - **Breaking:** `rda_model::gateway::GuildMemberUpdate::deaf`, `mute`,
   `pending` (now `Option<bool>`) and `flags` (now `Option<i64>`) are

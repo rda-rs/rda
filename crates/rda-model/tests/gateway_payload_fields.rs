@@ -423,3 +423,35 @@ fn message_create_reads_users_without_flags() {
     let user: rda_model::user::User = serde_json::from_str(json).unwrap();
     assert_eq!((user.flags, user.public_flags), (Some(64), Some(64)));
 }
+
+#[test]
+fn message_reads_a_poll_without_an_end_time() {
+    // discord: discord-api-docs developers/resources/poll.mdx, "Poll Object
+    // Structure": `expiry` is nullable, reserved for polls that never end.
+    let mut message: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/message.json")).unwrap();
+    message["poll"] = serde_json::json!({
+        "question": {"text": "Lunch?"},
+        "answers": [{"answer_id": 1, "poll_media": {"text": "Pizza"}}],
+        "expiry": null,
+        "allow_multiselect": false,
+        "layout_type": 1
+    });
+    let json = serde_json::to_string(&message).unwrap();
+    let DispatchEvent::MessageCreate(message) = parse("MESSAGE_CREATE", &json) else {
+        panic!("expected a message create");
+    };
+    assert_eq!(message.poll.as_ref().unwrap().expiry, None);
+}
+
+#[test]
+fn onboarding_reads_a_prompt_option_without_a_description() {
+    // discord: discord-api-docs developers/resources/guild.mdx, "Prompt
+    // Option Structure": `description` is `?string`.
+    let json = r#"{"id": "1067461047608422473", "title": "Lunch", "description": null,
+        "emoji": {"id": null, "name": "\ud83c\udf55", "animated": false},
+        "role_ids": [], "channel_ids": ["41771983423143937"]}"#;
+    let option: rda_model::guild::OnboardingPromptOption = serde_json::from_str(json).unwrap();
+    assert_eq!(option.description, None);
+    assert_eq!(&*option.title, "Lunch");
+}

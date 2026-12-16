@@ -39,12 +39,18 @@ secret = [
 # Structure": `joined_at` is `?ISO8601 timestamp`, and the note below it);
 # events.toml gives the gateway member shapes the same. A guild object may
 # leave out its limits, boost count and widget setting, and its deprecated
-# voice region may be missing or `null` (discord: developers/resources/guild.mdx, "Guild Structure": `max_members?`,
+# voice region may be missing or `null` (discord:
+# developers/resources/guild.mdx, "Guild Structure": `max_members?`,
 # `premium_subscription_count?`, `max_video_channel_users?`,
 # `max_stage_video_channel_users?`, `widget_enabled?`, `region? ?string`);
 # `None` keeps an unknown limit from reading as 0. A user object may leave out
 # its flags (discord: developers/resources/user.mdx, "User Structure":
-# `flags?`, `public_flags?`); `None` keeps that from reading as no flags.
+# `flags?`, `public_flags?`); `None` keeps that from reading as no flags. An
+# onboarding prompt option may have a `null` description (discord:
+# developers/resources/guild.mdx, "Prompt Option Structure": `description` is
+# `?string`). A poll's end time is nullable for polls that never end; all
+# polls end today (discord: developers/resources/poll.mdx, "Poll Object
+# Structure": `expiry` is `?ISO8601 timestamp`, and the note below it).
 nullable = [
     "AuditLogEntryResponse.action_type",
     "EntitlementResponse.user_id",
@@ -62,6 +68,8 @@ nullable = [
     "GuildWithCountsResponse.premium_subscription_count",
     "GuildWithCountsResponse.region",
     "GuildWithCountsResponse.widget_enabled",
+    "OnboardingPromptOptionResponse.description",
+    "PollResponse.expiry",
     "PollResponse.results",
     "ThreadMemberResponse.id",
     "ThreadMemberResponse.user_id",
@@ -736,7 +744,9 @@ so the result may arrive in a later update."""
 # Object" and "Get Answer Voters".
 "PollResponse.question" = "The question of the poll; only its text is used (at most 300 characters)."
 "PollResponse.answers" = "The answers to choose from (at most 10)."
-"PollResponse.expiry" = "When the poll ends."
+"PollResponse.expiry" = """
+When the poll ends. Discord reserves `None` for polls that never end;
+every poll has an end time today."""
 "PollResponse.allow_multiselect" = "Whether a user may choose more than one answer."
 "PollResponse.layout_type" = "How the poll is laid out; currently always the default layout."
 "PollResponse.results" = """
@@ -1413,7 +1423,7 @@ appears on the Channels & Roles page."""
 "OnboardingPromptOptionResponse.role_ids" = "The IDs of the roles a member gets when they pick the option."
 "OnboardingPromptOptionResponse.emoji" = "The emoji shown with the option."
 "OnboardingPromptOptionResponse.title" = "The text of the option."
-"OnboardingPromptOptionResponse.description" = "The description shown under the option."
+"OnboardingPromptOptionResponse.description" = "The description shown under the option; `None` when it has none."
 "SettingsEmojiResponse.id" = "The ID of a custom emoji; `None` for a Unicode emoji or no emoji."
 "SettingsEmojiResponse.name" = """
 The name of a custom emoji, or the Unicode emoji itself; `None` when no

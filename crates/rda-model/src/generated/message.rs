@@ -5317,8 +5317,9 @@ pub struct Poll {
     pub allow_multiselect: bool,
     /// The answers to choose from (at most 10).
     pub answers: Vec<crate::message::PollAnswer>,
-    /// When the poll ends.
-    pub expiry: crate::timestamp::Timestamp,
+    /// When the poll ends. Discord reserves `None` for polls that never end;
+    /// every poll has an end time today.
+    pub expiry: Option<crate::timestamp::Timestamp>,
     /// How the poll is laid out; currently always the default layout.
     pub layout_type: crate::message::PollLayoutType,
     /// The question of the poll; only its text is used (at most 300 characters).
@@ -5341,7 +5342,9 @@ impl serde_core::Serialize for Poll {
         let mut state = serializer.serialize_map(None)?;
         state.serialize_entry("allow_multiselect", &self.allow_multiselect)?;
         state.serialize_entry("answers", &self.answers)?;
-        state.serialize_entry("expiry", &self.expiry)?;
+        if let Some(value) = &self.expiry {
+            state.serialize_entry("expiry", value)?;
+        }
         state.serialize_entry("layout_type", &self.layout_type)?;
         state.serialize_entry("question", &self.question)?;
         if let Some(value) = &self.results {
@@ -5393,7 +5396,10 @@ impl<'de> serde_core::Deserialize<'de> for Poll {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
                         3u16 => field_3 = Some(map.next_value()?),
                         4u16 => field_4 = Some(map.next_value()?),
                         5u16 => {
@@ -5410,8 +5416,7 @@ impl<'de> serde_core::Deserialize<'de> for Poll {
                         ))?,
                     answers: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("answers"))?,
-                    expiry: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("expiry"))?,
+                    expiry: field_2,
                     layout_type: field_3
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "layout_type",
