@@ -3251,6 +3251,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Gateway: when Discord keeps sending op 7 (Reconnect) within ten
+  seconds of each reconnect, the shard now waits before reconnecting
+  (1 second, doubling up to a minute) instead of reconnecting in a tight
+  loop. A single op 7 still reconnects at once.
+
 - Gateway: a message dropped for being larger than the message limit is
   now counted in `rda_gateway_oversized_total{event}` (the metric was
   declared but never recorded), and its warning gives its size and, when

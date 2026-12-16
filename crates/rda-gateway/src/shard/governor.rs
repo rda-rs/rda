@@ -18,6 +18,10 @@
 //! that. Every IDENTIFY still waits for the identify queue and takes a
 //! start from the session start gate (when the shard has one), so not even
 //! the 30-minute cycle can spend the daily session starts quickly.
+//!
+//! An op 7 (Reconnect) is routine and reconnects at once. Only when Discord
+//! sends another one within ten seconds of the reconnect it caused, again
+//! and again, does the wait grow: 1 second, doubling up to a minute.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -36,6 +40,9 @@ const STABLE_AFTER: Duration = Duration::from_secs(60);
 const REPEAT_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// The least wait after a TLS failure or a Cloudflare ban.
 const LONG_BACKOFF: Duration = Duration::from_secs(5 * 60);
+/// An op 7 (Reconnect) this soon after the reconnect that followed the
+/// previous one counts as a repeat and is backed off.
+const RECONNECT_REPEAT_WINDOW: Duration = Duration::from_secs(10);
 /// How long a shard stays offline once the same failure used its reconnect
 /// budget up, before it starts over with a new session.
 pub const BUDGET_EXHAUSTED_BACKOFF: Duration = Duration::from_secs(30 * 60);
@@ -121,6 +128,10 @@ pub struct Governor {
     up_since: Option<Mono>,
     /// Recent failures, for counting repeats.
     recent: VecDeque<(Failure, Mono)>,
+    /// When the shard reconnects (or reconnected) after the last op 7.
+    reconnect_at: Option<Mono>,
+    /// Op 7s in a row that each came soon after the previous reconnect.
+    reconnect_repeats: u32,
 }
 
 impl Governor {
@@ -166,15 +177,32 @@ impl Governor {
             CloseAction::Identify
         };
 
-        // Discord asking to reconnect is routine: no backoff, no escalation.
+        // Discord asking to reconnect is routine: no backoff, no escalation,
+        // unless it keeps asking right after each reconnect; a short backoff
+        // then keeps the shard out of a tight reconnect loop.
+        if failure == Failure::Reconnect {
+            let repeat = self
+                .reconnect_at
+                .is_some_and(|at| now.saturating_duration_since(at) < RECONNECT_REPEAT_WINDOW);
+            self.reconnect_repeats = if repeat {
+                self.reconnect_repeats.saturating_add(1)
+            } else {
+                0
+            };
+            let delay = match self.reconnect_repeats {
+                0 => Duration::ZERO,
+                n => BASE_BACKOFF
+                    .saturating_mul(1 << (n - 1).min(16))
+                    .min(MAX_BACKOFF),
+            };
+            self.reconnect_at = Some(now + delay);
+            return Plan::new(resume_or_identify, delay);
+        }
         // Backpressure waits for the budget to drain instead (the shard task
         // does that), and is never escalated: a slow consumer is not a
         // reason to stop the shard.
         // A clock jump is not the connection's fault either.
-        if matches!(
-            failure,
-            Failure::Reconnect | Failure::Backpressure | Failure::ClockJumped
-        ) {
+        if matches!(failure, Failure::Backpressure | Failure::ClockJumped) {
             return Plan::new(resume_or_identify, Duration::ZERO);
         }
         // A reconnect the bot asked for is not a failure either.
@@ -392,6 +420,43 @@ mod tests {
             plans
                 .iter()
                 .all(|plan| !matches!(plan.action, CloseAction::Fatal(_)))
+        );
+    }
+
+    #[test]
+    fn op_7_right_after_each_reconnect_is_backed_off() {
+        let mut governor = Governor::new();
+        let ms = |millis: u64| Mono::from_nanos(millis * 1_000_000);
+        // A single op 7, and another long after it, go at once.
+        assert_eq!(
+            governor.on_failure(Failure::Reconnect, true, ms(0), 0.5),
+            Plan::new(CloseAction::Resume, Duration::ZERO)
+        );
+        let mut now = 60_000;
+        assert_eq!(
+            governor
+                .on_failure(Failure::Reconnect, true, ms(now), 0.5)
+                .delay,
+            Duration::ZERO
+        );
+        // Discord keeps sending op 7 half a second after each reconnect.
+        let mut delays = Vec::new();
+        for _ in 0..8 {
+            now += 500;
+            let plan = governor.on_failure(Failure::Reconnect, true, ms(now), 0.5);
+            assert_eq!(plan.action, CloseAction::Resume);
+            assert!(!plan.budget_exhausted);
+            delays.push(plan.delay.as_secs());
+            now += u64::try_from(plan.delay.as_millis()).unwrap();
+        }
+        assert_eq!(delays, [1, 2, 4, 8, 16, 32, 60, 60]);
+        // Once the connection holds for a while, op 7 is routine again.
+        now += 30_000;
+        assert_eq!(
+            governor
+                .on_failure(Failure::Reconnect, true, ms(now), 0.5)
+                .delay,
+            Duration::ZERO
         );
     }
 
