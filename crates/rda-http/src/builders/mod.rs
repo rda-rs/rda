@@ -334,7 +334,7 @@ impl Reply {
     /// The first rule broken: content over 2000 characters, more than 10
     /// embeds, content, embeds or a poll in a Components V2 message, a poll
     /// rule (see [`Poll::validate`](poll::Poll::validate)), or a component
-    /// rule (see [`component::validate`]).
+    /// rule (see [`component::validate_message`]).
     pub fn validate(&self) -> Result<(), ValidationError> {
         if let Some(content) = &self.content {
             let chars = content.chars().count();
@@ -413,7 +413,7 @@ impl Reply {
         if let Some(poll) = &self.poll {
             poll.validate()?;
         }
-        component::validate(&self.components)
+        component::validate_message(&self.components, self.is_v2())
     }
 
     /// Like [`validate`](Self::validate), for a reply that edits a message

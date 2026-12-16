@@ -611,9 +611,18 @@ impl Modal {
                     }
                 }
                 ModalInput::Select(select) => {
-                    super::component::validate(std::slice::from_ref(&Component::Select(
-                        select.clone(),
-                    )))?;
+                    // Checked as a message checks it, from inside a row.
+                    super::component::validate(std::slice::from_ref(&Component::row([
+                        select.clone()
+                    ])))
+                    .map_err(|mut error| {
+                        error.path = error.path.replacen(
+                            "components[0].components[0]",
+                            &format!("{path}.component"),
+                            1,
+                        );
+                        error
+                    })?;
                 }
                 ModalInput::FileUpload(upload) => {
                     let max = upload.max_values.max(upload.min_values).unwrap_or(1);

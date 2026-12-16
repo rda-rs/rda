@@ -2963,6 +2963,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** message validation (`Reply::validate`,
+  `component::validate`) checks where components sit: a message
+  without Components V2 has only action rows at the top, at most 5; an
+  action row holds one to five buttons or a single select menu and no
+  other row; buttons, select menus and thumbnails never sit bare at the
+  top; a section's accessory is a button or a thumbnail; a container
+  holds no container. Such messages used to pass and be rejected by
+  Discord. The new `component::validate_message` takes whether the
+  message uses Components V2, so a reply that sets the flag itself is
+  checked as one.
 - **Breaking:** translated messages no longer wrap their arguments in
   Unicode isolation marks (U+2068, U+2069) by default. The marks broke
   Discord markup built from arguments, such as `<@{ $user }>`,

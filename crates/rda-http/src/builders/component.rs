@@ -95,17 +95,70 @@ pub const MAX_TEXT_DISPLAY_CHARS: usize = 4000;
 pub const MAX_CUSTOM_ID_CHARS: usize = 100;
 /// The most items in a media gallery.
 pub const MAX_GALLERY_ITEMS: usize = 10;
+// discord: developers/components/reference.mdx, "Legacy Message Component
+// Behavior": without Components V2 a message has up to 5 action rows.
+/// The most action rows of a message without Components V2.
+pub const MAX_LEGACY_ROWS: usize = 5;
 
-/// Checks `components` against Discord's limits for one message.
+/// Checks `components` against Discord's limits for one message, as a
+/// Components V2 message if any of them needs it (see
+/// [`Component::is_v2`]). A message that sets the `IS_COMPONENTS_V2` flag
+/// itself goes through [`validate_message`] instead, as
+/// [`Reply::validate`](super::Reply::validate) does.
+///
+/// # Errors
+///
+/// The first rule broken, as a [`ValidationError`] naming the component by
+/// its path (such as `components[1].components[0]`): see
+/// [`validate_message`].
+pub fn validate(components: &[Component]) -> Result<(), ValidationError> {
+    validate_message(components, components.iter().any(Component::is_v2))
+}
+
+/// Checks the `components` of a message against Discord's limits, as a
+/// Components V2 message when `components_v2` is set.
+///
+/// Besides each component's own limits, it checks where components sit:
+///
+/// - Without Components V2, only action rows sit at the top, at most
+///   [`MAX_LEGACY_ROWS`] of them.
+/// - With Components V2, the top holds action rows, text displays,
+///   sections, containers, separators, media galleries and files, at
+///   most [`MAX_COMPONENTS`] components in all, nested ones included.
+/// - An action row holds one to five buttons, or a single select menu,
+///   and nothing else.
+/// - A button sits in an action row or is a section's accessory; a select
+///   menu sits in an action row; a thumbnail is a section's accessory.
+/// - A section's accessory is a button or a thumbnail.
+/// - A container holds what the top of a V2 message holds, except other
+///   containers.
+///
+/// [`Component::Raw`] components are not looked into and may sit anywhere.
 ///
 /// # Errors
 ///
 /// The first rule broken, as a [`ValidationError`] naming the component by
 /// its path (such as `components[1].components[0]`).
-pub fn validate(components: &[Component]) -> Result<(), ValidationError> {
+pub fn validate_message(
+    components: &[Component],
+    components_v2: bool,
+) -> Result<(), ValidationError> {
+    if !components_v2 && components.len() > MAX_LEGACY_ROWS {
+        return Err(ValidationError::new(
+            "components",
+            "action rows in a message without Components V2",
+            MAX_LEGACY_ROWS,
+            components.len(),
+        ));
+    }
+    let top = if components_v2 {
+        Place::TopV2
+    } else {
+        Place::TopLegacy
+    };
     let mut check = Check::default();
     for (index, component) in components.iter().enumerate() {
-        check.visit(component, &format!("components[{index}]"))?;
+        check.visit(component, &format!("components[{index}]"), top)?;
     }
     if check.count > MAX_COMPONENTS {
         return Err(ValidationError::new(
@@ -193,6 +246,69 @@ pub(crate) fn accessibility(components: &[Component], issues: &mut Vec<Accessibi
     }
 }
 
+/// Where a component sits, for the placement rules of
+/// [`validate_message`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// At the top of a message without Components V2.
+    TopLegacy,
+    /// At the top of a Components V2 message.
+    TopV2,
+    /// In an action row.
+    Row,
+    /// In a container.
+    Container,
+    /// A section's accessory.
+    Accessory,
+}
+
+// discord: developers/components/reference.mdx: the child components of
+// "Action Row", "Section" (accessory) and "Container", buttons "inside an
+// Action Row or a Section's accessory", selects "inside an Action Row in
+// messages", thumbnails "as an accessory in a section".
+/// Why `component` cannot sit at `place`, if it cannot.
+fn misplaced(component: &Component, place: Place) -> Option<&'static str> {
+    use Component as C;
+    match (place, component) {
+        (_, C::Raw(_))
+        | (Place::Row, C::Button(_) | C::Select(_))
+        | (Place::Accessory, C::Button(_) | C::Thumbnail(_))
+        | (Place::TopLegacy, C::ActionRow(_))
+        | (
+            Place::TopV2,
+            C::ActionRow(_)
+            | C::TextDisplay(_)
+            | C::Section(_)
+            | C::Container(_)
+            | C::Separator(_)
+            | C::MediaGallery(_)
+            | C::File(_),
+        )
+        | (
+            Place::Container,
+            C::ActionRow(_)
+            | C::TextDisplay(_)
+            | C::Section(_)
+            | C::Separator(_)
+            | C::MediaGallery(_)
+            | C::File(_),
+        ) => None,
+        (Place::Row, _) => Some("an action row holds only buttons or a single select menu"),
+        (Place::Accessory, _) => Some("a section's accessory must be a button or a thumbnail"),
+        (_, C::Button(_)) => Some("a button must sit in an action row or be a section's accessory"),
+        (_, C::Select(_)) => Some("a select menu must sit alone in an action row"),
+        (_, C::Thumbnail(_)) => Some("a thumbnail can only be a section's accessory"),
+        (Place::Container, C::Container(_)) => Some("a container cannot hold another container"),
+        // Only an action row can sit at the top of a legacy message; the
+        // other V2 components make a message V2 unless the caller said
+        // otherwise.
+        (Place::TopLegacy, _) => Some(
+            "only action rows sit at the top of a message without Components V2; \
+             set the IS_COMPONENTS_V2 flag for layout components",
+        ),
+    }
+}
+
 #[derive(Default)]
 struct Check {
     count: usize,
@@ -201,7 +317,15 @@ struct Check {
 }
 
 impl Check {
-    fn visit(&mut self, component: &Component, path: &str) -> Result<(), ValidationError> {
+    fn visit(
+        &mut self,
+        component: &Component,
+        path: &str,
+        place: Place,
+    ) -> Result<(), ValidationError> {
+        if let Some(reason) = misplaced(component, place) {
+            return Err(ValidationError::invalid(path, reason));
+        }
         self.count += 1;
         if let Some(id) = component.custom_id() {
             let chars = id.chars().count();
@@ -220,6 +344,12 @@ impl Check {
         }
         match component {
             Component::ActionRow(children) => {
+                if children.is_empty() {
+                    return Err(ValidationError::invalid(
+                        path,
+                        "an action row needs one to five buttons or a select menu",
+                    ));
+                }
                 let selects = children
                     .iter()
                     .filter(|child| matches!(child, Component::Select(_)))
@@ -241,7 +371,7 @@ impl Check {
                     ));
                 }
                 for (index, child) in children.iter().enumerate() {
-                    self.visit(child, &format!("{path}.components[{index}]"))?;
+                    self.visit(child, &format!("{path}.components[{index}]"), Place::Row)?;
                 }
             }
             Component::Select(select) => {
@@ -287,11 +417,19 @@ impl Check {
                 }
                 self.count += texts.len();
                 self.text_chars += texts.iter().map(|text| text.chars().count()).sum::<usize>();
-                self.visit(&section.accessory, &format!("{path}.accessory"))?;
+                self.visit(
+                    &section.accessory,
+                    &format!("{path}.accessory"),
+                    Place::Accessory,
+                )?;
             }
             Component::Container(container) => {
                 for (index, child) in container.children.iter().enumerate() {
-                    self.visit(child, &format!("{path}.components[{index}]"))?;
+                    self.visit(
+                        child,
+                        &format!("{path}.components[{index}]"),
+                        Place::Container,
+                    )?;
                 }
             }
             _ => {}
@@ -1441,6 +1579,82 @@ mod tests {
                 .validate()
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn components_sit_only_where_discord_takes_them() {
+        let button = || Component::from(Button::primary("b", "b"));
+        let menu = || Component::from(Select::users("u"));
+        let row = || Component::row([Button::primary("r", "r")]);
+        let at = |components: &[Component], v2| {
+            validate_message(components, v2)
+                .err()
+                .map(|error| error.path)
+        };
+
+        // Legacy messages: action rows only, at most five.
+        assert_eq!(at(&[button()], false).as_deref(), Some("components[0]"));
+        assert_eq!(at(&[menu()], false).as_deref(), Some("components[0]"));
+        let rows: Vec<_> = (0..6)
+            .map(|i| Component::row([Button::primary("r", format!("r{i}"))]))
+            .collect();
+        assert_eq!(
+            validate_message(&rows, false).unwrap_err().what,
+            "action rows in a message without Components V2"
+        );
+        assert!(validate_message(&rows[..5], false).is_ok());
+        assert!(
+            validate_message(&rows, true).is_ok(),
+            "V2 counts components"
+        );
+        assert!(validate(&[button()]).is_err(), "inferred: not V2");
+
+        // V2 messages: no bare buttons, selects or thumbnails at the top.
+        let thumbnail = || Component::from(Thumbnail::new("https://x.y/a.png"));
+        for bare in [button(), menu(), thumbnail()] {
+            assert!(validate_message(&[bare], true).is_err());
+        }
+
+        // Rows hold buttons or one select, never nothing or another row.
+        assert!(at(&[Component::ActionRow(Vec::new())], false).is_some());
+        assert_eq!(
+            at(&[Component::row([row()])], false).as_deref(),
+            Some("components[0].components[0]")
+        );
+        assert!(at(&[Component::row([Component::text("t")])], true).is_some());
+
+        // Accessories are buttons or thumbnails; no section in a section.
+        let section = |accessory: Component| Component::from(Section::new(["t"], accessory));
+        assert!(at(&[section(button())], true).is_none());
+        assert!(at(&[section(thumbnail())], true).is_none());
+        assert_eq!(
+            at(&[section(section(button()))], true).as_deref(),
+            Some("components[0].accessory")
+        );
+        assert!(at(&[section(row())], true).is_some());
+
+        // Containers hold V2 content and rows, but no containers or bare
+        // buttons.
+        let inner = Component::from(Container::new([Component::text("t")]));
+        assert_eq!(
+            at(&[Container::new([inner]).into()], true).as_deref(),
+            Some("components[0].components[0]")
+        );
+        assert!(at(&[Container::new([button()]).into()], true).is_some());
+        assert!(
+            at(
+                &[Container::new([row(), Component::text("t")]).into()],
+                true
+            )
+            .is_none()
+        );
+
+        // A reply that sets the flag itself is checked as V2.
+        let flagged = rows.into_iter().fold(
+            Reply::new().flags(rda_model::message::MessageFlags::IS_COMPONENTS_V2),
+            Reply::component,
+        );
+        assert!(flagged.validate().is_ok());
     }
 
     #[test]
