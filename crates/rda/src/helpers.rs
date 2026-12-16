@@ -90,6 +90,30 @@ mod refresh {
     /// most about once a second per guild; it competes with the bot's other
     /// requests for rate limits.
     ///
+    /// # What a refresh does not restore
+    ///
+    /// Only the guild's structure (metadata, roles, emojis, stickers,
+    /// channels), its active threads and the bot's own member come back.
+    /// The rest of what a `GUILD_CREATE` carries stays as the cache had it,
+    /// which for a guild the cache never filled (its `GUILD_CREATE` was
+    /// lost) means empty, until the guild's next `GUILD_CREATE` (a new
+    /// session):
+    ///
+    /// - **Voice states:** REST has no list of a guild's voice states, only
+    ///   one user's at a time (`GET /guilds/{id}/voice-states/{user id}`),
+    ///   so who is in a voice channel cannot be read back in bulk.
+    /// - **Presences:** REST has no endpoint for presences at all.
+    /// - **Other members:** listing them over REST (`GET
+    ///   /guilds/{id}/members`, 1000 per page) needs the privileged
+    ///   `GUILD_MEMBERS` intent and many requests for a large guild, so it
+    ///   is not part of a refresh. Request them over the gateway with
+    ///   `Client::request_members` (opcode 8) when the bot needs them; with
+    ///   `presences` set and the `GUILD_PRESENCES` intent the answer
+    ///   carries their presences too. The client does not do this by
+    ///   itself.
+    /// - Stage instances and scheduled events, which a refresh does not
+    ///   fetch either.
+    ///
     /// The gateway bot client already calls this for every `Suspect` guild,
     /// unless `ClientBuilder::cache_refresh(false)` turned that off; call it
     /// yourself for other caches, or after turning that off.
@@ -110,6 +134,9 @@ mod refresh {
     /// [`RefreshError::Gone`] if the bot is no longer in the guild (its
     /// removal is queued), and [`RefreshError::Submit`] if a command cannot
     /// be queued.
+    // discord: developers/resources/voice.mdx, "Get User Voice State" (one
+    // user per request, no list); developers/resources/guild.mdx, "List
+    // Guild Members" (GUILD_MEMBERS intent, at most 1000 per request).
     pub async fn refresh_guild(
         http: &Http,
         cache: &Cache,

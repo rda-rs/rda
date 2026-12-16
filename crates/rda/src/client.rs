@@ -407,6 +407,13 @@ impl ClientBuilder {
     ///   [`RefreshError::Gone`](crate::helpers::RefreshError::Gone).
     /// - Guilds that are loading or stale after a `READY` are not fetched:
     ///   their `GUILD_CREATE` replaces them.
+    /// - A refresh restores the guild's structure and the bot's own member
+    ///   only. Other members, voice states and presences stay as they were
+    ///   until the guild's next `GUILD_CREATE` (see
+    ///   [`helpers::refresh_guild`](crate::helpers::refresh_guild) for
+    ///   why); load members with
+    ///   [`Client::request_members`](crate::client::Client::request_members)
+    ///   if the bot needs them sooner.
     ///
     /// Each refresh counts in the `cache_refresh_total{outcome}` metric
     /// (`fetched`, `failed` or `gone`). Turn this off to repair guilds
