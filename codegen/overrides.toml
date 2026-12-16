@@ -221,13 +221,19 @@ Channel = "channel"
 GuildChannelResponse = [16]
 
 # Hand-written types for fields, by field name or by `Schema.field`:
-# `module::Type`.
+# `module::Type`, or `[module::Type]` for a list of it.
 [custom_type]
 # discord: discord-api-docs developers/interactions/receiving-and-responding.mdx
 # (a server installation used in a DM with the bot is "0", not an ID).
 authorizing_integration_owners = "interaction::AuthorizingIntegrationOwners"
 # discord: discord-api-docs developers/resources/message.mdx (integer or string).
 nonce = "message::Nonce"
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Activity
+# Buttons" (labels when received, label and url objects when sent).
+"Activity.buttons" = "[gateway::ActivityButton]"
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Rate
+# Limited" (the metadata shape depends on the opcode).
+"RateLimited.meta" = "gateway::RateLimitMetadata"
 # discord: discord-api-docs developers/resources/message.mdx, "Embed Object"
 # (color code of the embed, an integer). Only the request body: other
 # `color` fields include strings.
@@ -254,6 +260,119 @@ nonce = "message::Nonce"
 "MinimalContentMessageResponse.flags" = "message::MessageFlags"
 "SDKMessageRequest.flags" = "message::MessageFlags"
 "SearchMessageResponse.flags" = "message::MessageFlags"
+
+# Docs for fields, by `Schema.field`, for fields whose meaning or shape the
+# name alone does not explain. Gateway shapes of events.toml can be named too;
+# shapes extending a schema inherit its field docs. Docs are written for RDA,
+# not copied from Discord's documentation.
+[field_doc]
+# discord: discord-api-docs developers/resources/audit-log.mdx, "Audit Log
+# Change Structure" and "Audit Log Change Exceptions" (mixed value types).
+"AuditLogObjectChangeResponse.key" = """
+The name of the property that changed: usually a field name of the changed
+object (`name`, `permissions`, `topic`, ...).
+
+A few changes use other keys: `$add` and `$remove` for roles given to or
+taken from a member, `avatar_hash` for a webhook avatar, `channel_id` for an
+invite's channel, and the ID of the role, channel or user whose command
+permissions changed."""
+"AuditLogObjectChangeResponse.new_value" = """
+The property's value after the change, as raw JSON; `None` when the property
+was reset or set to `null`.
+
+The JSON type depends on [`key`](Self::key) and on the kind of object that
+changed: a string, a number, a boolean, an ID string, an object or a list.
+For `$add` and `$remove` it is a list of partial roles (`id` and `name`).
+Because no single Rust type fits every change, the value stays untyped: read
+simple values with [`RawValue::as_str`](crate::raw::RawValue::as_str) or
+[`RawValue::as_i64`](crate::raw::RawValue::as_i64), and convert others to
+the type that matches the key with
+[`RawValue::into_typed`](crate::raw::RawValue::into_typed)."""
+"AuditLogObjectChangeResponse.old_value" = """
+The property's value before the change, as raw JSON; `None` when the
+property had no value (it was `null` or unset) before.
+
+It has the same JSON type as [`new_value`](Self::new_value) for the same
+[`key`](Self::key), so read it the same way:
+[`RawValue::as_str`](crate::raw::RawValue::as_str) or
+[`RawValue::as_i64`](crate::raw::RawValue::as_i64) for simple values,
+[`RawValue::into_typed`](crate::raw::RawValue::into_typed) for the type that
+matches the key."""
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Guild
+# Members Chunk"; developers/reference.mdx, "Snowflakes" (IDs echoed as sent).
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Activity
+# Structure" (at most two buttons) and "Activity Buttons".
+"Activity.buttons" = """
+The custom buttons of a Rich Presence activity (at most two); `None` when
+the activity has none.
+
+Bots receive only each button's label, as
+[`ActivityButton::Label`](crate::gateway::ActivityButton::Label): Discord
+does not share the URLs the buttons open."""
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Invite
+# Create" and "Invite Target Types".
+"InviteCreate.target_application" = """
+The application whose embedded activity the invite opens, with the fields
+Discord chose to include; set when
+[`target_type`](Self::target_type) is
+[`EmbeddedApplication`](crate::invite::InviteTargetType::EmbeddedApplication)."""
+# discord: discord-api-docs developers/resources/application.mdx,
+# "Application Structure"; every field but `id` may be left out.
+"PartialApplication.id" = "The application's ID."
+"PartialApplication.name" = "The application's name."
+"PartialApplication.icon" = "The hash of the application's icon; `None` when the key is missing or the application has no icon."
+"PartialApplication.description" = "The application's description, possibly empty."
+"PartialApplication.type" = "The kind of application; `None` when missing or `null`."
+"PartialApplication.cover_image" = "The hash of the application's default rich presence invite cover image."
+"PartialApplication.flags" = """
+The application's public flags as a bit set (the legacy integer form,
+without the bits above 30)."""
+"PartialApplication.verify_key" = """
+The hex-encoded public key that verifies the signatures of interaction
+requests Discord sends to the application."""
+"PartialApplication.bot_public" = "Whether anyone, not only the owner, can add the application's bot to a guild."
+"PartialApplication.bot_require_code_grant" = "Whether adding the application's bot needs the full OAuth2 code grant flow."
+"PartialApplication.guild_id" = "The guild the application is linked to, such as its support server."
+"PartialApplication.primary_sku_id" = "The ID of the application's game SKU, for a game sold on Discord."
+"PartialApplication.slug" = "The URL slug of the application's store page, for a game sold on Discord."
+"PartialApplication.max_participants" = "The most participants the embedded activity allows; `None` when missing or `null`."
+"PartialApplication.rpc_origins" = "The RPC origin URLs the application allows, if RPC is enabled."
+"PartialApplication.tags" = "Tags that describe the application's content and features (at most five)."
+"PartialApplication.terms_of_service_url" = "The URL of the application's terms of service."
+"PartialApplication.privacy_policy_url" = "The URL of the application's privacy policy."
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Rate
+# Limited"; developers/topics/opcodes-and-status-codes.mdx, "Gateway Opcodes".
+"RateLimited.opcode" = """
+The gateway opcode of the request that was refused, such as 8 for Request
+Guild Members."""
+"RateLimited.retry_after" = """
+How many seconds to wait before sending the same request again; may have
+a fraction."""
+"RateLimited.meta" = """
+What the refused request was about; its shape depends on
+[`opcode`](Self::opcode). For a member request, read it with
+[`request_guild_members`](Self::request_guild_members)."""
+"RequestGuildMembersRateLimit.guild_id" = "The guild whose members the refused request asked for."
+"RequestGuildMembersRateLimit.nonce" = """
+The nonce the refused request was sent with, which the members chunks
+would have carried; `None` when the request had none."""
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Voice
+# Channel Effect Send"; developers/resources/soundboard.mdx (default sounds
+# have small IDs such as "1").
+"VoiceChannelEffectSend.sound_id" = """
+The soundboard sound that was played, for a soundboard effect; `None` for
+an emoji reaction.
+
+Discord may send the ID as a string or as a JSON number (default sounds
+have small IDs); both read as the same ID, which is written back as a
+string."""
+"GuildMembersChunk.not_found" = """
+The user IDs from the request's `user_ids` that are not members of the
+guild; `None` when Discord leaves the key out.
+
+Discord echoes the IDs back in the form the request sent them, so an ID
+sent as a JSON number comes back as a number; both forms read as user
+IDs."""
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

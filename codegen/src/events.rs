@@ -175,9 +175,16 @@ pub fn inject(events: &Events, spec: &mut Spec, overrides: &mut Overrides) -> Re
     // inherit the fields; fields of gateway shapes once those exist.
     let pending = add_extra_fields(spec, overrides, 0..overrides.extra_field.len())?;
     for entry in &overrides.extra_field {
-        overrides
+        let key = format!("{}.{}", entry.schema, entry.field);
+        if overrides
             .field_doc
-            .insert(format!("{}.{}", entry.schema, entry.field), entry.doc());
+            .insert(key.clone(), entry.doc())
+            .is_some()
+        {
+            return Err(format!(
+                "[field_doc] `{key}`: the field comes from [extra_field], which has its own doc"
+            ));
+        }
     }
     for (name, def) in &events.enums {
         let variants = def
@@ -395,10 +402,14 @@ fn inherit_markers(overrides: &mut Overrides, name: &str, base: Option<&str>, de
             .iter()
             .filter_map(|(key, doc)| {
                 key.strip_prefix(&prefix)
+                    .filter(|field| !def.exclude.iter().any(|e| e == field))
                     .map(|field| (format!("{name}.{field}"), doc.clone()))
             })
             .collect();
-        overrides.field_doc.extend(docs);
+        // A doc written for the shape itself wins over the inherited one.
+        for (key, doc) in docs {
+            overrides.field_doc.entry(key).or_insert(doc);
+        }
     }
     let markers = &mut overrides.id_marker.owner_field;
     if let Some(base) = base {
@@ -671,6 +682,44 @@ mod tests {
         assert_eq!(
             fields("Shape"),
             (vec!["id".into(), "flags_new".into()], vec!["id".into()])
+        );
+    }
+
+    #[test]
+    fn field_docs_are_inherited_unless_overridden_or_excluded() {
+        let mut spec = Spec::default();
+        spec.schemas
+            .insert("UserResponse".to_owned(), object(&["id", "name", "bot"]));
+        let events: Events = toml::from_str(
+            "event = []\n[intents]\n[schema.Copy]\ndoc = \"a copy\"\n\
+             extends = \"UserResponse\"\nexclude = [\"bot\"]\n",
+        )
+        .unwrap();
+        let mut overrides: Overrides = toml::from_str(
+            "[field_doc]\n\"UserResponse.id\" = \"base id\"\n\
+             \"UserResponse.name\" = \"base name\"\n\"UserResponse.bot\" = \"base bot\"\n\
+             \"Copy.name\" = \"own name\"\n",
+        )
+        .unwrap();
+        inject(&events, &mut spec, &mut overrides).unwrap();
+        assert_eq!(overrides.field_doc["Copy.id"], "base id");
+        assert_eq!(overrides.field_doc["Copy.name"], "own name");
+        assert!(!overrides.field_doc.contains_key("Copy.bot"));
+    }
+
+    #[test]
+    fn a_field_doc_cannot_replace_an_extra_field_doc() {
+        let mut spec = Spec::default();
+        spec.schemas
+            .insert("UserResponse".to_owned(), object(&["id"]));
+        let mut overrides = extra(&[("UserResponse", "verified", "boolean")]);
+        overrides
+            .field_doc
+            .insert("UserResponse.verified".to_owned(), "other".to_owned());
+        let error = inject(&Events::default(), &mut spec, &mut overrides).unwrap_err();
+        assert!(
+            error.contains("[field_doc] `UserResponse.verified`"),
+            "{error}"
         );
     }
 

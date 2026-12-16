@@ -669,11 +669,35 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogEntry {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct AuditLogObjectChange {
-    /// The `key` field.
+    /// The name of the property that changed: usually a field name of the changed
+    /// object (`name`, `permissions`, `topic`, ...).
+    ///
+    /// A few changes use other keys: `$add` and `$remove` for roles given to or
+    /// taken from a member, `avatar_hash` for a webhook avatar, `channel_id` for an
+    /// invite's channel, and the ID of the role, channel or user whose command
+    /// permissions changed.
     pub key: Option<crate::str::Str>,
-    /// The `new_value` field.
+    /// The property's value after the change, as raw JSON; `None` when the property
+    /// was reset or set to `null`.
+    ///
+    /// The JSON type depends on [`key`](Self::key) and on the kind of object that
+    /// changed: a string, a number, a boolean, an ID string, an object or a list.
+    /// For `$add` and `$remove` it is a list of partial roles (`id` and `name`).
+    /// Because no single Rust type fits every change, the value stays untyped: read
+    /// simple values with [`RawValue::as_str`](crate::raw::RawValue::as_str) or
+    /// [`RawValue::as_i64`](crate::raw::RawValue::as_i64), and convert others to
+    /// the type that matches the key with
+    /// [`RawValue::into_typed`](crate::raw::RawValue::into_typed).
     pub new_value: Option<crate::raw::RawValue>,
-    /// The `old_value` field.
+    /// The property's value before the change, as raw JSON; `None` when the
+    /// property had no value (it was `null` or unset) before.
+    ///
+    /// It has the same JSON type as [`new_value`](Self::new_value) for the same
+    /// [`key`](Self::key), so read it the same way:
+    /// [`RawValue::as_str`](crate::raw::RawValue::as_str) or
+    /// [`RawValue::as_i64`](crate::raw::RawValue::as_i64) for simple values,
+    /// [`RawValue::into_typed`](crate::raw::RawValue::into_typed) for the type that
+    /// matches the key.
     pub old_value: Option<crate::raw::RawValue>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of

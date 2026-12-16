@@ -18,8 +18,7 @@ use rda_base::time::{Clock, Mono};
 use rda_gateway::shard::control::ShardHandle;
 use rda_model::gateway::{GuildMembersChunk, Intents, Presence};
 use rda_model::guild::GuildMember;
-use rda_model::id::GuildId;
-use rda_model::raw::RawValue;
+use rda_model::id::{GuildId, UserId};
 
 pub use rda_gateway::shard::command::{MemberRequest, MemberRequestError};
 
@@ -86,12 +85,13 @@ impl MemberChunks {
             .flat_map(|chunk| chunk.presences.iter().flatten())
     }
 
-    /// The requested user IDs that are not members of the guild, as
-    /// Discord sent them.
-    pub fn not_found(&self) -> impl Iterator<Item = &RawValue> {
+    /// The requested user IDs that are not members of the guild, in the
+    /// order Discord listed them across the chunks. Empty for a request by
+    /// name, and when every requested user is a member.
+    pub fn not_found(&self) -> impl Iterator<Item = UserId> + '_ {
         self.chunks
             .iter()
-            .flat_map(|chunk| chunk.not_found.iter().flatten())
+            .flat_map(|chunk| chunk.not_found.iter().flatten().copied())
     }
 }
 
@@ -269,8 +269,10 @@ pub(crate) async fn request(
     let mut limited = waiters.register_many(move |limited: &crate::event::RateLimited| {
         // discord: discord-api-docs developers/events/gateway-events.mdx,
         // "Rate Limited": for opcode 8, `meta` holds the guild and nonce.
-        limited.opcode == 8
-            && limited.meta.get("nonce").and_then(RawValue::as_str) == Some(wanted.as_str())
+        limited
+            .request_guild_members()
+            .and_then(|meta| meta.nonce.as_ref())
+            .is_some_and(|n| n.to_string() == wanted)
     })?;
     shard.request_members(&request).await?;
 
@@ -347,5 +349,25 @@ mod tests {
         );
         assert_ne!(requests.nonce(at(0)), requests.nonce(at(0)));
         assert_eq!(requests.nonce(at(0)).len(), 16);
+    }
+
+    #[test]
+    fn not_found_lists_the_missing_users_of_every_chunk() {
+        // discord: discord-api-docs developers/reference.mdx, "Snowflakes":
+        // an ID the request sent as a number comes back as a number.
+        let chunk = |index: u8, not_found: &str| {
+            let json = format!(
+                r#"{{"guild_id":"1","members":[],"chunk_index":{index},"chunk_count":2,
+                    "nonce":"n","not_found":[{not_found}]}}"#
+            );
+            Arc::new(serde_json::from_str::<GuildMembersChunk>(&json).unwrap())
+        };
+        let answer = MemberChunks {
+            guild_id: GuildId::new(1).unwrap(),
+            nonce: "n".to_owned(),
+            chunks: vec![chunk(0, r#""41771983423143937""#), chunk(1, "123123")],
+        };
+        let missing: Vec<u64> = answer.not_found().map(UserId::get).collect();
+        assert_eq!(missing, [41_771_983_423_143_937, 123_123]);
     }
 }

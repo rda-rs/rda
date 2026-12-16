@@ -1,0 +1,197 @@
+//! Gateway payload fields whose wire shape varies: parsing every documented
+//! form through the dispatch path and serde, and writing them back.
+
+use rda_model::gateway::{DispatchEvent, EventKind};
+
+fn parse(name: &str, json: &str) -> DispatchEvent {
+    let kind = EventKind::from_name(name).expect("a known event");
+    DispatchEvent::from_json(kind, &mut json.as_bytes().to_vec()).unwrap()
+}
+
+#[test]
+fn members_chunk_reads_not_found_ids_as_strings_and_numbers() {
+    // discord: discord-api-docs developers/reference.mdx, "Snowflakes": an
+    // ID the request sent as a JSON number is echoed back as a number.
+    let json = r#"{"guild_id": "308994132968210433", "members": [], "chunk_index": 0,
+        "chunk_count": 1, "not_found": ["41771983423143937", 123123], "nonce": "a1"}"#;
+    let DispatchEvent::GuildMembersChunk(chunk) = parse("GUILD_MEMBERS_CHUNK", json) else {
+        panic!("expected a members chunk");
+    };
+    let ids: Vec<u64> = chunk
+        .not_found
+        .iter()
+        .flatten()
+        .map(|id| id.get())
+        .collect();
+    assert_eq!(ids, [41_771_983_423_143_937, 123_123]);
+    // IDs are written back as strings, the form Discord uses for its own IDs.
+    let written = serde_json::to_value(&*chunk).unwrap();
+    assert_eq!(
+        written["not_found"],
+        serde_json::json!(["41771983423143937", "123123"])
+    );
+
+    let json = r#"{"guild_id": "1", "members": [], "chunk_index": 0, "chunk_count": 1}"#;
+    let DispatchEvent::GuildMembersChunk(chunk) = parse("GUILD_MEMBERS_CHUNK", json) else {
+        panic!("expected a members chunk");
+    };
+    assert_eq!(chunk.not_found, None);
+}
+
+#[test]
+fn presence_reads_activity_buttons_in_both_shapes() {
+    use rda_model::gateway::ActivityButton;
+
+    // discord: discord-api-docs developers/events/gateway-events.mdx,
+    // "Activity Buttons": received activities carry only the labels.
+    let json = r#"{"user": {"id": "80351110224678912"}, "guild_id": "1", "status": "online",
+        "activities": [{"name": "Rocket League", "type": 0, "created_at": 1700000000000,
+            "buttons": ["Join Party", "Watch"]}],
+        "client_status": {"desktop": "online"}}"#;
+    let DispatchEvent::PresenceUpdate(presence) = parse("PRESENCE_UPDATE", json) else {
+        panic!("expected a presence");
+    };
+    let activity = &presence.activities.as_deref().unwrap()[0];
+    let labels: Vec<_> = activity
+        .buttons
+        .iter()
+        .flatten()
+        .map(|b| b.label())
+        .collect();
+    assert_eq!(labels, [Some("Join Party"), Some("Watch")]);
+    let written = serde_json::to_value(&*presence).unwrap();
+    assert_eq!(
+        written["activities"][0]["buttons"],
+        serde_json::json!(["Join Party", "Watch"])
+    );
+
+    // The object shape a client sends, and an unexpected value, do not
+    // fail the presence.
+    let json = r#"{"user": {"id": "80351110224678912"},
+        "activities": [{"name": "Game", "type": 0, "created_at": 1700000000000,
+            "buttons": [{"label": "Join", "url": "https://example.com/"}, 7]}]}"#;
+    let DispatchEvent::PresenceUpdate(presence) = parse("PRESENCE_UPDATE", json) else {
+        panic!("expected a presence");
+    };
+    let buttons = presence.activities.as_deref().unwrap()[0]
+        .buttons
+        .clone()
+        .unwrap();
+    assert_eq!(
+        buttons[0],
+        ActivityButton::Link {
+            label: "Join".into(),
+            url: "https://example.com/".into(),
+        }
+    );
+    assert!(matches!(buttons[1], ActivityButton::Unknown(_)));
+    let written = serde_json::to_value(&*presence).unwrap();
+    assert_eq!(
+        written["activities"][0]["buttons"],
+        serde_json::json!([{"label": "Join", "url": "https://example.com/"}, 7])
+    );
+}
+
+#[test]
+fn invite_create_reads_a_partial_target_application() {
+    use rda_model::invite::InviteTargetType;
+
+    // discord: discord-api-docs developers/events/gateway-events.mdx,
+    // "Invite Create": `target_application` is a partial application.
+    let json = r#"{"channel_id": "2", "code": "abcdef", "created_at": "2026-01-02T03:04:05.678+00:00",
+        "guild_id": "1", "max_age": 86400, "max_uses": 0, "target_type": 2,
+        "target_application": {"id": "880218394199220334", "name": "Watch Together",
+            "icon": "fe2b7fa334817b0346d57416ad75e93b", "description": "", "max_participants": -1,
+            "flags": 0},
+        "temporary": false, "uses": 0, "expires_at": null}"#;
+    let DispatchEvent::InviteCreate(invite) = parse("INVITE_CREATE", json) else {
+        panic!("expected an invite");
+    };
+    assert_eq!(
+        invite.target_type,
+        Some(InviteTargetType::EmbeddedApplication)
+    );
+    let application = invite.target_application.as_ref().unwrap();
+    assert_eq!(application.id.get(), 880_218_394_199_220_334);
+    assert_eq!(application.name.as_deref(), Some("Watch Together"));
+    assert_eq!(application.max_participants, Some(-1));
+    assert_eq!(application.verify_key, None);
+    let written = serde_json::to_value(&*invite).unwrap();
+    assert_eq!(written["target_application"]["name"], "Watch Together");
+
+    // Only the ID is required.
+    let json = r#"{"channel_id": "2", "code": "abcdef", "created_at": "2026-01-02T03:04:05.678+00:00",
+        "max_age": 0, "max_uses": 0, "target_type": 2, "target_application": {"id": "3"},
+        "temporary": false, "uses": 0, "expires_at": null}"#;
+    let DispatchEvent::InviteCreate(invite) = parse("INVITE_CREATE", json) else {
+        panic!("expected an invite");
+    };
+    let application = invite.target_application.as_ref().unwrap();
+    assert_eq!(
+        (application.id.get(), application.name.as_deref()),
+        (3, None)
+    );
+}
+
+#[test]
+fn rate_limited_reads_member_request_metadata() {
+    use rda_model::gateway::RateLimitMetadata;
+
+    // discord: discord-api-docs developers/events/gateway-events.mdx,
+    // "Rate Limited": opcode 8 metadata has the guild and the nonce.
+    let json = r#"{"opcode": 8, "retry_after": 27.5,
+        "meta": {"guild_id": "613425648685547541", "nonce": "b0c9e1f2"}}"#;
+    let DispatchEvent::RateLimited(limited) = parse("RATE_LIMITED", json) else {
+        panic!("expected a rate limit");
+    };
+    let meta = limited.request_guild_members().unwrap();
+    assert_eq!(meta.guild_id.get(), 613_425_648_685_547_541);
+    assert_eq!(meta.nonce.as_ref().unwrap().to_string(), "b0c9e1f2");
+
+    // Metadata of an opcode RDA does not know is kept as it arrived.
+    let json =
+        r#"{"opcode": 31, "retry_after": 1.5, "meta": {"channel_ids": ["2"], "extra": true}}"#;
+    let DispatchEvent::RateLimited(limited) = parse("RATE_LIMITED", json) else {
+        panic!("expected a rate limit");
+    };
+    let RateLimitMetadata::Unknown(raw) = &limited.meta else {
+        panic!("expected unknown metadata");
+    };
+    assert_eq!(
+        serde_json::to_value(raw.get()).unwrap(),
+        serde_json::json!({"channel_ids": ["2"], "extra": true})
+    );
+    assert_eq!(limited.request_guild_members(), None);
+}
+
+#[test]
+fn voice_channel_effect_reads_sound_ids_as_strings_and_numbers() {
+    // discord: discord-api-docs developers/events/gateway-events.mdx,
+    // "Voice Channel Effect Send": `sound_id` is a snowflake or an integer.
+    let effect = |sound_id: &str| {
+        let json = format!(
+            r#"{{"channel_id": "2", "guild_id": "1", "user_id": "3", "animation_type": 0,
+                "animation_id": 7, "sound_id": {sound_id}, "sound_volume": 0.5}}"#
+        );
+        let DispatchEvent::VoiceChannelEffectSend(effect) =
+            parse("VOICE_CHANNEL_EFFECT_SEND", &json)
+        else {
+            panic!("expected a voice channel effect");
+        };
+        effect
+    };
+    let custom = effect(r#""1106714396018884649""#);
+    assert_eq!(custom.sound_id.unwrap().get(), 1_106_714_396_018_884_649);
+    let default = effect("3");
+    assert_eq!(default.sound_id.unwrap().get(), 3);
+    assert_eq!(serde_json::to_value(&*default).unwrap()["sound_id"], "3");
+
+    let json = r#"{"channel_id": "2", "guild_id": "1", "user_id": "3",
+        "emoji": {"id": "41771983429993937", "name": "party", "animated": false},
+        "animation_type": 1, "animation_id": 0}"#;
+    let DispatchEvent::VoiceChannelEffectSend(reaction) = parse("VOICE_CHANNEL_EFFECT_SEND", json)
+    else {
+        panic!("expected a voice channel effect");
+    };
+    assert_eq!(reaction.sound_id, None);
+}

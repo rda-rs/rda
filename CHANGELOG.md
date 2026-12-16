@@ -2952,6 +2952,33 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `rda_model::gateway::GuildMembersChunk::not_found` is
+  now `Option<Vec<Id<UserMarker>>>` instead of
+  `Option<Vec<RawValue>>`. IDs Discord echoes back as JSON numbers
+  (because the request sent them as numbers) read as user IDs too.
+  `rda::members::MemberChunks::not_found` yields `UserId` values instead
+  of `&RawValue`.
+- **Breaking:** `rda_model::gateway::Activity::buttons` is now
+  `Option<Vec<ActivityButton>>` instead of `Option<Vec<RawValue>>`.
+  The new `ActivityButton` reads the button labels Discord sends to bots
+  (`Label`), the `{label, url}` objects clients send (`Link`), and keeps
+  any other value as `Unknown`, so an unexpected shape never fails a
+  presence; `label()` and `url()` read either form.
+- **Breaking:** `rda_model::gateway::InviteCreate::target_application`
+  is now `Option<PartialApplication>` instead of `Option<RawValue>`. The
+  new `rda_model::gateway::PartialApplication` requires only `id`; its
+  other documented fields (name, icon, description, flags, ...) are
+  optional, and unknown keys are kept with `retain-unknown`.
+- **Breaking:** `rda_model::gateway::RateLimited::meta` is now
+  `RateLimitMetadata` instead of `RawValue`: `RequestGuildMembers` with
+  the typed `RequestGuildMembersRateLimit` (`guild_id`, `nonce`) for a
+  refused member request, or `Unknown` with the metadata of any other
+  shape as Discord sent it. `RateLimited::request_guild_members()`
+  returns the member request metadata only for opcode 8.
+- **Breaking:** `rda_model::gateway::VoiceChannelEffectSend::sound_id`
+  is now `Option<Id<SoundboardSoundMarker>>` instead of
+  `Option<RawValue>`. Discord sends it as a string or a JSON number; both
+  read as the ID, which serializes as a string.
 - **Breaking:** `rda_model::guild::Guild::stickers` is now
   `Option<Vec<GuildSticker>>`: `None` when the guild object has no
   `stickers` key, which Discord documents as optional, instead of an

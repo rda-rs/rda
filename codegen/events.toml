@@ -773,7 +773,10 @@ fields.guild_id = "snowflake"
 fields.members = "[GuildMemberResponse]"
 fields.chunk_index = "integer"
 fields.chunk_count = "integer"
-fields."not_found?" = "[any]"
+# discord: discord-api-docs developers/reference.mdx ("Snowflakes"
+# example): an ID the request sent as a number comes back as a number.
+markers.not_found = "User"
+fields."not_found?" = "[snowflake]"
 fields."presences?" = "[Presence]"
 fields."nonce?" = "string"
 
@@ -832,11 +835,37 @@ fields.max_age = "integer"
 fields.max_uses = "integer"
 fields."target_type?" = "InviteTargetTypes"
 fields."target_user?" = "UserResponse"
-fields."target_application?" = "any"
+fields."target_application?" = "PartialApplication"
 fields.temporary = "boolean"
 fields.uses = "integer"
 fields.expires_at = "timestamp | null"
 fields."role_ids?" = "[snowflake]"
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Invite
+# Create" (`target_application?`: partial application object);
+# developers/resources/application.mdx, "Application Structure";
+# discord-api-types gateway/v10.ts (`Partial<APIApplication>`).
+[schema.PartialApplication]
+doc = "Some fields of an application, as an invite to its embedded activity names it."
+id_marker = "Application"
+fields.id = "snowflake"
+fields."name?" = "string"
+fields."icon?" = "string | null"
+fields."description?" = "string"
+fields."type?" = "ApplicationTypes | null"
+fields."cover_image?" = "string"
+fields."flags?" = "integer"
+fields."verify_key?" = "string"
+fields."bot_public?" = "boolean"
+fields."bot_require_code_grant?" = "boolean"
+fields."guild_id?" = "snowflake"
+fields."primary_sku_id?" = "snowflake"
+fields."slug?" = "string"
+fields."max_participants?" = "integer | null"
+fields."rpc_origins?" = "[string]"
+fields."tags?" = "[string]"
+fields."terms_of_service_url?" = "string"
+fields."privacy_policy_url?" = "string"
 
 [schema.InviteDelete]
 doc = "A deleted invite."
@@ -969,7 +998,8 @@ fields."assets?" = "ActivityAssets"
 fields."secrets?" = "ActivitySecrets"
 fields."instance?" = "boolean"
 fields."flags?" = "integer"
-fields."buttons?" = "[any]"
+# Received activities carry button labels; see [custom_type] in overrides.toml.
+fields."buttons?" = "[string]"
 
 [schema.ActivityTimestamps]
 doc = "Unix times in milliseconds of an activity's start and end."
@@ -1008,7 +1038,16 @@ fields."match?" = "string"
 doc = "A rate-limited gateway request."
 fields.opcode = "integer"
 fields.retry_after = "number"
-fields.meta = "any"
+# The hand-written `RateLimitMetadata` ([custom_type] in overrides.toml);
+# naming the opcode 8 shape here generates it and gives samples that shape.
+fields.meta = "RequestGuildMembersRateLimit"
+
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Rate
+# Limited" ("Request Guild Member Rate Limit Metadata Structure").
+[schema.RequestGuildMembersRateLimit]
+doc = "The metadata of a refused Request Guild Members."
+fields.guild_id = "snowflake"
+fields."nonce?" = "string"
 
 [schema.Ready]
 doc = "The start of a session."
@@ -1093,7 +1132,9 @@ fields.user_id = "snowflake"
 fields."emoji?" = "EmojiResponse | null"
 fields."animation_type?" = "integer | null"
 fields."animation_id?" = "integer"
-fields."sound_id?" = "any"
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Voice
+# Channel Effect Send" ("snowflake or integer"); the ID type reads both.
+fields."sound_id?" = "snowflake"
 fields."sound_volume?" = "number"
 
 [schema.VoiceChannelStartTimeUpdate]

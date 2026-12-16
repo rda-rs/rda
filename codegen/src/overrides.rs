@@ -43,7 +43,7 @@ pub struct Overrides {
     pub extra_discriminator: BTreeMap<String, Vec<serde_json::Value>>,
     /// Hand-written types for fields, by field name (`nonce` =
     /// `message::Nonce`) or by `Schema.field` for one schema only; see
-    /// [`Overrides::custom_type`].
+    /// [`Overrides::custom_type`]. `[module::Type]` is a list of the type.
     #[serde(default)]
     pub custom_type: BTreeMap<String, String>,
     /// Hand-written bit set types for integer fields, by `Schema.field`
@@ -90,10 +90,12 @@ pub struct Overrides {
     /// Which public module each schema belongs to.
     #[serde(default)]
     pub domain: Domains,
-    /// Docs of the fields added by [`extra_field`](Self::extra_field), by
-    /// `Schema.field`, including gateway shapes that inherit such a field.
-    /// Not part of overrides.toml: filled by [`crate::events::inject`].
-    #[serde(skip)]
+    /// Field docs, by `Schema.field`: the `[field_doc]` table of
+    /// overrides.toml (for OpenAPI schemas and gateway shapes alike), plus
+    /// the docs of the fields added by [`extra_field`](Self::extra_field),
+    /// which [`crate::events::inject`] fills in. Gateway shapes that extend
+    /// a schema inherit the docs of its fields unless they have their own.
+    #[serde(default)]
     pub field_doc: BTreeMap<String, String>,
     /// The Rust type names pinned in `names.lock`, by schema name. Not part of
     /// overrides.toml: loaded from the lock file with [`Overrides::load_lock`].
