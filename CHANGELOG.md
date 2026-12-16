@@ -3482,6 +3482,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Autocomplete answers leave out suggestions Discord would reject the
+  whole answer for: one with an empty name, or a text value longer than
+  100 characters (a value cannot be shortened like a name, since the
+  shortened value would be another one). Up to 25 of the remaining
+  suggestions are sent, so a dropped one makes room for the next.
 - `CommandSpec::validate` (run when the client is built) catches option
   definitions Discord rejects at registration: choices or autocomplete
   on options other than string, integer and number; a choice value of

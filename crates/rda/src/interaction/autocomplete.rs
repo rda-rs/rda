@@ -139,16 +139,19 @@ impl AutocompleteCtx {
 /// The most suggestions Discord shows; more are dropped.
 pub const MAX_SUGGESTIONS: usize = 25;
 const MAX_NAME_CHARS: usize = 100;
+const MAX_VALUE_CHARS: usize = 100;
 
 /// One suggestion: the text shown and the value the option gets. Made
 /// with [`Suggestion::new`] or [`Suggestion::text`].
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Suggestion {
-    /// What the user sees (cut to 100 characters).
+    /// What the user sees (cut to 100 characters; a suggestion with an
+    /// empty name is not sent).
     pub name: String,
     /// The value submitted when it is picked; its type must match the
-    /// option's type.
+    /// option's type. A text value longer than 100 characters is not
+    /// sent, since a shortened value would be another value.
     pub value: ChoiceValue,
 }
 
@@ -211,12 +214,28 @@ macro_rules! pair_suggestions {
 
 pair_suggestions!(i64 => Integer, f64 => Number, String => String);
 
-/// The callback body for `suggestions`: at most 25, names cut to 100
-/// characters.
+/// Whether Discord accepts `suggestion` as an autocomplete choice: a name
+/// (cut to 100 characters later, so only an empty one is wrong) and, for
+/// text, a value of at most 100 characters. A value cannot be cut like a
+/// name: the cut value would be a different one.
+// discord: developers/interactions/application-commands.mdx, "Application
+// Command Option Choice Structure": name 1-100 characters, value "up to
+// 100 characters if string".
+fn is_sendable(suggestion: &Suggestion) -> bool {
+    let value_fits = match &suggestion.value {
+        ChoiceValue::String(text) => text.chars().count() <= MAX_VALUE_CHARS,
+        ChoiceValue::Integer(_) | ChoiceValue::Number(_) => true,
+    };
+    !suggestion.name.is_empty() && value_fits
+}
+
+/// The callback body for `suggestions`: the first 25 that Discord accepts
+/// (see [`is_sendable`]), names cut to 100 characters.
 fn body(suggestions: impl IntoSuggestions) -> ApplicationCommandAutocompleteCallbackRequest {
     let choices = suggestions
         .into_suggestions()
         .into_iter()
+        .filter(is_sendable)
         .take(MAX_SUGGESTIONS)
         .map(|suggestion| {
             let name: String = suggestion.name.chars().take(MAX_NAME_CHARS).collect();
@@ -238,8 +257,10 @@ fn body(suggestions: impl IntoSuggestions) -> ApplicationCommandAutocompleteCall
     )
 }
 
-/// Answers an autocomplete request with `suggestions` (at most 25 are
-/// sent, names cut to 100 characters).
+/// Answers an autocomplete request with `suggestions`: at most 25 are
+/// sent, names cut to 100 characters. Suggestions Discord would reject
+/// the whole answer for are left out: an empty name, or a text value
+/// longer than 100 characters.
 ///
 /// # Errors
 ///
@@ -291,6 +312,25 @@ mod tests {
         assert!(
             json.contains(&format!(r#""name":"{}","value":7"#, "x".repeat(100))),
             "{json}"
+        );
+    }
+
+    #[test]
+    fn suggestions_discord_rejects_are_left_out() {
+        let mut suggestions = vec![
+            (String::new(), "empty".to_owned()),
+            ("Long".to_owned(), "v".repeat(101)),
+            ("Fits".to_owned(), "v".repeat(100)),
+        ];
+        suggestions.extend((0..30).map(|i| (format!("city {i}"), format!("c{i}"))));
+        let json = serde_json::to_string(&body(suggestions)).unwrap();
+        assert!(!json.contains(r#""name":"","#), "{json}");
+        assert!(!json.contains("Long") && !json.contains("empty"), "{json}");
+        assert!(json.contains("Fits"), "{json}");
+        assert_eq!(
+            json.matches(r#""name""#).count(),
+            MAX_SUGGESTIONS,
+            "the dropped ones do not count toward the 25"
         );
     }
 }
