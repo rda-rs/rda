@@ -92,7 +92,7 @@ pub fn sentence(text: &str) -> String {
 
 /// Doc attributes for `text`, one per line with a leading space, so they print
 /// as ordinary `///` comments.
-fn docs(text: &str) -> TokenStream {
+pub fn docs(text: &str) -> TokenStream {
     let lines = text.lines().map(|line| {
         if line.is_empty() {
             String::new()

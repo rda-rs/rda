@@ -46,7 +46,7 @@ pub fn generate(
 
     let locations = locations(spec, overrides)?;
     let unions = unions::discover(spec, &locations, overrides)?;
-    check_entries(spec, &locations, overrides)?;
+    check_entries(spec, &locations, &unions, overrides)?;
     let mut modules: BTreeMap<String, Vec<EnumDef>> = BTreeMap::new();
     let mut struct_modules: BTreeMap<String, Vec<StructDef>> = BTreeMap::new();
     let mut structs_by_name: BTreeMap<String, StructDef> = BTreeMap::new();
@@ -448,6 +448,7 @@ fn emit_samples(roots: &Roots, sampler: &Sampler<'_>) -> proc_macro2::TokenStrea
 fn check_entries(
     spec: &Spec,
     locations: &BTreeMap<String, Location>,
+    unions: &Unions,
     overrides: &Overrides,
 ) -> Result<(), String> {
     for schema in &overrides.tolerant {
@@ -456,8 +457,11 @@ fn check_entries(
         }
     }
     for schema in overrides.schema_doc.keys() {
-        if !locations.contains_key(schema) {
-            return Err(format!("[schema_doc] `{schema}` is not a generated schema"));
+        let is_union = unions.values().any(|u| &u.location.name == schema);
+        if !locations.contains_key(schema) && !is_union {
+            return Err(format!(
+                "[schema_doc] `{schema}` is neither a generated schema nor a union"
+            ));
         }
     }
     for entry in &overrides.extra_field {
@@ -832,7 +836,7 @@ mod tests {
         )
         .unwrap();
         let known = locations(&spec, &overrides).unwrap();
-        check_entries(&spec, &known, &overrides).unwrap();
+        check_entries(&spec, &known, &Unions::new(), &overrides).unwrap();
 
         let overrides: Overrides = toml::from_str(
             "[domain.exact]\nColorResponse = \"guild\"\n\
@@ -840,8 +844,28 @@ mod tests {
         )
         .unwrap();
         let known = locations(&spec, &overrides).unwrap();
-        let error = check_entries(&spec, &known, &overrides).unwrap_err();
+        let error = check_entries(&spec, &known, &Unions::new(), &overrides).unwrap_err();
         assert!(error.contains("[schema_doc] `ColourResponse`"), "{error}");
+
+        // A union is named by its Rust name.
+        let overrides: Overrides = toml::from_str(
+            "[domain.exact]\nColorResponse = \"guild\"\n\
+             [schema_doc]\nPalette = \"a palette\"\n",
+        )
+        .unwrap();
+        let mut unions = Unions::new();
+        unions.insert(
+            vec!["A".to_owned(), "B".to_owned()],
+            unions::UnionInfo {
+                location: Location {
+                    module: "guild".to_owned(),
+                    name: "Palette".to_owned(),
+                },
+                users: vec!["Owner.palette".to_owned()],
+            },
+        );
+        let known = locations(&spec, &overrides).unwrap();
+        check_entries(&spec, &known, &unions, &overrides).unwrap();
     }
 
     #[test]
