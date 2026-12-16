@@ -66,7 +66,7 @@ impl PollEnded {
         let embed = message
             .embeds
             .iter()
-            .find(|embed| embed.kind.as_str() == "poll_result")?;
+            .find(|embed| embed.kind.as_deref() == Some("poll_result"))?;
         let field = |name: &str| field(embed, name);
         let number = |name: &str| field(name).and_then(|value| value.parse::<u64>().ok());
         let winner = number("victor_answer_id").map(|answer_id| PollWinner {

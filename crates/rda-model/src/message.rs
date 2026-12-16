@@ -36,6 +36,27 @@ impl StickerPack {
     }
 }
 
+impl MessageEmbedField {
+    /// Whether the field is shown next to other inline fields: the
+    /// [`inline`](Self::inline) flag, or `false` when Discord left it out.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::message::MessageEmbedField;
+    ///
+    /// let field: MessageEmbedField =
+    ///     serde_json::from_str(r#"{"name": "Uptime", "value": "3 days"}"#).unwrap();
+    /// assert_eq!(field.inline, None);
+    /// assert!(!field.is_inline());
+    /// ```
+    // discord: developers/resources/message.mdx, "Embed Field Structure"
+    // (`inline?`; Discord shows a field without it on its own line).
+    pub fn is_inline(&self) -> bool {
+        self.inline.unwrap_or(false)
+    }
+}
+
 impl Attachment {
     /// The expiry information of the attachment's signed [`url`](Self::url),
     /// or `None` if the URL carries no readable signature.

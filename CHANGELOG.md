@@ -3070,6 +3070,17 @@ All crates in the workspace share one version and one changelog.
   the whole invite, webhook list or lobby. Migration: read them as
   `Option`s, e.g. `webhook.name.as_deref().unwrap_or("")` or
   `member.flags.unwrap_or(0)` where unknown flags may count as none.
+- **Breaking:** `rda_model::message::MessageEmbed::kind` and
+  `MessageEmbedProvider::name` are now `Option<Str>` (were `Str`), and
+  `MessageEmbedField::inline` is now `Option<bool>` (was `bool`).
+  Discord documents all three as optional, and link previews and embeds
+  from other bots and webhooks leave them out; such an embed failed the
+  whole message (`MESSAGE_CREATE`, `MESSAGE_UPDATE`, fetched messages
+  and search results). `None` means Discord left the field out, and it
+  is written back left out. Migration: compare with
+  `embed.kind.as_deref() == Some("rich")`, read the provider name with
+  `provider.name.as_deref()`, and use the new
+  `MessageEmbedField::is_inline` for Discord's default of `false`.
 
 - **Breaking:** `rda_model::gateway::GuildMemberUpdate::deaf`, `mute`,
   `pending` (now `Option<bool>`) and `flags` (now `Option<i64>`) are

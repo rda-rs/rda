@@ -60,7 +60,12 @@ secret = [
 # developers/resources/webhook.mdx, "Webhook Structure": `name` is
 # `?string`). A lobby member may come without flags (discord:
 # developers/resources/lobby.mdx, "Lobby Member Structure": `flags?`);
-# `None` keeps that from failing the lobby.
+# `None` keeps that from failing the lobby. An embed may leave out its type,
+# its provider's name and a field's `inline` flag, as link previews and embeds
+# from other bots and webhooks do (discord: developers/resources/message.mdx,
+# "Embed Structure": `type?`, "Embed Provider Structure": `name?`, "Embed
+# Field Structure": `inline?`); `None` keeps such an embed from failing its
+# message and is written back as left out.
 nullable = [
     "ApplicationIncomingWebhookResponse.name",
     "AuditLogEntryResponse.action_type",
@@ -85,6 +90,9 @@ nullable = [
     "GuildWithCountsResponse.region",
     "GuildWithCountsResponse.widget_enabled",
     "LobbyMemberResponse.flags",
+    "MessageEmbedFieldResponse.inline",
+    "MessageEmbedProviderResponse.name",
+    "MessageEmbedResponse.type",
     "OnboardingPromptOptionResponse.description",
     "PollResponse.expiry",
     "PollResponse.results",
@@ -633,7 +641,8 @@ The attachment's flags as a raw bit set: `1 << 0` a clip from a stream,
 "MessageEmbedResponse.type" = """
 The kind of embed, such as `rich`, `image`, `video`, `gifv`, `article`,
 `link`, `poll_result` or `components`; embeds sent by bots and webhooks are
-always `rich`."""
+always `rich`. `None` when Discord leaves it out, as it may for link
+previews and embeds from other bots."""
 "MessageEmbedResponse.title" = "The title of the embed (at most 256 characters)."
 "MessageEmbedResponse.description" = "The main text of the embed (at most 4096 characters)."
 "MessageEmbedResponse.url" = "The URL the title links to."
@@ -662,8 +671,11 @@ after the message is sent, so these flags may arrive in a later update."""
 "MessageEmbedFooterResponse.proxy_icon_url" = "The URL of the footer icon through Discord's media proxy."
 "MessageEmbedFieldResponse.name" = "The name of the field (at most 256 characters)."
 "MessageEmbedFieldResponse.value" = "The value of the field (at most 1024 characters)."
-"MessageEmbedFieldResponse.inline" = "Whether the field may be shown next to other inline fields instead of on its own line."
-"MessageEmbedProviderResponse.name" = "The name of the site."
+"MessageEmbedFieldResponse.inline" = """
+Whether the field may be shown next to other inline fields instead of on
+its own line; `None` when Discord leaves it out, which Discord treats as
+`false`. [`is_inline`](Self::is_inline) reads it with that default."""
+"MessageEmbedProviderResponse.name" = "The name of the site; `None` when Discord leaves it out or sends `null`."
 "MessageEmbedProviderResponse.url" = "The URL of the site."
 "MessageEmbedAudioResponse.url" = "The source URL of the audio."
 "MessageEmbedAudioResponse.proxy_url" = "The URL of the audio through Discord's media proxy."

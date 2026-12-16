@@ -521,3 +521,56 @@ fn lobby_members_read_without_flags() {
     let member: rda_model::lobby::LobbyMember = serde_json::from_str(json).unwrap();
     assert_eq!(member.flags, Some(1));
 }
+
+#[test]
+fn message_create_reads_link_preview_embeds_without_optional_fields() {
+    // discord: discord-api-docs developers/resources/message.mdx, "Embed
+    // Structure": `type?`; "Embed Provider Structure": `name?`; "Embed
+    // Field Structure": `inline?`. Link previews and embeds from other bots
+    // and webhooks may leave them out.
+    let mut message: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/message.json")).unwrap();
+    message["embeds"] = serde_json::json!([
+        {
+            "url": "https://example.com/article",
+            "title": "An article",
+            "description": "A preview of the article.",
+            "provider": {"url": "https://example.com"},
+            "thumbnail": {"url": "https://example.com/a.png",
+                "proxy_url": "https://images-ext-1.discordapp.net/a.png",
+                "width": 400, "height": 300}
+        },
+        {
+            "type": "rich",
+            "title": "Status",
+            "fields": [{"name": "Uptime", "value": "3 days"},
+                {"name": "Shards", "value": "4", "inline": true}],
+            "provider": {"name": null}
+        }
+    ]);
+    let json = serde_json::to_string(&message).unwrap();
+    let DispatchEvent::MessageCreate(message) = parse("MESSAGE_CREATE", &json) else {
+        panic!("expected a message create");
+    };
+    let preview = &message.embeds[0];
+    assert_eq!(preview.kind, None);
+    let provider = preview.provider.as_ref().unwrap();
+    assert_eq!(provider.name, None);
+    assert_eq!(provider.url.as_deref(), Some("https://example.com"));
+
+    let rich = &message.embeds[1];
+    assert_eq!(rich.kind.as_deref(), Some("rich"));
+    assert_eq!(rich.provider.as_ref().unwrap().name, None);
+    let fields = rich.fields.as_ref().unwrap();
+    assert_eq!(fields[0].inline, None);
+    assert!(!fields[0].is_inline());
+    assert_eq!(fields[1].inline, Some(true));
+    assert!(fields[1].is_inline());
+
+    // Writing the embeds back does not invent the fields Discord left out.
+    let written = serde_json::to_value(&message.embeds).unwrap();
+    assert!(written[0].get("type").is_none());
+    assert!(written[0]["provider"].get("name").is_none());
+    assert!(written[1]["fields"][0].get("inline").is_none());
+    assert_eq!(written[1]["fields"][1]["inline"], true);
+}

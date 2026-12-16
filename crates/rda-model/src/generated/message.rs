@@ -3113,8 +3113,9 @@ pub struct MessageEmbed {
     pub title: Option<crate::str::Str>,
     /// The kind of embed, such as `rich`, `image`, `video`, `gifv`, `article`,
     /// `link`, `poll_result` or `components`; embeds sent by bots and webhooks are
-    /// always `rich`.
-    pub kind: crate::str::Str,
+    /// always `rich`. `None` when Discord leaves it out, as it may for link
+    /// previews and embeds from other bots.
+    pub kind: Option<crate::str::Str>,
     /// The URL the title links to.
     pub url: Option<crate::str::Str>,
     /// The video of the embed, usually on embeds Discord generated from a link.
@@ -3171,7 +3172,9 @@ impl serde_core::Serialize for MessageEmbed {
         if let Some(value) = &self.title {
             state.serialize_entry("title", value)?;
         }
-        state.serialize_entry("type", &self.kind)?;
+        if let Some(value) = &self.kind {
+            state.serialize_entry("type", value)?;
+        }
         if let Some(value) = &self.url {
             state.serialize_entry("url", value)?;
         }
@@ -3288,7 +3291,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbed {
                                 .next_value::<Option<crate::timestamp::Timestamp>>()?;
                         }
                         12u16 => field_12 = map.next_value::<Option<crate::str::Str>>()?,
-                        13u16 => field_13 = Some(map.next_value()?),
+                        13u16 => field_13 = map.next_value::<Option<crate::str::Str>>()?,
                         14u16 => field_14 = map.next_value::<Option<crate::str::Str>>()?,
                         15u16 => {
                             field_15 = map
@@ -3311,8 +3314,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbed {
                     thumbnail: field_10,
                     timestamp: field_11,
                     title: field_12,
-                    kind: field_13
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    kind: field_13,
                     url: field_14,
                     video: field_15,
                     extra: extra.finish(),
@@ -3517,8 +3519,10 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedAuthor {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageEmbedField {
-    /// Whether the field may be shown next to other inline fields instead of on its own line.
-    pub inline: bool,
+    /// Whether the field may be shown next to other inline fields instead of on
+    /// its own line; `None` when Discord leaves it out, which Discord treats as
+    /// `false`. [`is_inline`](Self::is_inline) reads it with that default.
+    pub inline: Option<bool>,
     /// The name of the field (at most 256 characters).
     pub name: crate::str::Str,
     /// The value of the field (at most 1024 characters).
@@ -3536,7 +3540,9 @@ impl serde_core::Serialize for MessageEmbedField {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        state.serialize_entry("inline", &self.inline)?;
+        if let Some(value) = &self.inline {
+            state.serialize_entry("inline", value)?;
+        }
         state.serialize_entry("name", &self.name)?;
         state.serialize_entry("value", &self.value)?;
         if let Some(extra) = &self.extra {
@@ -3577,15 +3583,14 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedField {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
+                        0u16 => field_0 = map.next_value::<Option<bool>>()?,
                         1u16 => field_1 = Some(map.next_value()?),
                         2u16 => field_2 = Some(map.next_value()?),
                         _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(MessageEmbedField {
-                    inline: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("inline"))?,
+                    inline: field_0,
                     name: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
                     value: field_2
@@ -3828,8 +3833,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedImage {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MessageEmbedProvider {
-    /// The name of the site.
-    pub name: crate::str::Str,
+    /// The name of the site; `None` when Discord leaves it out or sends `null`.
+    pub name: Option<crate::str::Str>,
     /// The URL of the site.
     pub url: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -3845,7 +3850,9 @@ impl serde_core::Serialize for MessageEmbedProvider {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name {
+            state.serialize_entry("name", value)?;
+        }
         if let Some(value) = &self.url {
             state.serialize_entry("url", value)?;
         }
@@ -3885,14 +3892,13 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedProvider {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
+                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
                         1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
                         _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(MessageEmbedProvider {
-                    name: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name: field_0,
                     url: field_1,
                     extra: extra.finish(),
                 })
