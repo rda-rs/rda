@@ -18,12 +18,9 @@ let buttons = Component::row([
     Button::success("Yes", vote::id(number, true)),
     Button::danger("No", vote::id(number, false)),
 ]);
-ctx.reply(
-    Reply::new()
-        .content(format!("Poll #{number}: {question}"))
-        .component(buttons),
-)
-.await?;
+ctx.reply(format!("Poll #{number}: {question}"))
+    .component(buttons)
+    .await?;
 ```
 
 Styles: `Button::primary`, `secondary`, `success`, `danger`, and
@@ -40,12 +37,9 @@ for a server's own emoji, or `.disabled()` as needed.
 #[component("vote:{number}:{yes}")]
 async fn vote(ctx: ComponentCtx, number: u64, yes: bool) -> Result {
     let answer = if yes { "yes" } else { "no" };
-    ctx.reply(
-        Reply::new()
-            .content(format!("You voted {answer} in poll #{number}."))
-            .ephemeral(),
-    )
-    .await?;
+    ctx.reply(format!("You voted {answer} in poll #{number}."))
+        .ephemeral()
+        .await?;
     Ok(())
 }
 ```
@@ -67,7 +61,7 @@ async fn vote(ctx: ComponentCtx, number: u64, yes: bool) -> Result {
 Register component handlers on the client:
 
 ```rust
-Client::builder(Token::from_env()?)
+Client::from_env()?
     .commands(poll)
     .components((vote, pick_colors))
 ```
@@ -177,16 +171,13 @@ async fn feedback(ctx: Ctx) -> Result {
 #[modal("feedback")]
 async fn feedback_sent(ctx: ModalCtx, form: Feedback) -> Result {
     let details = form.details.as_deref().unwrap_or("no details");
-    ctx.reply(
-        Reply::new()
-            .content(format!("Thanks! Got “{}” ({details}).", form.subject))
-            .ephemeral(),
-    )
-    .await?;
+    ctx.reply(format!("Thanks! Got “{}” ({details}).", form.subject))
+        .ephemeral()
+        .await?;
     Ok(())
 }
 
-// Client::builder(token).commands(feedback).modals(feedback_sent)
+// Client::from_env()?.commands(feedback).modals(feedback_sent)
 ```
 
 Templates with placeholders work as for components
@@ -323,7 +314,7 @@ async fn counter(ctx: Ctx) -> Result {
 }
 
 let key = SigningKey::new('A', std::env::var("VIEW_SECRET")?.as_bytes())?;
-Client::builder(token)
+Client::from_env()?
     .commands(counter)
     .view::<Counter>()
     .custom_id_signer(CustomIdSigner::new(key, clock))
@@ -395,7 +386,7 @@ Reply::new()
     ]))
 ```
 
-`Client::builder(token).strict_accessibility()` turns the warnings into
+`Client::from_env()?.strict_accessibility()` turns the warnings into
 errors (nothing is sent), which is useful in tests and CI.
 `Reply::accessibility_issues()` lists the problems without sending.
 

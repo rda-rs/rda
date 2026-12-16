@@ -206,7 +206,7 @@ use rda::persist::Persistence;
 use rda::store::Store;
 
 let backend = rda_store::LocalStore::open("data/bot.redb", clock.clone(), runtime)?;
-let client = Client::builder(token)
+let client = Client::from_env()?
     .store(Store::new(backend, clock))
     .persist_sessions(Persistence::new())
     // ...
@@ -328,7 +328,7 @@ rda = { version = "0.1", features = ["redis"] }
 use rda::store::Store;
 
 let store = Store::redis("redis://redis.internal:6379").await?;
-let client = Client::builder(token).store(store.clone()) /* ... */;
+let client = Client::from_env()?.store(store.clone()) /* ... */;
 ```
 
 `rediss://` URLs connect with TLS (rustls, checked against the system's
@@ -447,7 +447,7 @@ use rda::config::ShardRange;
 
 // 64 shards, 16 per process; `ordinal` is 0..4 (a StatefulSet pod's
 // number, for example).
-let client = Client::builder(token)
+let client = Client::from_env()?
     .store(Store::redis(&url).await?)
     .shards(ShardRange::from_ordinal(ordinal, 16, 64)?)
     // ...
@@ -667,7 +667,7 @@ stabilized, so pin an exact version when you use them.
 ```rust,ignore
 use rda::broker::Broker;
 
-Client::builder(token)
+Client::from_env()?
     .source(Broker::redis("redis://redis:6379").group("bot"))
     .on(on_message)
     .run()
@@ -796,7 +796,7 @@ How it works:
   use rda::redis::{RedisCacheProjection, RedisStore};
 
   let redis = RedisStore::builder(&url).prefix("rda:").connect().await?;
-  let client = Client::builder(token)
+  let client = Client::from_env()?
       .source(broker)
       .external_store(RedisCacheProjection::new(redis))
       .commands(info)
@@ -856,7 +856,7 @@ use rda::broker::Broker;
 use rda::store::Store;
 
 let store = Store::redis("redis://redis:6379").await?;
-Client::builder(token)
+Client::from_env()?
     .store(store.clone())
     .source(Broker::nats("nats://nats:4222", &store).group("bot"))
     .run()
@@ -886,7 +886,7 @@ read `rda.events.>` and publish to `rda.commands.>` and
 librdkafka):
 
 ```rust,ignore
-Client::builder(token)
+Client::from_env()?
     .store(store.clone())
     .source(Broker::kafka(["kafka-0:9092", "kafka-1:9092"], &store).group("bot"))
     .run()
@@ -1093,7 +1093,7 @@ Every client records its metrics as it runs, in a registry it owns
 `/metrics`:
 
 ```rust
-let client = Client::builder(token)
+let client = Client::from_env()?
     .health_server(([127, 0, 0, 1], 9100))
     .build()?;
 ```
@@ -1105,7 +1105,7 @@ because the metrics describe the bot's traffic in detail; allow it with
 network only, such as a pod IP in Kubernetes:
 
 ```rust
-let client = Client::builder(token)
+let client = Client::from_env()?
     .health_server(([0, 0, 0, 0], 9100))
     .metrics_public()
     .build()?;
@@ -1241,7 +1241,7 @@ Every setting is described in `values.yaml`. What the chart does:
       number("BOT_SHARD_TOTAL"),
   )?;
   let listen: std::net::SocketAddr = std::env::var("BOT_HEALTH_LISTEN")?.parse()?;
-  Client::builder(token) // read from RDA_TOKEN_FILE
+  Client::from_env()? // the token from RDA_TOKEN_FILE
       .shards(shards)
       .health_server(listen)
       .metrics_public()

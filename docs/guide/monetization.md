@@ -69,12 +69,9 @@ rda::monetization::verify_skus(&http, application_id, skus::LOCK).await?;
 To offer a SKU anywhere else, add a premium button to a reply:
 
 ```rust
-ctx.reply(
-    Reply::new()
-        .content("Unlock exports with Pro.")
-        .component(Component::row([Button::premium(PRO)])),
-)
-.await?;
+ctx.reply("Unlock exports with Pro.")
+    .component(Component::row([Button::premium(PRO)]))
+    .await?;
 ```
 
 Discord draws the button's label and price itself, so `Button::premium`
@@ -271,7 +268,7 @@ let entitlements = EntitlementEvents::new(store.clone()).on(async |event| {
 });
 
 let webhooks = WebhookEvents::new(public_key).entitlement_events(entitlements.clone());
-Client::builder(token)
+Client::from_env()?
     .store(store)
     .entitlement_events(entitlements)
     .run()

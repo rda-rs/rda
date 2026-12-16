@@ -26,7 +26,7 @@ use rda::prelude::*;
 use rda_voice::Voice;
 
 let voice = Voice::new();
-let client = Client::builder(token)
+let client = Client::from_env()?
     .voice_connector(Arc::new(voice.clone()))
     .state(voice)
     .build()?;

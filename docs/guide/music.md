@@ -59,7 +59,7 @@ let lavalink = Lavalink::builder()
     .node(NodeConfig::new("main", "localhost:2333", "change-me"))
     .build()?;
 
-Client::builder(Token::from_env()?)
+Client::from_env()?
     .lavalink(lavalink)
     .cache(rda::cache::CachePolicy::default().voice_states(true))
     .commands(play)

@@ -34,7 +34,7 @@ async fn ping(ctx: Ctx) -> Result {
 Register commands on the client, one or a tuple of several:
 
 ```rust
-Client::builder(Token::from_env()?)
+Client::from_env()?
     .commands((ping, roll, greet))
 ```
 
@@ -242,9 +242,9 @@ async fn greet(
     #[option(desc = "How to greet them")] tone: Tone,
 ) -> Result {
     let text = match tone {
-        Tone::Friendly => format!("Hi <@{user}>!"),
-        Tone::Formal => format!("Good day, <@{user}>."),
-        Tone::Pirate => format!("Ahoy, <@{user}>!"),
+        Tone::Friendly => format!("Hi {}!", user.mention()),
+        Tone::Formal => format!("Good day, {}.", user.mention()),
+        Tone::Pirate => format!("Ahoy, {}!", user.mention()),
     };
     ctx.reply(text).await?;
     Ok(())
@@ -297,7 +297,7 @@ async fn poll(ctx: Ctx, State(stats): State<Stats>) -> Result {
     Ok(())
 }
 
-// Client::builder(token).commands(poll).state(Stats::default())
+// Client::from_env()?.commands(poll).state(Stats::default())
 ```
 
 For a value per server, take `GuildState<T>` instead: each guild gets its
@@ -368,7 +368,7 @@ async fn tag_show(ctx: Ctx, #[option(desc = "The tag's name")] name: String) -> 
     Ok(())
 }
 
-// Client::builder(token).commands(tag)  ->  /tag add, /tag show
+// Client::from_env()?.commands(tag)  ->  /tag add, /tag show
 ```
 
 Groups can nest one level (`/tag config reset`: a `#[group(name =
@@ -403,7 +403,7 @@ command as they are; write `install = [..]` to change them.
 #[command(guild_only, default_permissions = BAN_MEMBERS)]
 async fn ban(ctx: Ctx, #[option(desc = "Who to ban")] member: UserId) -> Result {
     rda::ensure!(member != ctx.user_id(), "You cannot ban yourself.");
-    ctx.reply(format!("Would ban <@{member}>.")).await?;
+    ctx.reply(format!("Would ban {}.", member.mention())).await?;
     Ok(())
 }
 ```
@@ -426,7 +426,7 @@ command is used, before its checks, cooldown and concurrency limit:
     bot_permissions = BAN_MEMBERS,      // what the bot needs in the channel
 )]
 async fn ban(ctx: Ctx, member: UserId) -> Result {
-    ctx.reply(format!("Would ban <@{member}>.")).await?;
+    ctx.reply(format!("Would ban {}.", member.mention())).await?;
     Ok(())
 }
 ```
@@ -573,7 +573,7 @@ guild. Outside handlers, use `client.command_ids()`.
 you add them:
 
 ```rust
-Client::builder(Token::from_env()?)
+Client::from_env()?
     .commands((roll, tag, rda::builtins::help(), rda::builtins::ping()))
     .run()
     .await?;
@@ -664,7 +664,7 @@ module: one struct per message, with one field per `$variable`, and
 ```rust,ignore
 rda::i18n!("locales");
 
-let client = Client::builder(token)
+let client = Client::from_env()?
     .commands(roll)
     .locales(msg::locales()?)
     .build()?;
@@ -897,7 +897,7 @@ To log errors or answer differently, set an error handler on the client:
 ```rust
 use rda::interaction::router::ErrorCtx;
 
-Client::builder(Token::from_env()?)
+Client::from_env()?
     .on_error(async |ctx: ErrorCtx| {
         if !ctx.error().is_user() {
             eprintln!("command failed: {}", ctx.error());
@@ -1032,7 +1032,7 @@ impl Plugin for Leveling {
     }
 }
 
-// Client::builder(token).plugin(Leveling { xp_per_message: 5 })
+// Client::from_env()?.plugin(Leveling { xp_per_message: 5 })
 ```
 
 A closure is a plugin too, added with `plugin_fn`:

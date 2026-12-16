@@ -81,7 +81,7 @@ let clock = Arc::new(RealClock::new());
 let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
 let backend = LocalStore::open("data/bot.redb", clock.clone(), runtime)?;
 
-Client::builder(token)
+Client::from_env()?
     .store(Store::new(backend, clock))
     .persist_sessions(Persistence::new())
     // ...

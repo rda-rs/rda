@@ -64,7 +64,7 @@ store and starts a worker with the shards:
 ```rust
 use rda::store::Store;
 
-let client = Client::builder(token)
+let client = Client::from_env()?
     .store(Store::redis(url).await?)
     .jobs((remind, cleanup))
     .commands(remindme)
@@ -82,7 +82,7 @@ a `Jobs` yourself and give that; its store is then used:
 use rda::jobs::Jobs;
 
 let jobs = Jobs::new(store).register(remind).global_limit("default", 4);
-let client = Client::builder(token).jobs(jobs).build()?;
+let client = Client::from_env()?.jobs(jobs).build()?;
 ```
 
 ## Enqueueing

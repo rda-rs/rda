@@ -21,7 +21,7 @@ async fn refresh_status(ctx: TaskCtx, db: State<Db>) -> Result {
     Ok(())
 }
 
-let client = Client::builder(token)
+let client = Client::from_env()?
     .state(db)
     .tasks((refresh_status,)) // or `.tasks(refresh_status)`; a tuple for several
     .build()?;
@@ -111,7 +111,7 @@ async fn weekly_report(ctx: TaskCtx) -> Result {
 }
 
 let tasks = Tasks::new().register(weekly_report);
-let client = Client::builder(token)
+let client = Client::from_env()?
     .store(store)
     .jobs(tasks.occurrences())
     .tasks(tasks)

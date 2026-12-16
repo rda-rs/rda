@@ -55,7 +55,7 @@ Register the flow next to the command, with the store and the signer:
 ```rust
 let secret = std::env::var("SIGNING_SECRET")?;
 let signer = CustomIdSigner::new(SigningKey::new('A', secret.as_bytes())?, clock);
-let client = Client::builder(token)
+let client = Client::from_env()?
     .store(store)
     .custom_id_signer(signer)
     .commands(open_ticket)
@@ -127,7 +127,7 @@ and replaying them takes microseconds.
   with the bot's [jobs](jobs.md):
 
   ```rust
-  let client = Client::builder(token).store(store).jobs(FlowTimeouts) /* .. */;
+  let client = Client::from_env()?.store(store).jobs(FlowTimeouts) /* .. */;
   ```
 
 - A second click on a prompt that was already answered (a double click,

@@ -10,7 +10,7 @@ All examples below assume `use rda::prelude::*;`.
 ## Handlers
 
 ```rust
-Client::builder(Token::from_env()?)
+Client::from_env()?
     .on(async |ready: Ready| {
         println!("Logged in as {}", ready.user.username);
         Ok(())
@@ -56,7 +56,7 @@ context: `EventCtx`, `State<T>`, `Arc<Cache>` and `Http`.
         return Ok(());
     };
     channel
-        .send(&http, format!("Welcome, <@{}>!", member.user.id))
+        .send(&http, format!("Welcome, {}!", member.user.id.mention()))
         .await?;
     Ok(())
 })
@@ -150,7 +150,7 @@ Two cases need you:
   it. Ask for it when you read the text of messages:
 
   ```rust
-  Client::builder(Token::from_env()?)
+  Client::from_env()?
       .intents(Intents::GUILDS | Intents::MESSAGE_CONTENT)
   ```
 
@@ -267,7 +267,7 @@ adds the ones its event needs (privileged ones such as `MESSAGE_CONTENT`
 still need asking for):
 
 ```rust
-let client = Client::builder(Token::from_env()?)
+let client = Client::from_env()?
     .listen::<MessageCreate>()
     .intents(Intents::MESSAGE_CONTENT)
     .build()?;
@@ -277,7 +277,7 @@ tokio::spawn(async move {
         println!("{}", message.content);
     }
 });
-client.run().await.map_err(|error| error.to_string())?;
+client.run().await?;
 ```
 
 The stream ends when the client stops. It holds a limited number of
@@ -318,7 +318,7 @@ let policy = CachePolicy::default()
     .resource(CacheResource::Bans, true)
     .sweep(CacheResource::Threads, Sweep::every(mins(10)).older_than(hours(2)));
 
-Client::builder(Token::from_env()?).cache(policy)
+Client::from_env()?.cache(policy)
 ```
 
 `cache.stats()` counts what the cache holds per resource. With the

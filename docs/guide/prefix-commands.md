@@ -35,7 +35,7 @@ Then tell the client which prefixes to accept:
 ```rust
 use rda::prelude::*;
 
-Client::builder(token)
+Client::from_env()?
     .commands(roll)
     .prefix(PrefixConfig::new().prefix("!"))
     .intents(Intents::GUILDS | Intents::MESSAGE_CONTENT)

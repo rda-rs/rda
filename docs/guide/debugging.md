@@ -20,7 +20,7 @@ use rda::prelude::*;
 use rda::record::{RecordOptions, Recorder};
 
 let recorder = Recorder::start(RecordOptions::new("/var/lib/my-bot/recordings"))?;
-Client::builder(token)
+Client::from_env()?
     .record(recorder)
     // ...
     .build()?
@@ -155,7 +155,7 @@ Choose it in code:
 ```rust
 use rda_http::dry_run::DryRun;
 
-Client::builder(token).dry_run(DryRun::new())
+Client::from_env()?.dry_run(DryRun::new())
 ```
 
 or without code changes: `mode = "dry-run"` in `rda.toml`,

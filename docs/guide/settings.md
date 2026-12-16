@@ -15,7 +15,7 @@ use rda::prelude::*;
 use rda::store::Store;
 
 let clock: Arc<dyn rda_base::time::Clock> = /* the client's clock */;
-let client = Client::builder(token)
+let client = Client::from_env()?
     .store(Store::memory(clock))
     // ...
     .build()?;
