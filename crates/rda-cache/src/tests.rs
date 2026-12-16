@@ -997,6 +997,35 @@ fn the_voice_policy_keeps_members_while_they_are_in_voice() {
 }
 
 #[test]
+fn a_guest_in_voice_is_cached_without_a_join_time() {
+    // discord: discord-api-docs developers/resources/guild.mdx, "Guild
+    // Member Structure": a member invited as a guest has a null
+    // `joined_at` in VOICE_STATE_UPDATE.
+    let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::voice()));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(
+        EventKind::GuildCreate,
+        &format!(r#"{{"id":"{GUILD}","unavailable":true}}"#),
+    ));
+    let guest = member_json(5, "null")
+        .replace(
+            r#""joined_at":"2026-01-02T03:04:05.678+00:00""#,
+            r#""joined_at":null"#,
+        )
+        .replace(r#""flags":0"#, r#""flags":16"#);
+    cache.apply(&event(
+        EventKind::VoiceStateUpdate,
+        &format!(
+            r#"{{"guild_id":"{GUILD}","channel_id":"{VOICE}","user_id":"5","session_id":"s","deaf":false,"mute":false,"self_deaf":false,"self_mute":false,"self_video":false,"suppress":false,"member":{guest}}}"#
+        ),
+    ));
+    let guild = cache.guild(guild_id()).unwrap();
+    let member = guild.member(UserId::new(5).unwrap()).unwrap();
+    assert_eq!(member.joined_at, None);
+    assert_eq!(member.flags, 16);
+}
+
+#[test]
 fn only_the_bots_voice_state_is_kept_by_default() {
     let cache = bot_cache();
     let guild = cache.guild(guild_id()).unwrap();

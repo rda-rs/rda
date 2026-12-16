@@ -717,10 +717,19 @@ doc = "A user banned from or unbanned in a guild."
 fields.guild_id = "snowflake"
 fields.user = "UserResponse"
 
+# The guild object's optional limits, boost count, widget setting and
+# deprecated region stay optional here too.
+# discord: developers/resources/guild.mdx, "Guild Structure".
 [schema.AvailableGuild]
 doc = "A whole guild with its channels, members, threads and other state, sent when it becomes available."
 extends = "GuildResponse"
 id_marker = "Guild"
+fields."max_members?" = "integer"
+fields."max_stage_video_channel_users?" = "integer"
+fields."max_video_channel_users?" = "integer"
+fields."premium_subscription_count?" = "integer"
+fields."region?" = "string | null"
+fields."widget_enabled?" = "boolean"
 fields.joined_at = "timestamp"
 fields.large = "boolean"
 fields."unavailable?" = "boolean"
@@ -743,10 +752,13 @@ fields.emojis = "[EmojiResponse]"
 doc = "The guild whose integrations changed."
 fields.guild_id = "snowflake"
 
+# `joined_at` is `null` for a member invited as a guest, in every member
+# shape. discord: developers/resources/guild.mdx, "Guild Member Structure".
 [schema.GuildMemberAdd]
 doc = "A new guild member."
 extends = "GuildMemberResponse"
 fields.guild_id = "snowflake"
+fields."joined_at" = "timestamp | null"
 
 [schema.GuildMemberRemove]
 doc = "A user who left a guild."
@@ -943,15 +955,23 @@ fields.message_id = "snowflake"
 fields."guild_id?" = "snowflake"
 fields.emoji = "MessageReactionEmojiResponse"
 
+# `joined_at` is `null` for a member invited as a guest, as on the full
+# member object. discord: developers/resources/guild.mdx, "Guild Member
+# Structure".
 [schema.PartialMember]
 doc = "A guild member without its user, as messages carry it for their author and mentions."
 extends = "GuildMemberResponse"
 exclude = ["user"]
+fields."joined_at" = "timestamp | null"
 
+# The user object's flags are optional, as on the user object itself.
+# discord: developers/resources/user.mdx, "User Structure".
 [schema.UserWithMember]
 doc = "A mentioned user with their member data in the guild, if any."
 extends = "UserResponse"
 id_marker = "User"
+fields."flags?" = "integer"
+fields."public_flags?" = "integer"
 fields."member?" = "PartialMember"
 
 [schema.Presence]

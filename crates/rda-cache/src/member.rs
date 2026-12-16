@@ -30,8 +30,9 @@ pub struct CachedMember {
     pub avatar: Option<ImageHash>,
     /// The member's roles, without the @everyone role.
     pub roles: Box<[RoleId]>,
-    /// When the member joined; `None` when Discord left it out of an update
-    /// to a member the cache did not have.
+    /// When the member joined; `None` for a member invited as a guest, which
+    /// has no join time, or when Discord left it out of an update to a
+    /// member the cache did not have.
     pub joined_at: Option<Timestamp>,
     /// When the member started boosting the guild.
     pub premium_since: Option<Timestamp>,
@@ -70,7 +71,7 @@ impl CachedMember {
             nick: member.nick.clone(),
             avatar: member.avatar.clone(),
             roles: member.roles.clone().into_boxed_slice(),
-            joined_at: Some(member.joined_at),
+            joined_at: member.joined_at,
             premium_since: member.premium_since,
             communication_disabled_until: member.communication_disabled_until,
             pending: member.pending,
@@ -87,7 +88,7 @@ impl CachedMember {
             nick: member.nick.clone(),
             avatar: member.avatar.clone(),
             roles: member.roles.clone().into_boxed_slice(),
-            joined_at: Some(member.joined_at),
+            joined_at: member.joined_at,
             premium_since: member.premium_since,
             communication_disabled_until: member.communication_disabled_until,
             pending: member.pending,

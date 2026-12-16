@@ -930,6 +930,7 @@ mod projection {
         let member = kept(6).await.unwrap().unwrap();
         assert_eq!(member.nick.as_deref(), Some("n"));
         assert_eq!(member.roles, [role]);
+        assert!(member.joined_at.is_some(), "join time kept");
 
         // One that leaves out `deaf`, `mute`, `pending` and `flags` keeps
         // the stored ones.

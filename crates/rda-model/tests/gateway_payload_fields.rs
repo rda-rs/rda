@@ -287,3 +287,171 @@ fn integration_create_reads_an_external_integration_without_its_user() {
     assert_eq!(integration.guild_id.get(), 1);
     assert_eq!(&*integration.id, "12345");
 }
+
+#[test]
+fn voice_state_update_reads_a_guest_member_without_a_join_time() {
+    // discord: discord-api-docs developers/resources/guild.mdx, "Guild
+    // Member Structure": `joined_at` is null in VOICE_STATE_UPDATE for a
+    // member invited as a guest (member flag `1 << 4`).
+    let json = r#"{"guild_id": "1", "channel_id": "2", "user_id": "80351110224678912",
+        "session_id": "abc", "deaf": false, "mute": false, "self_deaf": false,
+        "self_mute": false, "self_video": false, "suppress": false,
+        "request_to_speak_timestamp": null,
+        "member": {"user": {"id": "80351110224678912", "username": "guest",
+            "discriminator": "0", "global_name": null, "avatar": null},
+            "roles": [], "joined_at": null, "deaf": false, "mute": false, "flags": 16}}"#;
+    let DispatchEvent::VoiceStateUpdate(state) = parse("VOICE_STATE_UPDATE", json) else {
+        panic!("expected a voice state update");
+    };
+    let member = state.member.as_ref().unwrap();
+    assert_eq!(member.joined_at, None);
+    assert_eq!(member.flags, 16);
+    // A guest's join time is absent from what is written back.
+    let written = serde_json::to_value(member).unwrap();
+    assert!(written.get("joined_at").is_none());
+
+    // A member that joined keeps its join time.
+    let json = json.replace(
+        r#""joined_at": null"#,
+        r#""joined_at": "2026-01-02T03:04:05.678+00:00""#,
+    );
+    let DispatchEvent::VoiceStateUpdate(state) = parse("VOICE_STATE_UPDATE", &json) else {
+        panic!("expected a voice state update");
+    };
+    assert!(state.member.as_ref().unwrap().joined_at.is_some());
+}
+
+#[test]
+fn message_create_reads_a_member_without_pending_or_a_join_time() {
+    // discord: discord-api-docs developers/resources/guild.mdx, "Guild
+    // Member Structure": the message author's member has no `user`, and no
+    // `pending` outside GUILD_ events; `joined_at` is null for a guest.
+    let mut message: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/message.json")).unwrap();
+    message["guild_id"] = "1".into();
+    message["member"] = serde_json::json!({
+        "roles": [], "joined_at": null, "deaf": false, "mute": false, "flags": 16
+    });
+    let json = serde_json::to_string(&message).unwrap();
+    let DispatchEvent::MessageCreate(message) = parse("MESSAGE_CREATE", &json) else {
+        panic!("expected a message create");
+    };
+    let member = message.member.as_ref().unwrap();
+    assert_eq!(member.joined_at, None);
+    // Only members that passed screening trigger message events.
+    assert!(!member.pending);
+}
+
+#[test]
+fn guild_reads_without_its_limits_and_with_a_null_region() {
+    // discord: discord-api-docs developers/resources/guild.mdx, "Guild
+    // Structure": `max_members?`, `premium_subscription_count?`,
+    // `max_video_channel_users?`, `max_stage_video_channel_users?`,
+    // `widget_enabled?` and the deprecated `region? ?string`.
+    let json = include_str!("fixtures/guild_create.json");
+    let DispatchEvent::GuildCreate(guild) = parse("GUILD_CREATE", json) else {
+        panic!("expected a guild create");
+    };
+    let rda_model::gateway::GuildCreate::Available(guild) = &*guild else {
+        panic!("expected an available guild");
+    };
+    // Left out: unknown, not a limit of 0 or a turned-off widget.
+    assert_eq!(guild.max_members, None);
+    assert_eq!(guild.max_video_channel_users, None);
+    assert_eq!(guild.max_stage_video_channel_users, None);
+    assert_eq!(guild.widget_enabled, None);
+    assert_eq!(guild.region, None);
+    assert_eq!(guild.premium_subscription_count, Some(0));
+
+    // A GUILD_UPDATE with the deprecated region sent as null.
+    let mut update: serde_json::Value = serde_json::from_str(json).unwrap();
+    let object = update.as_object_mut().unwrap();
+    for key in [
+        "joined_at",
+        "large",
+        "member_count",
+        "members",
+        "channels",
+        "threads",
+        "voice_states",
+        "presences",
+        "stage_instances",
+        "guild_scheduled_events",
+        "soundboard_sounds",
+    ] {
+        object.remove(key);
+    }
+    object.insert("region".into(), serde_json::Value::Null);
+    object.insert("max_members".into(), 500_000.into());
+    let json = serde_json::to_string(&update).unwrap();
+    let DispatchEvent::GuildUpdate(guild) = parse("GUILD_UPDATE", &json) else {
+        panic!("expected a guild update");
+    };
+    assert_eq!(guild.region, None);
+    assert_eq!(guild.max_members, Some(500_000));
+    let written = serde_json::to_value(&*guild).unwrap();
+    assert!(written.get("region").is_none() && written.get("widget_enabled").is_none());
+}
+
+#[test]
+fn message_create_reads_users_without_flags() {
+    // discord: discord-api-docs developers/resources/user.mdx, "User
+    // Structure": `flags?` and `public_flags?`. A webhook's author and a
+    // mentioned user may come without them.
+    let mut message: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/message.json")).unwrap();
+    message["webhook_id"] = "41771983423143937".into();
+    message["author"] = serde_json::json!({
+        "id": "41771983423143937", "username": "Spidey Bot", "discriminator": "0000",
+        "avatar": null, "bot": true
+    });
+    message["mentions"] = serde_json::json!([{
+        "id": "80351110224678912", "username": "nelly", "discriminator": "0",
+        "avatar": null, "global_name": null
+    }]);
+    let json = serde_json::to_string(&message).unwrap();
+    let DispatchEvent::MessageCreate(message) = parse("MESSAGE_CREATE", &json) else {
+        panic!("expected a message create");
+    };
+    assert_eq!(message.author.public_flags, None);
+    assert_eq!(message.author.flags, None);
+    assert_eq!(message.mentions[0].public_flags, None);
+
+    // A user that has them keeps them.
+    let json = r#"{"id": "1", "username": "x", "discriminator": "0", "flags": 64,
+        "public_flags": 64}"#;
+    let user: rda_model::user::User = serde_json::from_str(json).unwrap();
+    assert_eq!((user.flags, user.public_flags), (Some(64), Some(64)));
+}
+
+#[test]
+fn message_reads_a_poll_without_an_end_time() {
+    // discord: discord-api-docs developers/resources/poll.mdx, "Poll Object
+    // Structure": `expiry` is nullable, reserved for polls that never end.
+    let mut message: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/message.json")).unwrap();
+    message["poll"] = serde_json::json!({
+        "question": {"text": "Lunch?"},
+        "answers": [{"answer_id": 1, "poll_media": {"text": "Pizza"}}],
+        "expiry": null,
+        "allow_multiselect": false,
+        "layout_type": 1
+    });
+    let json = serde_json::to_string(&message).unwrap();
+    let DispatchEvent::MessageCreate(message) = parse("MESSAGE_CREATE", &json) else {
+        panic!("expected a message create");
+    };
+    assert_eq!(message.poll.as_ref().unwrap().expiry, None);
+}
+
+#[test]
+fn onboarding_reads_a_prompt_option_without_a_description() {
+    // discord: discord-api-docs developers/resources/guild.mdx, "Prompt
+    // Option Structure": `description` is `?string`.
+    let json = r#"{"id": "1067461047608422473", "title": "Lunch", "description": null,
+        "emoji": {"id": null, "name": "\ud83c\udf55", "animated": false},
+        "role_ids": [], "channel_ids": ["41771983423143937"]}"#;
+    let option: rda_model::guild::OnboardingPromptOption = serde_json::from_str(json).unwrap();
+    assert_eq!(option.description, None);
+    assert_eq!(&*option.title, "Lunch");
+}

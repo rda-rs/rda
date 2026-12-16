@@ -3017,6 +3017,40 @@ All crates in the workspace share one version and one changelog.
   empty list. Migration: read it with `guild.stickers.as_deref()
   .unwrap_or_default()` where a slice is needed. The guild metadata a
   cache holds has `stickers: None`; the stickers are in their own map.
+- **Breaking:** `joined_at` of `rda_model::guild::GuildMember`,
+  `gateway::GuildMemberAdd` and `gateway::PartialMember` is now
+  `Option<Timestamp>` instead of `Timestamp`. Discord sends `null` for a
+  member invited as a guest, so a `VOICE_STATE_UPDATE` with a guest
+  member (and any message, chunk or guild carrying one) failed to parse
+  and was lost. `None` means the member has no join time. Migration:
+  read it with `if let Some(joined) = member.joined_at`. The Redis
+  projection now stores a member update whose join time is unknown
+  instead of skipping it.
+- **Breaking:** `max_members`, `max_video_channel_users`,
+  `max_stage_video_channel_users` and `premium_subscription_count` of
+  `rda_model::guild::Guild`, `guild::GuildWithCounts` and
+  `gateway::AvailableGuild` are now `Option<i64>` instead of `i64`,
+  `widget_enabled` is `Option<bool>` instead of `bool`, and the
+  deprecated `region` is `Option<Str>` instead of `Str`. Discord
+  documents these as optional: a guild object without them read as a
+  limit of 0, no boosts and a turned-off widget, and a guild whose region
+  was `null` failed to parse, losing the `GUILD_UPDATE` or REST
+  response. `None` means unknown. Migration: read them with
+  `guild.max_members` as an `Option`, e.g.
+  `guild.widget_enabled.unwrap_or(false)` where a plain value is needed.
+- **Breaking:** `flags` and `public_flags` of `rda_model::user::User`,
+  `user::UserPii` and `gateway::UserWithMember` are now `Option<i64>`
+  instead of `i64`. Discord documents both as optional; a user object
+  without them read as `0`, which claimed the user had no flags, and a
+  current user (`GET /users/@me`) without them failed to parse. `None` means unknown. Migration: use
+  `user.public_flags.unwrap_or(0)` where a plain bit set is needed.
+- **Breaking:** `rda_model::message::Poll::expiry` is now
+  `Option<Timestamp>` and `rda_model::guild::OnboardingPromptOption::
+  description` is now `Option<Str>`. Discord documents both as nullable
+  (`expiry` for polls that never end, which Discord does not create
+  yet), and a `null` failed the whole message or onboarding response.
+  Migration: read them as `Option`s, e.g. `if let Some(end) =
+  poll.expiry`.
 
 - **Breaking:** `rda_model::gateway::GuildMemberUpdate::deaf`, `mute`,
   `pending` (now `Option<bool>`) and `flags` (now `Option<i64>`) are
