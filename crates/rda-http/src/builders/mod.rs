@@ -2,13 +2,14 @@
 //!
 //! [`Reply`] is one message that converts into each body an interaction
 //! response can take (initial response, followup, edit, and component
-//! update); [`component`] has the components it can carry, [`poll`] the
-//! poll it can carry, [`modal`] the popup forms, [`role`] the role
+//! update); [`component`] has the components it can carry, [`embed`] the
+//! embeds, [`poll`] the poll it can carry, [`modal`] the popup forms, [`role`] the role
 //! colors of role create and edit requests, and [`AllowedMentions`] who a
 //! message may ping.
 
 pub mod accessibility;
 pub mod component;
+pub mod embed;
 mod mentions;
 pub mod modal;
 pub mod poll;
@@ -19,23 +20,7 @@ use std::fmt;
 
 pub use self::mentions::AllowedMentions;
 
-/// An embed to send: the rich box with a title, description, fields and
-/// images that [`Reply::embed`] adds. It is the request type
-/// [`RichEmbed`] under the short name messages are
-/// built with; incoming embeds are
-/// [`MessageEmbed`](rda_model::message::MessageEmbed)s.
-///
-/// ```
-/// use rda_http::builders::Embed;
-/// use rda_model::color::Color;
-///
-/// let embed = Embed::new()
-///     .title("Release notes")
-///     .description("Select menus name their kind now.")
-///     .color(Color::BLURPLE);
-/// # let _ = embed;
-/// ```
-pub type Embed = RichEmbed;
+pub use self::embed::Embed;
 
 use self::component::Component;
 use rda_model::format::Mention;
@@ -255,9 +240,28 @@ impl Reply {
         self.poll.is_some()
     }
 
-    /// Adds an embed.
-    pub fn embed(mut self, embed: RichEmbed) -> Self {
-        self.embeds.push(embed);
+    /// Adds an embed: an [`Embed`] built part by part, or a
+    /// [`RichEmbed`] request body. A message holds up to [`MAX_EMBEDS`];
+    /// see [`embed`] for the limits on their texts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::{Embed, Reply};
+    ///
+    /// let reply = Reply::new()
+    ///     .content("Here are the numbers:")
+    ///     .embed(Embed::new().title("Stats").inline_field("Members", "42"));
+    /// reply.validate().unwrap();
+    /// ```
+    pub fn embed(mut self, embed: impl Into<RichEmbed>) -> Self {
+        self.embeds.push(embed.into());
+        self
+    }
+
+    /// Adds every embed of `embeds`, in order; see [`embed`](Self::embed).
+    pub fn embeds<E: Into<RichEmbed>>(mut self, embeds: impl IntoIterator<Item = E>) -> Self {
+        self.embeds.extend(embeds.into_iter().map(Into::into));
         self
     }
 
@@ -332,7 +336,8 @@ impl Reply {
     /// # Errors
     ///
     /// The first rule broken: content over 2000 characters, more than 10
-    /// embeds, content, embeds or a poll in a Components V2 message, a poll
+    /// embeds, an embed text over its limit or more than 6000 embed
+    /// characters in all (see [`embed`]), content, embeds or a poll in a Components V2 message, a poll
     /// rule (see [`Poll::validate`](poll::Poll::validate)), or a component
     /// rule (see [`component::validate`]).
     pub fn validate(&self) -> Result<(), ValidationError> {
@@ -382,6 +387,7 @@ impl Reply {
                 self.embeds.len(),
             ));
         }
+        embed::validate_all(&self.embeds)?;
         if self.is_v2() {
             if self.content.is_some() {
                 return Err(ValidationError::new(
@@ -683,6 +689,20 @@ impl From<&str> for Reply {
 impl From<String> for Reply {
     fn from(content: String) -> Self {
         Self::new().content(content)
+    }
+}
+
+impl From<Embed> for Reply {
+    /// A message with only this embed, so `ctx.reply(embed)` works.
+    fn from(embed: Embed) -> Self {
+        Self::new().embed(embed)
+    }
+}
+
+impl From<RichEmbed> for Reply {
+    /// A message with only this embed.
+    fn from(embed: RichEmbed) -> Self {
+        Self::new().embed(embed)
     }
 }
 
