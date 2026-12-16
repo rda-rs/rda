@@ -150,12 +150,17 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--project-cache",
         "RDA_PROXY_PROJECT_CACHE",
-        "`on` writes guilds, channels and roles to a read-only cache projection in Redis [default: off]",
+        "`on` writes guilds, channels, threads, roles, emojis and stickers to a read-only cache projection in Redis [default: off]",
     ),
     (
         "--project-members",
         "RDA_PROXY_PROJECT_MEMBERS",
         "Members the projection keeps per guild (needs --project-cache) [default: 0]",
+    ),
+    (
+        "--project-voice-states",
+        "RDA_PROXY_PROJECT_VOICE_STATES",
+        "`on` also projects the voice states of users in voice channels (needs --project-cache) [default: off]",
     ),
     (
         "--projection-ttl",
@@ -169,6 +174,8 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
 pub(crate) struct Projection {
     /// The most members kept per guild.
     pub(crate) members: u32,
+    /// Whether voice states are kept.
+    pub(crate) voice_states: bool,
     /// How long a guild stays after its last write.
     pub(crate) ttl: Duration,
 }
@@ -494,6 +501,16 @@ impl GatewayConfig {
             }
             None => None,
         };
+        let voice_states = match value("--project-voice-states") {
+            Some((_, text)) if text.trim() == "on" => true,
+            Some((_, text)) if text.trim() == "off" => false,
+            Some((source, _)) => {
+                return Err(ConfigError::Invalid(format!(
+                    "`{source}` must be `on` or `off`"
+                )));
+            }
+            None => false,
+        };
         let projection =
             match value("--project-cache").map(|(source, text)| (source, text.trim().to_owned())) {
                 Some((_, text)) if text == "on" => Some(Projection {
@@ -502,6 +519,7 @@ impl GatewayConfig {
                         .map_err(|_| {
                             ConfigError::Invalid("`--project-members` is too large".to_owned())
                         })?,
+                    voice_states,
                     ttl: Duration::from_secs(number("--projection-ttl")?.unwrap_or(86_400).max(60)),
                 }),
                 Some((_, text)) if text == "off" => None,
@@ -513,8 +531,9 @@ impl GatewayConfig {
                 None => None,
             };
         if projection.is_none()
-            && let Some((source, _)) =
-                value("--project-members").or_else(|| value("--projection-ttl"))
+            && let Some((source, _)) = value("--project-members")
+                .or_else(|| value("--project-voice-states"))
+                .or_else(|| value("--projection-ttl"))
         {
             return Err(ConfigError::Invalid(format!(
                 "`{source}` only applies to the cache projection; set `--project-cache on`"
@@ -852,8 +871,26 @@ mod tests {
             config.projection,
             Some(Projection {
                 members: 500,
+                voice_states: false,
                 ttl: Duration::from_secs(86_400)
             })
+        );
+        let config = load(
+            &["--project-cache", "on", "--project-voice-states", "on"],
+            BASE,
+        )
+        .unwrap();
+        assert!(config.projection.unwrap().voice_states);
+        assert!(
+            load(
+                &["--project-cache", "on", "--project-voice-states", "1"],
+                BASE
+            )
+            .is_err()
+        );
+        assert!(
+            load(&["--project-voice-states", "on"], BASE).is_err(),
+            "needs the projection"
         );
         let env = [BASE[0], BASE[1], BASE[2], ("RDA_PROXY_PROJECTION_TTL", "5")];
         let config = load(&["--project-cache=on"], &env).unwrap();

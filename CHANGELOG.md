@@ -10,6 +10,28 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_redis::RedisCacheProjection` keeps threads: the active threads
+  of `GUILD_CREATE`, `THREAD_CREATE`/`UPDATE`/`DELETE` (archived threads
+  stay until deleted), `THREAD_LIST_SYNC` (replaces the active threads of
+  the parent channels it names, or of the whole guild) and the member
+  count of `THREAD_MEMBERS_UPDATE`; deleting a channel deletes its
+  threads. Read them with `RedisCacheProjection::thread` or the new
+  `ExternalStore::thread`, whose default implementation returns a miss,
+  so existing stores keep compiling.
+- `rda_redis::RedisCacheProjection` keeps a guild's custom emojis and
+  stickers in hashes of their own, replaced by `GUILD_EMOJIS_UPDATE`,
+  `GUILD_STICKERS_UPDATE` and `GUILD_UPDATE` (before, they changed only
+  with `GUILD_UPDATE`). `RedisCacheProjection::guild` still returns them
+  in the guild; single ones are read with `emoji`/`sticker`, also through
+  the new `ExternalStore::emoji` and `ExternalStore::sticker` (default:
+  a miss).
+- `RedisCacheProjection::voice_states(true)` keeps the voice states of
+  users in voice channels (from `GUILD_CREATE` and `VOICE_STATE_UPDATE`,
+  without the member), read with `voice_state` or the new
+  `ExternalStore::voice_state` (default: a miss). Off by default, as
+  every join, move and mute is a write. The gateway proxy turns it on
+  with `--project-voice-states on` (Helm:
+  `gatewayProxy.projection.voiceStates`).
 - Every handler context has `resolve()`, which returns a
   `rda::resolve::Resolver` built from the bot's REST client, its cache
   and its external store: `ctx.resolve().role(guild, role).await?`

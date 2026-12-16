@@ -109,13 +109,15 @@ pub(crate) async fn run(
     let projection = config.projection.map(|settings| {
         tracing::info!(
             members_per_guild = settings.members,
+            voice_states = settings.voice_states,
             ttl = ?settings.ttl,
             "projecting guilds, channels and roles into Redis"
         );
         Arc::new(
             RedisCacheProjection::new(store.clone())
                 .ttl(settings.ttl)
-                .members_per_guild(settings.members),
+                .members_per_guild(settings.members)
+                .voice_states(settings.voice_states),
         )
     });
     let broker = match broker(&config, &store, &clock).await {

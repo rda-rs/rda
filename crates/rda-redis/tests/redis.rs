@@ -779,6 +779,366 @@ mod projection {
         cleanup(&url, &prefix).await;
     }
 
+    fn thread_json(id: u64, parent: u64, archived: bool) -> String {
+        format!(
+            r#"{{"id":"{id}","guild_id":"{GUILD}","type":11,"name":"t{id}","parent_id":"{parent}","owner_id":"{MEMBER}","message_count":0,"member_count":1,"flags":0,"rate_limit_per_user":0,"last_message_id":null,"total_message_sent":0,"thread_metadata":{{"archived":{archived},"auto_archive_duration":1440,"archive_timestamp":"2026-01-02T03:04:05.678+00:00","locked":false}}}}"#
+        )
+    }
+
+    fn thread_create(id: u64, parent: u64) -> DispatchEvent {
+        // As sent when the bot is added to a thread: with its thread member.
+        let thread = thread_json(id, parent, false);
+        let member = format!(
+            r#","member":{{"id":"{id}","user_id":"{MEMBER}","join_timestamp":"2026-01-02T03:04:05.678+00:00","flags":0}},"newly_created":true}}"#
+        );
+        let json = format!("{}{member}", &thread[..thread.len() - 1]);
+        event(EventKind::ThreadCreate, &json)
+    }
+
+    fn thread_update(id: u64, parent: u64, archived: bool) -> DispatchEvent {
+        event(EventKind::ThreadUpdate, &thread_json(id, parent, archived))
+    }
+
+    fn thread_list_sync(parents: Option<&[u64]>, threads: &[u64]) -> DispatchEvent {
+        let parents = parents.map_or(String::new(), |parents| {
+            let ids: Vec<String> = parents.iter().map(|id| format!(r#""{id}""#)).collect();
+            format!(r#""channel_ids":[{}],"#, ids.join(","))
+        });
+        let threads: Vec<String> = threads
+            .iter()
+            .map(|id| thread_json(*id, TEXT, false))
+            .collect();
+        event(
+            EventKind::ThreadListSync,
+            &format!(
+                r#"{{"guild_id":"{GUILD}",{parents}"threads":[{}],"members":[]}}"#,
+                threads.join(",")
+            ),
+        )
+    }
+
+    async fn index_len(url: &str, key: &str) -> i64 {
+        let client = redis::Client::open(url).unwrap();
+        let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+        redis::cmd("HLEN")
+            .arg(key)
+            .query_async(&mut connection)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn threads_follow_their_events_and_list_syncs() {
+        let Some(url) = url() else { return };
+        let prefix = prefix("projection-threads");
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let projection = RedisCacheProjection::new(store.clone());
+        let reader: Box<dyn ExternalStore> = Box::new(RedisCacheProjection::new(store.clone()));
+        let has = async |id: u64| reader.thread(channel(id)).await.unwrap().is_some();
+        // A parent channel that is not the fixture's text channel.
+        const OTHER: u64 = 50;
+        apply(&projection, &[(guild_create(), at(1))]).await;
+        let listed = reader.thread(channel(THREAD)).await.unwrap().unwrap();
+        assert_eq!(listed.parent_id, Some(channel(TEXT)));
+        assert!(
+            reader.channel(channel(THREAD)).await.unwrap().is_none(),
+            "threads are not channels"
+        );
+
+        apply(
+            &projection,
+            &[
+                (thread_create(100, TEXT), at(2)),
+                (thread_create(101, OTHER), at(3)),
+                (thread_create(102, TEXT), at(4)),
+                (thread_update(102, TEXT, true), at(5)),
+                (
+                    event(
+                        EventKind::ThreadMembersUpdate,
+                        &format!(
+                            r#"{{"id":"100","guild_id":"{GUILD}","member_count":7,"removed_member_ids":["6"]}}"#
+                        ),
+                    ),
+                    at(6),
+                ),
+            ],
+        )
+        .await;
+        let created = reader.thread(channel(100)).await.unwrap().unwrap();
+        assert_eq!(created.member_count, 7, "from THREAD_MEMBERS_UPDATE");
+        assert!(
+            created.member.is_none(),
+            "the bot's thread member is not kept"
+        );
+        let archived = reader.thread(channel(102)).await.unwrap().unwrap();
+        assert!(archived.thread_metadata.archived);
+
+        // The text channel's active threads are replaced; its archived
+        // thread and the other channel's thread stay.
+        apply(
+            &projection,
+            &[
+                (thread_list_sync(Some(&[TEXT]), &[103]), at(7)),
+                // Older than the guild's position: ignored.
+                (thread_create(104, OTHER), at(6)),
+            ],
+        )
+        .await;
+        assert!(!has(THREAD).await && !has(100).await, "replaced");
+        assert!(has(101).await && has(102).await && has(103).await);
+        assert!(!has(104).await, "older event");
+        let index = format!("{prefix}proj:threads");
+        assert_eq!(index_len(&url, &index).await, 3);
+
+        // A deleted thread goes, and so do the threads of a deleted channel.
+        apply(
+            &projection,
+            &[
+                (
+                    event(
+                        EventKind::ThreadDelete,
+                        &format!(
+                            r#"{{"id":"101","guild_id":"{GUILD}","parent_id":"{OTHER}","type":11}}"#
+                        ),
+                    ),
+                    at(8),
+                ),
+                (event(EventKind::ChannelDelete, &text_channel(TEXT)), at(9)),
+            ],
+        )
+        .await;
+        assert!(!has(101).await && !has(102).await && !has(103).await);
+        assert_eq!(index_len(&url, &index).await, 0);
+
+        // Without channel IDs the whole guild's active threads are synced.
+        apply(
+            &projection,
+            &[
+                (thread_create(105, OTHER), at(10)),
+                (thread_update(106, OTHER, true), at(11)),
+                (thread_list_sync(None, &[107]), at(12)),
+            ],
+        )
+        .await;
+        assert!(!has(105).await, "active, replaced");
+        assert!(has(106).await && has(107).await);
+
+        // The bot leaves: the threads and their index go.
+        let gone = format!(r#"{{"id":"{GUILD}"}}"#);
+        apply(
+            &projection,
+            &[(event(EventKind::GuildDelete, &gone), at(13))],
+        )
+        .await;
+        assert!(!has(107).await);
+        assert_eq!(index_len(&url, &index).await, 0);
+        cleanup(&url, &prefix).await;
+    }
+
+    fn emoji_json(id: u64) -> String {
+        format!(
+            r#"{{"id":"{id}","name":"e{id}","roles":[],"require_colons":true,"managed":false,"animated":false,"available":true}}"#
+        )
+    }
+
+    fn emojis_update(ids: &[u64]) -> DispatchEvent {
+        let emojis: Vec<String> = ids.iter().map(|id| emoji_json(*id)).collect();
+        event(
+            EventKind::GuildEmojisUpdate,
+            &format!(
+                r#"{{"guild_id":"{GUILD}","emojis":[{}]}}"#,
+                emojis.join(",")
+            ),
+        )
+    }
+
+    fn stickers_update(ids: &[u64]) -> DispatchEvent {
+        let stickers: Vec<String> = ids
+            .iter()
+            .map(|id| {
+                format!(
+                    r#"{{"id":"{id}","name":"s{id}","tags":"wave","type":2,"format_type":1,"description":null,"available":true,"guild_id":"{GUILD}"}}"#
+                )
+            })
+            .collect();
+        event(
+            EventKind::GuildStickersUpdate,
+            &format!(
+                r#"{{"guild_id":"{GUILD}","stickers":[{}]}}"#,
+                stickers.join(",")
+            ),
+        )
+    }
+
+    #[tokio::test]
+    async fn emojis_and_stickers_are_replaced_by_their_update_events() {
+        use rda_model::id::{EmojiId, StickerId};
+
+        let Some(url) = url() else { return };
+        let prefix = prefix("projection-emojis");
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let projection = RedisCacheProjection::new(store.clone());
+        let reader: Box<dyn ExternalStore> = Box::new(RedisCacheProjection::new(store.clone()));
+        let emoji = async |id: u64| {
+            reader
+                .emoji(guild(), EmojiId::new(id).unwrap())
+                .await
+                .unwrap()
+        };
+        let sticker = async |id: u64| {
+            reader
+                .sticker(guild(), StickerId::new(id).unwrap())
+                .await
+                .unwrap()
+        };
+        apply(
+            &projection,
+            &[
+                (guild_create(), at(1)),
+                (emojis_update(&[10, 11]), at(2)),
+                (stickers_update(&[20]), at(3)),
+            ],
+        )
+        .await;
+        assert_eq!(emoji(10).await.unwrap().name.as_ref(), "e10");
+        assert_eq!(sticker(20).await.unwrap().tags.as_ref(), "wave");
+        let projected = reader.guild(guild()).await.unwrap().unwrap();
+        assert_eq!(projected.emojis.len(), 2, "emojis come from their own hash");
+        assert_eq!(projected.stickers.len(), 1);
+
+        // The whole list is replaced; an older event is ignored.
+        apply(
+            &projection,
+            &[
+                (emojis_update(&[11]), at(4)),
+                (stickers_update(&[]), at(5)),
+                (emojis_update(&[12]), at(3)),
+            ],
+        )
+        .await;
+        assert!(emoji(10).await.is_none() && emoji(12).await.is_none());
+        assert!(emoji(11).await.is_some());
+        assert!(sticker(20).await.is_none());
+
+        // `GUILD_UPDATE` carries the emoji list too.
+        let json = FIXTURE.replacen(
+            "\n  \"emojis\": [],",
+            &format!("\n  \"emojis\": [{}],", emoji_json(13)),
+            1,
+        );
+        assert_ne!(json, FIXTURE, "the fixture's emojis line moved");
+        apply(
+            &projection,
+            &[(event(EventKind::GuildUpdate, &json), at(6))],
+        )
+        .await;
+        assert!(emoji(11).await.is_none());
+        let projected = reader.guild(guild()).await.unwrap().unwrap();
+        let ids: Vec<u64> = projected
+            .emojis
+            .iter()
+            .map(|emoji| emoji.id.get())
+            .collect();
+        assert_eq!(ids, [13]);
+        cleanup(&url, &prefix).await;
+    }
+
+    fn voice_state_update(user: u64, channel: Option<u64>) -> DispatchEvent {
+        let channel = channel.map_or("null".to_owned(), |id| format!(r#""{id}""#));
+        event(
+            EventKind::VoiceStateUpdate,
+            &format!(
+                r#"{{"guild_id":"{GUILD}","channel_id":{channel},"user_id":"{user}","session_id":"s","deaf":false,"mute":false,"self_deaf":false,"self_mute":false,"self_video":false,"suppress":false,"request_to_speak_timestamp":null,"member":{{"user":{},"roles":[],"joined_at":"2026-01-02T03:04:05.678+00:00","deaf":false,"mute":false,"flags":0}}}}"#,
+                user_json(user)
+            ),
+        )
+    }
+
+    #[tokio::test]
+    async fn voice_states_are_kept_only_when_asked_for() {
+        let Some(url) = url() else { return };
+        let prefix = prefix("projection-voice");
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let user = |id| UserId::new(id).unwrap();
+
+        // Off by default.
+        let projection = RedisCacheProjection::new(store.clone());
+        apply(
+            &projection,
+            &[
+                (guild_create(), at(1)),
+                (voice_state_update(6, Some(VOICE)), at(2)),
+            ],
+        )
+        .await;
+        let reader: Box<dyn ExternalStore> = Box::new(RedisCacheProjection::new(store.clone()));
+        assert!(
+            reader
+                .voice_state(guild(), user(MEMBER))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            reader
+                .voice_state(guild(), user(6))
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        let projection = RedisCacheProjection::new(store.clone()).voice_states(true);
+        apply(&projection, &[(guild_create(), at(3))]).await;
+        let listed = reader
+            .voice_state(guild(), user(MEMBER))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(listed.channel_id, Some(channel(VOICE)));
+        assert!(listed.self_mute);
+        apply(
+            &projection,
+            &[
+                (voice_state_update(6, Some(VOICE)), at(4)),
+                (voice_state_update(MEMBER, None), at(5)),
+                // Older than the guild's position: ignored.
+                (voice_state_update(7, Some(VOICE)), at(4)),
+            ],
+        )
+        .await;
+        let joined = reader.voice_state(guild(), user(6)).await.unwrap().unwrap();
+        assert_eq!(joined.guild_id, Some(guild()));
+        assert!(joined.member.is_none(), "members are kept with the members");
+        assert!(
+            reader
+                .voice_state(guild(), user(MEMBER))
+                .await
+                .unwrap()
+                .is_none(),
+            "left voice"
+        );
+        assert!(
+            reader
+                .voice_state(guild(), user(7))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        cleanup(&url, &prefix).await;
+    }
+
     #[tokio::test]
     async fn a_guild_whose_write_failed_is_removed_and_entries_expire() {
         let Some(url) = url() else { return };

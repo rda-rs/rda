@@ -767,21 +767,26 @@ How it works:
   partition to that partition; workers apply it to their caches and
   drop the guilds it no longer names. Handlers never see these lists.
 - **Cache projection.** With `--project-cache on` the proxy also writes
-  every guild's metadata, guild channels and roles to Redis after each
-  event, and with `--project-members <N>` up to `N` members per guild
-  (including chunks workers requested). Workers whose partitions do not
+  every guild's metadata, guild channels, threads, roles, custom emojis
+  and stickers to Redis after each event, with `--project-members <N>`
+  up to `N` members per guild (including chunks workers requested), and
+  with `--project-voice-states on` the voice states of users in voice
+  channels. Workers whose partitions do not
   hold a guild, HTTP-mode replicas and services in other languages read
   it there instead of asking Discord, with
   `rda_redis::RedisCacheProjection` (or its keys directly: Discord's
   JSON in `<prefix>proj:{g<guild>}:meta` (field `guild`), `:channels`,
-  `:roles` and `:members`, and a channel-to-guild index in
-  `<prefix>proj:channels`). It is read-only for readers and lags the
+  `:threads`, `:roles`, `:emojis`, `:stickers`, `:members` and `:voice`,
+  and channel-to-guild and thread-to-guild indexes in
+  `<prefix>proj:channels` and `<prefix>proj:threads`). It is read-only for readers and lags the
   proxy by a round trip. Each guild stores the stream position of its
   last event and older writes are ignored; a guild whose write failed
   is deleted once Redis answers again (readers then fall back to REST);
   guilds expire `--projection-ttl` seconds (default a day) after their
-  last event. Threads, emojis and stickers changed after the last
-  `GUILD_UPDATE`, voice states and presences are not projected. Failed
+  last event. Threads follow the local cache's rules: `THREAD_LIST_SYNC`
+  replaces the active threads of the channels it names, archived threads
+  stay until deleted, and the bot's own thread member is left out.
+  Presences are not projected. Failed
   writes are counted in `rda_proxy_gateway_projection_failures_total`.
   Give the projection to a worker's client, and `ctx.resolve()` in its
   handlers looks values up along the chain local cache, projection,
@@ -1267,7 +1272,8 @@ Every setting is described in `values.yaml`. What the chart does:
   picks `local` or `refuse`. Bot and worker pods get its address as
   `BOT_REST_PROXY_URL`.
 - **Cache projection.** `gatewayProxy.projection.enabled` turns on
-  `--project-cache` with `membersPerGuild` and `ttlSeconds`.
+  `--project-cache` with `membersPerGuild`, `voiceStates` and
+  `ttlSeconds`.
 - **Session starts.** `gatewayProxy.allowMassIdentify` and
   `gatewayProxy.sessionStartReserve` set `--allow-mass-identify` and
   `--session-start-reserve`. A proxy refused by the session start limit

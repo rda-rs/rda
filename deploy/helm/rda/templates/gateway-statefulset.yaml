@@ -87,6 +87,8 @@ spec:
               value: "on"
             - name: RDA_PROXY_PROJECT_MEMBERS
               value: {{ int .Values.gatewayProxy.projection.membersPerGuild | quote }}
+            - name: RDA_PROXY_PROJECT_VOICE_STATES
+              value: {{ ternary "on" "off" .Values.gatewayProxy.projection.voiceStates | quote }}
             - name: RDA_PROXY_PROJECTION_TTL
               value: {{ int .Values.gatewayProxy.projection.ttlSeconds | quote }}
             {{- end }}

@@ -5,8 +5,10 @@
 use std::fmt;
 
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
-use rda_model::guild::{Guild, GuildChannel, GuildMember, GuildRole};
-use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
+use rda_model::channel::Thread;
+use rda_model::guild::{Emoji, Guild, GuildChannel, GuildMember, GuildRole, GuildSticker};
+use rda_model::id::{ChannelId, EmojiId, GuildId, RoleId, StickerId, UserId};
+use rda_model::voice::VoiceState;
 
 /// Guild data kept outside this process, read when the local cache misses.
 ///
@@ -22,11 +24,12 @@ use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
 /// ```
 ///
 /// A typical store is a *cache projection*: a process that receives the
-/// gateway events (a gateway proxy) writes guilds, channels, roles and
-/// members to a shared database, and every other process reads them from
-/// there (`rda_redis::RedisCacheProjection`). The store is read-only for
-/// its readers; it never replaces the local cache and is never written by
-/// the resolver.
+/// gateway events (a gateway proxy) writes guilds, channels, threads,
+/// roles, emojis, stickers and members to a shared database, and every
+/// other process reads them from there
+/// (`rda_redis::RedisCacheProjection`). The store is read-only for its
+/// readers; it never replaces the local cache and is never written by the
+/// resolver.
 ///
 /// # Contract
 ///
@@ -48,7 +51,8 @@ pub trait ExternalStore: MaybeSend + MaybeSync + 'static {
     /// [`ExternalStoreError`] when the store cannot answer.
     fn guild(&self, guild: GuildId) -> BoxFuture<'_, Result<Option<Guild>, ExternalStoreError>>;
 
-    /// A guild channel by its ID. Threads and DM channels are not kept.
+    /// A guild channel by its ID. Threads are read with
+    /// [`thread`](Self::thread); DM channels are not kept.
     ///
     /// # Errors
     ///
@@ -57,6 +61,24 @@ pub trait ExternalStore: MaybeSend + MaybeSync + 'static {
         &self,
         channel: ChannelId,
     ) -> BoxFuture<'_, Result<Option<GuildChannel>, ExternalStoreError>>;
+
+    /// A thread by its ID: an active one, or an archived one the store
+    /// saw being archived.
+    ///
+    /// The default implementation has no threads (`Ok(None)`), for stores
+    /// that do not keep them. The bot's own thread member (`member`) is
+    /// specific to the process that received it; stores may leave it out.
+    ///
+    /// # Errors
+    ///
+    /// [`ExternalStoreError`] when the store cannot answer.
+    fn thread(
+        &self,
+        thread: ChannelId,
+    ) -> BoxFuture<'_, Result<Option<Thread>, ExternalStoreError>> {
+        let _ = thread;
+        Box::pin(async { Ok(None) })
+    }
 
     /// A role of `guild`.
     ///
@@ -68,6 +90,42 @@ pub trait ExternalStore: MaybeSend + MaybeSync + 'static {
         guild: GuildId,
         role: RoleId,
     ) -> BoxFuture<'_, Result<Option<GuildRole>, ExternalStoreError>>;
+
+    /// A custom emoji of `guild`.
+    ///
+    /// The default implementation has no emojis (`Ok(None)`), for stores
+    /// that do not keep them; the guild's emoji list may still come with
+    /// [`guild`](Self::guild).
+    ///
+    /// # Errors
+    ///
+    /// [`ExternalStoreError`] when the store cannot answer.
+    fn emoji(
+        &self,
+        guild: GuildId,
+        emoji: EmojiId,
+    ) -> BoxFuture<'_, Result<Option<Emoji>, ExternalStoreError>> {
+        let _ = (guild, emoji);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// A custom sticker of `guild`.
+    ///
+    /// The default implementation has no stickers (`Ok(None)`), for stores
+    /// that do not keep them; the guild's sticker list may still come with
+    /// [`guild`](Self::guild).
+    ///
+    /// # Errors
+    ///
+    /// [`ExternalStoreError`] when the store cannot answer.
+    fn sticker(
+        &self,
+        guild: GuildId,
+        sticker: StickerId,
+    ) -> BoxFuture<'_, Result<Option<GuildSticker>, ExternalStoreError>> {
+        let _ = (guild, sticker);
+        Box::pin(async { Ok(None) })
+    }
 
     /// The member `user` of `guild`. Stores usually keep only some members
     /// (the projection keeps the ones its writer saw, up to a limit per
@@ -81,6 +139,25 @@ pub trait ExternalStore: MaybeSend + MaybeSync + 'static {
         guild: GuildId,
         user: UserId,
     ) -> BoxFuture<'_, Result<Option<GuildMember>, ExternalStoreError>>;
+
+    /// The voice state of `user` in `guild`, while the user is in a voice
+    /// channel.
+    ///
+    /// The default implementation has no voice states (`Ok(None)`), for
+    /// stores that do not keep them. A miss does not mean the user is out
+    /// of voice: stores usually keep voice states only when asked to.
+    ///
+    /// # Errors
+    ///
+    /// [`ExternalStoreError`] when the store cannot answer.
+    fn voice_state(
+        &self,
+        guild: GuildId,
+        user: UserId,
+    ) -> BoxFuture<'_, Result<Option<VoiceState>, ExternalStoreError>> {
+        let _ = (guild, user);
+        Box::pin(async { Ok(None) })
+    }
 }
 
 /// An [`ExternalStore`] could not answer.
@@ -163,6 +240,17 @@ mod tests {
         let guild = GuildId::new(1).unwrap();
         let missing: Result<Option<Guild>, _> = ready(store.guild(guild));
         assert!(missing.unwrap().is_none());
+        let thread = ready(store.thread(ChannelId::new(3).unwrap()));
+        assert!(thread.unwrap().is_none(), "the default keeps no threads");
+        let emoji = ready(store.emoji(guild, EmojiId::new(4).unwrap()));
+        assert!(emoji.unwrap().is_none(), "the default keeps no emojis");
+        let sticker = ready(store.sticker(guild, StickerId::new(5).unwrap()));
+        assert!(sticker.unwrap().is_none(), "the default keeps no stickers");
+        let voice = ready(store.voice_state(guild, UserId::new(6).unwrap()));
+        assert!(
+            voice.unwrap().is_none(),
+            "the default keeps no voice states"
+        );
         let error = ready(store.role(guild, RoleId::new(2).unwrap())).unwrap_err();
         let message = error.to_string();
         assert!(message.contains("connection refused"), "{message}");
