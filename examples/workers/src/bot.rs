@@ -1,6 +1,7 @@
 //! The Worker: commands, a component and the `fetch` entry point.
 
 use rda::http_mode::HttpBot;
+use rda::jobs::Jobs;
 use rda::prelude::*;
 use rda_rt::crypto::PublicKey;
 use worker::{Context, Env, Request, Response, event};
@@ -57,9 +58,12 @@ async fn fetch(request: Request, env: Env, context: Context) -> worker::Result<R
         // not a secret. The bot token is read from the `DISCORD_TOKEN`
         // secret by the adapter.
         let key: PublicKey = env.var("DISCORD_PUBLIC_KEY")?.to_string().parse()?;
+        // Jobs are saved in the `BotJobs` Durable Object, which runs them.
+        let jobs = crate::reminders::register(Jobs::new(rda::workers::job_store(env, "JOBS")?));
         Ok(HttpBot::builder(key)
-            .commands((ping, roll))
-            .components(again))
+            .commands((ping, roll, crate::reminders::remindme))
+            .components(again)
+            .state(jobs))
     })
     .await
 }

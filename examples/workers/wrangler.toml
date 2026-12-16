@@ -18,3 +18,13 @@ command = "worker-build --release"
 # The app's public key from the Developer Portal (not a secret). The bot
 # token is never written here: it is the `DISCORD_TOKEN` secret.
 DISCORD_PUBLIC_KEY = "replace-with-the-public-key"
+
+# The Durable Object that keeps the bot's jobs (`/remindme`) and runs them
+# from its alarm. The class is `BotJobs` in src/reminders.rs; it uses the
+# object's SQLite storage, so its migration declares a SQLite class.
+[durable_objects]
+bindings = [{ name = "JOBS", class_name = "BotJobs" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BotJobs"]
