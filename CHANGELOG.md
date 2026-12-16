@@ -3293,6 +3293,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- An `rda-voice` call whose voice session cannot be resumed joins again
+  for a new session instead of ending. After five failed resume
+  attempts the call ended with `DisconnectReason::Unreachable`, although
+  a fresh join (which may name another voice server) usually works. Now
+  the call rejoins its channel and waits for new credentials within the
+  join timeout; it ends with `Unreachable` only after three new sessions
+  in a row failed without getting ready.
+
 - The Lavalink client no longer sends a node a stale voice connection.
   After a join to another channel or a new main gateway session it
   waits for the new voice session and server before it sends them (it

@@ -443,6 +443,33 @@ async fn a_resume_keeps_playing() {
 }
 
 #[tokio::test]
+async fn a_voice_server_that_keeps_failing_is_joined_again_a_few_times() {
+    let Setup {
+        fake,
+        gateway,
+        voice,
+    } = setup(Duration::from_secs(5)).await;
+    // Every connection is closed right after Identify with a resumable
+    // code: each session gives up after its retries and asks for a new
+    // one, until the call stops asking.
+    fake.state().on_identify = Some(4015);
+    assert_eq!(
+        voice.join(guild(), channel(CHANNEL)).await.unwrap_err(),
+        VoiceError::Disconnected {
+            guild: guild(),
+            reason: DisconnectReason::Unreachable
+        }
+    );
+    let join = Some(channel(CHANNEL));
+    assert_eq!(
+        *gateway.sent.lock().unwrap(),
+        [join, join, join, join, None],
+        "the join, three rejoins and the leave"
+    );
+    assert!(voice.call(guild()).is_none());
+}
+
+#[tokio::test]
 async fn being_disconnected_ends_the_call() {
     let Setup {
         fake,

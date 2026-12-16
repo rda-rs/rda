@@ -355,6 +355,7 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         connected_as: None,
         waiting: None,
         shut_down: false,
+        failed_sessions: 0,
         #[cfg(feature = "receive")]
         receive,
         #[cfg(feature = "receive")]
@@ -392,12 +393,20 @@ struct Driver {
     waiting: Option<(Mono, DisconnectReason)>,
     /// Whether the mixer thread was told to stop.
     shut_down: bool,
+    /// Connections that ended asking for a new session since the last
+    /// one that got ready or resumed.
+    failed_sessions: u32,
     #[cfg(feature = "receive")]
     receive: Option<Arc<receive::Shared>>,
     /// The receive task of the current session.
     #[cfg(feature = "receive")]
     receiving: Option<ReceiveTask>,
 }
+
+/// New sessions in a row (each a fresh join for new credentials) that may
+/// fail before the call ends with [`DisconnectReason::Unreachable`]; a
+/// session that gets ready or resumes starts the count again.
+const MAX_NEW_SESSIONS: u32 = 3;
 
 /// How long the end of a call waits for the mixer thread's closing
 /// silence before the voice gateway closes.
@@ -609,6 +618,7 @@ impl Driver {
     fn on_connection(&mut self, event: Event) -> bool {
         match event {
             Event::Ready(session) => {
+                self.failed_sessions = 0;
                 #[cfg(feature = "receive")]
                 self.start_receiving(&session);
                 let _ = self.mixer.send(mixer::Command::Connect(Box::new(session)));
@@ -627,6 +637,7 @@ impl Driver {
                 let _ = event;
             }
             Event::Resumed => {
+                self.failed_sessions = 0;
                 self.set_state(CallState::Connected);
                 self.emit(CallEvent::Connected);
                 // The resumed session needs the speaking state again.
@@ -638,6 +649,10 @@ impl Driver {
                 self.connection = None;
                 match action {
                     CloseAction::Resume | CloseAction::NewSession => {
+                        self.failed_sessions += 1;
+                        if self.failed_sessions > MAX_NEW_SESSIONS {
+                            return self.finish(DisconnectReason::Unreachable, true);
+                        }
                         // Fresh credentials come from the main gateway.
                         self.fresh_server = false;
                         self.wait_for_server(DisconnectReason::Unreachable);
