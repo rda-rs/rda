@@ -464,7 +464,19 @@ async fn shutdown_finishes_requests_in_flight() {
         http.request(&messages(), None, Duration::from_secs(5))
             .await
     });
-    RealClock::new().sleep(Duration::from_millis(100)).await;
+    // Wait until the request reached Discord, so it is in flight when the
+    // proxy stops accepting, however slow the machine is.
+    let clock = RealClock::new();
+    for _ in 0..500 {
+        if !discord.seen().is_empty() {
+            break;
+        }
+        clock.sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        !discord.seen().is_empty(),
+        "the request never reached Discord"
+    );
     proxy.stop_accepting();
     assert!(
         reqwest_get(&format!("{management}/readyz"))
