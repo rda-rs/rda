@@ -147,8 +147,7 @@ impl Text {
             .map(|(name, value)| {
                 let value = match value {
                     Value::Text(text) => crate::i18n::Arg::from(text.as_str()),
-                    #[allow(clippy::cast_precision_loss)]
-                    Value::Number(number) => crate::i18n::Arg::Number(*number as f64),
+                    Value::Number(number) => crate::i18n::Arg::from(*number),
                     Value::Float(number) => crate::i18n::Arg::Number(*number),
                 };
                 (*name, value)
@@ -229,9 +228,7 @@ impl Translator {
                 .map(|(name, value)| {
                     let value = match value {
                         Value::Text(text) => crate::i18n::Arg::from(text.as_str()),
-                        // Counts stay far below 2^53; as f64 they are exact.
-                        #[allow(clippy::cast_precision_loss)]
-                        Value::Number(number) => crate::i18n::Arg::Number(*number as f64),
+                        Value::Number(number) => crate::i18n::Arg::from(*number),
                         Value::Float(number) => crate::i18n::Arg::Number(*number),
                     };
                     (*name, value)

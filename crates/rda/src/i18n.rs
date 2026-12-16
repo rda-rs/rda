@@ -336,7 +336,20 @@ macro_rules! number_to_args {
 
 number_to_args!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64);
 
+impl<Marker> ToArg for rda_model::id::Id<Marker> {
+    /// The ID as text: Discord IDs are far beyond the integers a number
+    /// argument holds exactly.
+    fn to_arg(&self) -> Arg<'_> {
+        Arg::from(*self)
+    }
+}
+
 /// A value for a placeholder in a message: text or a number.
+///
+/// Fluent numbers are `f64`, which hold every integer up to 2^53
+/// exactly. A larger 64-bit integer, such as a snowflake, becomes
+/// [`Text`](Self::Text) with all its digits instead, as do Discord IDs;
+/// such a value no longer picks a plural form, which counts never reach.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Arg<'a> {
@@ -345,6 +358,9 @@ pub enum Arg<'a> {
     /// A number, which Fluent can also use to pick a plural form.
     Number(f64),
 }
+
+/// The largest integer every smaller one of which an `f64` holds exactly.
+const EXACT_INTEGERS: u64 = 1 << 53;
 
 impl Arg<'_> {
     fn to_fluent(&self) -> FluentValue<'_> {
@@ -379,7 +395,53 @@ macro_rules! number_args {
     )*};
 }
 
-number_args!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64);
+number_args!(i8, i16, i32, u8, u16, u32, f32, f64);
+
+macro_rules! wide_number_args {
+    ($($number:ty),*) => {$(
+        impl From<$number> for Arg<'_> {
+            fn from(number: $number) -> Self {
+                // `as u64` is lossless: no supported target has integers
+                // wider than 64 bits.
+                #[allow(clippy::cast_possible_truncation, clippy::cast_lossless)]
+                let magnitude = number.unsigned_abs() as u64;
+                if magnitude <= EXACT_INTEGERS {
+                    #[allow(clippy::cast_precision_loss)]
+                    Self::Number(number as f64)
+                } else {
+                    Self::Text(Cow::Owned(number.to_string()))
+                }
+            }
+        }
+    )*};
+}
+
+wide_number_args!(i64, isize);
+
+macro_rules! wide_unsigned_args {
+    ($($number:ty),*) => {$(
+        impl From<$number> for Arg<'_> {
+            fn from(number: $number) -> Self {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_lossless)]
+                let magnitude = number as u64;
+                if magnitude <= EXACT_INTEGERS {
+                    #[allow(clippy::cast_precision_loss)]
+                    Self::Number(number as f64)
+                } else {
+                    Self::Text(Cow::Owned(number.to_string()))
+                }
+            }
+        }
+    )*};
+}
+
+wide_unsigned_args!(u64, usize);
+
+impl<Marker> From<rda_model::id::Id<Marker>> for Arg<'_> {
+    fn from(id: rda_model::id::Id<Marker>) -> Self {
+        Self::Text(Cow::Owned(id.get().to_string()))
+    }
+}
 
 /// Why translations could not be loaded.
 #[derive(Debug)]
@@ -543,6 +605,27 @@ mod tests {
                 "<@\u{2068}80351110224678912\u{2069}> rolled at <t:\u{2068}1700000000\u{2069}:R>."
             );
         }
+    }
+
+    #[test]
+    fn large_integers_and_ids_keep_every_digit() {
+        let locales = Locales::new("en-US")
+            .unwrap()
+            .add("en-US", "show = { $value }")
+            .unwrap();
+        let show = |value: Arg<'_>| locales.message(None, "show", &[("value", value)]);
+        let snowflake: u64 = 80_351_110_224_678_913;
+        assert_eq!(show(Arg::from(snowflake)), "80351110224678913");
+        assert_eq!(
+            show(Arg::from(-9_007_199_254_740_993_i64)),
+            "-9007199254740993"
+        );
+        assert_eq!(show(Arg::from(u64::MAX)), "18446744073709551615");
+        let user = rda_model::id::UserId::new(snowflake).unwrap();
+        assert_eq!(show(user.to_arg()), "80351110224678913");
+        // Up to 2^53 a number stays a number, for plural forms.
+        assert_eq!(Arg::from(1_u64 << 53), Arg::Number(9_007_199_254_740_992.0));
+        assert_eq!(show(Arg::from(4_u64)), "4");
     }
 
     #[test]

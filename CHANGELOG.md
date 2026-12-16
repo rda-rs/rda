@@ -3551,6 +3551,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `u64`, `i64`, `usize` and `isize` message arguments beyond 2^53 are
+  passed to Fluent as text, so they keep every digit; they used to be
+  rounded through `f64`, which changed the last digits of snowflakes.
+  Discord IDs (`Id<T>`) are now message arguments too, always as text.
 - Rendering a persistent View with an action name too long for a custom
   ID no longer writes a store record before failing, and reports the
   action name instead of asking for a store when there is none.
