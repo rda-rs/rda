@@ -231,8 +231,16 @@ impl Transport for Shared {
             };
             let key = route.key();
             let admitted = inner.admit(&Call::acquire(key)).await;
+            // Dropped before its report (a cancelled handler, the end of
+            // `waitUntil`), the request is still reported, so the object
+            // does not hold a route it is learning for other isolates.
+            let mut abandoned = admitted.then(|| Abandoned {
+                inner: Arc::clone(&inner),
+                key,
+                armed: true,
+            });
             let result = inner.inner.send(request).await;
-            if admitted {
+            if let Some(guard) = abandoned.as_mut() {
                 let report = match &result {
                     Ok(response) => {
                         let header = |name: &str| {
@@ -250,9 +258,41 @@ impl Transport for Shared {
                 if let Err(error) = inner.ask(&Call::complete(key, report)).await {
                     tracing::warn!(%error, "could not report a response to the rate limit Durable Object");
                 }
+                // Reported (or tried): dropped during the report, the
+                // guard still sends an empty one.
+                guard.disarm();
             }
             result
         })
+    }
+}
+
+/// Sends an empty report for a granted request that was dropped before
+/// its response; [`disarm`](Self::disarm)ed once the caller reports it.
+struct Abandoned {
+    inner: Arc<Inner>,
+    key: rda_http::route::RouteKey,
+    armed: bool,
+}
+
+impl Abandoned {
+    /// The response came: the caller reports it.
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for Abandoned {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let (inner, key) = (Arc::clone(&self.inner), self.key);
+        worker::wasm_bindgen_futures::spawn_local(async move {
+            if let Err(error) = inner.ask(&Call::complete(key, Report::default())).await {
+                tracing::debug!(%error, "could not report a dropped request to the rate limit Durable Object");
+            }
+        });
     }
 }
 

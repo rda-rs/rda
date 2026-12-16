@@ -312,7 +312,8 @@ impl SharedBuckets {
                 {
                     return wait((busy - now).min(LEARN_POLL));
                 }
-                self.learning.insert(route.to_owned(), now + LEARN);
+                self.learning
+                    .insert(route.to_owned(), now.saturating_add(LEARN));
             }
             Some("-") => {}
             Some(hash) => {
@@ -321,7 +322,7 @@ impl SharedBuckets {
                 {
                     if now >= bucket.reset {
                         bucket.remaining = bucket.limit;
-                        bucket.reset = now + bucket.window;
+                        bucket.reset = now.saturating_add(bucket.window);
                     }
                     if bucket.remaining == 0 {
                         return wait(bucket.reset - now);
@@ -352,7 +353,7 @@ impl SharedBuckets {
             .zip(major)
             .map(|(hash, major)| bucket_key(&hash, major));
         if let (Some(key), Some(seen)) = (&key, &report.headers) {
-            let after = millis(seen.reset_after) as i64;
+            let after = wait_millis(seen.reset_after);
             let bucket = self.buckets.entry(key.clone()).or_insert(Bucket {
                 limit: seen.limit,
                 remaining: seen.remaining,
@@ -362,23 +363,25 @@ impl SharedBuckets {
             if now >= bucket.reset {
                 // A new window: the response is the newest information.
                 bucket.remaining = seen.remaining;
-                bucket.reset = now + after;
+                bucket.reset = now.saturating_add(after);
             } else {
                 // Responses of one window arrive out of order: keep the
                 // most pessimistic view.
                 bucket.remaining = bucket.remaining.min(seen.remaining);
-                bucket.reset = bucket.reset.max(now + after);
+                bucket.reset = bucket.reset.max(now.saturating_add(after));
             }
             bucket.limit = seen.limit;
             bucket.window = bucket.window.max(after);
         }
         match report.too_many {
             Some((true, retry)) => {
-                self.closed_until = self.closed_until.max(now + millis(retry) as i64);
+                self.closed_until = self
+                    .closed_until
+                    .max(now.saturating_add(wait_millis(retry)));
             }
             Some((false, retry)) => {
                 if let Some(key) = key {
-                    let until = now + millis(retry) as i64;
+                    let until = now.saturating_add(wait_millis(retry));
                     let bucket = self.buckets.entry(key).or_insert(Bucket {
                         limit: 1,
                         remaining: 0,
@@ -459,6 +462,16 @@ fn wait(millis: i64) -> Grant {
     Grant::Wait(Duration::from_millis(
         u64::try_from(millis.max(1)).unwrap_or(1),
     ))
+}
+
+/// The longest wait a response can impose: headers asking for more are
+/// read as this, so a malformed value can neither overflow the time math
+/// nor close a route for good.
+const MAX_WAIT_MS: i64 = 60 * 60 * 1000;
+
+/// `duration` in milliseconds for the time math, at most [`MAX_WAIT_MS`].
+fn wait_millis(duration: Duration) -> i64 {
+    i64::try_from(duration.as_millis()).map_or(MAX_WAIT_MS, |ms| ms.min(MAX_WAIT_MS))
 }
 
 fn millis(duration: Duration) -> u64 {
@@ -584,6 +597,32 @@ mod tests {
         limits.complete(ROUTE, Some("c1"), &report, 100);
         assert_eq!(limits.acquire("GET /users/@me", Some("-"), 200), ms(1400));
         assert_eq!(limits.acquire("GET /users/@me", Some("-"), 1600), Grant::Go);
+    }
+
+    #[test]
+    fn a_huge_retry_after_closes_for_an_hour_without_overflowing() {
+        let mut limits = SharedBuckets::new(50);
+        limits.acquire(ROUTE, Some("c1"), i64::MAX - 10);
+        let report = Report {
+            headers: None,
+            too_many: Some((true, Duration::from_secs(u64::MAX / 2))),
+        };
+        limits.complete(ROUTE, Some("c1"), &report, 1_000);
+        assert_eq!(
+            limits.acquire("GET /users/@me", Some("-"), 1_000),
+            Grant::Wait(Duration::from_millis(MAX_WAIT_MS.unsigned_abs()))
+        );
+        let near_end = Report {
+            headers: None,
+            too_many: Some((true, Duration::from_secs(u64::MAX / 2))),
+        };
+        // Near the end of the clock's range the sum saturates instead of
+        // wrapping to the past.
+        limits.complete(ROUTE, Some("c1"), &near_end, i64::MAX - 10);
+        assert_ne!(
+            limits.acquire("GET /users/@me", Some("-"), i64::MAX - 10),
+            Grant::Go
+        );
     }
 
     #[test]

@@ -3202,6 +3202,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Cloudflare Workers: a request granted by the shared rate limits and
+  dropped before its response (a cancelled handler, the end of
+  `waitUntil`) is still reported, so its route is no longer held for
+  10 seconds for every isolate. Wait times read from responses are capped
+  at one hour, so a malformed `Retry-After` cannot overflow the
+  object's time math or reopen a route early.
+
 - Helm: `gatewayProxy.sessionStartReserve` set to `null` (or left
   without a value) now means the built-in default, as `""` does,
   instead of a reserve of 0.
