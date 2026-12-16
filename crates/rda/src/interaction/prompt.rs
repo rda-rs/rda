@@ -1,0 +1,1029 @@
+//! Ready-made prompts: asking the user to confirm, and showing a list one
+//! page at a time.
+//!
+//! Two patterns come up in almost every bot, and both take one call:
+//!
+//! - [`Ctx::confirm`] asks a yes/no question with two buttons and waits
+//!   for the invoking user's answer;
+//! - [`Ctx::paginate`] shows pages (embeds or whole replies) with buttons
+//!   to move between them.
+//!
+//! ```no_run
+//! use rda::prelude::*;
+//!
+//! /// Deletes the channel's recent messages
+//! #[command]
+//! async fn purge(ctx: Ctx) -> Result {
+//!     if !ctx.confirm("Delete the last 50 messages?").danger().await? {
+//!         return Ok(());
+//!     }
+//!     // ... delete them ...
+//!     ctx.followup("Deleted.").ephemeral().await?;
+//!     Ok(())
+//! }
+//!
+//! /// Lists the rules
+//! #[command]
+//! async fn rules(ctx: Ctx) -> Result {
+//!     let pages = vec![
+//!         Embed::new().title("Rule 1").description("Be kind."),
+//!         Embed::new().title("Rule 2").description("No spam."),
+//!         Embed::new().title("Rule 3").description("Stay on topic."),
+//!     ];
+//!     ctx.paginate(pages).await?;
+//!     Ok(())
+//! }
+//! ```
+//!
+//! Both are built on the component waits of [`collect`](super::collect):
+//! they wait for clicks inside the handler, on the message they sent, so
+//! no `#[component]` handler is needed and nothing outlives the handler.
+//! Their buttons have custom IDs unique to the use (`rda:confirm:..` and
+//! `rda:page:..`, with the interaction's ID), so two uses at the same time
+//! never take each other's clicks, and clicks on other components of the
+//! same message go on to the handlers as usual.
+//!
+//! Every click they take is answered: the invoking user's with an update
+//! of the message, anyone else's with the ephemeral "This menu isn't
+//! yours." note (key `rda-not-yours`). When a prompt ends (answered,
+//! timed out, or the client shut down) its buttons are disabled or
+//! removed, so nobody clicks a button that no longer does anything.
+//!
+//! The button labels are framework texts with `rda-confirm-` and
+//! `rda-page-` keys (see [`messages`]), shown in English or German, or in
+//! the user's language when the client's translations define them.
+//!
+//! # Limits
+//!
+//! - Both need an interaction: a prefix command gets
+//!   [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction),
+//!   since clicks on a prefix command's answer cannot be waited for.
+//! - Both wait inside the handler, so they end before the handler's own
+//!   time limit (14 minutes by default), whatever timeout is set.
+//! - A click that arrives in the moment between sending the message and
+//!   starting the wait goes to the handlers; in practice the wait starts
+//!   before anyone can click.
+
+use std::fmt;
+use std::future::{Future, IntoFuture};
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
+use rda_gateway::waiter::MAX_TIMEOUT;
+use rda_http::api::RichEmbed;
+use rda_http::builders::Reply;
+use rda_http::builders::component::{Button, Component};
+use rda_http::error::HttpError;
+use rda_model::id::MessageId;
+
+use super::component::ComponentCtx;
+use super::ctx::Ctx;
+use super::reply::ReplyHandle;
+use super::{IncomingInteraction, ResponseError};
+use crate::error::{Error, Result};
+use crate::messages::{self, Text, Translator, Value};
+use crate::sync::SharedFn;
+
+/// How long [`Ctx::confirm`] waits for an answer unless set with
+/// [`Confirm::timeout`]: one minute.
+pub const DEFAULT_CONFIRM_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long [`Ctx::paginate`] waits for the next click unless set with
+/// [`Paginator::timeout`]: five minutes, counted again from every click.
+pub const DEFAULT_PAGINATE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
+/// How long before the handler's time limit a prompt stops waiting, so
+/// that it can still disable its buttons.
+const DEADLINE_MARGIN: Duration = Duration::from_secs(15);
+
+const NOT_YOURS: &str = "This menu isn't yours.";
+
+// discord: developers/topics/opcodes-and-status-codes.mdx, "JSON Error
+// Codes": 10008 is "Unknown message".
+const UNKNOWN_MESSAGE: u32 = 10008;
+
+/// The answer to a [`Ctx::confirm`] question, from [`Confirm::answer`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Answer {
+    /// The user clicked the yes button.
+    Yes,
+    /// The user clicked the no button.
+    No,
+    /// Nobody answered within the timeout, or the client shut down first.
+    TimedOut,
+}
+
+impl Answer {
+    /// Whether the user clicked yes; `false` for [`No`](Self::No) and
+    /// [`TimedOut`](Self::TimedOut).
+    pub fn is_yes(self) -> bool {
+        self == Self::Yes
+    }
+}
+
+/// A yes/no question to the invoking user, from [`Ctx::confirm`]. Set
+/// options with its methods, then `.await` it for a `bool` (`true` only
+/// for yes) or call [`answer`](Self::answer) to tell "no" and "no answer"
+/// apart.
+#[must_use = "a confirmation does nothing until it is awaited"]
+pub struct Confirm<'a> {
+    ctx: &'a Ctx,
+    question: String,
+    embed: Option<RichEmbed>,
+    yes: Option<String>,
+    no: Option<String>,
+    danger: bool,
+    timeout: Duration,
+    ephemeral: bool,
+}
+
+impl fmt::Debug for Confirm<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Confirm")
+            .field("question", &self.question)
+            .field("yes", &self.yes)
+            .field("no", &self.no)
+            .field("danger", &self.danger)
+            .field("timeout", &self.timeout)
+            .field("ephemeral", &self.ephemeral)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How a confirmation's message looks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConfirmState {
+    Open,
+    Answered(Answer),
+}
+
+impl<'a> Confirm<'a> {
+    fn new(ctx: &'a Ctx, question: String) -> Self {
+        Self {
+            ctx,
+            question,
+            embed: None,
+            yes: None,
+            no: None,
+            danger: false,
+            timeout: DEFAULT_CONFIRM_TIMEOUT,
+            ephemeral: true,
+        }
+    }
+
+    /// The label of the yes button, instead of the translated "Yes"
+    /// (`rda-confirm-yes`). A label that names the action, such as
+    /// "Ban", reads better than a bare "Yes". At most 80 characters.
+    pub fn yes(mut self, label: impl Into<String>) -> Self {
+        self.yes = Some(label.into());
+        self
+    }
+
+    /// The label of the no button, instead of the translated "No"
+    /// (`rda-confirm-no`). At most 80 characters.
+    pub fn no(mut self, label: impl Into<String>) -> Self {
+        self.no = Some(label.into());
+        self
+    }
+
+    /// Makes the yes button red instead of green, for an action that
+    /// destroys something (deleting, banning).
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
+        self
+    }
+
+    /// How long to wait for the answer; default one minute
+    /// ([`DEFAULT_CONFIRM_TIMEOUT`]). It is capped at 15 minutes and ends
+    /// shortly before the handler's own time limit. A question nobody
+    /// answers in time counts as "no".
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// Whether only the invoking user sees the question; default `true`.
+    /// When the command was already answered or deferred, the question is
+    /// a followup with this visibility; a deferred "thinking..." answer is
+    /// filled in instead and keeps the visibility of the defer.
+    pub fn ephemeral(mut self, ephemeral: bool) -> Self {
+        self.ephemeral = ephemeral;
+        self
+    }
+
+    /// Shows `embed` with the question, for example with the details of
+    /// what is about to happen.
+    pub fn embed(mut self, embed: impl Into<RichEmbed>) -> Self {
+        self.embed = Some(embed.into());
+        self
+    }
+
+    /// Asks the question and waits for the answer: [`Answer::Yes`],
+    /// [`Answer::No`], or [`Answer::TimedOut`] when nobody answered in
+    /// time or the client shut down.
+    ///
+    /// Only the invoking user can answer; anyone else who clicks gets an
+    /// ephemeral "This menu isn't yours." note and the wait goes on. The
+    /// click that answers is acknowledged with an update of the message,
+    /// which keeps the question and shows the buttons disabled, the chosen
+    /// one highlighted. When the time runs out the buttons are disabled
+    /// too and a "No answer in time." note (`rda-confirm-timeout`) is added
+    /// below the question.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::interaction::prompt::Answer;
+    /// use rda::prelude::*;
+    ///
+    /// /// Resets the server's settings
+    /// #[command]
+    /// async fn reset(ctx: Ctx) -> Result {
+    ///     let answer = ctx
+    ///         .confirm("Reset every setting?")
+    ///         .yes("Reset")
+    ///         .no("Keep")
+    ///         .danger()
+    ///         .timeout(secs(30))
+    ///         .answer()
+    ///         .await?;
+    ///     match answer {
+    ///         Answer::Yes => ctx.followup("Settings reset.").await?,
+    ///         Answer::No => ctx.followup("Nothing changed.").await?,
+    ///         _ => ctx.followup("No answer; nothing changed.").await?,
+    ///     };
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
+    /// for a prefix command; as for [`Ctx::reply`] when the question cannot
+    /// be sent (such as a label over 80 characters); as for
+    /// [`Ctx::collect_components`] outside a gateway client or with too
+    /// many open waits (the question's buttons are disabled again then).
+    /// A failure to update the message after the answer or the timeout is
+    /// logged, not returned: the answer is known by then.
+    pub async fn answer(self) -> Result<Answer> {
+        let ctx = self.ctx;
+        let interaction = ctx.interaction().ok_or_else(Error::needs_interaction)?;
+        let prefix = format!("rda:confirm:{}:", interaction.core.id);
+        let yes_id = format!("{prefix}yes");
+        let translator = translator(ctx);
+        let looks = ConfirmLooks {
+            yes: self
+                .yes
+                .unwrap_or_else(|| translator.show_key(messages::CONFIRM_YES, "Yes")),
+            no: self
+                .no
+                .unwrap_or_else(|| translator.show_key(messages::CONFIRM_NO, "No")),
+            timed_out: translator.show_key(messages::CONFIRM_TIMEOUT, "No answer in time."),
+            yes_id: yes_id.clone(),
+            no_id: format!("{prefix}no"),
+            question: self.question,
+            embed: self.embed,
+            danger: self.danger,
+        };
+        let handle = ctx
+            .reply(looks.render(ConfirmState::Open))
+            .ephemeral_if(self.ephemeral)
+            .await?;
+        let message = message_id(&handle).await?;
+        let timeout = limit(ctx, self.timeout);
+        let clicks = ctx
+            .collect_components(message)
+            .filter(has_prefix(prefix))
+            .timeout(timeout)
+            .stream();
+        let mut clicks = match clicks {
+            Ok(clicks) => clicks,
+            Err(error) => {
+                finish(
+                    &handle,
+                    looks.render(ConfirmState::Answered(Answer::TimedOut)),
+                )
+                .await;
+                return Err(error);
+            }
+        };
+        let invoker = ctx.user_id();
+        while let Some(click) = clicks.next().await {
+            if click.user_id() != invoker {
+                not_yours(&click).await;
+                continue;
+            }
+            let answer = if click.custom_id() == yes_id {
+                Answer::Yes
+            } else {
+                Answer::No
+            };
+            if let Err(error) = click
+                .update(looks.render(ConfirmState::Answered(answer)))
+                .await
+            {
+                log_failure(&error, "could not update a confirmation after its answer");
+            }
+            return Ok(answer);
+        }
+        drop(clicks);
+        finish(
+            &handle,
+            looks.render(ConfirmState::Answered(Answer::TimedOut)),
+        )
+        .await;
+        Ok(Answer::TimedOut)
+    }
+}
+
+impl<'a> IntoFuture for Confirm<'a> {
+    type Output = Result<bool>;
+    type IntoFuture = BoxFuture<'a, Result<bool>>;
+
+    /// Asks the question and waits for the answer: `true` when the user
+    /// clicked yes, `false` when they clicked no, nobody answered in time
+    /// or the client shut down. See [`Confirm::answer`] for the details.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Confirm::answer`].
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move { Ok(self.answer().await?.is_yes()) })
+    }
+}
+
+/// What a confirmation shows, fixed before it is sent.
+struct ConfirmLooks {
+    question: String,
+    embed: Option<RichEmbed>,
+    yes: String,
+    no: String,
+    timed_out: String,
+    yes_id: String,
+    no_id: String,
+    danger: bool,
+}
+
+impl ConfirmLooks {
+    fn render(&self, state: ConfirmState) -> Reply {
+        let open = state == ConfirmState::Open;
+        let content = if state == ConfirmState::Answered(Answer::TimedOut) {
+            if self.question.is_empty() {
+                format!("*{}*", self.timed_out)
+            } else {
+                format!("{}\n*{}*", self.question, self.timed_out)
+            }
+        } else {
+            self.question.clone()
+        };
+        let yes_lit = matches!(
+            state,
+            ConfirmState::Open | ConfirmState::Answered(Answer::Yes)
+        );
+        let yes = match (yes_lit, self.danger) {
+            (true, true) => Button::danger(self.yes.as_str(), self.yes_id.as_str()),
+            (true, false) => Button::success(self.yes.as_str(), self.yes_id.as_str()),
+            (false, _) => Button::secondary(self.yes.as_str(), self.yes_id.as_str()),
+        };
+        let no = if state == ConfirmState::Answered(Answer::No) {
+            Button::primary(self.no.as_str(), self.no_id.as_str())
+        } else {
+            Button::secondary(self.no.as_str(), self.no_id.as_str())
+        };
+        let mut reply = Reply::new().content(content);
+        if let Some(embed) = &self.embed {
+            reply = reply.embed(embed.clone());
+        }
+        reply.component(Component::row([
+            yes.disabled_if(!open),
+            no.disabled_if(!open),
+        ]))
+    }
+}
+
+/// Pages for [`Ctx::paginate`], and how they are shown.
+///
+/// Build it from the pages ([`new`](Self::new), or `From` a `Vec` of
+/// embeds, strings or replies), or from a function that makes each page
+/// when it is shown ([`lazy`](Self::lazy)), then set options:
+///
+/// ```no_run
+/// use rda::interaction::prompt::Paginator;
+/// use rda::prelude::*;
+///
+/// /// Lists the queue
+/// #[command]
+/// async fn queue(ctx: Ctx) -> Result {
+///     let pages = (1..=4).map(|n| Embed::new().title(format!("Queue, part {n}")));
+///     ctx.paginate(
+///         Paginator::new(pages)
+///             .timeout(mins(2))
+///             .only_invoker(false)
+///             .start_at(1),
+///     )
+///     .await?;
+///     Ok(())
+/// }
+/// ```
+#[must_use]
+pub struct Paginator {
+    pages: Pages,
+    start: usize,
+    timeout: Duration,
+    only_invoker: bool,
+    ephemeral: bool,
+}
+
+/// A page made when it is shown, by its index.
+type PageFn = Arc<dyn SharedFn<usize, BoxFuture<'static, Result<Reply>>>>;
+
+enum Pages {
+    Ready(Vec<Reply>),
+    Lazy { count: usize, page: PageFn },
+}
+
+impl fmt::Debug for Paginator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Paginator")
+            .field("pages", &self.len())
+            .field("lazy", &matches!(self.pages, Pages::Lazy { .. }))
+            .field("start", &self.start)
+            .field("timeout", &self.timeout)
+            .field("only_invoker", &self.only_invoker)
+            .field("ephemeral", &self.ephemeral)
+            .finish()
+    }
+}
+
+impl Paginator {
+    fn with_pages(pages: Pages) -> Self {
+        Self {
+            pages,
+            start: 0,
+            timeout: DEFAULT_PAGINATE_TIMEOUT,
+            only_invoker: true,
+            ephemeral: false,
+        }
+    }
+
+    /// The pages `pages`, in order: anything that converts into a
+    /// [`Reply`], such as an [`Embed`](rda_http::builders::Embed), a
+    /// string, or a whole reply with text and several embeds.
+    ///
+    /// Each page replaces the message entirely when shown: text, embeds
+    /// and components a page does not set are removed (see
+    /// [`Reply::replace_message`]). A page may carry its own components
+    /// besides the navigation row, as long as the message stays within
+    /// Discord's five rows; their clicks go to the handlers as usual. Pages
+    /// with files are not a good fit (the files are sent again with each
+    /// page): show images through embeds with URLs instead.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::interaction::prompt::Paginator;
+    /// use rda::prelude::*;
+    ///
+    /// let paginator = Paginator::new(["One", "Two", "Three"]);
+    /// assert_eq!(paginator.len(), 3);
+    /// ```
+    pub fn new<P: Into<Reply>>(pages: impl IntoIterator<Item = P>) -> Self {
+        Self::with_pages(Pages::Ready(pages.into_iter().map(Into::into).collect()))
+    }
+
+    /// `count` pages, each made by `page` (called with the page's index,
+    /// from 0) when it is shown, for lists too long or too costly to build
+    /// up front, such as rows of a database read one page at a time.
+    ///
+    /// A page is made again every time it is shown. When `page` fails the
+    /// pagination ends: the click is acknowledged, the buttons are removed
+    /// and [`Ctx::paginate`] returns the error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::interaction::prompt::Paginator;
+    /// use rda::prelude::*;
+    ///
+    /// let paginator = Paginator::lazy(10, |index| async move {
+    ///     Ok(Embed::new().title(format!("Page {}", index + 1)))
+    /// });
+    /// assert_eq!(paginator.len(), 10);
+    /// ```
+    pub fn lazy<F, Fut, P>(count: usize, page: F) -> Self
+    where
+        F: Fn(usize) -> Fut + MaybeSend + MaybeSync + 'static,
+        Fut: Future<Output = Result<P>> + MaybeSend + 'static,
+        P: Into<Reply>,
+    {
+        let page: PageFn = Arc::new(move |index| {
+            let made = page(index);
+            Box::pin(async move { made.await.map(Into::into) }) as BoxFuture<'static, Result<Reply>>
+        });
+        Self::with_pages(Pages::Lazy { count, page })
+    }
+
+    /// How long to wait for the next click before ending; default five
+    /// minutes ([`DEFAULT_PAGINATE_TIMEOUT`]). The time starts again with
+    /// every page change. Whatever the timeout, the pagination ends after
+    /// 15 minutes, and shortly before the handler's own time limit.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// Whether only the invoking user may turn the pages; default `true`.
+    /// Others who click get an ephemeral "This menu isn't yours." note.
+    /// With `false` anyone may turn them.
+    pub fn only_invoker(mut self, only_invoker: bool) -> Self {
+        self.only_invoker = only_invoker;
+        self
+    }
+
+    /// The page shown first, counted from 0; default 0. An index past the
+    /// end shows the last page.
+    pub fn start_at(mut self, index: usize) -> Self {
+        self.start = index;
+        self
+    }
+
+    /// Whether only the invoking user sees the message; default `false`.
+    pub fn ephemeral(mut self, ephemeral: bool) -> Self {
+        self.ephemeral = ephemeral;
+        self
+    }
+
+    /// How many pages there are.
+    pub fn len(&self) -> usize {
+        match &self.pages {
+            Pages::Ready(pages) => pages.len(),
+            Pages::Lazy { count, .. } => *count,
+        }
+    }
+
+    /// Whether there are no pages ([`Ctx::paginate`] refuses those).
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Page `index`, without the navigation row.
+    async fn page(&self, index: usize) -> Result<Reply> {
+        let page = match &self.pages {
+            Pages::Ready(pages) => pages[index].clone(),
+            Pages::Lazy { page, .. } => page(index).await?,
+        };
+        Ok(page)
+    }
+}
+
+impl<P: Into<Reply>> From<Vec<P>> for Paginator {
+    /// The pages of the vector, in order; see [`Paginator::new`].
+    fn from(pages: Vec<P>) -> Self {
+        Self::new(pages)
+    }
+}
+
+/// Where a navigation button leads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Move {
+    First,
+    Previous,
+    Next,
+    Last,
+}
+
+impl Move {
+    const ALL: [Self; 4] = [Self::First, Self::Previous, Self::Next, Self::Last];
+
+    fn action(self) -> &'static str {
+        match self {
+            Self::First => "first",
+            Self::Previous => "previous",
+            Self::Next => "next",
+            Self::Last => "last",
+        }
+    }
+
+    fn target(self, current: usize, last: usize) -> usize {
+        match self {
+            Self::First => 0,
+            Self::Previous => current.saturating_sub(1),
+            Self::Next => (current + 1).min(last),
+            Self::Last => last,
+        }
+    }
+}
+
+/// The navigation row's labels and custom IDs.
+struct Navigation {
+    prefix: String,
+    first: String,
+    previous: String,
+    next: String,
+    last: String,
+    translator: Translator,
+}
+
+impl Navigation {
+    /// The row for page `index` of `count`: first, previous, the disabled
+    /// indicator, next, last.
+    // discord: developers/components/reference.mdx, "Action Row": up to
+    // five buttons in a row.
+    fn row(&self, index: usize, count: usize) -> Component {
+        let (page, pages) = (index + 1, count);
+        let indicator = self.translator.show(
+            &Text {
+                key: messages::PAGE_INDICATOR,
+                args: vec![
+                    (
+                        "page",
+                        Value::Number(u64::try_from(page).unwrap_or(u64::MAX)),
+                    ),
+                    (
+                        "pages",
+                        Value::Number(u64::try_from(pages).unwrap_or(u64::MAX)),
+                    ),
+                ],
+            },
+            || format!("Page {page} of {pages}"),
+        );
+        let at_start = index == 0;
+        let at_end = index + 1 >= count;
+        let id = |action: &str| format!("{}{action}", self.prefix);
+        Component::row([
+            Button::secondary(self.first.as_str(), id(Move::First.action()))
+                .emoji("⏮️")
+                .disabled_if(at_start),
+            Button::primary(self.previous.as_str(), id(Move::Previous.action()))
+                .emoji("◀️")
+                .disabled_if(at_start),
+            Button::secondary(indicator, id("page")).disabled(),
+            Button::primary(self.next.as_str(), id(Move::Next.action()))
+                .emoji("▶️")
+                .disabled_if(at_end),
+            Button::secondary(self.last.as_str(), id(Move::Last.action()))
+                .emoji("⏭️")
+                .disabled_if(at_end),
+        ])
+    }
+
+    /// The move a navigation custom ID names.
+    fn parse(&self, custom_id: &str) -> Option<Move> {
+        let action = custom_id.strip_prefix(self.prefix.as_str())?;
+        Move::ALL.into_iter().find(|step| step.action() == action)
+    }
+}
+
+/// Shows `paginator`'s pages; see [`Ctx::paginate`].
+async fn paginate(ctx: &Ctx, paginator: Paginator) -> Result {
+    let interaction = ctx.interaction().ok_or_else(Error::needs_interaction)?;
+    let count = paginator.len();
+    if count == 0 {
+        return Err(Error::internal(
+            "`paginate` needs at least one page; check for an empty list before calling it",
+        ));
+    }
+    let last = count - 1;
+    let mut index = paginator.start.min(last);
+    let mut page = paginator.page(index).await?;
+    if count == 1 {
+        ctx.reply(page).ephemeral_if(paginator.ephemeral).await?;
+        return Ok(());
+    }
+    let translator = translator(ctx);
+    let navigation = Navigation {
+        prefix: format!("rda:page:{}:", interaction.core.id),
+        first: translator.show_key(messages::PAGE_FIRST, "First"),
+        previous: translator.show_key(messages::PAGE_PREVIOUS, "Back"),
+        next: translator.show_key(messages::PAGE_NEXT, "Next"),
+        last: translator.show_key(messages::PAGE_LAST, "Last"),
+        translator,
+    };
+    let handle = ctx
+        .reply(page.clone().component(navigation.row(index, count)))
+        .ephemeral_if(paginator.ephemeral)
+        .await?;
+    let message = message_id(&handle).await?;
+    let clicks = ctx
+        .collect_components(message)
+        .filter(has_prefix(navigation.prefix.clone()))
+        .timeout(limit(ctx, MAX_TIMEOUT))
+        .idle(paginator.timeout)
+        .stream();
+    let mut clicks = match clicks {
+        Ok(clicks) => clicks,
+        Err(error) => {
+            finish(&handle, page.replace_message()).await;
+            return Err(error);
+        }
+    };
+    let invoker = ctx.user_id();
+    let mut failure = None;
+    // One click at a time: clicks that arrive meanwhile wait in the
+    // collection and each moves on from the page the one before showed.
+    while let Some(click) = clicks.next().await {
+        if paginator.only_invoker && click.user_id() != invoker {
+            not_yours(&click).await;
+            continue;
+        }
+        let target = navigation
+            .parse(click.custom_id())
+            .map_or(index, |step| step.target(index, last));
+        if target == index {
+            // A stale button (a click queued behind another): nothing to
+            // change, but the click still needs its answer.
+            if let Err(error) = click.defer_update().await {
+                log_failure(
+                    &error,
+                    "could not acknowledge a click on a paginated message",
+                );
+            }
+            continue;
+        }
+        let next = match paginator.page(target).await {
+            Ok(next) => next,
+            Err(error) => {
+                if let Err(error) = click.defer_update().await {
+                    log_failure(
+                        &error,
+                        "could not acknowledge a click on a paginated message",
+                    );
+                }
+                failure = Some(error);
+                break;
+            }
+        };
+        match click
+            .update(
+                next.clone()
+                    .replace_message()
+                    .component(navigation.row(target, count)),
+            )
+            .await
+        {
+            Ok(_) => {
+                index = target;
+                page = next;
+            }
+            Err(error) => {
+                let gone = is_gone(&error);
+                log_failure(
+                    &error,
+                    "could not show the next page of a paginated message",
+                );
+                if gone {
+                    return Ok(());
+                }
+                break;
+            }
+        }
+    }
+    drop(clicks);
+    finish(&handle, page.replace_message()).await;
+    failure.map_or(Ok(()), Err)
+}
+
+impl Ctx {
+    /// Asks the invoking user a yes/no question with two buttons and
+    /// waits for the answer. `.await` it for `true` (yes) or `false` (no,
+    /// or no answer within the timeout); set options on the returned
+    /// [`Confirm`] first, or call [`Confirm::answer`] to tell "no" and "no
+    /// answer" apart.
+    ///
+    /// The question is the command's answer, or a followup when the
+    /// command was already answered; it is ephemeral by default
+    /// ([`Confirm::ephemeral`]). Only the invoking user can answer;
+    /// others' clicks get an ephemeral "This menu isn't yours." note. It
+    /// waits one minute by default ([`Confirm::timeout`]). After the
+    /// answer or the timeout the buttons are disabled, so the message
+    /// shows what was chosen.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Bans a member
+    /// #[command(guild_only)]
+    /// async fn ban(ctx: Ctx, #[option(desc = "Who to ban")] user: User) -> Result {
+    ///     let question = format!("Ban {}?", user.username);
+    ///     if !ctx.confirm(question).yes("Ban").no("Cancel").danger().await? {
+    ///         ctx.followup("Nobody was banned.").ephemeral().await?;
+    ///         return Ok(());
+    ///     }
+    ///     // ... ban them ...
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// At the `.await`: as for [`Confirm::answer`], including
+    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
+    /// for a prefix command.
+    pub fn confirm(&self, question: impl Into<String>) -> Confirm<'_> {
+        Confirm::new(self, question.into())
+    }
+
+    /// Shows pages one at a time, with buttons to move between them:
+    /// first, previous, a disabled "Page 1 of 3" indicator, next and last.
+    /// It returns when the pagination ends: no click for the timeout (five
+    /// minutes by default), 15 minutes in all, shortly before the
+    /// handler's time limit, or at the client's shutdown. The buttons are
+    /// removed then and the page shown stays.
+    ///
+    /// `pages` is a `Vec` of pages (embeds, strings or replies) or a
+    /// [`Paginator`] with options or with pages made as they are shown. A
+    /// single page is sent without buttons, and `paginate` returns at
+    /// once.
+    ///
+    /// The message is the command's answer (or a followup when it was
+    /// answered already), public unless [`Paginator::ephemeral`] says
+    /// otherwise. Only the invoking user turns the pages by default
+    /// ([`Paginator::only_invoker`]); others' clicks get an ephemeral
+    /// "This menu isn't yours." note. Each click is answered with an
+    /// update of the message, one at a time, so fast clicks move on page
+    /// by page. When the message was deleted meanwhile, the pagination
+    /// ends quietly; when Discord refuses an update, the failure is logged
+    /// and the pagination ends.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Shows the leaderboard
+    /// #[command]
+    /// async fn leaderboard(ctx: Ctx) -> Result {
+    ///     let names = ["Ada", "Grace", "Linus", "Margaret", "Ken", "Barbara"];
+    ///     let pages: Vec<Embed> = names
+    ///         .chunks(2)
+    ///         .enumerate()
+    ///         .map(|(page, chunk)| {
+    ///             Embed::new()
+    ///                 .title("Leaderboard")
+    ///                 .description(chunk.join("\n"))
+    ///                 .footer(format!("Part {}", page + 1))
+    ///         })
+    ///         .collect();
+    ///     ctx.paginate(pages).await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
+    /// for a prefix command; an internal error for no pages at all; as for
+    /// [`Ctx::reply`] when the first page cannot be sent (such as a page
+    /// over Discord's limits, or six rows of components with the
+    /// navigation row); as for [`Ctx::collect_components`] outside a
+    /// gateway client or with too many open waits; and the error of a
+    /// [lazy](Paginator::lazy) page that could not be made. Failures to
+    /// update the message after it was sent are logged, not returned.
+    pub async fn paginate(&self, pages: impl Into<Paginator>) -> Result {
+        paginate(self, pages.into()).await
+    }
+}
+
+/// The translator for texts shown to `ctx`'s user.
+fn translator(ctx: &Ctx) -> Translator {
+    match ctx.interaction() {
+        Some(interaction) => Translator::new(&interaction.states, &interaction.payload),
+        None => Translator::without_locale(ctx.states()),
+    }
+}
+
+/// The ID of the message `handle` points at, fetched when Discord did not
+/// return it.
+async fn message_id(handle: &ReplyHandle) -> Result<MessageId> {
+    match handle.message_id() {
+        Some(id) => Ok(id),
+        None => Ok(handle.message().await?.id),
+    }
+}
+
+/// A wait filter that takes only clicks whose custom ID starts with
+/// `prefix`, leaving other components of the message to the handlers.
+fn has_prefix(prefix: String) -> impl Fn(&IncomingInteraction) -> bool + MaybeSend + MaybeSync {
+    move |interaction: &IncomingInteraction| {
+        interaction
+            .core
+            .custom_id
+            .as_deref()
+            .is_some_and(|custom_id| custom_id.starts_with(prefix.as_str()))
+    }
+}
+
+/// `wanted`, shortened so that the wait ends before the handler's time
+/// limit, with time left to disable the buttons.
+fn limit(ctx: &Ctx, wanted: Duration) -> Duration {
+    let wanted = wanted.min(MAX_TIMEOUT);
+    let Some(interaction) = ctx.interaction() else {
+        return wanted;
+    };
+    let (Some(deadline), Some(waiters)) = (&interaction.deadline, &interaction.waiters) else {
+        return wanted;
+    };
+    let left = deadline
+        .at
+        .saturating_duration_since(waiters.clock().mono())
+        .saturating_sub(DEADLINE_MARGIN);
+    wanted.min(left)
+}
+
+/// Answers someone else's click with the ephemeral "not yours" note.
+async fn not_yours(click: &ComponentCtx) {
+    let interaction = click.interaction();
+    let text = Translator::new(&interaction.states, &interaction.payload)
+        .show_key(messages::NOT_YOURS, NOT_YOURS);
+    if let Err(error) = click.reply(text).ephemeral().await {
+        log_failure(
+            &error,
+            "could not turn away a click on someone else's prompt",
+        );
+    }
+}
+
+/// Edits the prompt's message one last time, to `reply` without the
+/// prompt's buttons.
+async fn finish(handle: &ReplyHandle, reply: Reply) {
+    if let Err(error) = handle.edit(reply).await {
+        log_failure(&error, "could not remove the buttons of a finished prompt");
+    }
+}
+
+/// Discord's JSON error code of a failed request, if `error` is one.
+fn http_code(error: &Error) -> Option<u32> {
+    if let Some(error) = error.downcast_ref::<HttpError>() {
+        return error.code();
+    }
+    match error.downcast_ref::<ResponseError>() {
+        Some(ResponseError::Http(error)) => error.code(),
+        _ => None,
+    }
+}
+
+/// Whether `error` says the message is gone (deleted).
+fn is_gone(error: &Error) -> bool {
+    http_code(error) == Some(UNKNOWN_MESSAGE)
+}
+
+/// Logs a failed request of a prompt: quietly when the message is gone
+/// (someone deleted it, nothing to do), as a warning otherwise.
+fn log_failure(error: &Error, what: &str) {
+    if is_gone(error) {
+        tracing::debug!(%error, "{what}: the message is gone");
+    } else {
+        tracing::warn!(%error, "{what}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moves_stay_within_the_pages() {
+        assert_eq!(Move::Previous.target(0, 3), 0);
+        assert_eq!(Move::Next.target(3, 3), 3);
+        assert_eq!(Move::Next.target(1, 3), 2);
+        assert_eq!(Move::First.target(2, 3), 0);
+        assert_eq!(Move::Last.target(0, 3), 3);
+    }
+
+    #[test]
+    fn navigation_ids_parse_back() {
+        let navigation = Navigation {
+            prefix: "rda:page:7:".to_owned(),
+            first: "First".to_owned(),
+            previous: "Back".to_owned(),
+            next: "Next".to_owned(),
+            last: "Last".to_owned(),
+            translator: Translator::default(),
+        };
+        assert_eq!(navigation.parse("rda:page:7:next"), Some(Move::Next));
+        assert_eq!(navigation.parse("rda:page:7:page"), None);
+        assert_eq!(navigation.parse("rda:page:8:next"), None);
+    }
+
+    #[test]
+    fn a_navigation_row_holds_five_buttons() {
+        let navigation = Navigation {
+            prefix: "rda:page:7:".to_owned(),
+            first: "First".to_owned(),
+            previous: "Back".to_owned(),
+            next: "Next".to_owned(),
+            last: "Last".to_owned(),
+            translator: Translator::default(),
+        };
+        let reply = Reply::new().content("x").component(navigation.row(0, 3));
+        reply.validate().unwrap();
+        let Component::ActionRow(row) = navigation.row(0, 3) else {
+            panic!("a row");
+        };
+        assert_eq!(row.len(), 5);
+    }
+}

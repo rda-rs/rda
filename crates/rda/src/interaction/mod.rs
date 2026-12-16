@@ -23,6 +23,8 @@ pub mod modal;
 #[cfg(feature = "persistent-views")]
 pub mod persistent;
 pub mod prefix;
+#[cfg(feature = "gateway")]
+pub mod prompt;
 pub mod reply;
 pub mod resolved;
 mod responder;

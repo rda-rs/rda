@@ -24,6 +24,15 @@
 //! | `rda-plugin-disabled` | | This feature is turned off in this server. |
 //! | `rda-view-expired` | | This menu expired. |
 //! | `rda-component-invalid` | | This button is no longer valid. |
+//! | `rda-not-yours` | | This menu isn't yours. |
+//! | `rda-confirm-yes` | | Yes |
+//! | `rda-confirm-no` | | No |
+//! | `rda-confirm-timeout` | | No answer in time. |
+//! | `rda-page-first` | | First |
+//! | `rda-page-previous` | | Back |
+//! | `rda-page-indicator` | `$page`, `$pages` | Page 1 of 3 |
+//! | `rda-page-next` | | Next |
+//! | `rda-page-last` | | Last |
 //!
 //! The texts of the ready-made commands have `rda-help-`, `rda-ping-`,
 //! `rda-register-` and `rda-servers-` keys, listed in `rda::builtins`.
@@ -103,6 +112,26 @@ pub const NEEDS_INTERACTION: &str = "rda-needs-interaction";
 /// The key of the text for a click on a component whose signed custom ID
 /// does not verify (altered, made up, or signed with a retired key).
 pub const COMPONENT_INVALID: &str = "rda-component-invalid";
+/// The key of the label of the button that answers a confirmation with
+/// yes.
+pub const CONFIRM_YES: &str = "rda-confirm-yes";
+/// The key of the label of the button that answers a confirmation with
+/// no.
+pub const CONFIRM_NO: &str = "rda-confirm-no";
+/// The key of the note added to a confirmation nobody answered in time.
+pub const CONFIRM_TIMEOUT: &str = "rda-confirm-timeout";
+/// The key of the label of the button that shows a paginated message's
+/// first page.
+pub const PAGE_FIRST: &str = "rda-page-first";
+/// The key of the label of the button that shows the page before.
+pub const PAGE_PREVIOUS: &str = "rda-page-previous";
+/// The key of the label of the disabled button that shows which page is
+/// shown, with the variables `$page` (counted from 1) and `$pages`.
+pub const PAGE_INDICATOR: &str = "rda-page-indicator";
+/// The key of the label of the button that shows the next page.
+pub const PAGE_NEXT: &str = "rda-page-next";
+/// The key of the label of the button that shows the last page.
+pub const PAGE_LAST: &str = "rda-page-last";
 
 /// A value for a variable of a framework text.
 #[derive(Clone, Debug, PartialEq)]
@@ -343,6 +372,18 @@ fn german(text: &Text) -> Option<String> {
         VIEW_EXPIRED => "Dieses Menü ist abgelaufen.".to_owned(),
         NEEDS_INTERACTION => "Das funktioniert nur mit dem Slash-Befehl.".to_owned(),
         COMPONENT_INVALID => "Diese Schaltfläche ist nicht mehr gültig.".to_owned(),
+        CONFIRM_YES => "Ja".to_owned(),
+        CONFIRM_NO => "Nein".to_owned(),
+        CONFIRM_TIMEOUT => "Keine rechtzeitige Antwort.".to_owned(),
+        PAGE_FIRST => "Anfang".to_owned(),
+        PAGE_PREVIOUS => "Zurück".to_owned(),
+        PAGE_INDICATOR => format!(
+            "Seite {} von {}",
+            number(text, "page"),
+            number(text, "pages")
+        ),
+        PAGE_NEXT => "Weiter".to_owned(),
+        PAGE_LAST => "Ende".to_owned(),
         ALREADY_RUNNING => {
             "Das läuft hier schon. Versuche es noch einmal, wenn es fertig ist.".to_owned()
         }
