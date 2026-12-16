@@ -3293,6 +3293,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- An armed automatic defer (`Responder::arm_auto_defer`) ends as soon as
+  the interaction is answered instead of waiting for its 2.5 s deadline.
+  The waiting task kept `InteractionHandler::running` above zero, so a
+  Cloudflare Worker stayed alive after every fast answer.
 - In HTTP mode the first answer of a handler completes only once the
   endpoint has made it the HTTP response body. An answer that cannot be
   encoded (the endpoint replies `500`) or whose request went away now

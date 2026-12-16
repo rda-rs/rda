@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::sync::{Mutex, OwnedMutexGuard, TaskTracker, oneshot};
+use crate::sync::{Cancellation, Mutex, OwnedMutexGuard, TaskTracker, oneshot};
 use rda_base::time::{Clock, Mono};
 use rda_http::api::{
     ApplicationCommandAutocompleteCallbackRequest, CreateMessageInteractionCallbackRequest,
@@ -303,6 +303,10 @@ struct Inner {
     clock: Arc<dyn Clock>,
     tracker: TaskTracker,
     state: Arc<Mutex<ResponseState>>,
+    /// Cancelled once the state left `Pending`, so an armed automatic
+    /// defer stops waiting; a child of the tracker's cancellation, so the
+    /// tracker's shutdown cancels it too.
+    answered: Cancellation,
     ephemeral: std::sync::atomic::AtomicBool,
     /// The outgoing middleware, set by the router; unset when there are
     /// none.
@@ -367,6 +371,7 @@ impl Responder {
         clock: Arc<dyn Clock>,
         tracker: TaskTracker,
     ) -> Self {
+        let answered = tracker.cancellation().child();
         Self {
             inner: Arc::new(Inner {
                 http,
@@ -374,6 +379,7 @@ impl Responder {
                 clock,
                 tracker,
                 state: Arc::new(Mutex::new(ResponseState::Pending)),
+                answered,
                 ephemeral: std::sync::atomic::AtomicBool::new(false),
                 outgoing: std::sync::OnceLock::new(),
                 path: std::sync::Mutex::new(InitialPath::RestCallback),
@@ -859,10 +865,13 @@ impl Responder {
         let deadline = target
             .received_at
             .saturating_add(auto_defer_after(target.age_at_receipt));
-        let cancel = self.inner.tracker.cancellation().clone();
+        // Ends early when the interaction is answered (or the tracker
+        // shuts down), so a handler that answered in time leaves no task
+        // waiting for the deadline.
+        let answered = self.inner.answered.clone();
         drop(self.inner.tracker.spawn(async move {
             let sleep = responder.inner.clock.sleep_until(deadline);
-            if cancel.run_until_cancelled(sleep).await.is_some() {
+            if answered.run_until_cancelled(sleep).await.is_some() {
                 // A failure here shows up again on the handler's next call.
                 match responder.auto_defer_as(ephemeral, reply).await {
                     Ok(true) => {
@@ -1053,6 +1062,9 @@ impl Responder {
                 Ok(_) => *state = next,
                 Err(ResponseError::Expired) => *state = ResponseState::Expired,
                 Err(_) => {}
+            }
+            if !state.is_pending() {
+                inner.answered.cancel();
             }
             drop(state);
             let _ = sender.send(result);

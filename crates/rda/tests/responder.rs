@@ -337,3 +337,38 @@ async fn after_the_token_expired_a_public_reply_uses_the_bot_token_and_an_epheme
     let error = unknown.delete().await.unwrap_err();
     assert!(matches!(error.kind(), rda::ErrorKind::InteractionExpired));
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_armed_defer_ends_once_the_interaction_is_answered() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(
+            &TokioRuntime::new(TaskTracker::new()),
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    // The responder's own tracker: it holds the armed defer and nothing
+    // else of the REST client.
+    let tracker = TaskTracker::new();
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let target = InteractionTarget::new(
+        InteractionId::new(7).unwrap(),
+        ApplicationId::new(3).unwrap(),
+        "tok",
+        InteractionKind::Command,
+        clock.mono(),
+    );
+    let responder = Responder::new(http, target, clock, tracker.clone());
+    responder.arm_auto_defer(false);
+    assert_eq!(tracker.len(), 1);
+
+    responder.defer(false).await.unwrap();
+    // No time passes: the armed defer must not wait for its deadline.
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(tracker.len(), 0, "the armed defer is still waiting");
+    assert_eq!(discord.calls_to(Method::Post, CALLBACK).len(), 1);
+}

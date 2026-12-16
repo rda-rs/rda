@@ -25,6 +25,12 @@ pub(crate) use rda_rt::tokio::TaskTracker;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use rda_rt::wasm::TaskTracker;
 
+/// The cancellation token of the target's task tracker.
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
+pub(crate) use rda_rt::tokio::Cancellation;
+#[cfg(all(feature = "framework", target_arch = "wasm32"))]
+pub(crate) use rda_rt::wasm::Cancellation;
+
 /// The system clock of the target.
 #[cfg(all(feature = "http-mode", not(target_arch = "wasm32")))]
 pub(crate) use rda_rt::tokio::RealClock as SystemClock;
