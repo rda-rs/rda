@@ -20,6 +20,18 @@
 //!   watermark, including the ones that were received but not finished
 //!   before the shutdown.
 //!
+//! # Deploys and the store
+//!
+//! Waiting for another process's lease needs a store both processes can
+//! open at once. A `LocalStore` file cannot be: the process that has it
+//! open holds an exclusive lock on it, so a second process fails to open
+//! the store (and so to build its client) until the first one has exited.
+//! With a `LocalStore`, deploy by stopping the old process and then
+//! starting the new one, within [`Persistence::max_session_age`].
+//! Overlapping deploys (rolling updates, a new container started before
+//! the old one stops) need a shared store such as Redis or PostgreSQL; the
+//! new process then waits for each shard's lease as described above.
+//!
 //! # The cache
 //!
 //! A resumed session does not send `GUILD_CREATE` again, so with a cache

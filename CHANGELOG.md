@@ -3534,6 +3534,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The `persist` module docs explain that a `LocalStore` supports only
+  stop-then-start deploys (its file lock makes a second process fail to
+  open it) and that overlapping deploys need a shared store such as
+  Redis or PostgreSQL.
 - With `persist_sessions`, cache snapshots and session records that are
   never used no longer stay in a `LocalStore` file for good: a snapshot
   is deleted when its session record cannot be saved (or when a later
