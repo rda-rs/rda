@@ -267,14 +267,19 @@ impl Connection {
                     return;
                 }
             };
-            let response = answer(endpoint, request).await;
+            let mut response = answer(endpoint, request).await;
             let keep_alive = keep_alive && !cancel.is_cancelled();
             if self
                 .write(&response.encode(keep_alive), clock)
                 .await
                 .is_err()
-                || !keep_alive
             {
+                // The response is dropped undelivered, and with it what
+                // was to run once it was written.
+                return;
+            }
+            response.delivered();
+            if !keep_alive {
                 return;
             }
         }
@@ -757,6 +762,96 @@ mod tests {
         }
         let response = post(address, "/fine", "").await;
         assert!(response.starts_with("HTTP/1.1 200 OK"), "{response:?}");
+        cancel.cancel();
+        server.await.unwrap();
+    }
+
+    /// Answers with a large body once `gate` opens, reporting on
+    /// `received` that the request arrived and on `written` whether the
+    /// server delivered the response.
+    struct Watched {
+        received: Arc<tokio::sync::Notify>,
+        gate: Arc<tokio::sync::Notify>,
+        written: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    }
+
+    impl Endpoint for Watched {
+        fn handle(&self, _: Request) -> rda_base::rt::BoxFuture<'static, Response> {
+            let gate = Arc::clone(&self.gate);
+            let written = self.written.lock().unwrap().take().unwrap();
+            self.received.notify_one();
+            Box::pin(async move {
+                gate.notified().await;
+                // Larger than the socket buffers, so writing it to a closed
+                // connection fails rather than vanishing into a buffer.
+                let body = vec![b'x'; 8 * 1024 * 1024];
+                Response::with_body("200 OK", "text/plain", body).on_written(move || {
+                    let _ = written.send(());
+                })
+            })
+        }
+    }
+
+    /// A server with one [`Watched`] endpoint at `/watched`: its address,
+    /// arrival signal, gate and delivery report, and what stops it.
+    async fn watched_server() -> (
+        std::net::SocketAddr,
+        Arc<tokio::sync::Notify>,
+        Arc<tokio::sync::Notify>,
+        tokio::sync::oneshot::Receiver<()>,
+        Cancellation,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let received = Arc::new(tokio::sync::Notify::new());
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let (sender, written) = tokio::sync::oneshot::channel();
+        let watched: Arc<dyn Endpoint> = Arc::new(Watched {
+            received: Arc::clone(&received),
+            gate: Arc::clone(&gate),
+            written: std::sync::Mutex::new(Some(sender)),
+        });
+        let tracker = TaskTracker::new();
+        let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+        let cancel = tracker.cancellation().child();
+        let routes = Arc::new(vec![("/watched".to_owned(), watched)]);
+        let server = tokio::spawn(run(listener, routes, clock, tracker, cancel.clone()));
+        (address, received, gate, written, cancel, server)
+    }
+
+    #[tokio::test]
+    async fn a_response_counts_as_delivered_once_it_was_written() {
+        let (address, _received, gate, written, cancel, server) = watched_server().await;
+        gate.notify_one();
+        let response = post(address, "/watched", "").await;
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response:.40}");
+        assert_eq!(written.await, Ok(()), "the response was delivered");
+        cancel.cancel();
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_response_that_cannot_be_written_is_not_delivered() {
+        use tokio::io::AsyncWriteExt;
+        let (address, received, gate, written, cancel, server) = watched_server().await;
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        stream
+            .write_all(b"POST /watched HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        received.notified().await;
+        // The client goes away before the answer is ready, resetting the
+        // connection (a zero linger), so the server's writes fail at once
+        // instead of filling the socket buffers of the closed connection.
+        #[allow(deprecated, reason = "a zero linger does not block on drop")]
+        stream.set_linger(Some(Duration::ZERO)).unwrap();
+        drop(stream);
+        gate.notify_one();
+        let written = tokio::time::timeout(Duration::from_secs(30), written)
+            .await
+            .expect("the server gave up the write");
+        assert!(written.is_err(), "a failed write is not a delivery");
         cancel.cancel();
         server.await.unwrap();
     }

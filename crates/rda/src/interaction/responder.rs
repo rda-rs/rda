@@ -335,11 +335,16 @@ pub(crate) struct InitialResponse {
     pub(crate) body: InteractionResponse,
     /// The files sent with it; they make the body `multipart/form-data`.
     pub(crate) files: Vec<Upload>,
-    /// Sent by the endpoint once the response is the HTTP response body.
-    /// Dropped without sending when it never will be (the body could not
-    /// be encoded, or the request went away): the responder then takes
-    /// the interaction as expired. The responder holds its lock until
-    /// then, so later answers over REST are sent after the body exists.
+    /// Sent by the endpoint once the response was delivered as the HTTP
+    /// response body: by the built-in server after it wrote the response
+    /// to the connection, by an `InteractionHandler` (an external server,
+    /// a Cloudflare Worker) when it hands the encoded response over, as
+    /// those cannot report their writes. Dropped without sending when it
+    /// never will be (the body could not be encoded, the request went
+    /// away, or the built-in server failed to write it): the responder
+    /// then takes the interaction as expired. The responder holds its lock
+    /// until then, so later answers over REST are sent after the body was
+    /// delivered.
     pub(crate) ack: oneshot::Sender<()>,
 }
 

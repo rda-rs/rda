@@ -3293,6 +3293,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- With the built-in HTTP server (`HttpBot::serve`), a handler's first
+  answer in HTTP mode completes only once the response was written to
+  the connection in full. A write that fails or times out (the request
+  went away) makes the answer fail with `ResponseError::Expired`, where
+  it used to count as sent as soon as the body was encoded. An
+  `InteractionHandler` embedded in another server, and Cloudflare
+  Workers, still complete it when the encoded response is handed over,
+  since they cannot see the write.
 - `PostgresStore` keeps listing a queue (`list`, `dead`) and claiming
   its jobs when a row was edited by hand into a form the store never
   writes. A negative `attempt` reads as 0, and a claim counts on from 0
