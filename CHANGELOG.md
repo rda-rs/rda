@@ -3202,6 +3202,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `Jobs::drain` (durable jobs on Cloudflare Workers) takes one job per
+  queue in turn, so a long backlog in one queue no longer holds up the
+  due jobs of the other queues until it is empty.
+
 - `rda-kafka`: a partition with new records no longer waits behind idle
   ones. Fetches used to wait up to 500 ms on the broker, and Kafka answers
   the requests of a connection one at a time, so with many partitions

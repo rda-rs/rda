@@ -172,21 +172,28 @@ impl Drain {
         let store_queues = self.jobs.store_queues(None);
         let mut handled = 0;
         let mut stopped = false;
-        'queues: for queue in &store_queues {
-            loop {
+        // One job per queue and pass, so a long backlog in one queue does
+        // not hold up the due jobs of the others (a worker runs every
+        // queue at the same time); a queue with nothing due drops out.
+        let mut active: Vec<&String> = store_queues.iter().collect();
+        'passes: while !active.is_empty() {
+            let mut index = 0;
+            while index < active.len() {
                 if handled >= self.max_jobs || clock.wall() >= deadline {
                     stopped = true;
-                    break 'queues;
+                    break 'passes;
                 }
                 let claimed = queues
-                    .claim(queue, &name, 1, CLAIM_MARGIN)
+                    .claim(active[index], &name, 1, CLAIM_MARGIN)
                     .await
                     .map_err(Error::from)?;
                 let Some(claim) = claimed.into_iter().next() else {
-                    break;
+                    active.remove(index);
+                    continue;
                 };
                 handled += 1;
                 self.handle(claim).await;
+                index += 1;
             }
         }
         let before = clock.wall().saturating_sub(self.dead_retention);

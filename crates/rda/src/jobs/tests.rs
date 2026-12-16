@@ -1422,6 +1422,22 @@ mod drain {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_backlog_in_one_queue_does_not_hold_up_another() {
+        let s = setup(Act::Succeed, fast());
+        let jobs = two_queues(&s);
+        for n in 0..5 {
+            jobs.enqueue_as::<Probe>(format!("probe {n}"))
+                .await
+                .unwrap();
+        }
+        jobs.enqueue_by_name("mail", "letter").await;
+        let report = jobs.drain().max_jobs(2).run().await.unwrap();
+        assert_eq!((report.handled, report.more), (2, true));
+        let names: Vec<String> = s.log.lock().unwrap().iter().map(|e| e.0.clone()).collect();
+        assert_eq!(names, ["probe 0", "letter"]);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_run_past_its_timeout_is_retried() {
         let options = fast().timeout(secs(10));
         let Setup { clock, jobs, .. } = setup(Act::Work(mins(1), false), options);
