@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Cloudflare Workers: REST rate limits shared by all isolates.
+  `rda::workers::SharedRateLimits` is a Durable Object that keeps the
+  per-route buckets and the global limit; when the Worker binds it as
+  `RDA_RATE_LIMITS`, the adapter's REST clients ask it before every
+  ordinary bot request and report the response. Interaction, webhook
+  token and OAuth2 requests go directly. `shared_rate_limits(env,
+  binding)` gives the same transport for clients built by hand.
 - Cloudflare Workers: durable jobs. `#[job]` functions and `rda::jobs`
   build with `worker-09`; `rda::workers::JobQueue` is a Durable Object
   that keeps the jobs in its SQLite storage and runs the due ones from
