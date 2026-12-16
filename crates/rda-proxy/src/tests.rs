@@ -514,8 +514,42 @@ async fn shutdown_finishes_requests_in_flight() {
     assert_eq!(in_flight.await.unwrap().unwrap().status(), 200);
 }
 
+/// Runs [`log_capture`] alone in a child process of this test binary.
+/// Tracing keeps process-wide state (the subscriber registry, cached
+/// callsite interest, the level hint) that other tests running at the
+/// same time disturb, so a capturing subscriber in the shared process
+/// misses events at random.
 #[test]
 fn logs_never_show_tokens_or_secrets() {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::log_capture",
+            "--ignored",
+            "--test-threads=1",
+            "--nocapture",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "the log capture failed:\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("1 passed"),
+        "the log capture did not run: {stdout}"
+    );
+}
+
+/// Sends requests whose credentials must never reach the logs, with a
+/// global subscriber capturing every level. Run through
+/// [`logs_never_show_tokens_or_secrets`], as the only test in its process.
+#[test]
+#[ignore = "run by logs_never_show_tokens_or_secrets in a process of its own"]
+fn log_capture() {
     let buffer = Arc::new(Mutex::new(Vec::new()));
     let writer = {
         let buffer = buffer.clone();
@@ -525,10 +559,8 @@ fn logs_never_show_tokens_or_secrets() {
         .with_max_level(tracing::Level::TRACE)
         .with_writer(writer)
         .finish();
-    // Scoped to this thread: the runtime below runs every task here. A
-    // global subscriber installed while other tests run would receive spans
-    // it never saw created and panic in those tests.
-    let _guard = tracing::subscriber::set_default(subscriber);
+    // Global: this is the only test in its process.
+    tracing::subscriber::set_global_default(subscriber).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
