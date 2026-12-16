@@ -3533,6 +3533,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- In-memory View IDs start at a random value per store, so the IDs of a
+  restarted bot no longer tend to match the IDs on its old messages. The
+  start used to depend only on the monotonic clock and the process ID.
 - `Ctx::reply_view` closes the View again when its reply cannot be
   sent, instead of keeping an unreachable View open until its timeout.
   Failures to answer a click on a View are now logged as warnings
