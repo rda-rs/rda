@@ -110,6 +110,8 @@ pub struct Cache {
     shard_total: AtomicU64,
     /// The last [`GuildCache::version`] handed out.
     versions: AtomicU64,
+    /// How often [`Cache::mark_suspect`] marked a known guild.
+    suspect_marks: AtomicU64,
     /// One command mailbox per shard.
     mailboxes: papaya::HashMap<u64, Arc<command::Mailbox>>,
     /// Users of cached members, shared by all guilds.
@@ -175,12 +177,37 @@ impl Cache {
 
     /// Marks guild `guild` [`Suspect`](GuildCacheState::Suspect): its data
     /// may be torn, for example because applying an event to it failed.
-    /// Permissions in it are `Unknown` until a `GUILD_CREATE` replaces its
-    /// data. Does nothing for a guild the cache does not know.
+    /// Permissions in it are `Unknown` until a `GUILD_CREATE` or a
+    /// [`CacheCommand::Refresh`] replaces its data. Does nothing for a guild
+    /// the cache does not know.
     pub fn mark_suspect(&self, guild: GuildId) {
         if let Some(cache) = self.guilds.pin().get(&guild) {
             cache.set_state(GuildCacheState::Suspect);
+            self.suspect_marks.fetch_add(1, Ordering::AcqRel);
         }
+    }
+
+    /// How many times [`mark_suspect`](Self::mark_suspect) has marked a
+    /// guild the cache knows. The number only grows.
+    ///
+    /// For a task that repairs suspect guilds: it reads this cheaply on
+    /// every tick and lists the guilds with
+    /// [`guilds_in_state`](Self::guilds_in_state) only when the number
+    /// moved, instead of scanning every guild each time.
+    pub fn suspect_marks(&self) -> u64 {
+        self.suspect_marks.load(Ordering::Acquire)
+    }
+
+    /// The IDs of the cached guilds that are in `state` right now, in no
+    /// particular order. It looks at every cached guild, so call it
+    /// sparingly on a cache with many guilds.
+    pub fn guilds_in_state(&self, state: GuildCacheState) -> Vec<GuildId> {
+        self.guilds
+            .pin()
+            .iter()
+            .filter(|(_, cache)| cache.state() == state)
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     /// Queues `command` for the processing task of the shard that owns the

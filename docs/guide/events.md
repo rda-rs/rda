@@ -361,6 +361,33 @@ gateway cache: with the `cache` feature, `ctx.resolve()` asks the
 store given with `HttpBot::builder(..).external_store(..)` and then
 Discord.
 
+### Cache states and repairs
+
+Every cached guild has a state, `cache.guild(id)?.state()`:
+
+| State | Meaning |
+|---|---|
+| `Loading` | listed in `READY`; its `GUILD_CREATE` has not arrived yet |
+| `Ready` | complete and current |
+| `Stale` | from an earlier session; the new session's `GUILD_CREATE` replaces it |
+| `Suspect` | applying an event to it failed, so its data may be torn |
+| `Unavailable` | Discord cannot send it right now (an outage) |
+
+Only `Ready` data is complete: in every other state, permission checks
+against the cache answer `Unknown` and the resolver fetches instead.
+
+`Loading` and `Stale` guilds fix themselves when their `GUILD_CREATE`
+arrives. A `Suspect` guild has no such event coming, so the client
+fetches it again over REST (the guild, its channels, its active threads
+and the bot's member) until it is `Ready`. A guild is fetched at most
+once a second and two guilds at a time; when gateway events changed the
+guild while it was fetched, the copy only fills gaps and the guild is
+fetched again a second later, and failed requests are retried after 2,
+4, 8, ... seconds, at most a minute apart. The
+`rda_cache_refresh_total{outcome}` metric counts the refreshes. To repair
+guilds yourself, turn this off with `.cache_refresh(false)` on the
+client builder and call `rda::helpers::refresh_guild`.
+
 ### Slim models
 
 A full member costs a few hundred bytes with its user. When a bot needs

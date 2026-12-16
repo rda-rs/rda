@@ -314,8 +314,10 @@ metrics! {
     CACHE_EVICTIONS_TOTAL = "cache_evictions_total", Counter, ["resource"];
     /// Cached guilds per cache state.
     CACHE_GUILDS = "cache_guilds", Gauge, ["state"];
-    /// Guilds whose cached data was fetched again.
-    CACHE_REFRESH_TOTAL = "cache_refresh_total", Counter, [];
+    /// Refreshes of suspect cached guilds over REST, by outcome:
+    /// `fetched` (the guild was fetched and handed to the cache) or
+    /// `failed` (a request failed or the cache could not take it).
+    CACHE_REFRESH_TOTAL = "cache_refresh_total", Counter, ["outcome"];
     /// Channels that became visible (`revealed`) or hidden (`hidden`) to
     /// the bot.
     CHANNEL_VISIBILITY_CHANGES_TOTAL = "channel_visibility_changes_total", Counter, ["direction"];

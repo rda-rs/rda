@@ -72,6 +72,10 @@ mod refresh {
     /// most about once a second per guild; it competes with the bot's other
     /// requests for rate limits.
     ///
+    /// The gateway bot client already calls this for every `Suspect` guild,
+    /// unless `ClientBuilder::cache_refresh(false)` turned that off; call it
+    /// yourself for other caches, or after turning that off.
+    ///
     /// # Errors
     ///
     /// [`RefreshError::Http`] if a request fails (nothing is queued), and

@@ -1,0 +1,403 @@
+//! Repairing suspect guilds: the client fetches every guild the cache
+//! marked [`Suspect`](GuildCacheState::Suspect) again over REST until it
+//! is `Ready`.
+//!
+//! A guild is marked suspect when applying an event to it panicked, so its
+//! cached data may be torn. Nothing else repairs it before the next
+//! `GUILD_CREATE` (a new session), which may be days away. Guilds that are
+//! `Loading` or `Stale` after a `READY` are left alone: their
+//! `GUILD_CREATE` is on its way, and fetching them as well would cost a
+//! burst of requests on every start.
+//!
+//! Pacing: one refresh of a guild is up to four `GET` requests sent back to
+//! back ([`refresh_guild`]), which together form one copy of the guild.
+//! Refreshes of one guild start at least [`INTERVAL`] apart (counted from
+//! the end of the previous one), at most [`CONCURRENCY`] guilds are fetched
+//! at a time, and a failed refresh backs off exponentially up to
+//! [`MAX_BACKOFF`]. The requests are not spread over four seconds: the
+//! wider the window the copy is taken in, the likelier an event changes the
+//! guild meanwhile and the refresh only fills gaps.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::Poll;
+use std::time::Duration;
+
+use rda_base::metrics;
+use rda_base::time::{Clock, Mono};
+use rda_cache::{Cache, GuildCacheState};
+use rda_http::client::Http;
+use rda_model::id::GuildId;
+
+use crate::helpers::{RefreshError, refresh_guild};
+
+/// How long a guild waits between two refreshes, and how often the task
+/// looks for newly marked guilds.
+pub(crate) const INTERVAL: Duration = Duration::from_secs(1);
+
+/// The longest wait after failed refreshes.
+pub(crate) const MAX_BACKOFF: Duration = Duration::from_secs(60);
+
+/// How many guilds are fetched at the same time.
+pub(crate) const CONCURRENCY: usize = 2;
+
+/// A guild waiting for its next refresh.
+#[derive(Debug)]
+struct Pending {
+    /// When the next refresh may start.
+    due: Mono,
+    /// Failed refreshes in a row.
+    failures: u32,
+    /// Whether a refresh of it is in flight.
+    running: bool,
+}
+
+/// One refresh in flight, resolving to its guild and result.
+type Attempt = Pin<Box<dyn Future<Output = (GuildId, Result<(), RefreshError>)> + Send>>;
+
+/// The wait after `failures` failed refreshes in a row: [`INTERVAL`]
+/// doubled per failure, at most [`MAX_BACKOFF`].
+fn backoff(failures: u32) -> Duration {
+    let factor = 1u32 << failures.min(16);
+    INTERVAL.saturating_mul(factor).min(MAX_BACKOFF)
+}
+
+/// Refreshes suspect guilds of `cache` over `http` until the future is
+/// dropped (the client cancels it on shutdown, which also drops the
+/// refreshes in flight).
+pub(crate) async fn run(cache: Arc<Cache>, http: Http, clock: Arc<dyn Clock>) {
+    let mut seen = 0;
+    let mut pending: HashMap<GuildId, Pending> = HashMap::new();
+    let mut running: Vec<Attempt> = Vec::new();
+    loop {
+        let now = clock.mono();
+        let marks = cache.suspect_marks();
+        if marks != seen {
+            seen = marks;
+            for guild in cache.guilds_in_state(GuildCacheState::Suspect) {
+                pending.entry(guild).or_insert_with(|| {
+                    tracing::info!(guild = guild.get(), "refreshing a suspect guild over REST");
+                    Pending {
+                        due: now,
+                        failures: 0,
+                        running: false,
+                    }
+                });
+            }
+        }
+        // A guild that is no longer suspect needs nothing more: it is
+        // `Ready` again, it was removed, or a new session's `GUILD_CREATE`
+        // replaces it.
+        pending.retain(|guild, entry| {
+            if entry.running {
+                return true;
+            }
+            let state = cache.guild(*guild).map(|cached| cached.state());
+            if state == Some(GuildCacheState::Suspect) {
+                return true;
+            }
+            tracing::info!(
+                guild = guild.get(),
+                ?state,
+                "suspect guild repaired or gone"
+            );
+            false
+        });
+        for (guild, entry) in &mut pending {
+            if running.len() >= CONCURRENCY {
+                break;
+            }
+            if entry.running || entry.due > now {
+                continue;
+            }
+            entry.running = true;
+            let (guild, http, cache) = (*guild, http.clone(), Arc::clone(&cache));
+            running.push(Box::pin(async move {
+                (guild, refresh_guild(&http, &cache, guild).await)
+            }));
+        }
+        // With every slot taken, a guild that is due already waits for a
+        // refresh to finish, not for the clock.
+        let wake = if running.len() >= CONCURRENCY {
+            now + INTERVAL
+        } else {
+            pending
+                .values()
+                .filter(|entry| !entry.running)
+                .map(|entry| entry.due)
+                .fold(now + INTERVAL, Mono::min)
+        };
+        tokio::select! {
+            (guild, result) = next_done(&mut running), if !running.is_empty() => {
+                let now = clock.mono();
+                if let Some(entry) = pending.get_mut(&guild) {
+                    entry.running = false;
+                    let outcome = match result {
+                        Ok(()) => {
+                            entry.failures = 0;
+                            entry.due = now + INTERVAL;
+                            tracing::debug!(guild = guild.get(), "suspect guild fetched");
+                            "fetched"
+                        }
+                        Err(error) => {
+                            entry.failures = entry.failures.saturating_add(1);
+                            let wait = backoff(entry.failures);
+                            entry.due = now + wait;
+                            tracing::warn!(
+                                guild = guild.get(),
+                                failures = entry.failures,
+                                retry_in = ?wait,
+                                "refreshing a suspect guild failed: {error}"
+                            );
+                            "failed"
+                        }
+                    };
+                    crate::observe::count_with(&http, metrics::CACHE_REFRESH_TOTAL, &[outcome]);
+                }
+            }
+            () = clock.sleep_until(wake) => {}
+        }
+    }
+}
+
+/// The next refresh of `running` to finish, removed from it. Pending
+/// forever while `running` is empty.
+fn next_done(
+    running: &mut Vec<Attempt>,
+) -> impl Future<Output = (GuildId, Result<(), RefreshError>)> + '_ {
+    std::future::poll_fn(move |context| {
+        for index in 0..running.len() {
+            if let Poll::Ready(done) = running[index].as_mut().poll(context) {
+                drop(running.swap_remove(index));
+                return Poll::Ready(done);
+            }
+        }
+        Poll::Pending
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use rda_base::metrics::Registry;
+    use rda_base::time::Wall;
+    use rda_http::route::Method;
+    use rda_model::gateway::{DispatchEvent, EventKind};
+    use rda_model::secret::Token;
+    use rda_rt::test::TestClock;
+    use rda_rt::tokio::{Cancellation, TaskTracker, TokioRuntime};
+    use rda_test::mock::{MockDiscord, MockResponse};
+
+    use super::*;
+
+    const GUILD: &str = include_str!("../../../rda-model/tests/fixtures/guild_create.json");
+    const READY: &str = r#"{"v":10,"session_id":"s","resume_gateway_url":"wss://x","guilds":[{"id":"197038439483310086","unavailable":true}],"user":{"id":"80351110224678912","username":"bot","discriminator":"0","global_name":null,"avatar":null},"application":{"id":"1","flags":0}}"#;
+    const MEMBER: &str = r#"{"user":{"id":"80351110224678912","username":"bot","discriminator":"0"},"roles":[],"joined_at":"2026-01-02T03:04:05.678+00:00","deaf":false,"mute":false,"flags":0,"pending":false}"#;
+
+    fn guild() -> GuildId {
+        GuildId::new(197_038_439_483_310_086).unwrap()
+    }
+
+    fn apply(cache: &Cache, kind: EventKind, json: &str) {
+        cache.apply(&DispatchEvent::from_json(kind, &mut json.as_bytes().to_vec()).unwrap());
+    }
+
+    /// A fake Discord that answers every refresh request, and a cache with
+    /// the guild `Ready`.
+    fn setup() -> (MockDiscord, Arc<Cache>) {
+        let discord = MockDiscord::new();
+        let ok = |body: &str| MockResponse::json(200, body.to_owned());
+        discord.respond_always(Method::Get, "/guilds/{guild_id}", ok(GUILD));
+        discord.respond_always(Method::Get, "/guilds/{guild_id}/channels", ok("[]"));
+        discord.respond_always(
+            Method::Get,
+            "/guilds/{guild_id}/threads/active",
+            ok(r#"{"threads":[],"members":[],"has_more":false}"#),
+        );
+        discord.respond_always(
+            Method::Get,
+            "/guilds/{guild_id}/members/{user_id}",
+            ok(MEMBER),
+        );
+        let cache = Arc::new(Cache::new());
+        apply(&cache, EventKind::Ready, READY);
+        apply(&cache, EventKind::GuildCreate, GUILD);
+        (discord, cache)
+    }
+
+    /// Starts the refresher; returns the clock, the metrics and the
+    /// cancellation that stops it.
+    fn start(
+        discord: &MockDiscord,
+        cache: &Arc<Cache>,
+    ) -> (TestClock, Arc<Registry>, Cancellation) {
+        let clock = TestClock::new(Wall::from_unix_millis(0));
+        let runtime = TokioRuntime::new(TaskTracker::new());
+        let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+            .transport(discord.transport())
+            .build(&runtime, Arc::new(clock.clone()))
+            .unwrap();
+        let registry = Arc::new(Registry::new());
+        http.attach_metrics(Arc::clone(&registry) as _);
+        let stop = Cancellation::new();
+        let refresher = run(Arc::clone(cache), http, Arc::new(clock.clone()));
+        let cancellation = stop.clone();
+        drop(tokio::spawn(async move {
+            cancellation.run_until_cancelled(refresher).await;
+        }));
+        (clock, registry, stop)
+    }
+
+    /// Lets the spawned tasks run without moving time.
+    async fn settle() {
+        for _ in 0..100 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    fn state(cache: &Cache) -> GuildCacheState {
+        cache.guild(guild()).unwrap().state()
+    }
+
+    fn counted(registry: &Registry, outcome: &str) -> f64 {
+        registry
+            .value(metrics::CACHE_REFRESH_TOTAL, &[outcome])
+            .unwrap_or(0.0)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_suspect_guild_is_fetched_until_ready() {
+        let (discord, cache) = setup();
+        let (clock, registry, _stop) = start(&discord, &cache);
+        cache.mark_suspect(guild());
+        settle().await;
+        assert_eq!(discord.calls().len(), 4);
+        // The guild's writer runs the refresh between events.
+        cache.run_commands(0);
+        assert_eq!(state(&cache), GuildCacheState::Ready);
+        assert_eq!(counted(&registry, "fetched"), 1.0);
+        clock.advance(Duration::from_secs(10)).await;
+        settle().await;
+        assert_eq!(
+            discord.calls().len(),
+            4,
+            "a ready guild is not fetched again"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refresh_that_raced_an_event_is_repeated_a_second_later() {
+        let (discord, cache) = setup();
+        let (clock, _registry, _stop) = start(&discord, &cache);
+        cache.mark_suspect(guild());
+        settle().await;
+        assert_eq!(discord.calls().len(), 4);
+        // An event changes the guild before the refresh runs: the REST copy
+        // may be older, so it only fills gaps and the guild stays suspect.
+        apply(
+            &cache,
+            EventKind::ChannelCreate,
+            r#"{"id":"9","guild_id":"197038439483310086","type":0,"name":"new","position":0,"flags":0}"#,
+        );
+        cache.run_commands(0);
+        assert_eq!(state(&cache), GuildCacheState::Suspect);
+        clock.advance(Duration::from_millis(900)).await;
+        settle().await;
+        assert_eq!(discord.calls().len(), 4, "refreshes are a second apart");
+        clock.advance(Duration::from_millis(200)).await;
+        settle().await;
+        assert_eq!(discord.calls().len(), 8);
+        cache.run_commands(0);
+        assert_eq!(state(&cache), GuildCacheState::Ready);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn failed_refreshes_back_off_and_a_removed_guild_is_dropped() {
+        let (discord, cache) = setup();
+        for _ in 0..2 {
+            discord.respond(
+                Method::Get,
+                "/guilds/{guild_id}",
+                MockResponse::error(403, 50001, "Missing Access"),
+            );
+        }
+        let (clock, registry, _stop) = start(&discord, &cache);
+        cache.mark_suspect(guild());
+        settle().await;
+        assert_eq!(discord.calls().len(), 1);
+        clock.advance(Duration::from_millis(1900)).await;
+        settle().await;
+        assert_eq!(
+            discord.calls().len(),
+            1,
+            "two seconds after the first failure"
+        );
+        clock.advance(Duration::from_millis(200)).await;
+        settle().await;
+        assert_eq!(discord.calls().len(), 2);
+        clock.advance(Duration::from_millis(3900)).await;
+        settle().await;
+        assert_eq!(
+            discord.calls().len(),
+            2,
+            "four seconds after the second failure"
+        );
+        clock.advance(Duration::from_millis(200)).await;
+        settle().await;
+        assert_eq!(discord.calls().len(), 6);
+        assert_eq!(counted(&registry, "failed"), 2.0);
+        assert_eq!(counted(&registry, "fetched"), 1.0);
+        // The bot left before the refresh ran: nothing more to fetch.
+        apply(
+            &cache,
+            EventKind::GuildDelete,
+            r#"{"id":"197038439483310086"}"#,
+        );
+        cache.run_commands(0);
+        clock.advance(Duration::from_secs(10)).await;
+        settle().await;
+        assert_eq!(discord.calls().len(), 6);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn guilds_loading_or_stale_after_ready_are_not_fetched() {
+        let discord = MockDiscord::new();
+        let cache = Arc::new(Cache::new());
+        let (clock, _registry, _stop) = start(&discord, &cache);
+        apply(&cache, EventKind::Ready, READY);
+        assert_eq!(state(&cache), GuildCacheState::Loading);
+        clock.advance(Duration::from_secs(3)).await;
+        apply(&cache, EventKind::GuildCreate, GUILD);
+        apply(&cache, EventKind::Ready, READY);
+        assert_eq!(state(&cache), GuildCacheState::Stale);
+        clock.advance(Duration::from_secs(3)).await;
+        apply(&cache, EventKind::GuildCreate, GUILD);
+        clock.advance(Duration::from_secs(3)).await;
+        settle().await;
+        assert_eq!(state(&cache), GuildCacheState::Ready);
+        assert!(discord.calls().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_stops_the_refresher() {
+        let (discord, cache) = setup();
+        let (clock, _registry, stop) = start(&discord, &cache);
+        settle().await;
+        stop.cancel();
+        settle().await;
+        cache.mark_suspect(guild());
+        clock.advance(Duration::from_secs(10)).await;
+        settle().await;
+        assert!(discord.calls().is_empty());
+    }
+
+    #[test]
+    fn backoff_doubles_from_the_interval_up_to_the_cap() {
+        assert_eq!(backoff(0), INTERVAL);
+        assert_eq!(backoff(1), Duration::from_secs(2));
+        assert_eq!(backoff(3), Duration::from_secs(8));
+        assert_eq!(backoff(6), MAX_BACKOFF);
+        assert_eq!(backoff(u32::MAX), MAX_BACKOFF);
+    }
+}

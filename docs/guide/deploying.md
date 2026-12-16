@@ -1138,6 +1138,7 @@ What the bot exports, and where each value comes from:
 | | `rda_jobs_due{queue}`, `rda_jobs_running{queue}`, `rda_jobs_dead{queue}` | from the store on each scrape |
 | Tasks | `rda_task_runs_total{task,outcome}`, `rda_task_overruns_total{task}` | per run or tick |
 | Cache | `rda_cache_entities{resource}`; with the `memstats` feature `rda_cache_bytes_estimate{resource}` | on each scrape |
+| | `rda_cache_refresh_total{outcome}` | per REST refresh of a [suspect guild](events.md#cache-states-and-repairs) (`fetched` or `failed`) |
 
 The `handler` label is the command name, or the registered custom ID
 prefix of a component or modal handler (never the whole custom ID), or

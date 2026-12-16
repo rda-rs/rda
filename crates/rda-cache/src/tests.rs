@@ -493,6 +493,26 @@ fn a_suspect_guild_has_unknown_permissions_until_its_next_guild_create() {
 }
 
 #[test]
+fn suspect_marks_count_only_known_guilds_and_states_can_be_listed() {
+    let cache = bot_cache();
+    assert_eq!(cache.suspect_marks(), 0);
+    assert!(cache.guilds_in_state(GuildCacheState::Suspect).is_empty());
+    assert_eq!(
+        cache.guilds_in_state(GuildCacheState::Ready),
+        vec![guild_id()]
+    );
+    cache.mark_suspect(GuildId::new(9).unwrap());
+    assert_eq!(cache.suspect_marks(), 0);
+    cache.mark_suspect(guild_id());
+    cache.mark_suspect(guild_id());
+    assert_eq!(cache.suspect_marks(), 2);
+    assert_eq!(
+        cache.guilds_in_state(GuildCacheState::Suspect),
+        vec![guild_id()]
+    );
+}
+
+#[test]
 fn hiding_a_channel_evicts_its_threads() {
     let cache = bot_cache();
     let guild = cache.guild(guild_id()).unwrap();

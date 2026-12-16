@@ -29,6 +29,8 @@ mod gateway_rest;
 mod jobs_tool;
 mod leader;
 mod metrics;
+#[cfg(feature = "cache")]
+mod refresh;
 mod reshard;
 mod tooling;
 #[cfg(feature = "unstable-event-source")]
@@ -116,6 +118,9 @@ pub struct ClientBuilder {
     /// Whether mutating helpers check permissions against the cache first.
     #[cfg(feature = "cache")]
     preflight: bool,
+    /// Whether suspect guilds are fetched again over REST.
+    #[cfg(feature = "cache")]
+    cache_refresh: bool,
     /// Translations for the commands and for `Ctx::t`.
     #[cfg(feature = "i18n")]
     locales: Option<crate::i18n::Locales>,
@@ -376,6 +381,37 @@ impl ClientBuilder {
     #[cfg(feature = "cache")]
     pub fn preflight_if(mut self, condition: bool) -> Self {
         self.preflight = condition;
+        self
+    }
+
+    /// Whether the client repairs suspect cached guilds over REST (on by
+    /// default).
+    ///
+    /// A guild becomes [`Suspect`](rda_cache::GuildCacheState::Suspect)
+    /// when applying an event to it failed, so its cached data may be torn
+    /// and permission checks against it answer `Unknown`. With this on, the
+    /// client fetches such a guild again with
+    /// [`helpers::refresh_guild`](crate::helpers::refresh_guild) (the
+    /// guild, its channels, its active threads and the bot's member) until
+    /// it is `Ready`, it leaves the cache, or a new session's
+    /// `GUILD_CREATE` replaces it:
+    ///
+    /// - A guild is fetched at most once a second, counted from the end of
+    ///   its previous refresh; at most two guilds are fetched at a time.
+    /// - When gateway events changed the guild while it was fetched, the
+    ///   refresh only fills gaps and the guild is fetched again.
+    /// - A failed refresh is retried after 2, 4, 8, ... seconds, at most a
+    ///   minute apart.
+    /// - Guilds that are loading or stale after a `READY` are not fetched:
+    ///   their `GUILD_CREATE` replaces them.
+    ///
+    /// Each refresh counts in the `cache_refresh_total{outcome}` metric
+    /// (`fetched` or `failed`). Turn this off to repair guilds yourself, or
+    /// to send no REST requests the bot did not ask for. Without the cache
+    /// it does nothing.
+    #[cfg(feature = "cache")]
+    pub fn cache_refresh(mut self, enabled: bool) -> Self {
+        self.cache_refresh = enabled;
         self
     }
 
@@ -1407,6 +1443,8 @@ impl ClientBuilder {
                 voice: self.voice,
                 #[cfg(feature = "cache")]
                 cache,
+                #[cfg(feature = "cache")]
+                cache_refresh: self.cache_refresh,
             }),
         })
     }
@@ -1685,6 +1723,9 @@ struct Inner {
     voice: Option<Arc<dyn crate::voice::VoiceConnector>>,
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
+    /// Whether this run's suspect guilds are fetched again over REST.
+    #[cfg(feature = "cache")]
+    cache_refresh: bool,
 }
 
 impl Inner {
@@ -1769,6 +1810,8 @@ impl Client {
             cache: Some(rda_cache::CachePolicy::default()),
             #[cfg(feature = "cache")]
             preflight: false,
+            #[cfg(feature = "cache")]
+            cache_refresh: true,
             #[cfg(feature = "i18n")]
             locales: None,
             presence: None,
@@ -2274,6 +2317,21 @@ impl Client {
         let registry: Arc<dyn rda_base::metrics::MetricsSink> = self.inner.metrics.registry.clone();
         http.attach_metrics(registry);
         self.inner.metrics.start(&http);
+        // Per run, unlike the sweepers: it needs this run's REST client.
+        #[cfg(feature = "cache")]
+        if self.inner.cache_refresh
+            && let Some(cache) = &self.inner.cache
+        {
+            let repair = refresh::run(
+                Arc::clone(cache),
+                http.clone(),
+                Arc::clone(&self.inner.clock),
+            );
+            let cancellation = tracker.cancellation().child();
+            drop(tracker.spawn(async move {
+                cancellation.run_until_cancelled(repair).await;
+            }));
+        }
         let health = &self.inner.health;
         health.begin();
         // The health server stops with the other tasks on shutdown, or
@@ -3304,6 +3362,8 @@ mod tests {
         {
             assert!(builder().preflight_if(true).preflight);
             assert!(!builder().preflight().preflight_if(false).preflight);
+            assert!(builder().cache_refresh);
+            assert!(!builder().cache_refresh(false).cache_refresh);
         }
     }
 

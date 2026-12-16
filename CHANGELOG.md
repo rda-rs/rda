@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The bot client repairs suspect cached guilds by itself. A guild the
+  cache marked `Suspect` (applying an event to it panicked) is fetched
+  again over REST with `helpers::refresh_guild` until it is `Ready`, is
+  removed, or a new session's `GUILD_CREATE` replaces it: at most once a
+  second per guild, two guilds at a time, with exponential backoff up to
+  a minute after failed requests. Guilds that are loading or stale after
+  a `READY` are not fetched. `ClientBuilder::cache_refresh(false)` turns
+  it off. Each refresh counts in `rda_cache_refresh_total{outcome}`
+  (`fetched` or `failed`; the metric gained the `outcome` label).
+  `Cache::suspect_marks` and `Cache::guilds_in_state` let other repair
+  loops find suspect guilds without scanning the cache on every tick.
 - `rda::builtins::help` shows commands and subcommands that only the
   owners may use (`owners_only` on them or on a group above them) to the
   owners only: listed for them, left out for everyone else, also when
