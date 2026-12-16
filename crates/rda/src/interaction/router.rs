@@ -31,8 +31,8 @@ use std::time::Duration;
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono, Sleep};
 use rda_http::builders::Reply;
-use rda_model::command::CommandSpec;
-use rda_model::interaction::InteractionType;
+use rda_model::command::{CommandKind, CommandSpec};
+use rda_model::interaction::{ApplicationCommandType, InteractionType};
 use rda_model::permissions::Permissions;
 
 use super::autocomplete::AutocompleteCtx;
@@ -522,7 +522,9 @@ impl Catalog {
 #[must_use]
 pub struct Router {
     clock: Arc<dyn Clock>,
-    commands: HashMap<String, Arc<Route>>,
+    /// The command routes by kind and name; a kind of `None` is a handler
+    /// added with [`command`](Self::command), for every kind.
+    commands: HashMap<(Option<i64>, String), Arc<Route>>,
     autocomplete: HashMap<String, Arc<Route>>,
     components: Vec<(String, Arc<Route>)>,
     modals: Vec<(String, Arc<Route>)>,
@@ -542,7 +544,14 @@ pub struct Router {
 impl fmt::Debug for Router {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Router")
-            .field("commands", &self.commands.keys().collect::<Vec<_>>())
+            .field(
+                "commands",
+                &self
+                    .commands
+                    .keys()
+                    .map(|(_, name)| name)
+                    .collect::<Vec<_>>(),
+            )
             .field("components", &self.components.len())
             .field("modals", &self.modals.len())
             .finish_non_exhaustive()
@@ -640,6 +649,8 @@ impl Router {
     pub fn register(mut self, command: impl Command) -> Self {
         let spec = command.spec();
         let name = spec.name().to_owned();
+        let kind = i64::from(spec.kind().value());
+        let slash = spec.kind() == CommandKind::Slash;
         self.bot_permissions |= command.all_bot_permissions();
         let command = Arc::new(command);
         if let Ok(catalog) = self.states.get::<Catalog>() {
@@ -682,8 +693,15 @@ impl Router {
             for_autocomplete.autocomplete(interaction)
         });
         autocomplete.scopes = Some(Arc::clone(&scopes));
-        self.autocomplete
-            .insert(name.clone(), Arc::new(autocomplete));
+        // discord: interactions/application-commands.mdx, "Application
+        // Command Structure": only CHAT_INPUT commands have options, so
+        // only they autocomplete; the requests are keyed by name, and a
+        // context menu command of the same name must not take the slash
+        // command's place.
+        if slash {
+            self.autocomplete
+                .insert(name.clone(), Arc::new(autocomplete));
+        }
         let route = Route {
             handler: Box::new(move |interaction: IncomingInteraction| {
                 if let Err(error) = command.permissions_at(&interaction, 0).check(&interaction) {
@@ -698,7 +716,7 @@ impl Router {
             plugin: self.current_scope,
             breaker: Mutex::default(),
         };
-        self.commands.insert(name, Arc::new(route));
+        self.commands.insert((Some(kind), name), Arc::new(route));
         self
     }
 
@@ -769,10 +787,12 @@ impl Router {
         self.bot_permissions
     }
 
-    /// Handles the command `name` (slash or context menu).
+    /// Handles the command `name`, of every kind (slash and context
+    /// menu). A command [registered](Self::register) under the same name
+    /// takes the uses of its own kind instead.
     pub fn command(mut self, name: impl Into<String>, handler: impl RouteHandler) -> Self {
         let route = Arc::new(self.route(handler));
-        self.commands.insert(name.into(), route);
+        self.commands.insert((None, name.into()), route);
         self
     }
 
@@ -1024,7 +1044,15 @@ impl Router {
         };
         match core.kind {
             InteractionType::ApplicationCommand => {
-                self.commands.get(core.name.as_deref()?).cloned()
+                // A slash command and a context menu command may share a
+                // name, so the kind picks the route; a handler added by
+                // name alone takes what no registered command does.
+                let mut key = (Some(command_type(core)), core.name.clone()?);
+                if let Some(route) = self.commands.get(&key) {
+                    return Some(Arc::clone(route));
+                }
+                key.0 = None;
+                self.commands.get(&key).cloned()
             }
             InteractionType::ApplicationCommandAutocomplete => {
                 self.autocomplete.get(core.name.as_deref()?).cloned()
@@ -1167,6 +1195,13 @@ impl InteractionHandler for Router {
             }
         })
     }
+}
+
+/// Discord's number for the kind of command `core` invokes.
+fn command_type(core: &InteractionCore) -> i64 {
+    // discord: interactions/application-commands.mdx, "Application
+    // Command Object": the type defaults to 1 (CHAT_INPUT).
+    core.command_type.map_or(1, ApplicationCommandType::value)
 }
 
 /// Passes `error` along `handlers` until one handles it; the error none

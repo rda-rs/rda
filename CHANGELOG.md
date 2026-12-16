@@ -3251,6 +3251,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Interactions: a slash command and a user or message context menu
+  command with the same name now each reach their own handler. The
+  router kept commands by name only, so the one registered last took
+  every use of both, and a context menu command also replaced the slash
+  command's autocomplete. Commands are now routed by kind and name,
+  read from the new `InteractionCore::command_type` (`data.type`);
+  handlers added with `Router::command` still take every kind. A shared
+  cooldown without its own name is counted under `user/{name}` or
+  `message/{name}` for a context menu command, apart from the slash
+  command's.
+
 - Gateway: an uncompressed message larger than `ShardOptions::max_message`
   no longer makes the shard reconnect and resume over and over. The
   WebSocket layer refused such a message unread, the shard resumed, and

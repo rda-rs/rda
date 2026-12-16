@@ -192,3 +192,59 @@ async fn a_crashing_handler_is_switched_off_for_a_while() {
         "back on after the cooldown: {again}"
     );
 }
+
+/// A registered command that answers with `answer`.
+struct Answering(rda_model::command::CommandSpec, &'static str);
+
+impl rda::interaction::command::Command for Answering {
+    fn spec(&self) -> rda_model::command::CommandSpec {
+        self.0.clone()
+    }
+
+    fn call(&self, interaction: IncomingInteraction) -> rda_base::rt::BoxFuture<'static, Result> {
+        let answer = self.1;
+        Box::pin(async move {
+            interaction
+                .responder
+                .reply(Reply::new().content(answer))
+                .await?;
+            Ok(())
+        })
+    }
+}
+
+fn command_of_type(clock: &dyn Clock, name: &str, kind: u8) -> InteractionFrame {
+    frame(
+        clock,
+        &format!(r#""type":2,"data":{{"id":"4","name":"{name}","type":{kind}}}"#),
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn commands_of_different_kinds_share_a_name() {
+    use rda_model::command::CommandSpec;
+
+    let setup = setup(|router| {
+        router
+            .register(Answering(CommandSpec::slash("info", "Shows info"), "slash"))
+            .register(Answering(CommandSpec::user("info"), "user menu"))
+            .register(Answering(CommandSpec::message("info"), "message menu"))
+    });
+    let clock = Arc::clone(&setup.clock);
+    let slash = setup.send(command_of_type(&*clock, "info", 1)).await;
+    assert!(slash.contains(r#""content":"slash""#), "{slash}");
+    let user = setup.send(command_of_type(&*clock, "info", 2)).await;
+    assert!(user.contains(r#""content":"user menu""#), "{user}");
+    let message = setup.send(command_of_type(&*clock, "info", 3)).await;
+    assert!(message.contains(r#""content":"message menu""#), "{message}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_handler_by_name_takes_every_kind() {
+    let setup = setup(|router| router.command("vote", vote));
+    let clock = Arc::clone(&setup.clock);
+    for kind in [1, 2, 3] {
+        let answer = setup.send(command_of_type(&*clock, "vote", kind)).await;
+        assert!(answer.contains("voted"), "kind {kind}: {answer}");
+    }
+}

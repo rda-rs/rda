@@ -1170,3 +1170,80 @@ async fn shared_cooldowns_hold_across_processes() {
     let out = alone.slash("spin").user(1).send().await;
     assert!(content(&out).contains("Slow down"), "{}", content(&out));
 }
+
+/// Shows information about the bot
+#[rda::command(name = "info")]
+async fn info_slash(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("About the bot").await?;
+    Ok(())
+}
+
+#[rda::command(user_menu = "info")]
+async fn info_user(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("About the member").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slash_command_and_a_user_menu_share_a_name() {
+    let bot = TestBot::new(|router| router.register(info_slash).register(info_user));
+    let out = bot.slash("info").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("About the bot"));
+    let out = bot.user_menu("info", 42).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("About the member"));
+}
+
+#[rda::command(user_menu = "spin", cooldown = per_user(mins(1)).shared())]
+async fn spin_member(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Spun the member").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_user_menu_keeps_its_own_shared_cooldown() {
+    use std::sync::Arc;
+
+    use rda::store::Store;
+    use rda_base::time::Wall;
+    use rda_rt::test::TestClock;
+
+    let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
+    let store = Store::memory(Arc::new(clock));
+    let bot = TestBot::new(|router| {
+        router
+            .register(spin)
+            .register(spin_member)
+            .state(store.clone())
+    });
+    let out = bot.slash("spin").user(1).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Spun"));
+    // The slash command's use does not count against the menu entry.
+    let out = bot.user_menu("spin", 42).user(1).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Spun the member"));
+    let entry = store.kv().get("rda:cooldown:user/spin:u:1").await.unwrap();
+    assert!(entry.is_some());
+}
+
+#[rda::command(user_menu = "weather")]
+async fn weather_for_member(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Weather for the member").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_user_menu_leaves_the_slash_command_autocomplete_alone() {
+    // The context menu entry is registered last, so it would replace the
+    // slash command's autocomplete if both were kept under one name.
+    let bot = TestBot::new(|router| router.register(weather).register(weather_for_member));
+    let out = bot
+        .autocomplete("weather")
+        .focused("city", "pa")
+        .send()
+        .await;
+    assert_eq!(out.suggestions().len(), 2);
+    let out = bot.user_menu("weather", 42).send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("Weather for the member")
+    );
+}

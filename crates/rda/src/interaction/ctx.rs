@@ -333,6 +333,24 @@ impl Ctx {
         }
     }
 
+    /// The name a shared cooldown without its own name is counted under:
+    /// the command's name, with the kind before it for a context menu
+    /// command.
+    fn cooldown_name(&self) -> String {
+        use rda_model::interaction::ApplicationCommandType;
+
+        let name = self.command_name().unwrap_or("unnamed");
+        let kind = match &self.source {
+            Source::Interaction(interaction) => interaction.core.command_type,
+            Source::Message(_) => None,
+        };
+        match kind {
+            Some(ApplicationCommandType::User) => format!("user/{name}"),
+            Some(ApplicationCommandType::Message) => format!("message/{name}"),
+            _ => name.to_owned(),
+        }
+    }
+
     /// The name of the command, as registered (not an alias).
     pub fn command_name(&self) -> Option<&str> {
         match &self.source {
@@ -726,8 +744,10 @@ impl Ctx {
     /// A [shared](super::cooldown::Cooldown::shared) cooldown is counted
     /// in the client's [`Store`](crate::store::Store) under its
     /// [name](super::cooldown::Cooldown::named), or the command's name
-    /// when it has none. Without a store, or when the store fails, the use
-    /// is counted in this process and a warning is logged.
+    /// when it has none (`user/` or `message/` before the name of a
+    /// context menu command, so it does not share the count of a slash
+    /// command with the same name). Without a store, or when the store
+    /// fails, the use is counted in this process and a warning is logged.
     ///
     /// # Errors
     ///
@@ -741,11 +761,11 @@ impl Ctx {
         if cooldown.cooldown_store() == CooldownStore::Shared {
             match self.states().get::<crate::store::Store>() {
                 Ok(store) => {
-                    let name = cooldown
-                        .name()
-                        .or_else(|| self.command_name())
-                        .unwrap_or("unnamed");
-                    match cooldown.check_shared(&**store.kv(), name, key).await {
+                    let name = match cooldown.name() {
+                        Some(name) => name.to_owned(),
+                        None => self.cooldown_name(),
+                    };
+                    match cooldown.check_shared(&**store.kv(), &name, key).await {
                         Ok(checked) => return checked.map_err(Error::cooldown),
                         Err(error) => cooldown.fell_back(&error),
                     }

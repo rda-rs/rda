@@ -574,6 +574,9 @@ impl IntoFuture for CollectComponents {
 }
 
 /// What one wait in [`ComponentStream::next`] gave.
+// Lives for one loop turn on the stack, so boxing the click would only
+// add an allocation per click.
+#[allow(clippy::large_enum_variant)]
 enum Next {
     Item(Option<IncomingInteraction>),
     Ended(EndReason),
