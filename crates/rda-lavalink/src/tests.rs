@@ -387,6 +387,84 @@ async fn voice_events_keep_the_player_in_step() {
     .await;
 }
 
+/// The voice connections the node got, in order.
+fn voice_sent(node: &FakeNode) -> Vec<serde_json::Value> {
+    node.requests(&Method::PATCH, "/v4/sessions/")
+        .into_iter()
+        .filter(|request| request.path.contains("/players/") && !request.body["voice"].is_null())
+        .map(|request| request.body["voice"].clone())
+        .collect()
+}
+
+fn voice_server_with(token: &str) -> VoiceServerUpdate {
+    let mut server = voice_server();
+    server.token = token.into();
+    server
+}
+
+async fn pause_briefly() {
+    rda_rt::tokio::RealClock::new()
+        .sleep(Duration::from_millis(150))
+        .await;
+}
+
+#[tokio::test]
+async fn voice_connections_are_sent_once_and_never_stale() {
+    let setup = setup(1).await;
+    let _player = join(&setup).await;
+    let fake = &setup.nodes[0];
+    let lavalink = &setup.lavalink;
+    assert_eq!(voice_sent(fake).len(), 1);
+
+    // Mute and the same server again change nothing for the node.
+    let mut muted = voice_state(Some("9"));
+    muted.self_mute = true;
+    lavalink.on_voice_state(&muted);
+    lavalink.on_voice_server(&voice_server());
+    lavalink.on_voice_server(&voice_server_with("token-2"));
+    until("the new token", || voice_sent(fake).len() == 2).await;
+    pause_briefly().await;
+    assert_eq!(voice_sent(fake).len(), 2);
+    assert_eq!(voice_sent(fake)[1]["token"], "token-2");
+
+    // A move: the new channel's state alone is not sent with the old
+    // channel's token.
+    let moving = tokio::spawn({
+        let lavalink = lavalink.clone();
+        async move { lavalink.join(guild(), ChannelId::new(10).unwrap()).await }
+    });
+    until("the move", || setup.sender.sent().len() == 2).await;
+    lavalink.on_voice_state(&voice_state(Some("10")));
+    pause_briefly().await;
+    assert_eq!(voice_sent(fake).len(), 2);
+    assert!(!moving.is_finished());
+    lavalink.on_voice_server(&voice_server_with("token-3"));
+    moving.await.unwrap().unwrap();
+    let sent = voice_sent(fake);
+    assert_eq!(sent.len(), 3);
+    assert_eq!(sent[2]["token"], "token-3");
+    assert_eq!(sent[2]["channelId"], "10");
+
+    // A new gateway session: the state with the new session ID waits for
+    // the new server.
+    lavalink.on_shard_session(
+        0,
+        ShardSessionChange::Reidentified {
+            user_id: UserId::new(42).unwrap(),
+        },
+    );
+    let mut rejoined = voice_state(Some("10"));
+    rejoined.session_id = "voice-session-2".into();
+    lavalink.on_voice_state(&rejoined);
+    pause_briefly().await;
+    assert_eq!(voice_sent(fake).len(), 3);
+    lavalink.on_voice_server(&voice_server_with("token-4"));
+    until("the voice connection", || voice_sent(fake).len() == 4).await;
+    let sent = voice_sent(fake);
+    assert_eq!(sent[3]["token"], "token-4");
+    assert_eq!(sent[3]["sessionId"], "voice-session-2");
+}
+
 #[tokio::test]
 async fn joining_needs_a_sender_and_nodes() {
     let lavalink = Lavalink::builder()

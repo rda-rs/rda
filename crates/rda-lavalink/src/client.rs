@@ -211,6 +211,16 @@ pub(crate) struct Slot {
     server: Option<(String, String)>,
     /// Counts voice updates the node accepted; a join waits for a change.
     pub(crate) voice_sent: watch::Sender<u64>,
+    /// The node and voice connection last sent there (or being sent):
+    /// the same again is not sent twice.
+    voice_latest: Option<(usize, VoiceServer)>,
+    /// Whether the send of `voice_latest` has not finished yet.
+    voice_pending: bool,
+    /// Numbers the voice sends; a send that is no longer the latest when
+    /// its turn comes is dropped.
+    voice_generation: u64,
+    /// Voice sends take turns: an older one never lands after a newer one.
+    voice_turn: Arc<tokio::sync::Mutex<()>>,
     pub(crate) self_deaf: bool,
     /// What plays, to restore the player on another node.
     pub(crate) track: Option<Track>,
@@ -230,6 +240,10 @@ impl Slot {
             voice_session: None,
             server: None,
             voice_sent: watch::Sender::new(0),
+            voice_latest: None,
+            voice_pending: false,
+            voice_generation: 0,
+            voice_turn: Arc::default(),
             self_deaf: true,
             track: None,
             paused: false,
@@ -248,6 +262,16 @@ impl Slot {
             self.voice_session.clone()?,
             self.channel.map(|channel| channel.to_string()),
         ))
+    }
+
+    /// Forgets the voice session and server, so the voice connection is
+    /// sent again only once both new halves arrived: after a join to
+    /// another channel or a new main gateway session, the known ones are
+    /// stale.
+    fn forget_voice(&mut self) {
+        self.voice_session = None;
+        self.server = None;
+        self.voice_latest = None;
     }
 
     /// Takes the node's view of the player after an update.
@@ -412,6 +436,9 @@ impl Lavalink {
                 .players
                 .get_mut(&guild)
                 .ok_or(Error::NoPlayer { guild })?;
+            if slot.channel != Some(channel) {
+                slot.forget_voice();
+            }
             slot.channel = Some(channel);
             let sent = slot.voice_sent.subscribe();
             (sender, sent)
@@ -567,37 +594,84 @@ impl Lavalink {
     }
 
     /// Sends the voice connection to the player's node once both halves
-    /// are known.
+    /// are known, unless the node has it already (a voice state that only
+    /// changed mute or deafen, or an event heard twice).
+    ///
+    /// Sends take turns per guild, and one that is no longer the latest
+    /// when its turn comes is dropped, so the node never ends up with an
+    /// older voice connection than the newest one.
     fn send_voice(&self, guild: GuildId) {
-        let Some((node, voice)) = self
-            .state()
-            .players
-            .get(&guild)
-            .and_then(|slot| Some((slot.node, slot.voice()?)))
-        else {
-            return;
+        let (node, voice, generation, turn) = {
+            let mut state = self.state();
+            let Some(slot) = state.players.get_mut(&guild) else {
+                return;
+            };
+            let Some(voice) = slot.voice() else {
+                return;
+            };
+            if slot
+                .voice_latest
+                .as_ref()
+                .is_some_and(|(node, latest)| *node == slot.node && *latest == voice)
+            {
+                // Accepted already: a join waiting for it is done. Still
+                // on its way: its answer counts.
+                if !slot.voice_pending {
+                    slot.voice_sent.send_modify(|count| *count += 1);
+                }
+                return;
+            }
+            slot.voice_generation += 1;
+            slot.voice_pending = true;
+            slot.voice_latest = Some((slot.node, voice.clone()));
+            (
+                slot.node,
+                voice,
+                slot.voice_generation,
+                Arc::clone(&slot.voice_turn),
+            )
         };
         let client = self.clone();
         tokio::spawn(async move {
+            let _turn = turn.lock().await;
+            let latest = |client: &Lavalink| {
+                client
+                    .state()
+                    .players
+                    .get(&guild)
+                    .is_some_and(|slot| slot.voice_generation == generation)
+            };
+            if !latest(&client) {
+                return;
+            }
             let node = &client.inner.nodes[node];
-            let Some(session) = node.session() else {
+            let result = match node.session() {
+                Some(session) => {
+                    let update = PlayerUpdate {
+                        voice: Some(voice),
+                        ..PlayerUpdate::default()
+                    };
+                    node.rest
+                        .update_player(&session, guild, &update, false)
+                        .await
+                        .map(drop)
+                }
+                None => Err(Error::NoSession),
+            };
+            let mut state = client.state();
+            let Some(slot) = state
+                .players
+                .get_mut(&guild)
+                .filter(|slot| slot.voice_generation == generation)
+            else {
                 return;
             };
-            let update = PlayerUpdate {
-                voice: Some(voice),
-                ..PlayerUpdate::default()
-            };
-            match node
-                .rest
-                .update_player(&session, guild, &update, false)
-                .await
-            {
-                Ok(_) => {
-                    if let Some(slot) = client.state().players.get(&guild) {
-                        slot.voice_sent.send_modify(|count| *count += 1);
-                    }
-                }
+            slot.voice_pending = false;
+            match result {
+                Ok(()) => slot.voice_sent.send_modify(|count| *count += 1),
                 Err(error) => {
+                    // Sent again with the next voice event.
+                    slot.voice_latest = None;
                     tracing::warn!(node = node.config.name(), %guild, %error, "could not send the voice connection to Lavalink");
                 }
             }
@@ -613,6 +687,11 @@ impl Lavalink {
                 return;
             };
             let from = std::mem::replace(&mut slot.node, to);
+            // The restore carries the voice connection: it is the latest
+            // one sent.
+            slot.voice_generation += 1;
+            slot.voice_pending = false;
+            slot.voice_latest = slot.voice().map(|voice| (to, voice));
             if from != to {
                 state.left_behind.push((from, guild));
             }
@@ -634,6 +713,9 @@ impl Lavalink {
             (from, update)
         };
         if let Err(error) = self.update(guild, update).await {
+            if let Some(slot) = self.state().players.get_mut(&guild) {
+                slot.voice_latest = None;
+            }
             tracing::warn!(node = self.node_name(to), %guild, %error, "could not restore a Lavalink player");
             return;
         }
@@ -837,11 +919,15 @@ impl VoiceConnector for Lavalink {
             };
             // A new main gateway session ends the voice connections of the
             // old one: join the channels again to get new ones.
+            // The rejoin brings a new voice session and server.
             let rejoin: Vec<(GuildId, ChannelId, bool)> = state
                 .players
-                .iter()
+                .iter_mut()
                 .filter(|(guild, _)| sender.shard_of(**guild).is_none_or(|of| of == shard))
-                .filter_map(|(guild, slot)| Some((*guild, slot.channel?, slot.self_deaf)))
+                .filter_map(|(guild, slot)| {
+                    slot.forget_voice();
+                    Some((*guild, slot.channel?, slot.self_deaf))
+                })
                 .collect();
             (sender, rejoin)
         };

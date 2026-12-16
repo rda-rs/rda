@@ -3293,6 +3293,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The Lavalink client no longer sends a node a stale voice connection.
+  After a join to another channel or a new main gateway session it
+  waits for the new voice session and server before it sends them (it
+  sent the new channel's voice state with the old token), sends of one
+  guild take turns so an older one can no longer land after a newer one,
+  and a voice event that changes nothing for the node (such as a mute or
+  deafen change) no longer sends the voice connection again.
+
 - A Lavalink player that moved to another node is no longer changed by
   the node it left. When that node came back and resumed its session,
   its `playerUpdate`s and track events for the old copy of the player
