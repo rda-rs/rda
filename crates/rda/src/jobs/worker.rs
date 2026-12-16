@@ -28,6 +28,13 @@ const MIN_WAIT: Duration = Duration::from_millis(250);
 /// ([`Store::purge_expired`](crate::store::Store::purge_expired)).
 const PURGE_INTERVAL: Duration = Duration::from_secs(3600);
 
+/// The share of the [visibility](Worker::visibility), in fifths, after
+/// which a running job whose claim could not be renewed is stopped: at 3/5
+/// of it, with renewals every third, the second failed renewal in a row
+/// stops the job, well before the claim lapses and another worker may
+/// claim it.
+const FENCE_FIFTHS: u32 = 3;
+
 /// How long dead jobs are kept by default ([`Worker::dead_retention`]).
 const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
 
@@ -64,7 +71,13 @@ const UNKNOWN_TRACKED: usize = 65_536;
 /// the claim of every running job each third of the
 /// [`visibility`](Self::visibility), so a long job keeps it; when a
 /// worker dies, its jobs become due again once their claims lapse and
-/// another worker runs them.
+/// another worker runs them. When the claim of a running job could not
+/// be renewed for three fifths of the visibility (the store is
+/// unreachable, or its replies time out), the worker stops the job, as
+/// it does when the claim is taken over: [`JobCtx::stopping`] completes
+/// and the run is dropped. It does so before the claim can lapse, so a
+/// worker that claims the job afterwards does not run it alongside;
+/// the job runs again once its claim lapses.
 ///
 /// It also purges the store's expired key-value entries every hour
 /// ([`Store::purge_expired`](crate::store::Store::purge_expired)), and
@@ -111,6 +124,9 @@ struct Running {
     /// Whether the job was claimed again while it ran, which counted one
     /// attempt too many.
     adopted: bool,
+    /// When the request of the last successful claim or renewal was sent:
+    /// the claim lasts at least the visibility from then.
+    renewed: Mono,
     name: &'static str,
     options: JobOptions,
     stop: Cancellation,
@@ -163,7 +179,8 @@ impl Worker {
     /// How long a claim on a running job lasts without being renewed
     /// (default 30 seconds, at least 1 second). The worker renews it every
     /// third of that; a dead worker's jobs run again elsewhere this long
-    /// after it stopped renewing.
+    /// after it stopped renewing. A worker that cannot renew a claim for
+    /// three fifths of this stops the job before the claim lapses.
     #[must_use]
     pub fn visibility(mut self, visibility: Duration) -> Self {
         self.visibility = visibility.max(Duration::from_secs(1));
@@ -377,6 +394,7 @@ impl Pool<'_> {
                 Err(wake) => return Ok(wake),
             }
         }
+        let sent = self.clock.mono();
         let claimed = self
             .queues
             .claim(&self.store_queue, &self.name, free, self.worker.visibility)
@@ -400,7 +418,7 @@ impl Pool<'_> {
             );
         }
         for claim in claimed {
-            self.start(claim).await;
+            self.start(claim, sent).await;
         }
         self.trim_slots().await;
         if self.running.len() >= self.worker.concurrency {
@@ -459,8 +477,8 @@ impl Pool<'_> {
     }
 
     /// Starts a claimed job in its own task, or settles it at once when it
-    /// cannot run here.
-    async fn start(&mut self, claim: ClaimedJob) {
+    /// cannot run here. `sent` is when the claim request was sent.
+    async fn start(&mut self, claim: ClaimedJob, sent: Mono) {
         if let Some(run) = self.running.get_mut(&claim.id) {
             // The claim of a job still running here lapsed (renewals failed,
             // or the wall clock jumped) and the store handed the job out
@@ -470,6 +488,7 @@ impl Pool<'_> {
             run.token.store(claim.claim, Ordering::Release);
             run.claim = claim;
             run.adopted = true;
+            run.renewed = sent;
             return;
         }
         // Through a copy of the worker reference, so the decision does not
@@ -531,6 +550,7 @@ impl Pool<'_> {
                 token,
                 run: number,
                 adopted: false,
+                renewed: sent,
                 name,
                 options,
                 stop,
@@ -593,37 +613,56 @@ impl Pool<'_> {
     }
 
     /// Renews the claims of the running jobs; stops a job whose claim was
-    /// taken over or cancelled.
+    /// taken over or cancelled, and one whose claim could not be renewed
+    /// for [`FENCE_FIFTHS`] of the visibility, before it can lapse.
     async fn renew(&mut self) {
         if let Some(slots) = self.slots.as_mut() {
             slots.renew(self.worker.visibility).await;
         }
+        let visibility = self.worker.visibility;
+        let fence = visibility / 5 * FENCE_FIFTHS;
         let mut lost = Vec::new();
-        for (id, run) in &self.running {
-            match self
-                .queues
-                .heartbeat(&run.claim, self.worker.visibility)
-                .await
-            {
-                Ok(_) => {}
+        let mut fenced = Vec::new();
+        for (id, run) in &mut self.running {
+            let sent = self.clock.mono();
+            match self.queues.heartbeat(&run.claim, visibility).await {
+                Ok(_) => run.renewed = sent,
                 Err(error) if error.is_conflict() => lost.push(*id),
                 Err(error) => {
-                    tracing::warn!(job = %id, %error, "could not renew a job's claim");
+                    let unrenewed = self.clock.mono().saturating_duration_since(run.renewed);
+                    if unrenewed >= fence {
+                        tracing::warn!(job = %id, name = run.name, %error, ?unrenewed, "could not renew a job's claim for too long; stopping the job before the claim lapses and another worker runs it");
+                        fenced.push(*id);
+                    } else {
+                        tracing::warn!(job = %id, %error, "could not renew a job's claim");
+                    }
                 }
             }
         }
         for id in lost {
             if let Some(run) = self.running.remove(&id) {
-                super::counters::bump(&self.worker.jobs.shared.counters.lost, 1);
-                if let Some(sink) = self.sink() {
-                    sink.increment(metrics::JOB_LEASE_LOST_TOTAL, &[run.name]);
-                }
                 tracing::warn!(job = %id, name = run.name, "lost the claim on a running job (cancelled, or taken over); stopping it");
-                run.stop.cancel();
-                run.abort.abort();
+                self.stop_lost(&run);
+            }
+        }
+        for id in fenced {
+            if let Some(run) = self.running.remove(&id) {
+                self.stop_lost(&run);
             }
         }
         self.trim_slots().await;
+    }
+
+    /// Stops `run`, whose claim this worker no longer holds (or can no
+    /// longer vouch for), and counts the lost claim. The job is not
+    /// settled: it runs again once the claim lapses.
+    fn stop_lost(&self, run: &Running) {
+        super::counters::bump(&self.worker.jobs.shared.counters.lost, 1);
+        if let Some(sink) = self.sink() {
+            sink.increment(metrics::JOB_LEASE_LOST_TOTAL, &[run.name]);
+        }
+        run.stop.cancel();
+        run.abort.abort();
     }
 
     /// Stops the running jobs: signals them, waits up to the grace

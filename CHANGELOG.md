@@ -3293,6 +3293,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A jobs `Worker` stops a running job whose claim it cannot renew. When
+  renewals fail (the store is unreachable or times out) for three fifths
+  of the `visibility`, the job's `JobCtx::stopping` completes and its run
+  is dropped, before the claim lapses and another worker may claim the
+  job; the job runs again once the claim lapses. Before, the worker only
+  logged the failed renewals and kept running the job, so a store outage
+  longer than the visibility let the job run twice at the same time.
+
 - A jobs `Worker` that shuts down no longer puts back a job that finished
   while the shutdown grace ran out (for example while a claim renewal was
   in flight). It now stops the remaining runs, collects the result of

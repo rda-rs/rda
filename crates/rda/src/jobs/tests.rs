@@ -632,6 +632,30 @@ async fn heartbeats_keep_a_long_job_claimed() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_job_whose_claim_cannot_be_renewed_is_stopped_before_it_lapses() {
+    let (s, faulty) = setup_faulty(Act::Work(secs(100), false), fast());
+    let (_stop, _worker) = spawn(s.jobs.worker().visibility(secs(9)));
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    // The store stops answering renewals; the claim lapses at 9 s.
+    faulty
+        .heartbeat_fails
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    s.clock.sleep(secs(4)).await;
+    assert_eq!(s.jobs.counters().lost, 0, "one failed renewal is tolerated");
+    // The renewal at 6 s fails too: 6 s without one is past 3/5 of the
+    // visibility, so the run stops before its claim lapses.
+    s.clock.sleep(secs(2)).await;
+    assert_eq!(s.jobs.counters().lost, 1, "the run was stopped");
+    // Once the claim lapsed the job is claimed again and starts as a new
+    // run, as it would on another worker; the first one no longer runs.
+    s.clock.sleep(secs(3)).await;
+    let runs = s.runs();
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert_eq!(runs[1].0, 2, "{runs:?}");
+}
+
+#[tokio::test(start_paused = true)]
 async fn shutdown_waits_for_running_jobs() {
     let s = setup(Act::Work(secs(3), false), fast());
     let (stop, worker) = spawn(s.jobs.worker());
