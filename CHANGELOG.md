@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Reply::replace_message` makes an edit or component update replace the
+  whole message: text, embeds and components the reply does not set are
+  removed instead of kept, for messages that show different content over
+  time.
 - The `embed` and `embeds` methods of `rda`'s reply builders (for
   interactions and for `MessageCreate::reply`) take an `Embed` as well
   as a `RichEmbed`. The `/help` built-in builds its answer with `Embed`.

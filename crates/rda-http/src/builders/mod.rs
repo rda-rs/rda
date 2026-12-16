@@ -324,6 +324,49 @@ impl Reply {
         self
     }
 
+    /// Makes an edit or component update with this reply replace the whole
+    /// message instead of only the parts the reply sets: text, embeds and
+    /// components the reply leaves unset are removed from the message
+    /// rather than kept. Use it when one message shows different content
+    /// over time, such as the pages of a paginated list, where a page
+    /// without text must take away the text of the page before.
+    ///
+    /// It sends empty text when the reply has none, an empty embed list
+    /// (as [`clear_embeds`](Self::clear_embeds) does, keeping the embeds
+    /// added so far) and an empty component list (keeping the components
+    /// added so far). Embeds and components added afterwards are sent as
+    /// usual. A Components V2 reply carries no text or embeds, so only its
+    /// components are replaced; call this after adding the components that
+    /// make it V2. Attachments and the poll are not affected.
+    ///
+    /// For a new message (an initial response, a followup, a channel
+    /// message) it changes nothing visible: such a message has no earlier
+    /// parts to remove.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::api::IncomingWebhookUpdateRequestPartial;
+    /// use rda_http::builders::{Embed, Reply};
+    ///
+    /// let page = Reply::new().embed(Embed::new().title("Page 2")).replace_message();
+    /// let edit = IncomingWebhookUpdateRequestPartial::from(page);
+    /// let json = serde_json::to_string(&edit).unwrap();
+    /// assert!(json.contains(r#""content":"""#), "the old text goes away");
+    /// assert!(json.contains(r#""components":[]"#), "and so do old buttons");
+    /// assert!(json.contains("Page 2"));
+    /// ```
+    pub fn replace_message(mut self) -> Self {
+        if !self.is_v2() {
+            if self.content.is_none() {
+                self.content = Some(Str::from(""));
+            }
+            self.replace_embeds = true;
+        }
+        self.replace_components = true;
+        self
+    }
+
     /// Whether the message uses Components V2.
     pub fn is_v2(&self) -> bool {
         self.flags.contains(MessageFlags::IS_COMPONENTS_V2)
@@ -859,6 +902,22 @@ impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacing_a_message_keeps_what_the_reply_sets() {
+        let page = Reply::new()
+            .content("two")
+            .component(Component::row([component::Button::primary("x", "x")]))
+            .replace_message();
+        let json = serde_json::to_string(&IncomingWebhookUpdateRequestPartial::from(page)).unwrap();
+        assert!(json.contains(r#""content":"two""#), "{json}");
+        assert!(json.contains(r#""embeds":[]"#), "{json}");
+        assert!(json.contains(r#""custom_id":"x""#), "{json}");
+        let v2 = Reply::new()
+            .component(Component::text("hi"))
+            .replace_message();
+        v2.validate().unwrap();
+    }
 
     #[test]
     fn flag_setters_with_a_condition_match_the_plain_ones() {
