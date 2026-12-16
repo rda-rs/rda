@@ -156,6 +156,17 @@ pub enum HttpError {
         /// [`HttpError::body`].
         body: Bytes,
     },
+    /// An OAuth2 token endpoint answered with a token type other than
+    /// `Bearer` (compared ignoring case). The token was not used: only
+    /// bearer tokens can be sent, and a client must not use a token type
+    /// it does not know (RFC 6749, section 7.1). Discord always issues
+    /// bearer tokens, so this means a proxy or a changed API.
+    UnsupportedTokenType {
+        /// The route, as `METHOD /template`.
+        route: String,
+        /// The `token_type` the response named.
+        token_type: String,
+    },
     /// The webhook was deleted or its token is invalid: Discord said so
     /// earlier (error 10015 or 50027), so the request was not sent. Discord
     /// restricts clients that keep using such a webhook. Create a new
@@ -326,6 +337,11 @@ impl fmt::Debug for HttpError {
                 .field("source", source)
                 .field("body", &RedactedBody(body.len()))
                 .finish(),
+            Self::UnsupportedTokenType { route, token_type } => f
+                .debug_struct("UnsupportedTokenType")
+                .field("route", route)
+                .field("token_type", token_type)
+                .finish(),
             Self::WebhookGone { route } => {
                 f.debug_struct("WebhookGone").field("route", route).finish()
             }
@@ -429,6 +445,7 @@ impl HttpError {
             | Self::InvalidBody { .. }
             | Self::InvalidRequest { .. }
             | Self::Json { .. }
+            | Self::UnsupportedTokenType { .. }
             | Self::WebhookGone { .. }
             | Self::MissingScope { .. }
             | Self::Reauthorize { .. }
@@ -441,7 +458,8 @@ impl HttpError {
     /// reported.
     ///
     /// - [`Discord`](Culprit::Discord): `5xx` statuses, an open circuit, a
-    ///   response that does not match the model.
+    ///   response that does not match the model or names a token type
+    ///   other than `Bearer`.
     /// - [`Network`](Culprit::Network): the exchange with Discord (or the
     ///   REST proxy's with Discord) failed.
     /// - [`Permissions`](Culprit::Permissions): `403` statuses, a paused
@@ -454,7 +472,9 @@ impl HttpError {
     ///   limits and the blocks too many invalid requests bring.
     pub fn culprit(&self) -> Culprit {
         match self {
-            Self::CircuitOpen { .. } | Self::Json { .. } => Culprit::Discord,
+            Self::CircuitOpen { .. } | Self::Json { .. } | Self::UnsupportedTokenType { .. } => {
+                Culprit::Discord
+            }
             Self::Status { status, .. } if *status >= 500 => Culprit::Discord,
             Self::Status { status: 403, .. }
             | Self::GuildForbidden { .. }
@@ -535,6 +555,11 @@ impl fmt::Display for HttpError {
                 write!(f, "{route}: the request is invalid and was not sent: {message}")
             }
             Self::Json { route, source, .. } => write!(f, "{route}: Discord's response could not be read: {source}"),
+            Self::UnsupportedTokenType { route, token_type } => write!(
+                f,
+                "{route}: the token endpoint issued a `{token_type}` token, but only `Bearer` \
+                 tokens can be used; check that requests reach Discord directly"
+            ),
             Self::WebhookGone { route } => write!(
                 f,
                 "{route}: the webhook was deleted or its token is invalid, so the request was \

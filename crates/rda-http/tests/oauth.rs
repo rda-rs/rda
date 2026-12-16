@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 use rda_base::rt::BoxFuture;
-use rda_base::time::Wall;
+use rda_base::time::{Clock as _, Wall};
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::oauth::{
@@ -159,7 +159,7 @@ async fn confidential_code_exchange_uses_basic_auth_and_a_form_body() {
 #[tokio::test(start_paused = true)]
 async fn public_clients_send_their_id_and_need_a_verifier() {
     let script = Script::new([response(200, TOKEN_RESPONSE)]);
-    let oauth = OAuth::new(&bot(&script), app());
+    let oauth = OAuth::new(&bot(&script), app()).redirect_uri("https://example.com/callback");
     let code = AuthorizationCode::new("c");
 
     let error = oauth.exchange(&code).await.unwrap_err();
@@ -181,6 +181,96 @@ async fn public_clients_send_their_id_and_need_a_verifier() {
         "{}",
         body(request)
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_code_exchange_without_a_redirect_uri_fails_before_sending() {
+    let script = Script::new([]);
+    let oauth = OAuth::new(&bot(&script), app()).client_secret(ClientSecret::new("secret"));
+    let error = oauth
+        .exchange(&AuthorizationCode::new("the-code"))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, HttpError::InvalidBody { .. }), "{error}");
+    assert!(error.to_string().contains("redirect URI"), "{error}");
+    assert!(script.seen().is_empty(), "the single-use code was spent");
+}
+
+/// Delays every answer by 5 seconds of (paused) time, like a slow
+/// network or a rate-limit wait.
+struct Slow(Arc<Script>, TestClock);
+
+impl Transport for Slow {
+    fn send(&self, request: http::Request<Bytes>) -> BoxFuture<'static, Reply> {
+        let reply = self.0.send(request);
+        let clock = self.1.clone();
+        Box::pin(async move {
+            clock.sleep(std::time::Duration::from_secs(5)).await;
+            reply.await
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_expiry_counts_from_when_the_request_was_started() {
+    let script = Script::new([response(200, TOKEN_RESPONSE)]);
+    let clock = TestClock::new(Wall::from_unix_millis(1_000));
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (oauth, _task) = OAuth::builder(app())
+        .client_secret(ClientSecret::new("client-secret"))
+        .base_url("https://discord.test/api/v10")
+        .transport(Arc::new(Slow(script, clock.clone())))
+        .build(&runtime, Arc::new(clock))
+        .unwrap();
+    let grant = oauth.refresh(&RefreshToken::new("r")).await.unwrap();
+    // 1 s (start) + 604 800 s, not 5 s later.
+    assert_eq!(grant.expires_at(), Wall::from_unix_millis(604_801_000));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refresh_without_a_new_refresh_token_keeps_the_old_one() {
+    let script = Script::new([response(
+        200,
+        r#"{"access_token": "new-access", "token_type": "Bearer", "expires_in": 604800,
+            "scope": "identify"}"#,
+    )]);
+    let grant = standalone(&script)
+        .refresh(&RefreshToken::new("old-refresh"))
+        .await
+        .unwrap();
+    assert_eq!(grant.access_token().expose_secret(), "new-access");
+    assert_eq!(
+        grant.refresh_token().unwrap().expose_secret(),
+        "old-refresh"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_bearer_tokens_are_accepted() {
+    let script = Script::new([
+        response(
+            200,
+            r#"{"access_token": "a", "token_type": "bearer", "expires_in": 60, "scope": ""}"#,
+        ),
+        response(
+            200,
+            r#"{"access_token": "mac-token", "token_type": "mac", "expires_in": 60, "scope": ""}"#,
+        ),
+    ]);
+    let oauth = standalone(&script);
+    oauth
+        .client_credentials([OAuth2Scope::Identify])
+        .await
+        .expect("the token type is case-insensitive");
+    let error = oauth
+        .client_credentials([OAuth2Scope::Identify])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&error, HttpError::UnsupportedTokenType { token_type, .. } if token_type == "mac"),
+        "{error:?}"
+    );
+    assert!(!format!("{error:?}").contains("mac-token"));
 }
 
 #[tokio::test(start_paused = true)]

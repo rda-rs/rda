@@ -38,7 +38,19 @@ pub(crate) const REVOKE: &str = "/oauth2/token/revoke";
 
 impl FromResponse for TokenResponse {
     fn from_response(route: &Route, response: RawResponse) -> Result<Self, HttpError> {
-        parse_json(route, response)
+        let token: Self = parse_json(route, response)?;
+        // RFC 6749, section 7.1: a client must not use a token whose type
+        // it does not understand; the type is case-insensitive (section
+        // 5.1). Only bearer tokens are sent by `OAuthHttp`.
+        // discord: developers/topics/oauth2.mdx, "Access Token Response"
+        // (`"token_type": "Bearer"`)
+        if !token.token_type.eq_ignore_ascii_case("Bearer") {
+            return Err(HttpError::UnsupportedTokenType {
+                route: route.to_string(),
+                token_type: token.token_type.to_string(),
+            });
+        }
+        Ok(token)
     }
 }
 
@@ -226,6 +238,12 @@ impl OAuth {
     /// token. Add the PKCE verifier with
     /// [`code_verifier`](ExchangeCode::code_verifier) if the authorization
     /// URL had a challenge, then await it.
+    ///
+    /// The exchange needs the redirect URI the authorization URL used: set
+    /// it on the client with [`redirect_uri`](Self::redirect_uri) or on the
+    /// exchange with [`ExchangeCode::redirect_uri`]. Without one, awaiting
+    /// it fails with [`HttpError::InvalidBody`] without sending anything
+    /// (the code stays unused).
     // discord: developers/topics/oauth2.mdx, "Authorization Code Grant"
     pub fn exchange(&self, code: &AuthorizationCode) -> ExchangeCode<'_> {
         ExchangeCode {
@@ -240,8 +258,10 @@ impl OAuth {
     /// token for the user whose refresh token is `token`.
     ///
     /// The old refresh token may stop working: store the refresh token of
-    /// the returned grant. Never run two refreshes of the same token at
-    /// once. A refresh that fails with `invalid_grant` (see
+    /// the returned grant. When Discord answers without a new refresh
+    /// token, the returned grant keeps `token` (RFC 6749, section 6), so
+    /// its [`refresh_token`](TokenGrant::refresh_token) is always the one
+    /// to store. Never run two refreshes of the same token at once. A refresh that fails with `invalid_grant` (see
     /// [`TokenError::is_invalid_grant`]) means the user revoked access or
     /// the token is dead: have the user authorize again.
     // discord: developers/topics/oauth2.mdx, "Refresh Token Exchange Example"
@@ -249,7 +269,9 @@ impl OAuth {
         let mut form = Form::default();
         form.push("grant_type", "refresh_token");
         form.push("refresh_token", token.expose_secret());
-        TokenRequest::new(self, self.token_request(TOKEN, form))
+        let mut request = TokenRequest::new(self, self.token_request(TOKEN, form));
+        request.previous = Some(token.clone());
+        request
     }
 
     /// `POST /oauth2/token` with `grant_type=client_credentials`: an access
@@ -411,7 +433,16 @@ impl<'a> IntoFuture for ExchangeCode<'a> {
         if let Some(verifier) = &self.verifier {
             form.push("code_verifier", verifier.expose_secret());
         }
-        let request = oauth.token_request(TOKEN, form);
+        let mut request = oauth.token_request(TOKEN, form);
+        // discord: developers/topics/oauth2.mdx, "Authorization Code Grant"
+        // (`redirect_uri` is a parameter of the exchange; RFC 6749, section
+        // 4.1.3, requires it when the authorization request had one)
+        if self.redirect_uri.is_none() {
+            request = request.fail(
+                "the code exchange needs the redirect URI the authorization URL used; set it \
+                 with `OAuth::redirect_uri` or `ExchangeCode::redirect_uri`",
+            );
+        }
         // discord: developers/topics/oauth2.mdx, "OAuth2 URLs" (`none` only
         // with an S256 PKCE code_verifier)
         let request = if oauth.secret.is_none() && self.verifier.is_none() {
@@ -440,16 +471,25 @@ impl fmt::Debug for ExchangeCode<'_> {
 /// [`OAuth::client_credentials`].
 ///
 /// Awaiting it returns the [`TokenGrant`], whose expiry is counted from the
-/// client's clock at the moment the response arrived.
+/// client's clock at the moment the request was started, before any wait
+/// for the rate limit: Discord counts `expires_in` from when it answered,
+/// so counting from earlier errs on the side of refreshing a little early,
+/// never late.
 #[must_use = "a request does nothing until it is awaited"]
 pub struct TokenRequest<'a> {
     oauth: &'a OAuth,
     request: Request<'a, TokenResponse>,
+    /// The refresh token a refresh sends, kept when the answer has none.
+    previous: Option<RefreshToken>,
 }
 
 impl<'a> TokenRequest<'a> {
     fn new(oauth: &'a OAuth, request: Request<'a, TokenResponse>) -> Self {
-        Self { oauth, request }
+        Self {
+            oauth,
+            request,
+            previous: None,
+        }
     }
 }
 
@@ -459,9 +499,15 @@ impl<'a> IntoFuture for TokenRequest<'a> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
+            // Read before sending: waits for the rate limit or retries must
+            // not push the expiry past Discord's.
+            let requested_at = self.oauth.http.clock().wall();
             let response = self.request.await?;
-            let now = self.oauth.http.clock().wall();
-            Ok(TokenGrant::from_response(response, now))
+            let grant = TokenGrant::from_response(response, requested_at);
+            Ok(match &self.previous {
+                Some(previous) => grant.or_refresh_token(previous),
+                None => grant,
+            })
         })
     }
 }

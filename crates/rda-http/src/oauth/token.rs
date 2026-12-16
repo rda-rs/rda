@@ -195,9 +195,18 @@ impl TokenGrant {
         }
     }
 
-    /// The grant described by a token endpoint `response` that arrived at
-    /// `received_at`; the expiry is counted from then.
-    pub fn from_response(response: TokenResponse, received_at: Wall) -> Self {
+    /// The grant described by a token endpoint `response`; the expiry is
+    /// counted from `issued_at`.
+    ///
+    /// Pass the time the request was sent rather than when the answer
+    /// arrived: Discord counts `expires_in` from its answer, so an earlier
+    /// start only makes the grant expire a little early, never after the
+    /// token. [`OAuth`](super::OAuth)'s requests do this.
+    ///
+    /// The grant's refresh token is the response's, if any; to keep the
+    /// refresh token a refresh was sent with when the response has none,
+    /// chain [`or_refresh_token`](Self::or_refresh_token).
+    pub fn from_response(response: TokenResponse, issued_at: Wall) -> Self {
         let guild_id = response
             .guild
             .as_ref()
@@ -212,7 +221,7 @@ impl TokenGrant {
                 .as_ref()
                 .map(|token| RefreshToken::new(token.expose_secret().as_str())),
             scopes: ScopeSet::parse(&response.scope),
-            expires_at: received_at.saturating_add(Duration::from_secs(response.expires_in)),
+            expires_at: issued_at.saturating_add(Duration::from_secs(response.expires_in)),
             webhook: response.webhook.and_then(|webhook| {
                 webhook
                     .into_typed::<Webhook>()
@@ -223,6 +232,34 @@ impl TokenGrant {
             }),
             guild_id,
         }
+    }
+
+    /// This grant, with `previous` as its refresh token when it has none.
+    ///
+    /// A refresh response may leave out the refresh token, and then the
+    /// one the refresh was sent with stays valid (RFC 6749, section 6:
+    /// the server *may* issue a new one). Merge it in so that the grant
+    /// you store can be refreshed again; a refresh token in the response
+    /// replaces `previous`. [`OAuth::refresh`](super::OAuth::refresh) does
+    /// this already; use it when you build grants with
+    /// [`from_response`](Self::from_response) yourself.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_base::time::Wall;
+    /// use rda_http::oauth::{AccessToken, RefreshToken, ScopeSet, TokenGrant};
+    ///
+    /// let refreshed = TokenGrant::new(AccessToken::new("new"), None, ScopeSet::default(), Wall::UNIX_EPOCH);
+    /// let kept = refreshed.or_refresh_token(&RefreshToken::new("old"));
+    /// assert_eq!(kept.refresh_token().unwrap().expose_secret(), "old");
+    /// ```
+    #[must_use]
+    pub fn or_refresh_token(mut self, previous: &RefreshToken) -> Self {
+        if self.refresh_token.is_none() {
+            self.refresh_token = Some(previous.clone());
+        }
+        self
     }
 
     /// The access token, for [`OAuthHttp`](super::OAuthHttp).
@@ -347,6 +384,30 @@ mod tests {
         );
         assert!(debug.contains("347114750880120863"), "{debug}");
         assert!(debug.contains("345626669224982402"), "{debug}");
+    }
+
+    #[test]
+    fn a_refresh_token_is_kept_only_when_the_response_has_none() {
+        let parse = |body: &str| {
+            let response = TokenResponse::from_json(&mut body.as_bytes().to_vec()).unwrap();
+            TokenGrant::from_response(response, Wall::UNIX_EPOCH)
+        };
+        let old = RefreshToken::new("old-refresh");
+        let without = parse(
+            r#"{"access_token": "a", "token_type": "Bearer", "expires_in": 60, "scope": "identify"}"#,
+        );
+        assert_eq!(without.or_refresh_token(&old).refresh_token(), Some(&old));
+        let with = parse(
+            r#"{"access_token": "a", "token_type": "Bearer", "expires_in": 60,
+            "refresh_token": "new-refresh", "scope": "identify"}"#,
+        );
+        assert_eq!(
+            with.or_refresh_token(&old)
+                .refresh_token()
+                .unwrap()
+                .expose_secret(),
+            "new-refresh"
+        );
     }
 
     #[test]

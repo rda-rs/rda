@@ -12,6 +12,8 @@ All crates in the workspace share one version and one changelog.
 
 - `HttpError::body` gives the raw response body of a `Status` or `Json`
   error; it may hold secrets.
+- `TokenGrant::or_refresh_token` keeps the refresh token a refresh was
+  sent with when the response has none.
 - `DispatchParseError::seq` and `EventParseError::seq` give the sequence
   number of a gateway event that did not parse, read from the raw frame,
   and the client's log line for such an event includes it, so the exact
@@ -2954,6 +2956,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** awaiting `OAuth::exchange` without a redirect URI (on
+  the client or the exchange) now fails with `HttpError::InvalidBody`
+  before sending, instead of spending the single-use code on a request
+  Discord rejects.
+- **Breaking:** a token response whose `token_type` is not `Bearer`
+  (compared ignoring case) fails with the new
+  `HttpError::UnsupportedTokenType` instead of producing a grant whose
+  token `OAuthHttp` would send as a bearer token.
 - **Breaking:** `SendWebhookMessage` with both `thread` and
   `thread_name` fails with `HttpError::InvalidBody` before sending.
 - `Route::recognize` (and so `Http::raw` and the REST proxy) classifies
@@ -3475,6 +3485,12 @@ All crates in the workspace share one version and one changelog.
 - The `Debug` output of a generated union's `Unknown` variant hides the
   keys its known variants keep secret: a `Webhook` of an unknown type
   no longer prints its `token` and `url`.
+- A `TokenGrant`'s expiry is counted from when the token request was
+  started, not from when the answer arrived after rate-limit waits, so
+  it never ends after the real token.
+- `OAuth::refresh` keeps the refresh token it was sent with when
+  Discord's answer has none (RFC 6749, section 6), so the grant can be
+  refreshed again.
 - Health readiness counts a guild whose `GUILD_CREATE` did not parse or
   was too large once the cache's refresher has restored it over REST.
   Such a guild used to hold its shard in `Loading` until the 15-second
