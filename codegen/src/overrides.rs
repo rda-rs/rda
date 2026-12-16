@@ -95,7 +95,11 @@ pub struct Overrides {
     /// the docs of the fields added by [`extra_field`](Self::extra_field),
     /// which [`crate::events::inject`] fills in. Gateway shapes that extend
     /// a schema inherit the docs of its fields unless they have their own.
-    #[serde(default)]
+    ///
+    /// A key may name several schemas that share a field of the same
+    /// meaning, as `{MessageResponse,BasicMessageResponse}.content`; it is
+    /// expanded into one entry per schema when the file is read.
+    #[serde(default, deserialize_with = "field_docs")]
     pub field_doc: BTreeMap<String, String>,
     /// Type docs, by schema name: the `[schema_doc]` table of overrides.toml.
     /// They replace the generic "Discord's `X` object." (or "values.") doc
@@ -107,6 +111,39 @@ pub struct Overrides {
     /// overrides.toml: loaded from the lock file with [`Overrides::load_lock`].
     #[serde(skip)]
     pub locked: BTreeMap<String, String>,
+}
+
+/// Reads the `[field_doc]` table, expanding `{A,B}.field` keys.
+fn field_docs<'de, D>(deserializer: D) -> Result<BTreeMap<String, String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = BTreeMap::<String, String>::deserialize(deserializer)?;
+    expand_field_docs(raw).map_err(serde::de::Error::custom)
+}
+
+/// Expands every `{A,B}.field` key into `A.field` and `B.field`, rejecting
+/// an empty schema name and a field that ends up with two docs.
+fn expand_field_docs(raw: BTreeMap<String, String>) -> Result<BTreeMap<String, String>, String> {
+    let mut docs = BTreeMap::new();
+    for (key, doc) in raw {
+        let keys: Vec<String> = match key.strip_prefix('{').and_then(|k| k.split_once("}.")) {
+            Some((schemas, field)) => schemas
+                .split(',')
+                .map(|schema| match schema.trim() {
+                    "" => Err(format!("[field_doc] `{key}` names an empty schema")),
+                    schema => Ok(format!("{schema}.{field}")),
+                })
+                .collect::<Result<_, _>>()?,
+            None => vec![key.clone()],
+        };
+        for expanded in keys {
+            if docs.insert(expanded.clone(), doc.clone()).is_some() {
+                return Err(format!("[field_doc] `{expanded}` has more than one doc"));
+            }
+        }
+    }
+    Ok(docs)
 }
 
 /// A special type for a string field.
@@ -298,6 +335,32 @@ impl Overrides {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn field_doc_keys_may_name_several_schemas() {
+        let overrides: Overrides = toml::from_str(
+            "[field_doc]\n\"{One, Two}.id\" = \"shared id\"\n\"One.name\" = \"a name\"\n",
+        )
+        .unwrap();
+        assert_eq!(overrides.field_doc["One.id"], "shared id");
+        assert_eq!(overrides.field_doc["Two.id"], "shared id");
+        assert_eq!(overrides.field_doc["One.name"], "a name");
+        assert_eq!(overrides.field_doc.len(), 3);
+    }
+
+    #[test]
+    fn a_field_cannot_get_two_docs() {
+        let error = toml::from_str::<Overrides>(
+            "[field_doc]\n\"{One,Two}.id\" = \"shared\"\n\"Two.id\" = \"own\"\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("`Two.id` has more than one doc"), "{error}");
+        let error = toml::from_str::<Overrides>("[field_doc]\n\"{One,}.id\" = \"x\"\n")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("names an empty schema"), "{error}");
+    }
 
     #[test]
     fn exact_entries_win_over_rules() {

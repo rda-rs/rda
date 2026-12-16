@@ -263,8 +263,9 @@ nonce = "message::Nonce"
 
 # Docs for fields, by `Schema.field`, for fields whose meaning or shape the
 # name alone does not explain. Gateway shapes of events.toml can be named too;
-# shapes extending a schema inherit its field docs. Docs are written for RDA,
-# not copied from Discord's documentation.
+# shapes extending a schema inherit its field docs. A key may name several
+# schemas whose field means exactly the same, as `{A,B}.field`. Docs are
+# written for RDA, not copied from Discord's documentation.
 [field_doc]
 # discord: discord-api-docs developers/resources/audit-log.mdx, "Audit Log
 # Change Structure" and "Audit Log Change Exceptions" (mixed value types).
