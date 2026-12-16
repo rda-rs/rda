@@ -40,6 +40,11 @@ pub struct DispatchParseError {
     pub raw: Bytes,
     /// What went wrong.
     pub error: JsonError,
+    /// The dispatch's sequence number (`s`), read from the raw frame, so a
+    /// log line or handler can point at the exact event of the session.
+    /// `None` when the frame carries none (`s` missing or `null`), as for
+    /// events replayed from another source without one.
+    pub seq: Option<u64>,
 }
 
 impl DispatchParseError {

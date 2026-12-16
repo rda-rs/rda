@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `DispatchParseError::seq` and `EventParseError::seq` give the sequence
+  number of a gateway event that did not parse, read from the raw frame,
+  and the client's log line for such an event includes it, so the exact
+  event of the session can be found.
 - A known gateway event that does not parse now marks its guild for a
   REST refresh instead of leaving the cache silently behind. The guild is
   read from the raw payload's top-level `guild_id` (`id` for the guild

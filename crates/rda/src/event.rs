@@ -444,6 +444,7 @@ impl EventImpl for UnknownEvent {
 #[derive(Clone, Debug)]
 pub struct EventParseError {
     kind: EventKind,
+    seq: Option<u64>,
     guild: Option<rda_model::id::GuildId>,
     raw: Arc<str>,
     error: Arc<str>,
@@ -458,6 +459,13 @@ impl EventParseError {
     /// The event's name (`t`), such as `GUILD_CREATE`.
     pub fn name(&self) -> &'static str {
         self.kind.name()
+    }
+
+    /// The event's sequence number in its shard's session (`s`), read from
+    /// the raw frame: together with the shard it names the exact event, for
+    /// logs and bug reports. `None` when the frame has no sequence number.
+    pub fn seq(&self) -> Option<u64> {
+        self.seq
     }
 
     /// The guild the event belongs to, if its payload names one: read from
@@ -500,6 +508,7 @@ impl EventImpl for EventParseError {
         match payload {
             Payload::ParseError(failed) => Some(Self {
                 kind: failed.kind,
+                seq: failed.seq,
                 guild: failed.guild_id(),
                 // Gateway frames are text, so this is valid UTF-8.
                 raw: String::from_utf8_lossy(&failed.raw).into(),
@@ -1444,13 +1453,20 @@ impl Dispatcher {
         if first {
             tracing::warn!(
                 shard,
+                seq = failure.seq,
                 event,
                 error = %failure.error,
                 "an event did not parse and was skipped; later failures of this event are \
                  logged at DEBUG"
             );
         } else {
-            tracing::debug!(shard, event, error = %failure.error, "an event did not parse");
+            tracing::debug!(
+                shard,
+                seq = failure.seq,
+                event,
+                error = %failure.error,
+                "an event did not parse"
+            );
         }
     }
 
@@ -2108,6 +2124,17 @@ mod tests {
             AnyEvent::from_dispatch(&deleted).unwrap().kind(),
             EventKind::GuildDelete
         );
+    }
+
+    #[test]
+    fn a_parse_error_names_its_event_sequence_number_and_guild() {
+        let payload = rda_gateway::pipeline::process::parse(bytes::Bytes::from_static(
+            br#"{"op":0,"s":42,"t":"CHANNEL_UPDATE","d":{"id":"9","guild_id":"5","type":"x"}}"#,
+        ));
+        let failed = EventParseError::from_payload(&payload).unwrap();
+        assert_eq!(failed.kind(), EventKind::ChannelUpdate);
+        assert_eq!(failed.seq(), Some(42));
+        assert_eq!(failed.guild_id().map(|id| id.get()), Some(5));
     }
 
     #[cfg(feature = "cache")]

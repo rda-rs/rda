@@ -727,6 +727,7 @@ pub fn parse(frame: Bytes) -> Payload {
         Ok(event) => Payload::Event(event),
         Err(error) => Payload::ParseError(Box::new(DispatchParseError {
             kind,
+            seq: envelope.seq,
             raw: frame,
             error,
         })),
@@ -766,7 +767,14 @@ mod tests {
         ));
         assert!(matches!(
             broken,
-            Payload::ParseError(error) if error.kind == EventKind::GuildDelete
+            Payload::ParseError(error) if error.kind == EventKind::GuildDelete && error.seq == Some(5)
+        ));
+        let unnumbered = parse(Bytes::from_static(
+            br#"{"op":0,"s":null,"t":"GUILD_DELETE","d":{"id":true}}"#,
+        ));
+        assert!(matches!(
+            unnumbered,
+            Payload::ParseError(error) if error.seq.is_none()
         ));
     }
 
