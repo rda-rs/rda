@@ -37,12 +37,29 @@ secret = [
 # member invited as a guest has a `null` join time, as in the member of a
 # VOICE_STATE_UPDATE (discord: developers/resources/guild.mdx, "Guild Member
 # Structure": `joined_at` is `?ISO8601 timestamp`, and the note below it);
-# events.toml gives the gateway member shapes the same.
+# events.toml gives the gateway member shapes the same. A guild object may
+# leave out its limits, boost count and widget setting, and its deprecated
+# voice region may be missing or `null` (discord: developers/resources/guild.mdx, "Guild Structure": `max_members?`,
+# `premium_subscription_count?`, `max_video_channel_users?`,
+# `max_stage_video_channel_users?`, `widget_enabled?`, `region? ?string`);
+# `None` keeps an unknown limit from reading as 0.
 nullable = [
     "AuditLogEntryResponse.action_type",
     "EntitlementResponse.user_id",
     "GuildMemberResponse.joined_at",
+    "GuildResponse.max_members",
+    "GuildResponse.max_stage_video_channel_users",
+    "GuildResponse.max_video_channel_users",
+    "GuildResponse.premium_subscription_count",
+    "GuildResponse.region",
     "GuildResponse.stickers",
+    "GuildResponse.widget_enabled",
+    "GuildWithCountsResponse.max_members",
+    "GuildWithCountsResponse.max_stage_video_channel_users",
+    "GuildWithCountsResponse.max_video_channel_users",
+    "GuildWithCountsResponse.premium_subscription_count",
+    "GuildWithCountsResponse.region",
+    "GuildWithCountsResponse.widget_enabled",
     "PollResponse.results",
     "ThreadMemberResponse.id",
     "ThreadMemberResponse.user_id",
@@ -929,7 +946,9 @@ The ID of the voice channel members are moved to after being idle for
 "{GuildResponse,GuildWithCountsResponse}.afk_timeout" = """
 How long a member must be idle in voice, in seconds, before being moved
 to the AFK channel: 60, 300, 900, 1800 or 3600."""
-"{GuildResponse,GuildWithCountsResponse}.widget_enabled" = "Whether the guild's widget is turned on."
+"{AvailableGuild,GuildResponse,GuildWithCountsResponse}.widget_enabled" = """
+Whether the guild's widget is turned on; `None` when Discord leaves it
+out of the guild object, which does not mean `false`."""
 "{GuildResponse,GuildWithCountsResponse}.widget_channel_id" = """
 The ID of the channel the guild's widget creates invites to; `None` when
 the widget offers no invite."""
@@ -963,12 +982,16 @@ none is set."""
 "{GuildResponse,GuildWithCountsResponse}.max_presences" = """
 The most presences the guild can hold; `None` (sent as `null`) for all
 but the largest guilds."""
-"{GuildResponse,GuildWithCountsResponse}.max_members" = "The most members the guild can have."
+"{AvailableGuild,GuildResponse,GuildWithCountsResponse}.max_members" = """
+The most members the guild can have; `None` when Discord leaves it out
+of the guild object."""
 "{GuildResponse,GuildWithCountsResponse}.vanity_url_code" = """
 The code of the guild's vanity invite (`discord.gg/<code>`); `None` when it
 has none."""
 "{GuildResponse,GuildWithCountsResponse}.premium_tier" = "The guild's Server Boost level, from none to level 3."
-"{GuildResponse,GuildWithCountsResponse}.premium_subscription_count" = "How many boosts the guild has right now."
+"{AvailableGuild,GuildResponse,GuildWithCountsResponse}.premium_subscription_count" = """
+How many boosts the guild has right now; `None` when Discord leaves it
+out, which does not mean no boosts."""
 "{GuildResponse,GuildWithCountsResponse}.preferred_locale" = """
 The language of a Community guild, used in server discovery, in notices
 from Discord and in interactions; `en-US` unless changed."""
@@ -978,8 +1001,12 @@ from Discord; `None` when none is set."""
 "{GuildResponse,GuildWithCountsResponse}.safety_alerts_channel_id" = """
 The ID of the channel where a Community guild's moderators get safety
 alerts, such as raid warnings; `None` when none is set."""
-"{GuildResponse,GuildWithCountsResponse}.max_video_channel_users" = "The most users who can watch video in one voice channel at once."
-"{GuildResponse,GuildWithCountsResponse}.max_stage_video_channel_users" = "The most users who can watch video in one stage channel at once."
+"{AvailableGuild,GuildResponse,GuildWithCountsResponse}.max_video_channel_users" = """
+The most users who can watch video in one voice channel at once; `None`
+when Discord leaves it out of the guild object."""
+"{AvailableGuild,GuildResponse,GuildWithCountsResponse}.max_stage_video_channel_users" = """
+The most users who can watch video in one stage channel at once; `None`
+when Discord leaves it out of the guild object."""
 "{GuildResponse,GuildWithCountsResponse}.nsfw" = "Whether the guild is marked as age-restricted."
 "{GuildResponse,GuildWithCountsResponse}.nsfw_level" = "The guild's age-restriction level."
 "{GuildResponse,GuildWithCountsResponse}.premium_progress_bar_enabled" = "Whether the guild shows the boost progress bar."
@@ -987,9 +1014,10 @@ alerts, such as raid warnings; `None` when none is set."""
 When a member last turned the boost progress bar on or off; `None` when
 it never was or Discord leaves it out. Discord's documentation does not
 describe this field."""
-"{GuildResponse,GuildWithCountsResponse}.region" = """
+"{AvailableGuild,GuildResponse,GuildWithCountsResponse}.region" = """
 The voice region ID of the guild; deprecated by Discord, which now sets
-the region per voice channel (`rtc_region`)."""
+the region per voice channel (`rtc_region`), and `None` when Discord
+leaves it out or sends `null`."""
 "{GuildResponse,GuildWithCountsResponse}.incidents_data" = """
 The guild's active security measures, such as paused invites or direct
 messages; `None` when there are none."""

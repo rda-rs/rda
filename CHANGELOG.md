@@ -3026,6 +3026,18 @@ All crates in the workspace share one version and one changelog.
   read it with `if let Some(joined) = member.joined_at`. The Redis
   projection now stores a member update whose join time is unknown
   instead of skipping it.
+- **Breaking:** `max_members`, `max_video_channel_users`,
+  `max_stage_video_channel_users` and `premium_subscription_count` of
+  `rda_model::guild::Guild`, `guild::GuildWithCounts` and
+  `gateway::AvailableGuild` are now `Option<i64>` instead of `i64`,
+  `widget_enabled` is `Option<bool>` instead of `bool`, and the
+  deprecated `region` is `Option<Str>` instead of `Str`. Discord
+  documents these as optional: a guild object without them read as a
+  limit of 0, no boosts and a turned-off widget, and a guild whose region
+  was `null` failed to parse, losing the `GUILD_UPDATE` or REST
+  response. `None` means unknown. Migration: read them with
+  `guild.max_members` as an `Option`, e.g.
+  `guild.widget_enabled.unwrap_or(false)` where a plain value is needed.
 
 - **Breaking:** `rda_model::gateway::GuildMemberUpdate::deaf`, `mute`,
   `pending` (now `Option<bool>`) and `flags` (now `Option<i64>`) are

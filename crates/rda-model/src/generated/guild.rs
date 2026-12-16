@@ -1979,15 +1979,18 @@ pub struct Guild {
     /// The guild's active security measures, such as paused invites or direct
     /// messages; `None` when there are none.
     pub incidents_data: Option<crate::guild::GuildIncidentsData>,
-    /// The most members the guild can have.
-    pub max_members: i64,
+    /// The most members the guild can have; `None` when Discord leaves it out
+    /// of the guild object.
+    pub max_members: Option<i64>,
     /// The most presences the guild can hold; `None` (sent as `null`) for all
     /// but the largest guilds.
     pub max_presences: Option<i64>,
-    /// The most users who can watch video in one stage channel at once.
-    pub max_stage_video_channel_users: i64,
-    /// The most users who can watch video in one voice channel at once.
-    pub max_video_channel_users: i64,
+    /// The most users who can watch video in one stage channel at once; `None`
+    /// when Discord leaves it out of the guild object.
+    pub max_stage_video_channel_users: Option<i64>,
+    /// The most users who can watch video in one voice channel at once; `None`
+    /// when Discord leaves it out of the guild object.
+    pub max_video_channel_users: Option<i64>,
     /// Whether moderators must have two-factor authentication enabled to take
     /// moderation actions.
     pub mfa_level: crate::guild::GuildMfaLevel,
@@ -2011,8 +2014,9 @@ pub struct Guild {
     pub premium_progress_bar_enabled_user_updated_at: Option<
         crate::timestamp::Timestamp,
     >,
-    /// How many boosts the guild has right now.
-    pub premium_subscription_count: i64,
+    /// How many boosts the guild has right now; `None` when Discord leaves it
+    /// out, which does not mean no boosts.
+    pub premium_subscription_count: Option<i64>,
     /// The guild's Server Boost level, from none to level 3.
     pub premium_tier: crate::user::PremiumGuildTier,
     /// The ID of the channel where a Community guild's moderators get notices
@@ -2021,8 +2025,9 @@ pub struct Guild {
         crate::id::Id<crate::id::marker::ChannelMarker>,
     >,
     /// The voice region ID of the guild; deprecated by Discord, which now sets
-    /// the region per voice channel (`rtc_region`).
-    pub region: crate::str::Str,
+    /// the region per voice channel (`rtc_region`), and `None` when Discord
+    /// leaves it out or sends `null`.
+    pub region: Option<crate::str::Str>,
     /// The guild's roles, including the `@everyone` role, whose ID is the guild's ID.
     pub roles: Vec<crate::guild::GuildRole>,
     /// The ID of the channel a Community guild shows its rules in; `None` when
@@ -2055,8 +2060,9 @@ pub struct Guild {
     /// The ID of the channel the guild's widget creates invites to; `None` when
     /// the widget offers no invite.
     pub widget_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// Whether the guild's widget is turned on.
-    pub widget_enabled: bool,
+    /// Whether the guild's widget is turned on; `None` when Discord leaves it
+    /// out of the guild object, which does not mean `false`.
+    pub widget_enabled: Option<bool>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -2104,16 +2110,18 @@ impl serde_core::Serialize for Guild {
         if let Some(value) = &self.incidents_data {
             state.serialize_entry("incidents_data", value)?;
         }
-        state.serialize_entry("max_members", &self.max_members)?;
+        if let Some(value) = &self.max_members {
+            state.serialize_entry("max_members", value)?;
+        }
         if let Some(value) = &self.max_presences {
             state.serialize_entry("max_presences", value)?;
         }
-        state
-            .serialize_entry(
-                "max_stage_video_channel_users",
-                &self.max_stage_video_channel_users,
-            )?;
-        state.serialize_entry("max_video_channel_users", &self.max_video_channel_users)?;
+        if let Some(value) = &self.max_stage_video_channel_users {
+            state.serialize_entry("max_stage_video_channel_users", value)?;
+        }
+        if let Some(value) = &self.max_video_channel_users {
+            state.serialize_entry("max_video_channel_users", value)?;
+        }
         state.serialize_entry("mfa_level", &self.mfa_level)?;
         state.serialize_entry("name", &self.name)?;
         state.serialize_entry("nsfw", &self.nsfw)?;
@@ -2129,16 +2137,16 @@ impl serde_core::Serialize for Guild {
             state
                 .serialize_entry("premium_progress_bar_enabled_user_updated_at", value)?;
         }
-        state
-            .serialize_entry(
-                "premium_subscription_count",
-                &self.premium_subscription_count,
-            )?;
+        if let Some(value) = &self.premium_subscription_count {
+            state.serialize_entry("premium_subscription_count", value)?;
+        }
         state.serialize_entry("premium_tier", &self.premium_tier)?;
         if let Some(value) = &self.public_updates_channel_id {
             state.serialize_entry("public_updates_channel_id", value)?;
         }
-        state.serialize_entry("region", &self.region)?;
+        if let Some(value) = &self.region {
+            state.serialize_entry("region", value)?;
+        }
         state.serialize_entry("roles", &self.roles)?;
         if let Some(value) = &self.rules_channel_id {
             state.serialize_entry("rules_channel_id", value)?;
@@ -2163,7 +2171,9 @@ impl serde_core::Serialize for Guild {
         if let Some(value) = &self.widget_channel_id {
             state.serialize_entry("widget_channel_id", value)?;
         }
-        state.serialize_entry("widget_enabled", &self.widget_enabled)?;
+        if let Some(value) = &self.widget_enabled {
+            state.serialize_entry("widget_enabled", value)?;
+        }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
                 state.serialize_entry(key, value)?;
@@ -2330,10 +2340,10 @@ impl<'de> serde_core::Deserialize<'de> for Guild {
                             field_13 = map
                                 .next_value::<Option<crate::guild::GuildIncidentsData>>()?;
                         }
-                        14u16 => field_14 = Some(map.next_value()?),
+                        14u16 => field_14 = map.next_value::<Option<i64>>()?,
                         15u16 => field_15 = map.next_value::<Option<i64>>()?,
-                        16u16 => field_16 = Some(map.next_value()?),
-                        17u16 => field_17 = Some(map.next_value()?),
+                        16u16 => field_16 = map.next_value::<Option<i64>>()?,
+                        17u16 => field_17 = map.next_value::<Option<i64>>()?,
                         18u16 => field_18 = Some(map.next_value()?),
                         19u16 => field_19 = Some(map.next_value()?),
                         20u16 => field_20 = Some(map.next_value()?),
@@ -2345,7 +2355,7 @@ impl<'de> serde_core::Deserialize<'de> for Guild {
                             field_25 = map
                                 .next_value::<Option<crate::timestamp::Timestamp>>()?;
                         }
-                        26u16 => field_26 = Some(map.next_value()?),
+                        26u16 => field_26 = map.next_value::<Option<i64>>()?,
                         27u16 => field_27 = Some(map.next_value()?),
                         28u16 => {
                             field_28 = map
@@ -2353,7 +2363,7 @@ impl<'de> serde_core::Deserialize<'de> for Guild {
                                     Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
                                 >()?;
                         }
-                        29u16 => field_29 = Some(map.next_value()?),
+                        29u16 => field_29 = map.next_value::<Option<crate::str::Str>>()?,
                         30u16 => field_30 = Some(map.next_value()?),
                         31u16 => {
                             field_31 = map
@@ -2390,7 +2400,7 @@ impl<'de> serde_core::Deserialize<'de> for Guild {
                                     Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
                                 >()?;
                         }
-                        40u16 => field_40 = Some(map.next_value()?),
+                        40u16 => field_40 = map.next_value::<Option<bool>>()?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -2419,10 +2429,10 @@ impl<'de> serde_core::Deserialize<'de> for Guild {
                     id: field_12
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     incidents_data: field_13,
-                    max_members: field_14.unwrap_or_default(),
+                    max_members: field_14,
                     max_presences: field_15,
-                    max_stage_video_channel_users: field_16.unwrap_or_default(),
-                    max_video_channel_users: field_17.unwrap_or_default(),
+                    max_stage_video_channel_users: field_16,
+                    max_video_channel_users: field_17,
                     mfa_level: field_18
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "mfa_level",
@@ -2443,13 +2453,13 @@ impl<'de> serde_core::Deserialize<'de> for Guild {
                         ))?,
                     premium_progress_bar_enabled: field_24.unwrap_or_default(),
                     premium_progress_bar_enabled_user_updated_at: field_25,
-                    premium_subscription_count: field_26.unwrap_or_default(),
+                    premium_subscription_count: field_26,
                     premium_tier: field_27
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "premium_tier",
                         ))?,
                     public_updates_channel_id: field_28,
-                    region: field_29.unwrap_or_default(),
+                    region: field_29,
                     roles: field_30.unwrap_or_default(),
                     rules_channel_id: field_31,
                     safety_alerts_channel_id: field_32,
@@ -2463,7 +2473,7 @@ impl<'de> serde_core::Deserialize<'de> for Guild {
                             "verification_level",
                         ))?,
                     widget_channel_id: field_39,
-                    widget_enabled: field_40.unwrap_or_default(),
+                    widget_enabled: field_40,
                     extra: extra.finish(),
                 })
             }
@@ -6135,15 +6145,18 @@ pub struct GuildWithCounts {
     /// The guild's active security measures, such as paused invites or direct
     /// messages; `None` when there are none.
     pub incidents_data: Option<crate::guild::GuildIncidentsData>,
-    /// The most members the guild can have.
-    pub max_members: i64,
+    /// The most members the guild can have; `None` when Discord leaves it out
+    /// of the guild object.
+    pub max_members: Option<i64>,
     /// The most presences the guild can hold; `None` (sent as `null`) for all
     /// but the largest guilds.
     pub max_presences: Option<i64>,
-    /// The most users who can watch video in one stage channel at once.
-    pub max_stage_video_channel_users: i64,
-    /// The most users who can watch video in one voice channel at once.
-    pub max_video_channel_users: i64,
+    /// The most users who can watch video in one stage channel at once; `None`
+    /// when Discord leaves it out of the guild object.
+    pub max_stage_video_channel_users: Option<i64>,
+    /// The most users who can watch video in one voice channel at once; `None`
+    /// when Discord leaves it out of the guild object.
+    pub max_video_channel_users: Option<i64>,
     /// Whether moderators must have two-factor authentication enabled to take
     /// moderation actions.
     pub mfa_level: crate::guild::GuildMfaLevel,
@@ -6167,8 +6180,9 @@ pub struct GuildWithCounts {
     pub premium_progress_bar_enabled_user_updated_at: Option<
         crate::timestamp::Timestamp,
     >,
-    /// How many boosts the guild has right now.
-    pub premium_subscription_count: i64,
+    /// How many boosts the guild has right now; `None` when Discord leaves it
+    /// out, which does not mean no boosts.
+    pub premium_subscription_count: Option<i64>,
     /// The guild's Server Boost level, from none to level 3.
     pub premium_tier: crate::user::PremiumGuildTier,
     /// The ID of the channel where a Community guild's moderators get notices
@@ -6177,8 +6191,9 @@ pub struct GuildWithCounts {
         crate::id::Id<crate::id::marker::ChannelMarker>,
     >,
     /// The voice region ID of the guild; deprecated by Discord, which now sets
-    /// the region per voice channel (`rtc_region`).
-    pub region: crate::str::Str,
+    /// the region per voice channel (`rtc_region`), and `None` when Discord
+    /// leaves it out or sends `null`.
+    pub region: Option<crate::str::Str>,
     /// The guild's roles, including the `@everyone` role, whose ID is the guild's ID.
     pub roles: Vec<crate::guild::GuildRole>,
     /// The ID of the channel a Community guild shows its rules in; `None` when
@@ -6211,8 +6226,9 @@ pub struct GuildWithCounts {
     /// The ID of the channel the guild's widget creates invites to; `None` when
     /// the widget offers no invite.
     pub widget_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// Whether the guild's widget is turned on.
-    pub widget_enabled: bool,
+    /// Whether the guild's widget is turned on; `None` when Discord leaves it
+    /// out of the guild object, which does not mean `false`.
+    pub widget_enabled: Option<bool>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -6266,16 +6282,18 @@ impl serde_core::Serialize for GuildWithCounts {
         if let Some(value) = &self.incidents_data {
             state.serialize_entry("incidents_data", value)?;
         }
-        state.serialize_entry("max_members", &self.max_members)?;
+        if let Some(value) = &self.max_members {
+            state.serialize_entry("max_members", value)?;
+        }
         if let Some(value) = &self.max_presences {
             state.serialize_entry("max_presences", value)?;
         }
-        state
-            .serialize_entry(
-                "max_stage_video_channel_users",
-                &self.max_stage_video_channel_users,
-            )?;
-        state.serialize_entry("max_video_channel_users", &self.max_video_channel_users)?;
+        if let Some(value) = &self.max_stage_video_channel_users {
+            state.serialize_entry("max_stage_video_channel_users", value)?;
+        }
+        if let Some(value) = &self.max_video_channel_users {
+            state.serialize_entry("max_video_channel_users", value)?;
+        }
         state.serialize_entry("mfa_level", &self.mfa_level)?;
         state.serialize_entry("name", &self.name)?;
         state.serialize_entry("nsfw", &self.nsfw)?;
@@ -6291,16 +6309,16 @@ impl serde_core::Serialize for GuildWithCounts {
             state
                 .serialize_entry("premium_progress_bar_enabled_user_updated_at", value)?;
         }
-        state
-            .serialize_entry(
-                "premium_subscription_count",
-                &self.premium_subscription_count,
-            )?;
+        if let Some(value) = &self.premium_subscription_count {
+            state.serialize_entry("premium_subscription_count", value)?;
+        }
         state.serialize_entry("premium_tier", &self.premium_tier)?;
         if let Some(value) = &self.public_updates_channel_id {
             state.serialize_entry("public_updates_channel_id", value)?;
         }
-        state.serialize_entry("region", &self.region)?;
+        if let Some(value) = &self.region {
+            state.serialize_entry("region", value)?;
+        }
         state.serialize_entry("roles", &self.roles)?;
         if let Some(value) = &self.rules_channel_id {
             state.serialize_entry("rules_channel_id", value)?;
@@ -6323,7 +6341,9 @@ impl serde_core::Serialize for GuildWithCounts {
         if let Some(value) = &self.widget_channel_id {
             state.serialize_entry("widget_channel_id", value)?;
         }
-        state.serialize_entry("widget_enabled", &self.widget_enabled)?;
+        if let Some(value) = &self.widget_enabled {
+            state.serialize_entry("widget_enabled", value)?;
+        }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
                 state.serialize_entry(key, value)?;
@@ -6496,10 +6516,10 @@ impl<'de> serde_core::Deserialize<'de> for GuildWithCounts {
                             field_15 = map
                                 .next_value::<Option<crate::guild::GuildIncidentsData>>()?;
                         }
-                        16u16 => field_16 = Some(map.next_value()?),
+                        16u16 => field_16 = map.next_value::<Option<i64>>()?,
                         17u16 => field_17 = map.next_value::<Option<i64>>()?,
-                        18u16 => field_18 = Some(map.next_value()?),
-                        19u16 => field_19 = Some(map.next_value()?),
+                        18u16 => field_18 = map.next_value::<Option<i64>>()?,
+                        19u16 => field_19 = map.next_value::<Option<i64>>()?,
                         20u16 => field_20 = Some(map.next_value()?),
                         21u16 => field_21 = Some(map.next_value()?),
                         22u16 => field_22 = Some(map.next_value()?),
@@ -6511,7 +6531,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildWithCounts {
                             field_27 = map
                                 .next_value::<Option<crate::timestamp::Timestamp>>()?;
                         }
-                        28u16 => field_28 = Some(map.next_value()?),
+                        28u16 => field_28 = map.next_value::<Option<i64>>()?,
                         29u16 => field_29 = Some(map.next_value()?),
                         30u16 => {
                             field_30 = map
@@ -6519,7 +6539,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildWithCounts {
                                     Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
                                 >()?;
                         }
-                        31u16 => field_31 = Some(map.next_value()?),
+                        31u16 => field_31 = map.next_value::<Option<crate::str::Str>>()?,
                         32u16 => field_32 = Some(map.next_value()?),
                         33u16 => {
                             field_33 = map
@@ -6553,7 +6573,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildWithCounts {
                                     Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
                                 >()?;
                         }
-                        42u16 => field_42 = Some(map.next_value()?),
+                        42u16 => field_42 = map.next_value::<Option<bool>>()?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -6584,10 +6604,10 @@ impl<'de> serde_core::Deserialize<'de> for GuildWithCounts {
                     id: field_14
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     incidents_data: field_15,
-                    max_members: field_16.unwrap_or_default(),
+                    max_members: field_16,
                     max_presences: field_17,
-                    max_stage_video_channel_users: field_18.unwrap_or_default(),
-                    max_video_channel_users: field_19.unwrap_or_default(),
+                    max_stage_video_channel_users: field_18,
+                    max_video_channel_users: field_19,
                     mfa_level: field_20
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "mfa_level",
@@ -6608,13 +6628,13 @@ impl<'de> serde_core::Deserialize<'de> for GuildWithCounts {
                         ))?,
                     premium_progress_bar_enabled: field_26.unwrap_or_default(),
                     premium_progress_bar_enabled_user_updated_at: field_27,
-                    premium_subscription_count: field_28.unwrap_or_default(),
+                    premium_subscription_count: field_28,
                     premium_tier: field_29
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "premium_tier",
                         ))?,
                     public_updates_channel_id: field_30,
-                    region: field_31.unwrap_or_default(),
+                    region: field_31,
                     roles: field_32.unwrap_or_default(),
                     rules_channel_id: field_33,
                     safety_alerts_channel_id: field_34,
@@ -6628,7 +6648,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildWithCounts {
                             "verification_level",
                         ))?,
                     widget_channel_id: field_41,
-                    widget_enabled: field_42.unwrap_or_default(),
+                    widget_enabled: field_42,
                     extra: extra.finish(),
                 })
             }

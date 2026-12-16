@@ -341,3 +341,54 @@ fn message_create_reads_a_member_without_pending_or_a_join_time() {
     // Only members that passed screening trigger message events.
     assert!(!member.pending);
 }
+
+#[test]
+fn guild_reads_without_its_limits_and_with_a_null_region() {
+    // discord: discord-api-docs developers/resources/guild.mdx, "Guild
+    // Structure": `max_members?`, `premium_subscription_count?`,
+    // `max_video_channel_users?`, `max_stage_video_channel_users?`,
+    // `widget_enabled?` and the deprecated `region? ?string`.
+    let json = include_str!("fixtures/guild_create.json");
+    let DispatchEvent::GuildCreate(guild) = parse("GUILD_CREATE", json) else {
+        panic!("expected a guild create");
+    };
+    let rda_model::gateway::GuildCreate::Available(guild) = &*guild else {
+        panic!("expected an available guild");
+    };
+    // Left out: unknown, not a limit of 0 or a turned-off widget.
+    assert_eq!(guild.max_members, None);
+    assert_eq!(guild.max_video_channel_users, None);
+    assert_eq!(guild.max_stage_video_channel_users, None);
+    assert_eq!(guild.widget_enabled, None);
+    assert_eq!(guild.region, None);
+    assert_eq!(guild.premium_subscription_count, Some(0));
+
+    // A GUILD_UPDATE with the deprecated region sent as null.
+    let mut update: serde_json::Value = serde_json::from_str(json).unwrap();
+    let object = update.as_object_mut().unwrap();
+    for key in [
+        "joined_at",
+        "large",
+        "member_count",
+        "members",
+        "channels",
+        "threads",
+        "voice_states",
+        "presences",
+        "stage_instances",
+        "guild_scheduled_events",
+        "soundboard_sounds",
+    ] {
+        object.remove(key);
+    }
+    object.insert("region".into(), serde_json::Value::Null);
+    object.insert("max_members".into(), 500_000.into());
+    let json = serde_json::to_string(&update).unwrap();
+    let DispatchEvent::GuildUpdate(guild) = parse("GUILD_UPDATE", &json) else {
+        panic!("expected a guild update");
+    };
+    assert_eq!(guild.region, None);
+    assert_eq!(guild.max_members, Some(500_000));
+    let written = serde_json::to_value(&*guild).unwrap();
+    assert!(written.get("region").is_none() && written.get("widget_enabled").is_none());
+}

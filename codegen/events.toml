@@ -717,10 +717,19 @@ doc = "A user banned from or unbanned in a guild."
 fields.guild_id = "snowflake"
 fields.user = "UserResponse"
 
+# The guild object's optional limits, boost count, widget setting and
+# deprecated region stay optional here too.
+# discord: developers/resources/guild.mdx, "Guild Structure".
 [schema.AvailableGuild]
 doc = "A whole guild with its channels, members, threads and other state, sent when it becomes available."
 extends = "GuildResponse"
 id_marker = "Guild"
+fields."max_members?" = "integer"
+fields."max_stage_video_channel_users?" = "integer"
+fields."max_video_channel_users?" = "integer"
+fields."premium_subscription_count?" = "integer"
+fields."region?" = "string | null"
+fields."widget_enabled?" = "boolean"
 fields.joined_at = "timestamp"
 fields.large = "boolean"
 fields."unavailable?" = "boolean"
