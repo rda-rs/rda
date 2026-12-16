@@ -81,9 +81,12 @@ async fn a_postgres_store_is_shared_by_replicas() {
 
 #[test]
 fn d1_results_are_read() {
-    assert!(d1::is_new(Some(1)));
-    assert!(!d1::is_new(Some(0)));
-    assert!(!d1::is_new(None));
+    assert!(d1::is_new(Some(1)).unwrap());
+    assert!(!d1::is_new(Some(0)).unwrap());
+    // Without a count nothing is known: the store is unavailable, so the
+    // request is handled after the local check, not dropped as a replay.
+    let error = d1::is_new(None).unwrap_err();
+    assert_eq!(error.kind(), StoreErrorKind::Unavailable, "{error}");
     assert!(d1::is_missing_table(
         "D1_ERROR: no such table: rda_interactions: SQLITE_ERROR"
     ));
@@ -129,7 +132,7 @@ async fn the_d1_statements_record_each_id_once() {
             .execute(&record, &[&id, &expires, &now])
             .await
             .unwrap();
-        d1::is_new(usize::try_from(changed).ok())
+        d1::is_new(usize::try_from(changed).ok()).unwrap()
     };
     assert!(is_new("1", 1_030, 1_000).await);
     assert!(!is_new("1", 1_031, 1_001).await, "a live record stays");

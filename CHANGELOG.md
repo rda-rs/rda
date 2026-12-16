@@ -3293,6 +3293,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `workers::D1ReplayStore` treats a D1 result without a count of
+  changed rows as a store failure, so the interaction is handled after
+  the local replay check. It used to count it as a replay and silently
+  drop every interaction.
 - An armed automatic defer (`Responder::arm_auto_defer`) ends as soon as
   the interaction is answered instead of waiting for its 2.5 s deadline.
   The waiting task kept `InteractionHandler::running` above zero, so a

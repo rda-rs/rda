@@ -113,8 +113,20 @@ DELETE FROM rda_interactions WHERE id IN \
 
     /// Whether the record statement reported a new ID, from its count of
     /// changed rows.
-    pub(crate) fn is_new(changes: Option<usize>) -> bool {
-        changes == Some(1)
+    ///
+    /// # Errors
+    ///
+    /// An unavailable [`StoreError`](rda_store::StoreError) when D1
+    /// returned no count: whether the ID is new is unknown, and taking it
+    /// as seen would drop every interaction. The bot then handles the
+    /// request after its local check, as for any store failure.
+    pub(crate) fn is_new(changes: Option<usize>) -> Result<bool, rda_store::StoreError> {
+        match changes {
+            Some(changes) => Ok(changes == 1),
+            None => Err(rda_store::StoreError::unavailable(
+                "D1 returned no count of changed rows for the replay record",
+            )),
+        }
     }
 
     /// Whether a D1 error means the table does not exist yet.

@@ -481,7 +481,7 @@ impl ReplayStore for D1ReplayStore {
                     tracing::debug!(%error, "could not delete expired interaction IDs");
                 }
             }
-            Ok(d1::is_new(changes))
+            d1::is_new(changes)
         })
     }
 }
