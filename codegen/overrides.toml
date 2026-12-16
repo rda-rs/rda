@@ -3680,6 +3680,101 @@ channel's messages into a following channel
 application for interactions
 ([`ApplicationIncoming`](Self::ApplicationIncoming))."""
 
+# Request unions, by their Rust name.
+# discord: discord-api-docs developers/interactions/application-commands.mdx,
+# "Application Command Option Structure" and "Application Command Option
+# Type".
+ApplicationCommandOptionRequest = """
+An option of a command to create or update, chosen by its `type`: a value
+the user fills in (string, integer, number, boolean, user, channel, role,
+mentionable or attachment), a [`Subcommand`](Self::Subcommand) or a
+[`SubcommandGroup`](Self::SubcommandGroup)."""
+SubcommandOptionRequest = """
+An option of a subcommand, chosen by its `type`: a value the user fills
+in (string, integer, number, boolean, user, channel, role, mentionable or
+attachment); subcommands cannot nest further here."""
+# discord: discord-api-docs developers/interactions/receiving-and-responding.mdx,
+# "Autocomplete": the choices must match the type of the focused option.
+AutocompleteCallbackData = """
+The choices of an autocomplete response, all of the type of the option
+being filled in: [`String`](Self::String), [`Integer`](Self::Integer) or
+[`Number`](Self::Number) choices."""
+# discord: discord-api-docs developers/resources/auto-moderation.mdx,
+# "Auto Moderation Action Object" and "Trigger Types".
+AutoModerationActionRequest = """
+An action of an auto moderation rule to create or update, chosen by its
+`type`: block the message ([`BlockMessage`](Self::BlockMessage)), send an
+alert to a channel ([`FlagToChannel`](Self::FlagToChannel)), time the
+member out
+([`UserCommunicationDisabled`](Self::UserCommunicationDisabled)) or keep
+them from interacting with the guild
+([`QuarantineUser`](Self::QuarantineUser))."""
+CreateAutoModerationRuleRequest = """
+The body of a request that creates an auto moderation rule, chosen by its
+`trigger_type`: custom keywords ([`Keyword`](Self::Keyword)), spam
+detection ([`MlSpam`](Self::MlSpam)), Discord's keyword presets
+([`DefaultKeywordList`](Self::DefaultKeywordList)), too many mentions
+([`MentionSpam`](Self::MentionSpam)) or member profile checks
+([`UserProfile`](Self::UserProfile))."""
+UpdateAutoModerationRuleRequest = """
+The body of a request that changes an auto moderation rule, with the
+fields to change for its trigger type: custom keywords
+([`Keyword`](Self::Keyword)), spam detection ([`MlSpam`](Self::MlSpam)),
+Discord's keyword presets
+([`DefaultKeywordList`](Self::DefaultKeywordList)), too many mentions
+([`MentionSpam`](Self::MentionSpam)) or member profile checks
+([`UserProfile`](Self::UserProfile))."""
+# discord: discord-api-docs developers/resources/channel.mdx, "Modify
+# Channel" (group DM, guild channel and thread parameters).
+UpdateChannelRequest = """
+The body of a request that changes a channel, with the fields that kind of
+channel accepts: a [`GuildChannel`](Self::GuildChannel), a
+[`Thread`](Self::Thread), a [`GroupDm`](Self::GroupDm) or a
+[`Dm`](Self::Dm)."""
+# discord: discord-api-docs developers/resources/channel.mdx, "Create
+# Channel Invite".
+CreateChannelInviteRequest = """
+The body of a request that creates an invite to a channel: to a guild
+channel ([`Guild`](Self::Guild)) or to a group DM
+([`GroupDm`](Self::GroupDm))."""
+# discord: discord-api-docs developers/resources/channel.mdx, "Start Thread
+# without Message" and "Start Thread in Forum or Media Channel".
+CreateThreadRequest = """
+The body of a request that starts a thread without an existing message: a
+post in a forum or media channel with its first message
+([`ForumThread`](Self::ForumThread)), or a thread in a text or
+announcement channel ([`TextThreadWithoutMessage`](Self::TextThreadWithoutMessage))."""
+# discord: discord-api-docs developers/resources/guild-scheduled-event.mdx,
+# "Create Guild Scheduled Event" and "Modify Guild Scheduled Event"; the
+# entity type decides which fields are required.
+CreateGuildScheduledEventRequest = """
+The body of a request that creates a scheduled event, with the fields its
+place needs: a stage channel ([`Stage`](Self::Stage)), a voice channel
+([`Voice`](Self::Voice)) or a location outside Discord
+([`External`](Self::External))."""
+UpdateGuildScheduledEventRequest = """
+The body of a request that changes a scheduled event, with the fields to
+change for its place: a stage channel ([`Stage`](Self::Stage)), a voice
+channel ([`Voice`](Self::Voice)) or a location outside Discord
+([`External`](Self::External))."""
+# discord: discord-api-docs developers/resources/webhook.mdx, "Execute
+# Webhook".
+ExecuteWebhookRequest = """
+The body of a request that sends a message through a webhook: a full
+message with the webhook's name, avatar and thread options
+([`IncomingWebhook`](Self::IncomingWebhook)), or only the message content
+fields ([`IncomingWebhookUpdate`](Self::IncomingWebhookUpdate))."""
+# discord: discord-api-docs developers/components/reference.mdx, "Label".
+LabelInputForModalRequest = """
+The input component a label wraps in a modal: a text input, a string,
+user, role, mentionable or channel select menu, a file upload, a checkbox,
+a checkbox group or a radio group."""
+# discord: discord-api-docs developers/components/reference.mdx, "Mentionable
+# Select" (`default_values`).
+MentionableDefaultValueRequest = """
+A preselected value of a mentionable select menu to send: a
+[`User`](Self::User) or a [`Role`](Self::Role)."""
+
 # Docs for enum values, by `Schema.TITLE`, replacing the value's description
 # or the generic "The `X` value." line. Written for RDA, not copied from
 # Discord's documentation.

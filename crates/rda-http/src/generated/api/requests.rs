@@ -17229,9 +17229,12 @@ impl serde_core::Serialize for WelcomeScreenPatchRequestPartial {
         state.end()
     }
 }
-/// One of several request object shapes.
+/// An option of a command to create or update, chosen by its `type`: a value
+/// the user fills in (string, integer, number, boolean, user, channel, role,
+/// mentionable or attachment), a [`Subcommand`](Self::Subcommand) or a
+/// [`SubcommandGroup`](Self::SubcommandGroup).
 ///
-/// Used by `ApplicationCommandCreateRequest.options`, `ApplicationCommandPatchRequestPartial.options`, `ApplicationCommandUpdateRequest.options`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+/// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -17352,9 +17355,11 @@ impl serde_core::Serialize for ApplicationCommandOptionRequest {
         }
     }
 }
-/// One of several request object shapes.
+/// An option of a subcommand, chosen by its `type`: a value the user fills
+/// in (string, integer, number, boolean, user, channel, role, mentionable or
+/// attachment); subcommands cannot nest further here.
 ///
-/// Used by `ApplicationCommandSubcommandOption.options`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+/// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -17450,9 +17455,15 @@ impl serde_core::Serialize for SubcommandOptionRequest {
         }
     }
 }
-/// One of several request object shapes.
+/// An action of an auto moderation rule to create or update, chosen by its
+/// `type`: block the message ([`BlockMessage`](Self::BlockMessage)), send an
+/// alert to a channel ([`FlagToChannel`](Self::FlagToChannel)), time the
+/// member out
+/// ([`UserCommunicationDisabled`](Self::UserCommunicationDisabled)) or keep
+/// them from interacting with the guild
+/// ([`QuarantineUser`](Self::QuarantineUser)).
 ///
-/// Used by `DefaultKeywordListUpsertRequest.actions`, `DefaultKeywordListUpsertRequestPartial.actions`, `KeywordUpsertRequest.actions`, `KeywordUpsertRequestPartial.actions`, `MentionSpamUpsertRequest.actions`, `MentionSpamUpsertRequestPartial.actions`, `MLSpamUpsertRequest.actions`, `MLSpamUpsertRequestPartial.actions`, `UserProfileUpsertRequest.actions`, `UserProfileUpsertRequestPartial.actions`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+/// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -17508,9 +17519,11 @@ impl serde_core::Serialize for AutoModerationActionRequest {
         }
     }
 }
-/// One of several request object shapes.
+/// The input component a label wraps in a modal: a text input, a string,
+/// user, role, mentionable or channel select menu, a file upload, a checkbox,
+/// a checkbox group or a radio group.
 ///
-/// Used by `LabelComponentForModalRequest.component`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+/// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -17618,9 +17631,12 @@ impl serde_core::Serialize for LabelInputForModalRequest {
         }
     }
 }
-/// One of several request object shapes.
+/// The body of a request that starts a thread without an existing message: a
+/// post in a forum or media channel with its first message
+/// ([`ForumThread`](Self::ForumThread)), or a thread in a text or
+/// announcement channel ([`TextThreadWithoutMessage`](Self::TextThreadWithoutMessage)).
 ///
-/// Used by `create_thread`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+/// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -17660,9 +17676,11 @@ impl serde_core::Serialize for CreateThreadRequest {
         }
     }
 }
-/// One of several request object shapes.
+/// The body of a request that creates an invite to a channel: to a guild
+/// channel ([`Guild`](Self::Guild)) or to a group DM
+/// ([`GroupDm`](Self::GroupDm)).
 ///
-/// Used by `create_channel_invite`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+/// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -17702,9 +17720,14 @@ impl serde_core::Serialize for CreateChannelInviteRequest {
         }
     }
 }
-/// One of several request object shapes.
+/// The body of a request that creates an auto moderation rule, chosen by its
+/// `trigger_type`: custom keywords ([`Keyword`](Self::Keyword)), spam
+/// detection ([`MlSpam`](Self::MlSpam)), Discord's keyword presets
+/// ([`DefaultKeywordList`](Self::DefaultKeywordList)), too many mentions
+/// ([`MentionSpam`](Self::MentionSpam)) or member profile checks
+/// ([`UserProfile`](Self::UserProfile)).
 ///
-/// Used by `create_auto_moderation_rule`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+/// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -17769,9 +17792,15 @@ impl serde_core::Serialize for CreateAutoModerationRuleRequest {
         }
     }
 }
-/// One of several request object shapes.
+/// The body of a request that changes an auto moderation rule, with the
+/// fields to change for its trigger type: custom keywords
+/// ([`Keyword`](Self::Keyword)), spam detection ([`MlSpam`](Self::MlSpam)),
+/// Discord's keyword presets
+/// ([`DefaultKeywordList`](Self::DefaultKeywordList)), too many mentions
+/// ([`MentionSpam`](Self::MentionSpam)) or member profile checks
+/// ([`UserProfile`](Self::UserProfile)).
 ///
-/// Used by `update_auto_moderation_rule`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+/// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -17838,9 +17867,12 @@ impl serde_core::Serialize for UpdateAutoModerationRuleRequest {
         }
     }
 }
-/// One of several request object shapes.
+/// The body of a request that creates a scheduled event, with the fields its
+/// place needs: a stage channel ([`Stage`](Self::Stage)), a voice channel
+/// ([`Voice`](Self::Voice)) or a location outside Discord
+/// ([`External`](Self::External)).
 ///
-/// Used by `create_guild_scheduled_event`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+/// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -17891,9 +17923,12 @@ impl serde_core::Serialize for CreateGuildScheduledEventRequest {
         }
     }
 }
-/// One of several request object shapes.
+/// The body of a request that changes a scheduled event, with the fields to
+/// change for its place: a stage channel ([`Stage`](Self::Stage)), a voice
+/// channel ([`Voice`](Self::Voice)) or a location outside Discord
+/// ([`External`](Self::External)).
 ///
-/// Used by `update_guild_scheduled_event`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+/// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -17944,9 +17979,12 @@ impl serde_core::Serialize for UpdateGuildScheduledEventRequest {
         }
     }
 }
-/// One of several request object shapes.
+/// The body of a request that sends a message through a webhook: a full
+/// message with the webhook's name, avatar and thread options
+/// ([`IncomingWebhook`](Self::IncomingWebhook)), or only the message content
+/// fields ([`IncomingWebhookUpdate`](Self::IncomingWebhookUpdate)).
 ///
-/// Used by `execute_webhook`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+/// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -17986,9 +18024,11 @@ impl serde_core::Serialize for ExecuteWebhookRequest {
         }
     }
 }
-/// One of several request object shapes.
+/// The choices of an autocomplete response, all of the type of the option
+/// being filled in: [`String`](Self::String), [`Integer`](Self::Integer) or
+/// [`Number`](Self::Number) choices.
 ///
-/// Used by `ApplicationCommandAutocompleteCallbackRequest.data`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+/// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -18045,9 +18085,10 @@ impl serde_core::Serialize for AutocompleteCallbackData {
         }
     }
 }
-/// One of several request object shapes.
+/// A preselected value of a mentionable select menu to send: a
+/// [`User`](Self::User) or a [`Role`](Self::Role).
 ///
-/// Used by `MentionableSelectComponentForMessageRequest.default_values`, `MentionableSelectComponentForModalRequest.default_values`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+/// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -18087,9 +18128,12 @@ impl serde_core::Serialize for MentionableDefaultValueRequest {
         }
     }
 }
-/// One of several request object shapes.
+/// The body of a request that changes a channel, with the fields that kind of
+/// channel accepts: a [`GuildChannel`](Self::GuildChannel), a
+/// [`Thread`](Self::Thread), a [`GroupDm`](Self::GroupDm) or a
+/// [`Dm`](Self::Dm).
 ///
-/// Used by `update_channel`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+/// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
