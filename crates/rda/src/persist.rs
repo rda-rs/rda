@@ -265,11 +265,16 @@ impl Persister {
                 }
                 return None;
             };
-            resume.push(self.take_session(number, total, &lease).await);
+            // Renewed from here on: restoring a large cache snapshot may
+            // take a while.
             leases
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .push(Some(Held { lease, confirmed }));
+                .push(Some(Held {
+                    lease: lease.clone(),
+                    confirmed,
+                }));
+            resume.push(self.take_session(number, total, &lease).await);
         }
         Some(Started {
             range,
