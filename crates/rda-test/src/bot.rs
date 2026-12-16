@@ -556,8 +556,17 @@ impl<'a> Invocation<'a> {
             object.remove("user");
         }
         self.payload["guild_id"] = Value::from(guild.to_string());
-        self.payload["member"] =
-            json!({"user": user, "roles": [], "joined_at": "2026-01-01T00:00:00Z"});
+        // discord: developers/resources/guild.mdx, "Guild Member Object":
+        // `flags`, `deaf` and `mute` are always sent with an interaction's
+        // member.
+        self.payload["member"] = json!({
+            "user": user,
+            "roles": [],
+            "joined_at": "2026-01-01T00:00:00Z",
+            "flags": 0,
+            "deaf": false,
+            "mute": false,
+        });
         self
     }
 

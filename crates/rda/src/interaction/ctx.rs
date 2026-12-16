@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_http::builders::Reply;
-use rda_model::id::{ChannelId, GenericId, GuildId, UserId};
+use rda_model::id::{ChannelId, GenericId, GuildId, InteractionId, UserId};
 use rda_model::interaction::{InteractionDetails, Parsed};
 use rda_model::message::Message;
 use rda_model::permissions::Permissions;
@@ -41,6 +41,7 @@ use rda_model::user::Locale;
 use super::IncomingInteraction;
 use super::command::Options;
 use super::reply::{ReplyBuilder, ReplyHandle, ReplyKind};
+use super::worker::Invoker;
 use crate::error::{Error, Result};
 use crate::sync::SharedAny;
 
@@ -203,7 +204,7 @@ impl<'a> Origin<'a> {
 #[derive(Clone)]
 pub struct Ctx {
     source: Source,
-    user_id: UserId,
+    invoker: Arc<Invoker>,
 }
 
 /// What a [`Ctx`] answers.
@@ -225,21 +226,39 @@ impl Ctx {
     /// An internal [`Error`] when the interaction names no user, which
     /// Discord only does for PING interactions.
     pub fn new(interaction: IncomingInteraction) -> Result<Self> {
-        let user_id = interaction
-            .core
-            .user_id
+        let invoker = interaction
+            .invoker()
+            .cloned()
             .ok_or_else(|| Error::internal("the interaction has no user"))?;
         Ok(Self {
             source: Source::Interaction(Arc::new(interaction)),
-            user_id,
+            invoker,
         })
     }
 
     /// The context of a prefix command invoked by `source`'s message.
     #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     pub(crate) fn from_message(source: super::prefix::MessageSource) -> Self {
+        let message = &source.message;
+        // discord: developers/resources/message.mdx, "Message Create": a
+        // guild message carries the author's `member` without its user.
+        let member = message.member.as_ref().and_then(|member| {
+            // The same fields as an interaction's membership, so it reads
+            // as one; `None` (no membership) if that ever fails.
+            let mut json = rda_model::json::to_vec(member).ok()?;
+            let member = rda_model::json::from_slice(&mut json).ok()?;
+            Some(super::resolved::Member {
+                user: message.author.clone(),
+                member,
+                permissions: None,
+            })
+        });
+        let invoker = Arc::new(Invoker {
+            user: message.author.clone(),
+            member,
+        });
         Self {
-            user_id: source.message.author.id,
+            invoker,
             source: Source::Message(Arc::new(source)),
         }
     }
@@ -384,14 +403,110 @@ impl Ctx {
             }
             source @ Source::Message(_) => Err(Self {
                 source,
-                user_id: self.user_id,
+                invoker: self.invoker,
             }),
         }
     }
 
-    /// The user who used the command.
+    /// The ID of the user who used the command; the same as
+    /// `ctx.user().id`.
     pub fn user_id(&self) -> UserId {
-        self.user_id
+        self.invoker.user.id
+    }
+
+    /// The user who used the command: the interaction's user, or the
+    /// author of the message that invoked a prefix command. Discord sends
+    /// it with every use, so reading it makes no request and is never
+    /// stale.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Says hello
+    /// #[command]
+    /// async fn hello(ctx: Ctx) -> Result {
+    ///     ctx.reply(format!("Hello, {}!", ctx.user().username)).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = hello;
+    /// ```
+    pub fn user(&self) -> &rda_model::user::User {
+        &self.invoker.user
+    }
+
+    /// The server membership of the user who used the command, as Discord
+    /// sent it with the use: nickname, roles, join date and, for an
+    /// interaction, the member's [permissions](super::resolved::Member::permissions)
+    /// in the channel (overwrites included). Reading it makes no request
+    /// and is never stale.
+    ///
+    /// `None` outside a server. For a prefix command the membership comes
+    /// from the message, which carries no permissions; it is also `None`
+    /// for a message sent by a webhook.
+    ///
+    /// This is the same [`Member`](super::resolved::Member) type a USER
+    /// option reads as. For the cached member or a member of someone else,
+    /// use [`resolve`](Self::resolve)`().member(..)`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Shows your name in this server
+    /// #[command]
+    /// async fn whoami(ctx: Ctx) -> Result {
+    ///     let name = match ctx.member() {
+    ///         Some(member) => member.display_name().to_owned(),
+    ///         None => ctx.user().username.to_string(),
+    ///     };
+    ///     ctx.reply(format!("You are {name}.")).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = whoami;
+    /// ```
+    pub fn member(&self) -> Option<&super::resolved::Member> {
+        self.invoker.member.as_ref()
+    }
+
+    /// The snowflake ID of this use: the interaction's ID, or the ID of
+    /// the message that invoked a prefix command. It is different for
+    /// every use and carries the time of the use, so it serves as a key
+    /// for per-use data (a custom ID that must be unique, a log line) or
+    /// as a seed.
+    ///
+    /// [`interaction_id`](Self::interaction_id) gives the typed
+    /// interaction ID where only an interaction will do.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Rolls a six-sided die
+    /// #[command]
+    /// async fn roll(ctx: Ctx) -> Result {
+    ///     // Not random, but different for every use.
+    ///     let number = ctx.id().get() % 6 + 1;
+    ///     ctx.reply(format!("You rolled a {number}.")).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = roll;
+    /// ```
+    pub fn id(&self) -> GenericId {
+        match &self.source {
+            Source::Interaction(interaction) => interaction.core.id.cast(),
+            Source::Message(source) => source.message.id.cast(),
+        }
+    }
+
+    /// The ID of the interaction this context answers; `None` for a
+    /// prefix command, which has no interaction. See also
+    /// [`id`](Self::id), which has a value for both.
+    pub fn interaction_id(&self) -> Option<InteractionId> {
+        self.interaction().map(|interaction| interaction.core.id)
     }
 
     /// The guild the command was used in.
@@ -402,7 +517,7 @@ impl Ctx {
     /// so `?` answers the user. Make the whole command guild-only with
     /// `#[command(guild_only)]` to hide it from DMs instead.
     pub fn guild_id(&self) -> Result<GuildId> {
-        self.guild()
+        self.maybe_guild_id()
             .ok_or_else(|| Error::user_text(super::messages::GUILD_ONLY, GUILD_ONLY))
     }
 
@@ -420,11 +535,11 @@ impl Ctx {
     ) -> Option<Arc<M>> {
         cache_from(self.states())
             .ok()?
-            .member_model::<M>(self.guild()?, self.user_id)
+            .member_model::<M>(self.maybe_guild_id()?, self.user_id())
     }
 
     /// The guild, if the command was used in one.
-    fn guild(&self) -> Option<GuildId> {
+    fn maybe_guild_id(&self) -> Option<GuildId> {
         match &self.source {
             Source::Interaction(interaction) => interaction.core.guild_id,
             Source::Message(source) => source.message.guild_id,
@@ -735,7 +850,7 @@ impl Ctx {
     /// As for [`views`](Self::views).
     pub fn open_view(&self, view: impl super::view::View) -> Result<Reply> {
         let views = self.views()?;
-        Ok(views.open_with_states(view, Some(self.user_id), Some(self.states().clone())))
+        Ok(views.open_with_states(view, Some(self.user_id()), Some(self.states().clone())))
     }
 
     /// Opens `view` as with [`open_view`](Self::open_view) and answers
@@ -751,7 +866,7 @@ impl Ctx {
     /// click it.
     pub async fn reply_view(&self, view: impl super::view::View) -> Result<ReplyHandle> {
         let views = self.views()?;
-        let (id, reply) = views.open_slot(view, Some(self.user_id), Some(self.states().clone()));
+        let (id, reply) = views.open_slot(view, Some(self.user_id()), Some(self.states().clone()));
         let sent = self.reply(reply).await;
         if sent.is_err() {
             views.close(id);
@@ -778,7 +893,7 @@ impl Ctx {
     pub async fn check_cooldown(&self, cooldown: &super::cooldown::Cooldown) -> Result {
         use super::cooldown::CooldownStore;
 
-        let key = cooldown.key(self.user_id(), self.guild(), self.channel_id());
+        let key = cooldown.key(self.user_id(), self.maybe_guild_id(), self.channel_id());
         if cooldown.cooldown_store() == CooldownStore::Shared {
             match self.states().get::<crate::store::Store>() {
                 Ok(store) => {
@@ -811,7 +926,7 @@ impl Ctx {
         &self,
         limit: &super::concurrency::Concurrency,
     ) -> Result<super::concurrency::ConcurrencyPermit> {
-        let key = limit.key(self.user_id(), self.guild(), self.channel_id());
+        let key = limit.key(self.user_id(), self.maybe_guild_id(), self.channel_id());
         limit.acquire(key).await.ok_or_else(|| {
             Error::user_text(
                 super::messages::ALREADY_RUNNING,
@@ -1025,7 +1140,7 @@ impl fmt::Debug for Ctx {
         f.debug_struct("Ctx")
             .field("name", &self.command_name())
             .field("from_message", &self.origin().is_message())
-            .field("user_id", &self.user_id)
+            .field("user_id", &self.user_id())
             .finish_non_exhaustive()
     }
 }
