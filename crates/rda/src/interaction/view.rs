@@ -263,6 +263,17 @@ impl Views {
         owner: Option<UserId>,
         states: Option<States>,
     ) -> Reply {
+        self.open_slot(view, owner, states).1
+    }
+
+    /// [`open_with_states`](Self::open_with_states), also returning the
+    /// View's ID for [`close`](Self::close).
+    pub(crate) fn open_slot(
+        &self,
+        view: impl View,
+        owner: Option<UserId>,
+        states: Option<States>,
+    ) -> (u64, Reply) {
         let id = self.inner.next.fetch_add(1, Ordering::Relaxed);
         let reply = render(&view, id);
         let deadline = self.inner.clock.mono().saturating_add(self.inner.timeout);
@@ -274,7 +285,13 @@ impl Views {
         });
         self.slots().insert(id, Arc::clone(&slot));
         self.expire_later(id, slot);
-        reply
+        (id, reply)
+    }
+
+    /// Closes View `id` at once, such as one whose render could not be
+    /// sent. Its expiry task ends at its deadline without effect.
+    pub(crate) fn close(&self, id: u64) {
+        self.slots().remove(&id);
     }
 
     /// Whether `custom_id` belongs to a View (open or not).
@@ -302,17 +319,23 @@ impl Views {
         let (Some((id, action)), Some(slot)) = (parsed, slot) else {
             let text = super::messages::Translator::new(&interaction.states, &interaction.payload)
                 .show_key(super::messages::VIEW_EXPIRED, EXPIRED);
-            let _ = responder
+            if let Err(error) = responder
                 .reply(Reply::new().content(text).ephemeral())
-                .await;
+                .await
+            {
+                tracing::warn!(%error, "could not answer a click on a closed View");
+            }
             return;
         };
         if slot.owner.is_some() && slot.owner != interaction.core.user_id {
             let text = super::messages::Translator::new(&interaction.states, &interaction.payload)
                 .show_key(super::messages::NOT_YOURS, NOT_YOURS);
-            let _ = responder
+            if let Err(error) = responder
                 .reply(Reply::new().content(text).ephemeral())
-                .await;
+                .await
+            {
+                tracing::warn!(%error, "could not turn away a click on someone else's View");
+            }
             return;
         }
         if let Some(states) = &slot.states {
@@ -328,7 +351,9 @@ impl Views {
         // Pending: the update is the click's answer. If the action answered
         // already, the responder edits the View's message by its ID instead
         // (the action's answer is now the interaction's response).
-        let _ = responder.update(reply).await;
+        if let Err(error) = responder.update(reply).await {
+            tracing::warn!(%error, "could not update a View's message after a click");
+        }
     }
 
     fn slots(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Arc<Slot>>> {

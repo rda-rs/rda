@@ -3533,6 +3533,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `Ctx::reply_view` closes the View again when its reply cannot be
+  sent, instead of keeping an unreachable View open until its timeout.
+  Failures to answer a click on a View are now logged as warnings
+  instead of being dropped silently.
 - The notes the interaction worker and in-memory Views send on their
   own (an expired or someone else's View, a handler that panicked or
   timed out) now use the client's translations; they used to come in

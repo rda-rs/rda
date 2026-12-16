@@ -732,10 +732,17 @@ impl Ctx {
     ///
     /// # Errors
     ///
-    /// As for [`views`](Self::views) and [`reply`](Self::reply).
+    /// As for [`views`](Self::views) and [`reply`](Self::reply). When the
+    /// reply cannot be sent, the View is closed again, since nobody can
+    /// click it.
     pub async fn reply_view(&self, view: impl super::view::View) -> Result<ReplyHandle> {
-        let reply = self.open_view(view)?;
-        self.reply(reply).await
+        let views = self.views()?;
+        let (id, reply) = views.open_slot(view, Some(self.user_id), Some(self.states().clone()));
+        let sent = self.reply(reply).await;
+        if sent.is_err() {
+            views.close(id);
+        }
+        sent
     }
 
     /// Records a use against `cooldown`, keyed by this interaction's user,
