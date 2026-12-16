@@ -116,3 +116,45 @@ async fn a_view_updates_its_message_checks_its_owner_and_expires() {
     RealClock::new().sleep(Duration::from_millis(10)).await;
     assert!(bodies(&discord)[2].contains("expired"));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_malformed_view_id_gets_the_expired_note() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    let tracker = TaskTracker::new();
+    let runtime = TokioRuntime::new(tracker.clone());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let views = Views::new(Arc::clone(&clock), tracker.clone(), Duration::from_secs(60));
+    let mut config = WorkerConfig::default();
+    config.views = Some(views);
+    config.auto_defer = false;
+    let worker = InteractionWorker::new(
+        http,
+        |_: IncomingInteraction| Box::pin(async {}) as BoxFuture<'static, ()>,
+        Arc::clone(&clock),
+        tracker,
+        config,
+    );
+
+    // Not a View's ID at all (no hexadecimal View number), but it starts
+    // like one, so it reaches the Views and must still be answered.
+    for custom_id in ["v:vote:yes", "v:", "v:ff"] {
+        worker.accept(click(&*clock, custom_id, 42));
+        RealClock::new().sleep(Duration::from_millis(10)).await;
+    }
+    let sent = bodies(&discord);
+    assert_eq!(sent.len(), 3, "every click is answered: {sent:?}");
+    for body in &sent {
+        assert!(
+            body.contains("expired") && body.contains(r#""flags":64"#),
+            "{body}"
+        );
+    }
+}

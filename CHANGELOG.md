@@ -3251,6 +3251,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Interactions: a click whose custom ID starts with `v:` but is not a
+  View's (no View number after the prefix) now gets the ephemeral
+  "expired" note. The worker hands every `v:` custom ID to the
+  in-memory Views, which returned without answering such a click, so
+  the user saw "This interaction failed". The client and HTTP-mode
+  builders now also refuse component and modal routes whose prefix
+  starts with `v:`, as they would never receive a click.
+
 - Interactions: a slash command and a user or message context menu
   command with the same name now each reach their own handler. The
   router kept commands by name only, so the one registered last took

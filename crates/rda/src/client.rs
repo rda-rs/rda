@@ -75,7 +75,7 @@ pub use rda_gateway::shard::control::Reconnect;
 pub use rda_gateway::shard::outbound::GatewayCommandError;
 
 pub use crate::setup::{BuildError, IntoCommands, IntoComponents};
-use crate::setup::{check_commands, check_prefixes};
+use crate::setup::{check_commands, check_prefixes, check_view_prefixes};
 
 /// Builds a [`Client`]; start with [`Client::builder`].
 #[must_use]
@@ -1222,7 +1222,9 @@ impl ClientBuilder {
     /// would reject, two commands of the same kind with the same name, more
     /// commands than Discord allows, or two component (or modal) templates
     /// where one prefix starts the other, so one would take the other's
-    /// clicks; [job functions](Self::jobs) without a store to save them
+    /// clicks; a component or modal prefix starting with `v:`, which the
+    /// in-memory [Views](crate::interaction::view) keep for themselves;
+    /// [job functions](Self::jobs) without a store to save them
     /// in; and for [plugins](Self::plugin), a plugin whose setup failed, a
     /// plugin added twice, or a missing plugin dependency.
     #[cfg_attr(not(feature = "i18n"), allow(unused_mut))]
@@ -1237,6 +1239,7 @@ impl ClientBuilder {
         check_commands(self.router.specs(), &mut problems);
         check_prefixes("component", &self.components, &mut problems);
         check_prefixes("modal", &self.modals, &mut problems);
+        check_view_prefixes(&self.router, &mut problems);
         #[cfg(feature = "persistent-views")]
         crate::interaction::persistent::check(&self.router, &self.components, &mut problems);
         #[cfg(feature = "flows")]
@@ -3364,6 +3367,27 @@ mod tests {
         assert!(text.contains("`ping` is registered 2 times"), "{text}");
         assert!(text.contains("`Bad Name`"), "{text}");
         assert!(text.contains("`vote:` and `vote:yes:` overlap"), "{text}");
+    }
+
+    #[test]
+    fn view_prefixes_are_refused_for_routes() {
+        let error = builder()
+            .components(Route("v:vote:"))
+            .modals(Route("v:form:"))
+            .build()
+            .unwrap_err();
+        let text = error.to_string();
+        assert_eq!(error.problems().len(), 2, "{text}");
+        assert!(
+            text.contains("component prefix `v:vote:` starts with `v:`"),
+            "{text}"
+        );
+        assert!(
+            text.contains("modal prefix `v:form:` starts with `v:`"),
+            "{text}"
+        );
+        // A prefix that only looks alike is fine.
+        builder().components(Route("vote:")).build().unwrap();
     }
 
     /// A job that does nothing.

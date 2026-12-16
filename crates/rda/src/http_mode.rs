@@ -151,7 +151,7 @@ pub use crate::setup::{BuildError, IntoCommands, IntoComponents};
 
 mod replay;
 mod scheduled;
-use crate::setup::{check_commands, check_prefixes};
+use crate::setup::{check_commands, check_prefixes, check_view_prefixes};
 use crate::sync::{Either, SystemClock, TaskTracker, first, oneshot};
 use rda_model::interaction::InteractionType;
 pub use replay::ReplayStore;
@@ -375,13 +375,16 @@ impl HttpBotBuilder {
     /// A [`BuildError`] listing every problem: a command definition Discord
     /// would reject, two commands of the same kind with the same name, more
     /// commands than Discord allows, overlapping component or modal
-    /// templates, a path that does not start with `/`, or webhook events on
+    /// templates, a component or modal prefix starting with `v:` (kept for
+    /// the in-memory [Views](crate::interaction::view)), a path that does
+    /// not start with `/`, or webhook events on
     /// the interactions path.
     pub fn build(self) -> std::result::Result<HttpBot, BuildError> {
         let mut problems = Vec::new();
         check_commands(self.router.specs(), &mut problems);
         check_prefixes("component", &self.components, &mut problems);
         check_prefixes("modal", &self.modals, &mut problems);
+        check_view_prefixes(&self.router, &mut problems);
         if !self.path.starts_with('/') {
             problems.push(format!(
                 "the interactions path `{}` must start with `/`",

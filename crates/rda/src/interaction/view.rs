@@ -285,20 +285,21 @@ impl Views {
     /// Handles a click on a View component: checks the owner, runs the
     /// action, and updates the message to the new render if the action
     /// sent nothing. A click on a closed View gets an ephemeral "expired"
-    /// answer.
+    /// answer, and so does one whose custom ID starts with
+    /// [`VIEW_PREFIX`] but is no View's (such as a stale or hand-made
+    /// one), so every click passed here is answered.
     pub async fn dispatch(&self, mut interaction: IncomingInteraction) {
-        let Some((id, action)) = interaction
+        let parsed = interaction
             .core
             .custom_id
             .as_deref()
             .and_then(parse_custom_id)
-        else {
-            return;
-        };
-        let action = action.to_owned();
-        let slot = self.slots().get(&id).cloned();
+            .map(|(id, action)| (id, action.to_owned()));
+        let slot = parsed
+            .as_ref()
+            .and_then(|(id, _)| self.slots().get(id).cloned());
         let responder = interaction.responder.clone();
-        let Some(slot) = slot else {
+        let (Some((id, action)), Some(slot)) = (parsed, slot) else {
             let text = super::messages::Translator::new(&interaction.states, &interaction.payload)
                 .show_key(super::messages::VIEW_EXPIRED, EXPIRED);
             let _ = responder

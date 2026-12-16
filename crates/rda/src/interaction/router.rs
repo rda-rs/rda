@@ -762,6 +762,20 @@ impl Router {
         }
     }
 
+    /// The custom ID prefixes of the component and modal routes, each
+    /// with `"component"` or `"modal"`, for the setup checks.
+    pub(crate) fn custom_id_prefixes(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        let components = self
+            .components
+            .iter()
+            .map(|(prefix, _)| ("component", prefix.as_str()));
+        let modals = self
+            .modals
+            .iter()
+            .map(|(prefix, _)| ("modal", prefix.as_str()));
+        components.chain(modals)
+    }
+
     /// The registered commands that also run from messages.
     pub(crate) fn prefix_routes(&self) -> &[Arc<super::prefix::PrefixRoute>] {
         &self.prefix_routes

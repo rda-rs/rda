@@ -330,6 +330,19 @@ fn a_bad_setup_is_refused_at_build() {
         .build()
         .unwrap_err();
     assert_eq!(error.problems().len(), 2, "{error}");
+
+    // The in-memory Views take every custom ID starting with `v:`.
+    let error = HttpBot::builder(signer.public_key())
+        .router(|router| {
+            router.component(
+                "v:vote:",
+                |_: rda::interaction::IncomingInteraction| async { Ok(()) },
+            )
+        })
+        .build()
+        .unwrap_err();
+    assert_eq!(error.problems().len(), 1, "{error}");
+    assert!(error.to_string().contains("`v:vote:`"), "{error}");
 }
 
 /// A replay store that fails, as one whose server is down.
