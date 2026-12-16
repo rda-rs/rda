@@ -38,30 +38,39 @@ macro_rules! errors {
 const ENQUEUE: &str = "SELECT created, id FROM {s}.enqueue($1, $2, $3, $4, $5, $6)";
 
 /// `$1` queue, `$2` worker, `$3` max, `$4` visibility in ms, `$5` now or
-/// NULL. Claims due jobs in rank order, skipping rows other claims lock.
+/// NULL. Claims due jobs in rank order (the expression of the
+/// `jobs_claim_order` index), skipping rows other claims lock. The lapse
+/// saturates at the largest bigint.
 const CLAIM: &str = "
-WITH t AS (SELECT coalesce($5, {s}.now_ms()) AS now),
+WITH t AS (
+    SELECT coalesce($5, {s}.now_ms()) AS now,
+        least(coalesce($5, {s}.now_ms())::numeric + $4, 9223372036854775807)::bigint AS lapse
+),
 picked AS (
     SELECT j.id, j.due_at
     FROM {s}.jobs AS j, t
     WHERE j.queue = $1 AND j.due_at <= t.now
-    ORDER BY j.due_at + j.priority * 600000::bigint, j.id
+    ORDER BY least(j.due_at, 9223372036852975807) + j.priority * 600000::bigint, j.id
     LIMIT $3
     FOR UPDATE OF j SKIP LOCKED
 )
 UPDATE {s}.jobs AS j
 SET attempt = j.attempt + 1, claim = nextval('{s}.claims'), worker = $2,
-    locked_until = t.now + $4, due_at = t.now + $4
+    locked_until = t.lapse, due_at = t.lapse
 FROM picked, t
 WHERE j.id = picked.id
 RETURNING j.id, j.attempt, j.priority, j.claim, j.locked_until, picked.due_at, j.payload,
     j.checkpoint";
 
 /// `$1` id, `$2` queue, `$3` claim, `$4` visibility in ms, `$5` now or
-/// NULL. Returns the new lapse.
+/// NULL. Returns the new lapse, saturated at the largest bigint.
 const HEARTBEAT: &str = "
+WITH t AS (
+    SELECT least(coalesce($5, {s}.now_ms())::numeric + $4, 9223372036854775807)::bigint AS lapse
+)
 UPDATE {s}.jobs
-SET locked_until = coalesce($5, {s}.now_ms()) + $4, due_at = coalesce($5, {s}.now_ms()) + $4
+SET locked_until = t.lapse, due_at = t.lapse
+FROM t
 WHERE id = $1 AND queue = $2 AND claim = $3
 RETURNING locked_until";
 
@@ -365,8 +374,10 @@ impl QueueStore for PostgresStore {
             // `RETURNING` keeps no order: hand the jobs out in claim order.
             let aging = millis(JobPriority::AGING);
             jobs.sort_by_key(|job| {
-                let rank = job.due_at.as_unix_millis()
-                    + i64::from(job.priority.level()).saturating_mul(aging);
+                let rank = job
+                    .due_at
+                    .as_unix_millis()
+                    .saturating_add(i64::from(job.priority.level()).saturating_mul(aging));
                 (rank, job.id)
             });
             Ok(jobs)
@@ -675,7 +686,15 @@ mod tests {
     fn the_claim_order_uses_the_aging_of_the_trait() {
         let aging = millis(JobPriority::AGING).to_string();
         assert!(CLAIM.contains(&format!("* {aging}::bigint")));
-        let migration = include_str!("../migrations/0003_queues.sql");
-        assert!(migration.contains(&format!("priority * {aging}::bigint")));
+        for migration in [
+            include_str!("../migrations/0003_queues.sql"),
+            include_str!("../migrations/0006_claim_order_range.sql"),
+        ] {
+            assert!(migration.contains(&format!("priority * {aging}::bigint")));
+        }
+        let cap = i64::MAX - 3 * millis(JobPriority::AGING);
+        assert!(CLAIM.contains(&format!("least(j.due_at, {cap})")));
+        let index = include_str!("../migrations/0006_claim_order_range.sql");
+        assert!(index.contains(&format!("least(due_at, {cap})")));
     }
 }

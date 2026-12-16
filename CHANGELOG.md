@@ -3293,6 +3293,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The Postgres job queue accepts times at the end of the range. A job
+  with a run time near `i64::MAX` ms could not be enqueued (its claim
+  order index overflowed bigint), and a claim or heartbeat for a long
+  visibility such as `Duration::MAX` failed with `bigint out of range`.
+  Lapses now saturate at `i64::MAX` ms like on the other backends, and
+  migration 6 rebuilds the claim order index on a capped due time.
 - The Redis job queue keeps job times exact at any size. Run times
   beyond about 10^14 ms (or far in the past) and claim lapses from long
   visibilities were written as rounded floats such as
