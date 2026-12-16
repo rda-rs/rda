@@ -555,6 +555,134 @@ impl Ctx {
         }
     }
 
+    /// The guild the command was used in, with its metadata and roles,
+    /// looked up through [`resolve`](Self::resolve): from the client's
+    /// cache when it holds the guild (no request), else from the external
+    /// store, else with a REST request each time (a guild fetched over
+    /// REST is not added to the cache).
+    ///
+    /// A cached guild is as current as the gateway events the bot
+    /// received; a fetched one as of the request. Use it for display and
+    /// lookups; for the guild's ID alone, [`guild_id`](Self::guild_id)
+    /// costs nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Shows the server's name
+    /// #[command]
+    /// async fn server(ctx: Ctx) -> Result {
+    ///     let guild = ctx.guild().await?;
+    ///     ctx.reply(format!("This is {}.", guild.name)).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = server;
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// A user [`Error`] ("This only works in a server.") outside a guild,
+    /// as for [`guild_id`](Self::guild_id); otherwise as for
+    /// [`Resolver::guild`](crate::resolve::Resolver::guild), such as a
+    /// REST error for a guild the bot is not in (a user-installed app's
+    /// command used in a foreign server).
+    #[cfg(feature = "cache")]
+    pub async fn guild(&self) -> Result<Arc<rda_model::guild::Guild>> {
+        let guild = self.guild_id()?;
+        self.resolve().guild(guild).await
+    }
+
+    /// The channel the command was used in: a server channel, a thread,
+    /// or a DM.
+    ///
+    /// A server channel or thread is looked up through
+    /// [`resolve`](Self::resolve): from the client's cache when it holds
+    /// it (no request), else from the external store, else with a REST
+    /// request, whose answer is offered to the cache. A DM, which the
+    /// cache does not keep, always costs a REST request. As with
+    /// [`guild`](Self::guild), a cached channel is as current as the
+    /// gateway events the bot received. The value is a copy; for the ID
+    /// alone, [`channel_id`](Self::channel_id) costs nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Shows where you are
+    /// #[command]
+    /// async fn here(ctx: Ctx) -> Result {
+    ///     let text = match ctx.channel().await? {
+    ///         Channel::Guild(channel) => format!("You are in #{}.", channel.name),
+    ///         Channel::Thread(thread) => format!("You are in the thread {}.", thread.name),
+    ///         _ => "You are in a DM.".to_owned(),
+    ///     };
+    ///     ctx.reply(text).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = here;
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when Discord named no channel for the use;
+    /// otherwise as for [`Resolver::channel`](crate::resolve::Resolver::channel)
+    /// and [`Resolver::thread`](crate::resolve::Resolver::thread), such as
+    /// a REST error for a channel the bot cannot see.
+    #[cfg(feature = "cache")]
+    pub async fn channel(&self) -> Result<rda_model::channel::Channel> {
+        use rda_model::channel::{Channel, ChannelType};
+
+        let channel = self
+            .channel_id()
+            .ok_or_else(|| Error::internal("Discord named no channel for this use"))?;
+        if self.maybe_guild_id().is_none() {
+            return Ok(self.http().api().get_channel(channel).await?);
+        }
+        let resolver = self.resolve();
+        match self.channel_kind() {
+            Some(
+                ChannelType::PublicThread
+                | ChannelType::PrivateThread
+                | ChannelType::AnnouncementThread,
+            ) => Ok(Channel::Thread((*resolver.thread(channel).await?).clone())),
+            Some(
+                ChannelType::GuildText
+                | ChannelType::GuildVoice
+                | ChannelType::GuildCategory
+                | ChannelType::GuildAnnouncement
+                | ChannelType::GuildStageVoice
+                | ChannelType::GuildDirectory
+                | ChannelType::GuildForum
+                | ChannelType::GuildMedia,
+            ) => Ok(Channel::Guild((*resolver.channel(channel).await?).clone())),
+            // A kind Discord did not send or RDA does not know: ask for
+            // the channel as whatever it is.
+            _ => Ok(self.http().api().get_channel(channel).await?),
+        }
+    }
+
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Interaction Structure": `channel` is the partial channel the
+    // interaction was sent from; developers/events/gateway-events.mdx,
+    // "Message Create": the optional `channel_type` of the message's
+    // channel.
+    /// The kind of channel the command was used in, if Discord said.
+    #[cfg(feature = "cache")]
+    fn channel_kind(&self) -> Option<rda_model::channel::ChannelType> {
+        match &self.source {
+            Source::Interaction(interaction) => interaction
+                .payload
+                .get("channel")?
+                .get("type")?
+                .as_i64()
+                .map(rda_model::channel::ChannelType::from_value),
+            Source::Message(source) => source.message.channel_type,
+        }
+    }
+
     /// The interaction's typed top-level fields (see
     /// [`IncomingInteraction::details`]): languages, the app's permissions, the
     /// context and the authorizing installations. `None` for a prefix

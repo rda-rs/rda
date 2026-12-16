@@ -1,11 +1,27 @@
-//! Who used a command, read from the use itself: `Ctx::user`,
-//! `Ctx::member` and `Ctx::id`.
+//! Who used a command and where, read from the use itself (`Ctx::user`,
+//! `Ctx::member`, `Ctx::id`) or looked up through the resolver
+//! (`Ctx::guild`, `Ctx::channel`).
 
+use std::sync::Arc;
+
+use rda::cache::Cache;
 use rda::interaction::ctx::Ctx;
+use rda_http::route::Method;
+use rda_model::channel::{Channel, ChannelType};
+use rda_model::gateway::{DispatchEvent, EventKind};
 use rda_model::permissions::Permissions;
 use rda_test::bot::TestBot;
+use rda_test::mock::MockResponse;
 
 const GUILD: u64 = 500;
+const FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
+const DM: &str = include_str!("../../rda-model/tests/fixtures/channel_dm.json");
+/// The guild, text channel and thread of the fixture.
+const CACHED_GUILD: u64 = 197_038_439_483_310_086;
+const TEXT: u64 = 41_771_983_423_143_937;
+const THREAD: u64 = 41_771_983_423_143_939;
+const GET_GUILD: &str = "/guilds/{guild_id}";
+const GET_CHANNEL: &str = "/channels/{channel_id}";
 
 /// Says who used it
 #[rda::command]
@@ -57,4 +73,115 @@ async fn the_user_and_member_are_read_from_a_guild_use() {
         content,
         format!("tester true member tester Some({bits}) 1000 Some(1000)")
     );
+}
+
+/// A cache that holds the fixture's guild, ready.
+fn cache() -> Arc<Cache> {
+    let cache = Arc::new(Cache::new());
+    let ready = r#"{"v":10,"session_id":"s","resume_gateway_url":"wss://x","guilds":[],"user":{"id":"1","username":"b","discriminator":"0","global_name":null,"avatar":null},"application":{"id":"1","flags":0}}"#;
+    for (kind, json) in [(EventKind::Ready, ready), (EventKind::GuildCreate, FIXTURE)] {
+        cache.apply(&DispatchEvent::from_json(kind, &mut json.as_bytes().to_vec()).unwrap());
+    }
+    cache
+}
+
+/// Names the server
+#[rda::command]
+async fn server(ctx: Ctx) -> rda::Result {
+    let guild = ctx.guild().await?;
+    ctx.reply(format!("guild {}", guild.name)).await?;
+    Ok(())
+}
+
+/// Names the channel
+#[rda::command]
+async fn here(ctx: Ctx) -> rda::Result {
+    let text = match ctx.channel().await? {
+        Channel::Guild(channel) => format!("channel {}", channel.name),
+        Channel::Thread(thread) => format!("thread {}", thread.name),
+        Channel::Dm(dm) => format!("dm {}", dm.id),
+        _ => "other".to_owned(),
+    };
+    ctx.reply(text).await?;
+    Ok(())
+}
+
+fn content(outcome: &rda_test::bot::TestOutcome) -> String {
+    outcome
+        .reply()
+        .and_then(|reply| reply.content())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cached_guild_is_read_without_a_request() {
+    let bot = TestBot::new(|router| router.state(cache()).register(server));
+
+    let outcome = bot.slash("server").guild(CACHED_GUILD).send().await;
+
+    assert_eq!(content(&outcome), "guild Discord Testers");
+    assert!(bot.discord().calls_to(Method::Get, GET_GUILD).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_guild_the_cache_lacks_is_fetched() {
+    let bot = TestBot::new(|router| router.state(cache()).register(server));
+    bot.discord()
+        .respond(Method::Get, GET_GUILD, MockResponse::json(200, FIXTURE));
+
+    let outcome = bot.slash("server").guild(GUILD).send().await;
+
+    assert_eq!(content(&outcome), "guild Discord Testers");
+    let calls = bot.discord().calls_to(Method::Get, GET_GUILD);
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].path_and_query.ends_with("/guilds/500"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_guild_outside_a_guild_is_a_user_error() {
+    let bot = TestBot::new(|router| router.state(cache()).register(server));
+
+    let outcome = bot.slash("server").send().await;
+
+    assert!(content(&outcome).ends_with("This only works in a server."));
+    assert!(bot.discord().calls_to(Method::Get, GET_GUILD).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn cached_channels_and_threads_are_read_without_a_request() {
+    let bot = TestBot::new(|router| router.state(cache()).register(here));
+
+    let channel = bot
+        .slash("here")
+        .guild(CACHED_GUILD)
+        .channel_of_kind(TEXT, ChannelType::GuildText)
+        .send()
+        .await;
+    let thread = bot
+        .slash("here")
+        .guild(CACHED_GUILD)
+        .channel_of_kind(THREAD, ChannelType::PublicThread)
+        .send()
+        .await;
+
+    assert_eq!(content(&channel), "channel general");
+    assert_eq!(content(&thread), "thread a thread");
+    assert!(bot.discord().calls_to(Method::Get, GET_CHANNEL).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dm_channel_is_fetched() {
+    let bot = TestBot::new(|router| router.state(cache()).register(here));
+    bot.discord()
+        .respond(Method::Get, GET_CHANNEL, MockResponse::json(200, DM));
+
+    let outcome = bot
+        .slash("here")
+        .channel_of_kind(319_674_150_115_610_528, ChannelType::Dm)
+        .send()
+        .await;
+
+    assert_eq!(content(&outcome), "dm 319674150115610528");
+    assert_eq!(bot.discord().calls_to(Method::Get, GET_CHANNEL).len(), 1);
 }

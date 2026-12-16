@@ -18,6 +18,11 @@ All crates in the workspace share one version and one changelog.
   snowflake of the use (the interaction's or the invoking message's ID)
   and `Ctx::interaction_id` the typed interaction ID, replacing
   `ctx.interaction().ok_or_else(..)?.core.id`.
+- `Ctx::guild` and `Ctx::channel` look up the guild and channel a
+  command was used in through the resolver: the cache first, then the
+  external store, then REST. `Ctx::channel` returns a `Channel` and
+  covers server channels, threads and DMs; `Ctx::guild` answers
+  "This only works in a server." outside a server.
 - `SessionPark::park` is public, so a shard loop of one's own (or a
   test of the code that saves sessions) can park a `ParkedSession`.
 - `EntitlementEvent::is_active` tells whether an entitlement change of
