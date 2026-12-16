@@ -2963,6 +2963,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `EntitlementExt::is_test` now goes by the entitlement
+  type only (`TEST_MODE_PURCHASE`). It used to count every entitlement
+  without a start date as a test, which marked every entitlement read
+  from a webhook event (those carry no dates) as one.
+- **Breaking:** `EntitlementExt::is_guild_subscription` is true only for
+  an entitlement with a `guild_id` and no `user_id`. A user's entitlement
+  can name the guild it was bought in and used to count as a guild
+  subscription.
 - **Breaking:** awaiting `OAuth::exchange` without a redirect URI (on
   the client or the exchange) now fails with `HttpError::InvalidBody`
   before sending, instead of spending the single-use code on a request
@@ -3492,6 +3500,9 @@ All crates in the workspace share one version and one changelog.
 - The `Debug` output of a generated union's `Unknown` variant hides the
   keys its known variants keep secret: a `Webhook` of an unknown type
   no longer prints its `token` and `url`.
+- The `requires_sku` gate (`has_entitlement`) no longer grants a SKU
+  whose entitlement has a `starts_at` or `ends_at` that is not a valid
+  timestamp; it used to read such a date as no limit.
 - A `TokenGrant`'s expiry is counted from when the token request was
   started, not from when the answer arrived after rate-limit waits, so
   it never ends after the real token.

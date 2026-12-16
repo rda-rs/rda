@@ -1235,6 +1235,12 @@ impl<'a> Options<'a> {
 /// [`EntitlementExt::is_active`](crate::monetization::EntitlementExt::is_active);
 /// [`Ctx::entitlements`](crate::interaction::ctx::Ctx::entitlements) gives
 /// the entitlements typed.
+///
+/// A missing or `null` `starts_at` / `ends_at` means no limit on that
+/// side. A value that is not a valid timestamp makes the entitlement not
+/// count: the gate fails closed rather than grant a SKU whose dates it
+/// cannot read (as [`Ctx::entitlements`](crate::interaction::ctx::Ctx::entitlements)
+/// skips such an entry).
 pub fn has_entitlement(payload: &RawValue, sku: SkuId, now: Wall) -> bool {
     // discord: developers/interactions/receiving-and-responding.mdx,
     // "Interaction Object" (`entitlements`), and developers/resources/
@@ -1244,19 +1250,28 @@ pub fn has_entitlement(payload: &RawValue, sku: SkuId, now: Wall) -> bool {
         return false;
     };
     let sku = sku.get().to_string();
-    let time = |field: Option<&RawValue>| {
-        field
-            .and_then(RawValue::as_str)
-            .and_then(|text| rda_model::timestamp::Timestamp::parse(text).ok())
+    // `Err` for a value that is not a timestamp.
+    let time = |field: Option<&RawValue>| match field {
+        None | Some(RawValue::Null) => Ok(None),
+        Some(RawValue::String(text)) => rda_model::timestamp::Timestamp::parse(text)
+            .map(Some)
+            .map_err(drop),
+        Some(_) => Err(()),
     };
     entitlements.iter().any(|entitlement| {
         let flag = |name| matches!(entitlement.get(name), Some(RawValue::Bool(true)));
+        let (Ok(starts_at), Ok(ends_at)) = (
+            time(entitlement.get("starts_at")),
+            time(entitlement.get("ends_at")),
+        ) else {
+            return false;
+        };
         entitlement.get("sku_id").and_then(RawValue::as_str) == Some(sku.as_str())
             && crate::monetization::in_force(
                 flag("deleted"),
                 flag("consumed"),
-                time(entitlement.get("starts_at")),
-                time(entitlement.get("ends_at")),
+                starts_at,
+                ends_at,
                 now,
             )
     })
@@ -1396,5 +1411,28 @@ mod tests {
             now
         ));
         assert!(!has_entitlement(&data("{}"), sku, now));
+    }
+
+    #[test]
+    fn an_entitlement_with_unreadable_dates_does_not_count() {
+        let sku = SkuId::new(9).unwrap();
+        let now = Wall::from_unix_millis(1_767_225_600_000); // 2026-01-01
+        let with = |fields: &str| {
+            data(&format!(
+                r#"{{"entitlements":[{{"sku_id":"9","deleted":false{fields}}}]}}"#
+            ))
+        };
+        assert!(has_entitlement(
+            &with(r#","starts_at":null,"ends_at":null"#),
+            sku,
+            now
+        ));
+        assert!(!has_entitlement(
+            &with(r#","ends_at":"yesterday""#),
+            sku,
+            now
+        ));
+        assert!(!has_entitlement(&with(r#","starts_at":"soon""#), sku, now));
+        assert!(!has_entitlement(&with(r#","ends_at":17"#), sku, now));
     }
 }

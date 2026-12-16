@@ -112,16 +112,35 @@ pub trait EntitlementExt {
     /// This is the rule the `requires_sku` gate uses. Take `now` from the
     /// client's clock (`ctx.http().clock().wall()`) so tests with a test
     /// clock see the same answer.
+    ///
+    /// Only meaningful for a complete entitlement: one from an
+    /// interaction, a gateway event or a REST request. A webhook event
+    /// carries neither `starts_at` nor `ends_at`, so an entitlement read
+    /// from one looks unlimited even after its subscription ended. For
+    /// the changes of an [`EntitlementEvents`] stream use
+    /// [`EntitlementEvent::is_active`], which knows the difference.
     fn is_active(&self, now: Wall) -> bool;
 
-    /// Whether this is a test entitlement: one created with
-    /// [`ApplicationIdExt::create_test_entitlement`] (Discord gives those
-    /// no start date) or bought by a team member in application test
-    /// mode.
+    /// Whether this is a test entitlement: its type is
+    /// `TEST_MODE_PURCHASE` (4).
+    ///
+    /// Discord uses that type for items bought by a team member in
+    /// application test mode, and its webhook event examples show a test
+    /// entitlement with that type. The type is the only signal that
+    /// survives every source: a missing start date is not one, because
+    /// webhook events carry no dates for any entitlement. Discord does
+    /// not document the type of the entitlements
+    /// [`ApplicationIdExt::create_test_entitlement`] creates; should it
+    /// give them another type, they are not reported as tests here.
     fn is_test(&self) -> bool;
 
     /// Whether the entitlement belongs to a guild (a guild subscription:
-    /// every member gets the benefits) rather than to one user.
+    /// every member gets the benefits) rather than to one user: it has a
+    /// `guild_id` and no `user_id`.
+    ///
+    /// A user's entitlement may carry a `guild_id` as well (the guild it
+    /// was bought in), so the guild alone does not make a guild
+    /// subscription.
     fn is_guild_subscription(&self) -> bool;
 
     /// Marks a consumable entitlement as consumed, so the user can buy
@@ -151,13 +170,18 @@ impl EntitlementExt for Entitlement {
     }
 
     fn is_test(&self) -> bool {
-        // discord: developers/resources/entitlement.mdx, "Create Test
-        // Entitlement": the result has no `starts_at` or `ends_at`.
-        self.kind.value() == TEST_MODE_PURCHASE || self.starts_at.is_none()
+        // discord: developers/resources/entitlement.mdx, "Entitlement
+        // Types": TEST_MODE_PURCHASE; developers/events/webhook-events.mdx,
+        // "Entitlement Create Example": a payload without dates for any
+        // entitlement, so a missing `starts_at` says nothing.
+        self.kind.value() == TEST_MODE_PURCHASE
     }
 
     fn is_guild_subscription(&self) -> bool {
-        self.guild_id.is_some()
+        // discord: developers/resources/entitlement.mdx, "Entitlement
+        // Example": a user's entitlement with both `user_id` and
+        // `guild_id`.
+        self.user_id.is_none() && self.guild_id.is_some()
     }
 
     fn consume(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
@@ -390,10 +414,32 @@ mod tests {
     fn test_and_guild_entitlements_are_told_apart() {
         let bought = entitlement(r#","user_id": "2", "starts_at": "2026-01-01T00:00:00Z""#);
         assert!(!bought.is_test() && !bought.is_guild_subscription());
-        let created = entitlement(r#","guild_id": "3""#);
-        assert!(created.is_test() && created.is_guild_subscription());
+        let guild = entitlement(r#","guild_id": "3""#);
+        assert!(guild.is_guild_subscription());
         let mut test_mode = bought.clone();
         test_mode.kind = EntitlementType::from_value(4);
         assert!(test_mode.is_test());
+    }
+
+    #[test]
+    fn a_webhook_entitlement_without_dates_is_not_a_test() {
+        // discord: developers/events/webhook-events.mdx, "Entitlement
+        // Create Example", with the type of a real subscription.
+        let mut json = br#"{"application_id": "1234560123453231555", "consumed": false,
+            "deleted": false, "gift_code_flags": 0, "id": "1234505980407808808",
+            "promotion_id": null, "sku_id": "123489045643835123", "type": 8,
+            "user_id": "111178765189277770"}"#
+            .to_vec();
+        let webhook = Entitlement::from_json(&mut json).unwrap();
+        assert!(!webhook.is_test());
+    }
+
+    #[test]
+    fn a_user_entitlement_bought_in_a_guild_is_not_a_guild_subscription() {
+        // discord: developers/resources/entitlement.mdx, "Entitlement
+        // Example": `user_id` and `guild_id` both set.
+        let user =
+            entitlement(r#","user_id": "771129655544643584", "guild_id": "1015034326372454400""#);
+        assert!(!user.is_guild_subscription());
     }
 }
