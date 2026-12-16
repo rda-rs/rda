@@ -508,7 +508,14 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         }
     };
 
-    if options.len() > COMMAND_OPTIONS {
+    // Only parameters that are recognizably one option count: extractors
+    // add none, and an `Args` group adds however many fields it has, which
+    // only the type knows (the command's validation counts those).
+    let single_options = options
+        .iter()
+        .filter(|option| !option.extractor_only && option.is_known_option())
+        .count();
+    if single_options > COMMAND_OPTIONS {
         errors.at(
             ident.span(),
             format!("a command has at most {COMMAND_OPTIONS} options"),
@@ -1032,6 +1039,34 @@ pub(crate) fn check_description(desc: &str, span: Span, errors: &mut Errors) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_option_limit_counts_only_single_options() {
+        let command = |extra: TokenStream, count: usize| {
+            let params = (0..count).map(|index| {
+                let name = format_ident!("o{}", index);
+                quote!(#name: String)
+            });
+            expand(
+                quote!(),
+                quote! {
+                    /// Many options
+                    async fn many(ctx: Ctx, #(#params,)* #extra) -> Result {
+                        Ok(())
+                    }
+                },
+            )
+            .to_string()
+        };
+        let limit = "at most 25 options";
+        let extractors = command(
+            quote!(State(db): State<Db>, config: Config, location: Location),
+            25,
+        );
+        assert!(!extractors.contains(limit), "{extractors}");
+        let too_many = command(quote!(), 26);
+        assert!(too_many.contains(limit), "{too_many}");
+    }
 
     #[test]
     fn fractional_bounds_on_integers_are_reported() {

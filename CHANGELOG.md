@@ -3482,6 +3482,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `#[command]` no longer refuses to compile a command with 25 options
+  and extractors besides: the 25-option limit counted every parameter,
+  extractors included, and an `Args` group as one option. It now counts
+  only parameters that are one option each; `Args` groups are counted
+  when the command is validated at start-up, where their fields are
+  known.
 - Autocomplete answers leave out suggestions Discord would reject the
   whole answer for: one with an empty name, or a text value longer than
   100 characters (a value cannot be shortened like a name, since the
