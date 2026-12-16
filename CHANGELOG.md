@@ -3009,6 +3009,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The `minimal` and `standard` templates of `rda new` start the bot with
+  `#[rda::main]` and `Client::from_env()`, so an invalid
+  `RDA_DEV_GUILD` is reported at start-up, and the generated projects
+  no longer depend on `tokio`. The examples use the same start and the
+  shorter reply forms (`ctx.reply(..).ephemeral()`, `.mention()`).
 - **Breaking:** `ParkedSession::record` no longer takes a `saved_at`
   time: the record's `saved_at` is now the wall time the shard's
   connection closed (`ParkedSession::parked_at`), so a long drain at

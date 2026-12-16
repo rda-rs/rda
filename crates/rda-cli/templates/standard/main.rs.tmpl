@@ -8,11 +8,14 @@ use rda::store::Store;
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 use rda_store::LocalStore;
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Reads the token from `DISCORD_TOKEN` (or `RDA_TOKEN`); the error
-    // message says which variable to set.
-    let token = Token::from_env().map_err(|error| error.to_string())?;
+// `#[rda::main]` starts the async runtime and turns an error into an exit
+// code that says whether the setup is wrong (78) or a retry may work (75).
+#[rda::main]
+async fn main() -> Result {
+    // Reads the token from `DISCORD_TOKEN` (or `RDA_TOKEN`) and the test
+    // server from `RDA_DEV_GUILD`, if set; the error message says which
+    // variable to set or fix.
+    let client = Client::from_env()?;
 
     // A store on disk. With it the bot saves its gateway sessions when it
     // stops and resumes them when it starts again, so a restart (such as
@@ -21,7 +24,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
     let backend = LocalStore::open("data/bot.redb", clock.clone(), runtime)?;
 
-    Client::builder(token)
+    client
         .store(Store::new(backend, clock))
         .persist_sessions(Persistence::new())
         // Commands are synced when the bot starts; only changes are sent.
@@ -30,6 +33,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Runs until Ctrl-C, then shuts down cleanly and saves the sessions.
         .run()
         .await
-        .map_err(|error| error.to_string())?;
-    Ok(())
 }

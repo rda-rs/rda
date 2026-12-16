@@ -58,8 +58,7 @@ fn the_standard_template_has_every_file() {
             "[dependencies]\n\
              rda = {{ version = \"{requirement}\", features = [\"persist\"] }}\n\
              rda-rt = \"{requirement}\"\n\
-             rda-store = {{ version = \"{requirement}\", features = [\"local\"] }}\n\
-             tokio = {{ version = \"1\", features = [\"macros\", \"rt-multi-thread\"] }}\n\n\
+             rda-store = {{ version = \"{requirement}\", features = [\"local\"] }}\n\n\
              [lints.rust]"
         )),
         "{manifest}"
@@ -74,6 +73,7 @@ fn the_standard_template_has_every_file() {
         "{main}"
     );
     assert!(main.contains(".commands(commands::ping)"), "{main}");
+    assert!(main.contains("Client::from_env()?"), "{main}");
     assert!(file(&files, "src/commands.rs").contains("pub async fn ping(ctx: Ctx)"));
 }
 
@@ -89,7 +89,10 @@ fn the_minimal_template_is_one_file() {
     let manifest = file(&files, "Cargo.toml");
     assert!(manifest.contains("\nrda = \"0."), "{manifest}");
     assert!(!manifest.contains("rda-store"), "{manifest}");
-    assert!(file(&files, "src/main.rs").contains(".commands(ping)"));
+    assert!(!manifest.contains("tokio"), "{manifest}");
+    let main = file(&files, "src/main.rs");
+    assert!(main.contains(".commands(ping)"), "{main}");
+    assert!(main.contains("#[rda::main]"), "{main}");
 }
 
 #[test]
