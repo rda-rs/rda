@@ -523,6 +523,7 @@ impl ClientBuilder {
     ///     Ok(())
     /// }
     ///
+    /// # #[cfg(feature = "redis")]
     /// # async fn run(token: rda::model::secret::Token) -> rda::Result {
     /// let store = Store::redis("redis://127.0.0.1/").await?;
     /// Client::builder(token).store(store).jobs(remind).run().await

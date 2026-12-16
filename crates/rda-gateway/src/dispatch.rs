@@ -103,8 +103,8 @@ pub enum Lifecycle {
     /// guilds of a session, such as readiness after `READY`. Dispatched by
     /// the processing task right after the refresh ran, without a sequence
     /// number. Unlike a `GUILD_CREATE` it carries no guild data: read the
-    /// guild from the cache. See
-    /// [`Stages::cache`](crate::pipeline::process::Stages::cache).
+    /// guild from the cache, which the processing task is given with
+    /// `Stages::cache`.
     GuildRefilled {
         /// The restored guild.
         guild_id: rda_model::id::GuildId,
