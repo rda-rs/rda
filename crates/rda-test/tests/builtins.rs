@@ -242,3 +242,73 @@ fn the_hidden_key_marks_commands_and_groups() {
     assert!(tools.is_hidden());
     assert!(tools.is_hidden_at(&["show"]));
 }
+
+const GLOBAL_COMMANDS: &str = "/applications/{application_id}/commands";
+
+#[tokio::test(start_paused = true)]
+async fn register_clears_the_global_commands_only_when_confirmed() {
+    use rda::interaction::command::Owners;
+    use rda_http::route::Method;
+    use rda_model::id::UserId;
+    use rda_test::mock::MockResponse;
+
+    let owner = UserId::new(42).unwrap();
+    let bot = TestBot::new(|router| {
+        router
+            .state(Owners::new([owner]))
+            .register(builtins::register())
+    });
+    bot.discord()
+        .respond_always(Method::Put, GLOBAL_COMMANDS, MockResponse::json(200, "[]"));
+
+    let out = bot
+        .slash("register")
+        .option("target", "clear-global")
+        .user(42)
+        .send()
+        .await;
+    let answer = out.reply().unwrap();
+    assert!(answer.ephemeral());
+    let text = answer.content().unwrap();
+    assert!(text.contains("`register clear-global confirm`"), "{text}");
+    assert!(
+        bot.discord()
+            .calls_to(Method::Put, GLOBAL_COMMANDS)
+            .is_empty()
+    );
+
+    // Someone else cannot clear them, confirmed or not.
+    let out = bot
+        .slash("register")
+        .option("target", "clear-global")
+        .option("confirm", true)
+        .user(7)
+        .send()
+        .await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ Only the bot's owners can use this.")
+    );
+    assert!(
+        bot.discord()
+            .calls_to(Method::Put, GLOBAL_COMMANDS)
+            .is_empty()
+    );
+
+    let out = bot
+        .slash("register")
+        .option("target", "clear-global")
+        .option("confirm", true)
+        .user(42)
+        .locale("de")
+        .send()
+        .await;
+    let text = out.reply().unwrap().content().unwrap();
+    assert!(
+        text.starts_with("Die globalen Befehle des Bots wurden entfernt."),
+        "{text}"
+    );
+    let calls = bot.discord().calls_to(Method::Put, GLOBAL_COMMANDS);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].body.as_ref(), b"[]");
+}

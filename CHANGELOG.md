@@ -19,6 +19,10 @@ All crates in the workspace share one version and one changelog.
   `Command::is_hidden_at`. The owner-only built-ins `register` and
   `servers` are hidden by default; `BuiltinCommand::hidden_if(false)`
   lists them.
+- `register clear-global confirm` (`/register target:clear-global
+  confirm:True`) removes every global command of the bot. Without
+  `confirm` it only explains what it would do. New texts:
+  `rda-register-confirm`, `rda-register-cleared-global`.
 - Every handler context has `resolve()`, which returns a
   `rda::resolve::Resolver` built from the bot's REST client, its cache
   and its external store: `ctx.resolve().role(guild, role).await?`

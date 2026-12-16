@@ -580,7 +580,9 @@ Client::builder(Token::from_env()?)
   commands and, with prefixes set up, as prefix commands (`!register
   guild`). `register` syncs the commands globally, to the current server
   (`register guild`), or removes the server's commands (`register
-  clear-guild`). `servers` shows how many servers the bot is in and the
+  clear-guild`). `register clear-global confirm` removes every global
+  command, in every server; without `confirm` it only explains what it
+  would do. `servers` shows how many servers the bot is in and the
   largest ten.
 
 `/help` leaves out commands marked `hidden` (`#[command(hidden)]`,

@@ -44,8 +44,10 @@
 //! | `rda-register-guild` | `$commands`, `$created`, `$updated`, `$deleted` | Synced 12 commands to this server: 1 created, 2 updated, 0 deleted. |
 //! | `rda-register-unchanged` | `$commands` | The 12 commands are up to date; nothing changed. |
 //! | `rda-register-cleared` | | Removed this server's commands. |
+//! | `rda-register-cleared-global` | | Removed the bot's global commands. A global sync (`register`, or a restart) registers them again. |
+//! | `rda-register-confirm` | | This removes every global command of the bot, in every server. To do it, use `register clear-global confirm` (or `/register target:clear-global confirm:True`). |
 //! | `rda-register-failed` | `$error` (text) | The sync failed: refusing to remove 5 of 12 registered commands; … |
-//! | `rda-register-usage` | | Use `register`, `register guild` or `register clear-guild`. |
+//! | `rda-register-usage` | | Use `register`, `register guild`, `register clear-guild` or `register clear-global confirm`. |
 //! | `rda-servers-count` | `$count` | I am in 1234 servers. |
 //! | `rda-servers-about` | `$count` | I am in about 1234 servers. |
 //! | `rda-servers-first` | `$count` | The largest of the first 1000 servers: |
@@ -82,8 +84,9 @@ mod owner;
 
 pub use self::owner::{BuiltinCommand, register, servers};
 pub(crate) use self::owner::{
-    REGISTER_CLEARED, REGISTER_FAILED, REGISTER_GLOBAL, REGISTER_GUILD, REGISTER_UNCHANGED,
-    REGISTER_USAGE, SERVERS_ABOUT, SERVERS_COUNT, SERVERS_FIRST, SERVERS_MEMBERS, SERVERS_MORE,
+    REGISTER_CLEARED, REGISTER_CLEARED_GLOBAL, REGISTER_CONFIRM, REGISTER_FAILED, REGISTER_GLOBAL,
+    REGISTER_GUILD, REGISTER_UNCHANGED, REGISTER_USAGE, SERVERS_ABOUT, SERVERS_COUNT,
+    SERVERS_FIRST, SERVERS_MEMBERS, SERVERS_MORE,
 };
 
 /// The most lines on one page of the command list.
