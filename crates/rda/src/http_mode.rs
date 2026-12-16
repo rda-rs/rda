@@ -87,6 +87,18 @@
 //! Because the response is the HTTP body, Discord returns no message for
 //! it: the first `reply` returns `Ok(None)`.
 //!
+//! That first answer completes once the response was delivered. The
+//! built-in server ([`HttpBot::serve`]) delivers it when the response
+//! bytes were written to the connection in full; if the write fails, the
+//! answer fails with [`ResponseError::Expired`] and the interaction counts
+//! as expired, so later answers do not go the followup way for a response
+//! Discord never received. An [`InteractionHandler`] cannot see the writes
+//! of the server in front of it (your own server, or a Cloudflare Worker):
+//! there the answer completes when [`InteractionHandler::handle`] returns
+//! the encoded response.
+//!
+//! [`ResponseError::Expired`]: crate::interaction::ResponseError::Expired
+//!
 //! # Run it behind a reverse proxy
 //!
 //! The built-in server is made to sit behind an HTTPS reverse proxy or load
@@ -698,7 +710,10 @@ impl InteractionResponse {
         self.body
     }
 
-    fn from_server(response: Response) -> Self {
+    /// The response of the built-in endpoint, handed to a server that
+    /// cannot report whether it wrote it: it counts as delivered now.
+    fn from_server(mut response: Response) -> Self {
+        response.delivered();
         // The status line starts with the three-digit code.
         let status = response
             .status
@@ -754,6 +769,11 @@ impl InteractionHandler {
     /// Answers one request. The future resolves with the initial response
     /// at the latest [`RESPONSE_BUDGET`] after the request was received;
     /// a handler still running then continues in the background.
+    ///
+    /// The handler's first answer counts as delivered when this future
+    /// resolves with it: whether your server then writes it is not known
+    /// here. (The built-in server, [`HttpBot::serve`], waits until it has
+    /// written the response.)
     pub fn handle(
         &self,
         request: InteractionRequest,
@@ -1046,13 +1066,16 @@ async fn initial_response(
         return Response::text("503 Service Unavailable", "no answer");
     };
     match body.to_body(&files) {
-        Some(body) => {
-            // The responder may go on: its answer is the body now.
-            let _ = ack.send(());
-            Response::with_body("200 OK", body.content_type, body.bytes.to_vec())
-        }
-        // `ack` is dropped: the responder takes the interaction as expired
-        // instead of answered.
+        // The responder may go on once the answer was delivered: written
+        // to the connection by the built-in server, or handed to the
+        // server in front of an `InteractionHandler`. A response that is
+        // never delivered drops `ack`, and the responder takes the
+        // interaction as expired instead of answered.
+        Some(body) => Response::with_body("200 OK", body.content_type, body.bytes.to_vec())
+            .on_written(move || {
+                let _ = ack.send(());
+            }),
+        // `ack` is dropped: the answer never reaches Discord.
         None => Response::text("500 Internal Server Error", "the answer cannot be encoded"),
     }
 }

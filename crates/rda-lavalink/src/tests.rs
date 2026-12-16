@@ -508,6 +508,36 @@ async fn voice_connections_are_sent_once_and_never_stale() {
 }
 
 #[tokio::test]
+async fn an_outdated_voice_send_that_lands_late_does_not_win() {
+    let setup = setup(1).await;
+    let _player = join(&setup).await;
+    let fake = &setup.nodes[0];
+    let lavalink = &setup.lavalink;
+    assert_eq!(voice_sent(fake).len(), 1);
+
+    // The node takes its time with the next voice connection; a newer one
+    // arrives while that send is still in flight.
+    fake.state()
+        .voice_delays
+        .push_back(Duration::from_millis(300));
+    lavalink.on_voice_server(&voice_server_with("token-2"));
+    until("the slow send", || fake.state().voice_held == 1).await;
+    lavalink.on_voice_server(&voice_server_with("token-3"));
+    until("both sends", || voice_sent(fake).len() == 3).await;
+    pause_briefly().await;
+
+    // The newer send waited for the older one, so it landed last and the
+    // node keeps the newest voice connection.
+    let tokens: Vec<serde_json::Value> = voice_sent(fake)
+        .iter()
+        .map(|voice| voice["token"].clone())
+        .collect();
+    assert_eq!(tokens[1..], ["token-2", "token-3"]);
+    let player = fake.state().players[&guild().to_string()].clone();
+    assert_eq!(player["voice"]["token"], "token-3");
+}
+
+#[tokio::test]
 async fn joining_needs_a_sender_and_nodes() {
     let lavalink = Lavalink::builder()
         .user_id(UserId::new(42).unwrap())

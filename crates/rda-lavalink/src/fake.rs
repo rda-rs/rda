@@ -47,6 +47,13 @@ pub(crate) struct State {
     pub(crate) sessions: u32,
     /// The headers of each websocket connection, in order.
     pub(crate) connections: Vec<HashMap<String, String>>,
+    /// How long the next player updates that carry a voice connection
+    /// take before the node handles them, one entry per update; updates
+    /// past the list are handled at once. A held update is neither
+    /// recorded nor applied until its time is up.
+    pub(crate) voice_delays: std::collections::VecDeque<std::time::Duration>,
+    /// How many voice updates have been held back so far.
+    pub(crate) voice_held: u32,
     /// Sends to the connected client; `None` closes the connection.
     outbox: Option<mpsc::UnboundedSender<Option<String>>>,
 }
@@ -99,6 +106,27 @@ impl FakeNode {
             .filter(|r| r.method == method && r.path.starts_with(prefix))
             .cloned()
             .collect()
+    }
+
+    /// How long `request` is held back: the next of the
+    /// [`voice_delays`](State::voice_delays) for a player update that
+    /// carries a voice connection, else nothing.
+    fn voice_delay(&self, request: &Request<Bytes>) -> std::time::Duration {
+        let is_voice = request.method() == Method::PATCH
+            && request.uri().path().contains("/players/")
+            && serde_json::from_slice::<Value>(request.body())
+                .is_ok_and(|body| !body["voice"].is_null());
+        let mut state = self.state();
+        if !is_voice {
+            return std::time::Duration::ZERO;
+        }
+        match state.voice_delays.pop_front() {
+            Some(delay) => {
+                state.voice_held += 1;
+                delay
+            }
+            None => std::time::Duration::ZERO,
+        }
     }
 
     fn handle(&self, request: &Request<Bytes>) -> Result<(StatusCode, Value), TransportError> {
@@ -363,14 +391,20 @@ impl Transport for FakeNet {
             .map(|a| a.to_string())
             .unwrap_or_default();
         let node = self.node(&host);
-        let result = node.handle(&request).map(|(status, body)| {
-            let body = if body.is_null() {
-                Bytes::new()
-            } else {
-                Bytes::from(body.to_string())
-            };
-            Response::builder().status(status).body(body).unwrap()
-        });
-        Box::pin(async move { result })
+        let delay = node.voice_delay(&request);
+        Box::pin(async move {
+            if !delay.is_zero() {
+                use rda_base::time::Clock;
+                rda_rt::tokio::RealClock::new().sleep(delay).await;
+            }
+            node.handle(&request).map(|(status, body)| {
+                let body = if body.is_null() {
+                    Bytes::new()
+                } else {
+                    Bytes::from(body.to_string())
+                };
+                Response::builder().status(status).body(body).unwrap()
+            })
+        })
     }
 }

@@ -66,6 +66,17 @@ pub(crate) struct Response {
     /// server only.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) headers: &'static str,
+    /// Run once the response is delivered; see [`on_written`](Self::on_written).
+    written: Option<OnWritten>,
+}
+
+/// What a [`Response`] runs once it is delivered.
+struct OnWritten(Box<dyn FnOnce() + Send>);
+
+impl std::fmt::Debug for OnWritten {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OnWritten")
+    }
 }
 
 impl Response {
@@ -76,6 +87,7 @@ impl Response {
             content_type: None,
             body: Vec::new(),
             headers: "",
+            written: None,
         }
     }
 
@@ -86,6 +98,7 @@ impl Response {
             content_type: Some("text/plain; charset=utf-8"),
             body: format!("{text}\n").into_bytes(),
             headers: "",
+            written: None,
         }
     }
 
@@ -101,6 +114,32 @@ impl Response {
             content_type: Some(content_type),
             body,
             headers: "",
+            written: None,
+        }
+    }
+
+    /// Runs `written` once the response is delivered, and never when it
+    /// is not (the closure is dropped instead).
+    ///
+    /// What "delivered" means depends on the server in front: the
+    /// built-in server runs it after the response bytes were written to
+    /// the connection in full, and drops it when the write fails or times
+    /// out. Where the response is handed to another server (an
+    /// `InteractionHandler` embedded in one, or a Cloudflare Worker), which
+    /// cannot report its writes, it runs when the response is handed over.
+    #[cfg_attr(not(feature = "http-mode"), allow(dead_code))]
+    #[must_use]
+    pub(crate) fn on_written(mut self, written: impl FnOnce() + Send + 'static) -> Self {
+        self.written = Some(OnWritten(Box::new(written)));
+        self
+    }
+
+    /// Runs the closure given to [`on_written`](Self::on_written), if any:
+    /// the response was delivered.
+    #[cfg_attr(not(feature = "http-mode"), allow(dead_code))]
+    pub(crate) fn delivered(&mut self) {
+        if let Some(OnWritten(written)) = self.written.take() {
+            written();
         }
     }
 }

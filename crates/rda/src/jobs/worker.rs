@@ -637,6 +637,13 @@ impl Pool<'_> {
     /// Renews the claims of the running jobs; stops a job whose claim was
     /// taken over or cancelled, and one whose claim could not be renewed
     /// for [`FENCE_FIFTHS`] of the visibility, before it can lapse.
+    ///
+    /// Each renewal is bounded on the clock by the time left until its
+    /// job's fence: a store call that hangs (a stalled connection without
+    /// a timeout) counts as a failed renewal at the fence instead of
+    /// holding the fence back until the claim has lapsed. The jobs are
+    /// renewed in the order of their fences, so a hanging call for one job
+    /// cannot carry another job past its earlier fence either.
     async fn renew(&mut self) {
         if let Some(slots) = self.slots.as_mut() {
             slots.renew(self.worker.visibility).await;
@@ -646,9 +653,23 @@ impl Pool<'_> {
         let mut lost = Vec::new();
         let mut fenced = Vec::new();
         let mut renewed = None;
-        for (id, run) in &mut self.running {
+        let mut order: Vec<&mut Running> = self.running.values_mut().collect();
+        order.sort_by_key(|run| run.renewed);
+        for run in order {
+            let job = run.claim.id;
+            let id = &job;
             let sent = self.clock.mono();
-            match self.queues.heartbeat(&run.claim, visibility).await {
+            let deadline = run.renewed.saturating_add(fence);
+            // Biased towards the store, so an answer that is ready when
+            // the fence has already passed still counts.
+            let result = tokio::select! {
+                biased;
+                result = self.queues.heartbeat(&run.claim, visibility) => result,
+                () = self.clock.sleep_until(deadline) => Err(StoreError::unavailable(
+                    "the store did not answer a claim renewal in time",
+                )),
+            };
+            match result {
                 Ok(locked_until) => {
                     run.renewed = sent;
                     renewed = Some((sent, locked_until));

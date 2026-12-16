@@ -3309,6 +3309,39 @@ All crates in the workspace share one version and one changelog.
   readiness stops waiting for the guild, and `GuildDelete` handlers run.
   The new `Cache::run_commands_with` reports such changes as
   `CommandOutcome::GuildRemoved`.
+- With the built-in HTTP server (`HttpBot::serve`), a handler's first
+  answer in HTTP mode completes only once the response was written to
+  the connection in full. A write that fails or times out (the request
+  went away) makes the answer fail with `ResponseError::Expired`, where
+  it used to count as sent as soon as the body was encoded. An
+  `InteractionHandler` embedded in another server, and Cloudflare
+  Workers, still complete it when the encoded response is handed over,
+  since they cannot see the write.
+- `PostgresStore` keeps listing a queue (`list`, `dead`) and claiming
+  its jobs when a row was edited by hand into a form the store never
+  writes. A negative `attempt` reads as 0, and a claim counts on from 0
+  instead of failing the whole batch; `errors` entries that are not
+  `{"attempt": u32, "at": i64 ms, "message": text}`, or an `errors`
+  value that is no array, are left out of the reported errors. Each case
+  logs a warning. Such rows used to make the query or its decoding fail
+  for every job of the queue.
+- `RedisStore`'s queue statistics (`QueueStore::stats`) no longer count
+  job records that cannot be read, waiting or dead, which `list`, `dead`
+  and `claim` skip, so the numbers agree with a listing. The count now
+  walks the queue in pages of 1,000 jobs, one script each, instead of
+  reading the index sizes; it costs time in the length of the queue but
+  never blocks Redis for long. `conformance::corrupt_records` checks
+  `stats` as well.
+- `Drain::time_budget` is measured on the monotonic clock. It used the
+  wall clock, so a forward step of the system time (an NTP correction)
+  ended a drain early and a backward step let it start jobs past its
+  budget.
+- A job worker whose claim renewal hangs (a stalled store connection
+  without a timeout) now stops the job at three fifths of the
+  visibility, as for a failing renewal. Each renewal is bounded on the
+  clock by the time left until its job's fence, and jobs are renewed in
+  fence order, so a call that never returns no longer lets the claim
+  lapse while the job keeps running.
 - `workers::serve` (and `workers::handle`) no longer buffers a request
   body of any size before the 1 MiB check: a `Content-Length` above it
   is refused with `413` before the body is read, a longer body without
