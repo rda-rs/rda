@@ -384,8 +384,14 @@ read from the payload's `guild_id` (or `id` for `GUILD_CREATE`,
 is a guild's `GUILD_CREATE`, the guild is marked `Suspect` even if the
 cache did not know it yet, so a guild the bot just joined is fetched as
 well; REST has no voice states, presences or member list, so those stay
-empty until the next `GUILD_CREATE` or member chunks fill them. If the payload is not even valid JSON, no guild can be read and
-nothing is marked.
+empty until the next `GUILD_CREATE` or member chunks fill them. The
+same happens to a `GUILD_CREATE` larger than the shard's message limit
+when the connection is uncompressed: the guild ID is read from the
+dropped message before it is discarded. A compressed message over the
+limit is discarded while it is decompressed, so its guild is unknown and
+waits for its next `GUILD_CREATE`; raise the limit if that happens.
+When an event that does not parse is not even valid JSON, no guild can
+be read and nothing is marked.
 
 `Loading` and `Stale` guilds fix themselves when their `GUILD_CREATE`
 arrives. A `Suspect` guild has no such event coming, so the client

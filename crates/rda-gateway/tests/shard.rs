@@ -501,6 +501,48 @@ async fn an_uncompressed_dispatch_over_the_limit_is_dropped_and_the_connection_g
 }
 
 #[tokio::test]
+async fn a_dropped_uncompressed_guild_create_reports_its_guild() {
+    use rda_gateway::shard::task::OversizedMessage;
+    use rda_model::gateway::EventKind;
+    use rda_model::id::GuildId;
+
+    let mut harness = start_with(|options| options.max_message = 1024).await;
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    receive(&mut server).await;
+    let ready = r#"{"op":0,"s":1,"t":"READY","d":{"session_id":"abc","resume_gateway_url":"","guilds":[]}}"#;
+    send(&mut server, Message::text(ready)).await;
+    let big = format!(
+        r#"{{"t":"GUILD_CREATE","s":2,"op":0,"d":{{"name":"{}","id":"41771983423143937"}}}}"#,
+        "a".repeat(1500)
+    );
+    let size = big.len();
+    send(&mut server, Message::text(big)).await;
+    let dropped = loop {
+        match timeout(LIMIT, harness.events.recv())
+            .await
+            .unwrap()
+            .unwrap()
+        {
+            ShardEvent::Oversized(dropped) => break dropped,
+            ShardEvent::Dispatch { .. } => {}
+            other => panic!("unexpected {other:?}"),
+        }
+    };
+    let OversizedMessage {
+        event,
+        guild_id,
+        bytes,
+        ..
+    } = dropped;
+    assert_eq!(event, Some(EventKind::GuildCreate));
+    assert_eq!(guild_id, GuildId::new(41_771_983_423_143_937));
+    assert_eq!(bytes, size);
+    harness.cancel.cancel();
+    timeout(LIMIT, harness.shard).await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn an_uncompressed_dispatch_the_socket_refuses_starts_a_new_session() {
     use rda_base::metrics::{self, MetricsSink, Registry};
 

@@ -37,7 +37,7 @@ use super::interaction::{InteractionFrame, InteractionSender};
 use super::outbound::GatewayCommandError;
 use super::outbox::{Next, Outbox, Reply};
 use super::overlap::FrameFilter;
-use super::peek::peek;
+use super::peek::{self, peek};
 use super::session::{Phase, Session, SessionConfig, Step};
 use crate::persist::{ParkedSession, SessionPark, StoredSession};
 use crate::pipeline::budget::{self, Charge, ShardBudget};
@@ -72,8 +72,9 @@ pub struct ShardOptions {
     /// Messages larger than this many bytes (decompressed) are dropped.
     ///
     /// A dropped message is logged, counted in
-    /// `rda_gateway_oversized_total`, and its event is lost; the connection
-    /// and the session go on. With compression the limit applies to the
+    /// `rda_gateway_oversized_total`, reported as
+    /// [`ShardEvent::Oversized`], and its event is lost; the connection and
+    /// the session go on. With compression the limit applies to the
     /// decompressed output, whatever the size of the compressed frames.
     ///
     /// Without compression a message is one WebSocket message, which has to
@@ -227,6 +228,31 @@ pub enum ShardEvent {
         /// How long the shard stays offline.
         retry_after: Duration,
     },
+    /// A message larger than [`ShardOptions::max_message`] was dropped;
+    /// its event is lost. Sent in place of the message, in order with the
+    /// dispatches, when the channel has room (it is not waited for).
+    Oversized(OversizedMessage),
+}
+
+/// A gateway message the shard dropped because it was larger than
+/// [`ShardOptions::max_message`]. The connection and the session go on;
+/// the message's event is lost.
+///
+/// What is known about the message depends on how it arrived. An
+/// uncompressed message is received whole before it is dropped, so its
+/// event name is read, and for a `GUILD_CREATE` the guild ID too: with
+/// the cache, that guild is then fetched over REST instead. A compressed
+/// message is discarded while it is decompressed, and one too large for
+/// the WebSocket layer is never read, so for those both are `None`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct OversizedMessage {
+    /// The event (`t`), if known and one RDA knows.
+    pub event: Option<EventKind>,
+    /// The guild, read only for a `GUILD_CREATE`.
+    pub guild_id: Option<rda_model::id::GuildId>,
+    /// The message's size in bytes (decompressed), as far as it was seen.
+    pub bytes: usize,
 }
 
 impl ShardEvent {
@@ -875,7 +901,42 @@ impl Shard {
         if let Some(metrics) = &self.metrics {
             metrics.oversized(event);
         }
+        let event = event
+            .and_then(|name| std::str::from_utf8(name).ok())
+            .and_then(EventKind::from_name);
+        // Only a lost GUILD_CREATE needs its guild: the cache fetches it
+        // over REST instead. This reads the whole payload once more, but
+        // builds nothing but the ID.
+        let guild_id = (event == Some(EventKind::GuildCreate))
+            .then(|| peek::guild_id(payload))
+            .flatten()
+            .and_then(rda_model::id::GuildId::new);
+        self.report_oversized(event, guild_id, payload.len());
         None
+    }
+
+    /// Tells the consumer that a message was dropped, if the channel has
+    /// room; a full channel is not waited for (the drop is logged and
+    /// counted already).
+    fn report_oversized(
+        &self,
+        event: Option<EventKind>,
+        guild_id: Option<rda_model::id::GuildId>,
+        bytes: usize,
+    ) {
+        let notice = ShardEvent::Oversized(OversizedMessage {
+            event,
+            guild_id,
+            bytes,
+        });
+        if self.events.try_send(notice).is_err() && guild_id.is_some() {
+            tracing::warn!(
+                shard = self.number,
+                guild = guild_id.map(rda_model::id::GuildId::get),
+                "the event channel is full, so the guild of a dropped GUILD_CREATE is not \
+                 refreshed over REST"
+            );
+        }
     }
 
     /// Handles one socket message; returns the step it causes.
@@ -901,6 +962,7 @@ impl Shard {
                 if let Some(metrics) = &self.metrics {
                     metrics.oversized(None);
                 }
+                self.report_oversized(None, None, len);
                 return Ok(Step::Reconnect {
                     code: 1000,
                     failure: Failure::Oversized,
@@ -933,6 +995,7 @@ impl Shard {
                     if let Some(metrics) = &self.metrics {
                         metrics.oversized(None);
                     }
+                    self.report_oversized(None, None, size);
                     return Ok(Step::None);
                 }
                 Some(Err(_)) => {

@@ -86,6 +86,11 @@ pub enum Lifecycle {
     /// notice takes its place and its sequence number. See
     /// [`quarantine`](crate::pipeline::quarantine).
     Quarantined(crate::pipeline::quarantine::QuarantineRecord),
+    /// The shard dropped a message larger than its limit, so its event is
+    /// lost. With the cache, the guild of a dropped `GUILD_CREATE` was
+    /// marked for a REST refetch before this notice was dispatched (see
+    /// [`OversizedMessage`](crate::shard::task::OversizedMessage)).
+    Oversized(crate::shard::task::OversizedMessage),
 }
 
 /// What an [`Envelope`] carries.

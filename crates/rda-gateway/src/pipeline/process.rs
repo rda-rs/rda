@@ -611,6 +611,25 @@ fn envelope(
             #[cfg(feature = "cache")]
             old: None,
         },
+        ShardEvent::Oversized(dropped) => {
+            #[cfg(feature = "cache")]
+            if let (Some(cache), Some(EventKind::GuildCreate), Some(guild)) =
+                (&stages.cache, dropped.event, dropped.guild_id)
+            {
+                // The guild's data was never applied.
+                cache.mark_for_refetch(guild);
+            }
+            Envelope {
+                shard,
+                seq: None,
+                received_at: clock.mono(),
+                payload: Payload::Lifecycle(Lifecycle::Oversized(dropped)),
+                seq_token: None,
+                charge: None,
+                #[cfg(feature = "cache")]
+                old: None,
+            }
+        }
         ShardEvent::ReconnectBudgetExhausted { retry_after } => Envelope {
             shard,
             seq: None,
@@ -1102,6 +1121,50 @@ mod tests {
             panic!("expected the old channel, got {old:?}");
         };
         assert_eq!(&*old.name, "first");
+    }
+
+    #[cfg(feature = "cache")]
+    #[test]
+    fn a_dropped_guild_create_marks_its_guild_for_a_refetch() {
+        use crate::shard::task::OversizedMessage;
+
+        let cache = Arc::new(rda_cache::Cache::new());
+        let stages = Stages::new().cache(Arc::clone(&cache));
+        let guild = rda_model::id::GuildId::new(4).unwrap();
+        let dropped = |event, guild_id| OversizedMessage {
+            event,
+            guild_id,
+            bytes: 9000,
+        };
+        for notice in [
+            dropped(None, None),
+            dropped(Some(EventKind::GuildUpdate), Some(guild)),
+        ] {
+            let envelope = envelope(
+                0,
+                &stages,
+                &RealClock::new(),
+                ShardEvent::Oversized(notice),
+                None,
+            );
+            assert!(matches!(
+                envelope.payload,
+                Payload::Lifecycle(Lifecycle::Oversized(seen)) if seen == notice
+            ));
+        }
+        assert_eq!(cache.guild_count(), 0, "only a GUILD_CREATE is fetched");
+        let notice = dropped(Some(EventKind::GuildCreate), Some(guild));
+        let _ = envelope(
+            0,
+            &stages,
+            &RealClock::new(),
+            ShardEvent::Oversized(notice),
+            None,
+        );
+        assert_eq!(
+            cache.guild(guild).map(|cached| cached.state()),
+            Some(rda_cache::GuildCacheState::Suspect)
+        );
     }
 
     #[cfg(feature = "cache")]

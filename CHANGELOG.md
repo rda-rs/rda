@@ -20,6 +20,14 @@ All crates in the workspace share one version and one changelog.
   still fetched. `DispatchParseError::guild_id` and
   `EventParseError::guild_id` report the guild; the gateway proxy marks
   its cache the same way.
+- A gateway message dropped for being larger than the shard's limit is
+  now reported to the pipeline as `ShardEvent::Oversized` and dispatched
+  as `Lifecycle::Oversized` with an `OversizedMessage` (event, guild,
+  size). For an uncompressed `GUILD_CREATE` the guild ID is read from the
+  dropped message and the guild is marked for a REST refetch
+  (`Cache::mark_for_refetch`), in the client and in the gateway proxy. A
+  compressed message is discarded while it is decompressed, so its event
+  and guild stay unknown and nothing is refetched.
 - The bot client repairs suspect cached guilds by itself. A guild the
   cache marked `Suspect` (applying an event to it panicked) is fetched
   again over REST with `helpers::refresh_guild` until it is `Ready`, is

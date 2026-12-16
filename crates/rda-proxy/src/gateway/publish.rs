@@ -30,7 +30,7 @@ use rda_gateway::shard::peek::peek;
 use rda_gateway::shard::task::ShardEvent;
 use rda_gateway::source::EventEnvelope;
 use rda_gateway::source::control::{SHARD_GUILDS, ShardGuilds};
-use rda_model::gateway::DispatchEvent;
+use rda_model::gateway::{DispatchEvent, EventKind};
 use rda_redis::RedisCacheProjection;
 use rda_redis::broker::EntryId;
 use rda_rt::tokio::Cancellation;
@@ -167,6 +167,13 @@ pub(crate) async fn run(
         while let Some(event) = next.take() {
             if let ShardEvent::Disconnected { .. } = event {
                 stats.set_session(shard, false);
+            }
+            // A guild whose GUILD_CREATE was too large was never filled.
+            if let ShardEvent::Oversized(dropped) = &event
+                && dropped.event == Some(EventKind::GuildCreate)
+                && let Some(guild) = dropped.guild_id
+            {
+                caches.cache.mark_for_refetch(guild);
             }
             if let ShardEvent::Dispatch {
                 frame, seq, charge, ..
