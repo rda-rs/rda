@@ -3293,6 +3293,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A replay store (`HttpBotBuilder::replay_store`) that hangs no longer
+  makes every interaction miss Discord's three seconds: it has until
+  the new `http_mode::REPLAY_STORE_TIMEOUT` (500 ms after the request
+  arrived) to answer, after which the request is handled after the local
+  replay check only, as when the store fails.
 - Shutting down the built-in HTTP server (`HttpBot::serve`,
   `WebhookEvents::serve`) no longer drops the requests it is answering.
   It stops accepting, closes idle keep-alive connections at once, lets

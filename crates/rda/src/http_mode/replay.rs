@@ -31,10 +31,14 @@ use crate::store::Store;
 ///
 /// # Errors and availability
 ///
-/// When the store fails, the request is handled anyway (after the local
+/// When the store fails, or has not answered
+/// [`REPLAY_STORE_TIMEOUT`](super::REPLAY_STORE_TIMEOUT) (500 ms) after
+/// the request arrived, the request is handled anyway (after the local
 /// check) and a warning is logged: refusing every interaction while a
-/// shared store is down would take the whole bot down, and the signature
-/// window still bounds the risk.
+/// shared store is down would take the whole bot down, waiting for a
+/// stalled one would make every interaction miss Discord's three
+/// seconds, and the signature window still bounds the risk. A call that
+/// timed out is dropped, so its record may or may not have been written.
 pub trait ReplayStore: MaybeSend + MaybeSync + 'static {
     /// Records interaction `id` for `window` and returns whether it was
     /// new: `false` when it was recorded before and that record has not

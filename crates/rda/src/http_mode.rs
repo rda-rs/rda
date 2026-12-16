@@ -164,6 +164,15 @@ pub use scheduled::{CronTriggers, ScheduledCtx};
 /// than Discord's three seconds, which also cover the way back.
 pub const RESPONSE_BUDGET: Duration = Duration::from_millis(2800);
 
+// discord: developers/interactions/receiving-and-responding.mdx,
+// "Responding to an Interaction": the initial response is due within 3 s.
+/// How long after a request arrived the [`ReplayStore`] has to answer.
+/// Past it, the request is handled after the local replay check only, as
+/// when the store fails: a stalled store must not make every interaction
+/// miss Discord's three seconds. It leaves most of [`RESPONSE_BUDGET`] to
+/// the handler.
+pub const REPLAY_STORE_TIMEOUT: Duration = Duration::from_millis(500);
+
 /// The shortest time an interaction ID is remembered to refuse a replay
 /// of its request: twice the default signature window.
 const MIN_REPLAY_WINDOW: Duration = Duration::from_secs(30);
@@ -950,7 +959,17 @@ impl Interactions {
         };
         let (store, window) = (Arc::clone(store), self.replay_window);
         Box::pin(async move {
-            match store.first_time(id, window).await {
+            let deadline = received_at.saturating_add(REPLAY_STORE_TIMEOUT);
+            let checked = first(store.first_time(id, window), clock.sleep_until(deadline)).await;
+            let Either::Left(checked) = checked else {
+                tracing::warn!(
+                    interaction = id.get(),
+                    "the replay store did not answer within {REPLAY_STORE_TIMEOUT:?}; handling \
+                     the interaction after the local check only"
+                );
+                return route(&worker, clock, payload, received_at, autocomplete).await;
+            };
+            match checked {
                 Ok(true) => {}
                 Ok(false) => {
                     tracing::debug!(

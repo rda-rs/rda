@@ -455,6 +455,55 @@ async fn replicas_sharing_a_replay_store_refuse_each_others_replays() {
     }
 }
 
+/// A replay store that never answers, as one whose server hangs.
+struct Stalled;
+
+impl rda::http_mode::ReplayStore for Stalled {
+    fn first_time(
+        &self,
+        _: rda_model::id::InteractionId,
+        _: Duration,
+    ) -> rda_base::rt::BoxFuture<'_, Result<bool, rda_store::StoreError>> {
+        Box::pin(std::future::pending())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stalled_replay_store_does_not_hold_up_the_answer() {
+    let signer = Signer::new();
+    let discord = MockDiscord::new();
+    let handler = HttpBot::builder(signer.public_key())
+        .commands(ping)
+        .replay_store(Stalled)
+        .build()
+        .unwrap()
+        .into_handler(http(&discord));
+    let signed = |body: &str| {
+        let timestamp = (RealClock::new().wall().as_unix_millis() / 1000).to_string();
+        InteractionRequest::new("POST", body, handler.now())
+            .header("X-Signature-Ed25519", signer.sign(&timestamp, body))
+            .header("X-Signature-Timestamp", timestamp)
+    };
+    let body = command(24, "ping");
+    let started = handler.now();
+    let reply = tokio::time::timeout(Duration::from_secs(60), handler.handle(signed(&body)))
+        .await
+        .expect("the answer waited for the replay store");
+    let waited = handler.now().saturating_duration_since(started);
+    assert!(
+        String::from_utf8(reply.into_body())
+            .unwrap()
+            .contains("Pong!")
+    );
+    assert!(waited < Duration::from_secs(1), "answered after {waited:?}");
+    // The local check still refuses a replay.
+    let replay = tokio::time::timeout(Duration::from_secs(60), handler.handle(signed(&body)))
+        .await
+        .unwrap();
+    assert_eq!((replay.status(), replay.body().len()), (200, 0));
+    handler.shutdown().await;
+}
+
 /// Has every role, named "projected".
 #[cfg(feature = "cache")]
 struct Projection;
