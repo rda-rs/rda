@@ -12,6 +12,7 @@ use rda_model::permissions::Permissions;
 use crate::interaction::command::Command;
 use crate::interaction::component::Component;
 use crate::interaction::router::Router;
+use crate::interaction::view::VIEW_PREFIX;
 
 /// Commands to register: one command or a tuple of up to 64. Tuples nest,
 /// so `((a, b), c)` works too, for larger sets.
@@ -188,6 +189,21 @@ pub(crate) fn check_commands(specs: &[CommandSpec], problems: &mut Vec<String>) 
             problems.push(format!(
                 "{count} {what} commands are registered; Discord allows {limit} (group related \
                  slash commands as subcommands with #[group])"
+            ));
+        }
+    }
+}
+
+/// Refuses component and modal routes whose prefix starts with
+/// [`VIEW_PREFIX`]: the worker hands every such custom ID to the
+/// in-memory Views, so the route would never be reached.
+pub(crate) fn check_view_prefixes(router: &Router, problems: &mut Vec<String>) {
+    for (what, prefix) in router.custom_id_prefixes() {
+        if prefix.starts_with(VIEW_PREFIX) {
+            problems.push(format!(
+                "the {what} prefix `{prefix}` starts with `{VIEW_PREFIX}`, which is kept for the \
+                 custom IDs of in-memory Views, so it would never receive a click; give it \
+                 another prefix"
             ));
         }
     }

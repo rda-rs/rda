@@ -3286,6 +3286,24 @@ All crates in the workspace share one version and one changelog.
   adds missing channels, roles and threads and leaves the guild in its
   state, so it can be fetched again. Recently deleted channels, roles
   and threads are never added back.
+- Interactions: a click whose custom ID starts with `v:` but is not a
+  View's (no View number after the prefix) now gets the ephemeral
+  "expired" note. The worker hands every `v:` custom ID to the
+  in-memory Views, which returned without answering such a click, so
+  the user saw "This interaction failed". The client and HTTP-mode
+  builders now also refuse component and modal routes whose prefix
+  starts with `v:`, as they would never receive a click.
+
+- Interactions: a slash command and a user or message context menu
+  command with the same name now each reach their own handler. The
+  router kept commands by name only, so the one registered last took
+  every use of both, and a context menu command also replaced the slash
+  command's autocomplete. Commands are now routed by kind and name,
+  read from the new `InteractionCore::command_type` (`data.type`);
+  handlers added with `Router::command` still take every kind. A shared
+  cooldown without its own name is counted under `user/{name}` or
+  `message/{name}` for a context menu command, apart from the slash
+  command's.
 
 - Gateway: an uncompressed message larger than `ShardOptions::max_message`
   no longer makes the shard reconnect and resume over and over. The

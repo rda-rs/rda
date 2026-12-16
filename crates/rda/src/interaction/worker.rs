@@ -19,7 +19,9 @@ use rda_gateway::shard::peek::peek;
 use rda_gateway::waiter::{Registry, WaitKey};
 use rda_http::client::Http;
 use rda_model::id::{ApplicationId, ChannelId, GuildId, InteractionId, MessageId, UserId};
-use rda_model::interaction::{InteractionData, InteractionDetails, InteractionType, Parsed};
+use rda_model::interaction::{
+    ApplicationCommandType, InteractionData, InteractionDetails, InteractionType, Parsed,
+};
 #[cfg(feature = "gateway")]
 use rda_model::json::FromJson;
 use rda_model::monetization::Entitlement;
@@ -101,6 +103,11 @@ pub struct InteractionCore {
     pub kind: InteractionType,
     /// The command name (`data.name`), for commands and autocomplete.
     pub name: Option<String>,
+    /// The kind of command (`data.type`: slash, user or message menu),
+    /// for commands and autocomplete. A slash command and a context menu
+    /// command may have the same [`name`](Self::name); this tells them
+    /// apart.
+    pub command_type: Option<ApplicationCommandType>,
     /// The developer-defined ID (`data.custom_id`), for components and
     /// modals.
     pub custom_id: Option<String>,
@@ -119,7 +126,8 @@ impl InteractionCore {
     // discord: developers/interactions/receiving-and-responding.mdx,
     // "Interaction Object": id, application_id, type and token are always
     // present; data.name for commands, data.custom_id for components and
-    // modals, message for components.
+    // modals, message for components. "Application Command Data
+    // Structure": data.type is the type of the invoked command.
     /// Reads the core and the token from an interaction payload; `None`
     /// when a required field (`id`, `application_id`, `type`, `token`) is
     /// missing or malformed.
@@ -129,11 +137,20 @@ impl InteractionCore {
         }
         let text = |value: Option<&RawValue>| value?.as_str().map(str::to_owned);
         let data = payload.get("data");
+        let kind = InteractionType::from_value(payload.get("type")?.as_i64()?);
         let core = Self {
             id: id(payload.get("id"))?,
             application_id: id(payload.get("application_id"))?,
-            kind: InteractionType::from_value(payload.get("type")?.as_i64()?),
+            kind,
             name: text(data.and_then(|data| data.get("name"))),
+            command_type: match kind {
+                InteractionType::ApplicationCommand
+                | InteractionType::ApplicationCommandAutocomplete => data
+                    .and_then(|data| data.get("type"))
+                    .and_then(RawValue::as_i64)
+                    .map(ApplicationCommandType::from_value),
+                _ => None,
+            },
             custom_id: text(data.and_then(|data| data.get("custom_id"))),
             guild_id: id(payload.get("guild_id")),
             channel_id: id(payload.get("channel_id")),
