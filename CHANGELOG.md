@@ -3534,6 +3534,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- With `persist_sessions`, cache snapshots and session records that are
+  never used no longer stay in a `LocalStore` file for good: a snapshot
+  is deleted when its session record cannot be saved (or when a later
+  run has no cache), and every start purges the store's expired
+  entries. The `SnapshotStore` docs no longer claim that expiry alone
+  frees the space.
 - With `persist_sessions`, a lease renewal that fails because the store
   is briefly unavailable is retried instead of giving the shard's lease
   up for the rest of the run. A lease is now given up only when the

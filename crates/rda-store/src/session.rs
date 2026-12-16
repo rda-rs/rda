@@ -354,9 +354,16 @@ impl SessionStore {
 /// A snapshot is written chunks first and manifest last, so a write that is
 /// cut off midway leaves no manifest and is never read; and the session
 /// record that refers to a snapshot is saved only after its manifest. Every
-/// part expires after the TTL given to [`put`](Self::put), which bounds how
-/// long cached data stays on disk without any cleanup pass. The bytes are
-/// opaque here: their format, version and checksum belong to the cache.
+/// part expires after the TTL given to [`put`](Self::put): an expired
+/// snapshot reads as gone at once, and a backend with native expiry (Redis)
+/// drops it by itself. A backend without it ([`Memory`](crate::Memory) or
+/// `LocalStore`) keeps the bytes until
+/// [`Kv::purge_expired`] runs, so whoever owns such a store must call that
+/// now and then; RDA's client does at every start with persisted sessions.
+/// Delete a snapshot that no session record refers to with
+/// [`delete`](Self::delete) rather than waiting for it to expire. The bytes
+/// are opaque here: their format, version and checksum belong to the
+/// cache.
 #[derive(Clone)]
 pub struct SnapshotStore {
     kv: Arc<dyn Kv>,

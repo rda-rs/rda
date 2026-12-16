@@ -31,7 +31,9 @@
 //! it). Presences and messages are never written. A shard whose snapshot is
 //! missing or damaged identifies instead of resuming with an incomplete
 //! cache; snapshots expire after [`Persistence::max_snapshot_age`] and are
-//! deleted once used.
+//! deleted once used, or when the session record that should point at one
+//! could not be saved. Each start also purges the store's expired entries,
+//! so a snapshot or record nobody used does not stay on disk.
 //!
 //! A shard whose session is too old, or that Discord no longer knows,
 //! identifies as before. A process that crashes saves nothing: the next
@@ -46,8 +48,8 @@ use rda_gateway::shard::session::ShardId;
 use rda_model::gateway::Intents;
 use rda_model::secret::Token;
 use rda_rt::tokio::Cancellation;
-use rda_store::Lease;
 use rda_store::session::SessionStore;
+use rda_store::{Kv, Lease};
 
 use crate::config::ShardRange;
 use crate::store::Store;
@@ -130,6 +132,9 @@ const GIVE_UP_DENOMINATOR: u32 = 5;
 /// What one run of the client needs to save its sessions.
 pub(crate) struct Persister {
     sessions: SessionStore,
+    /// The key-value side of the store, purged of expired entries at
+    /// startup.
+    kv: Arc<dyn Kv>,
     #[cfg(feature = "cache")]
     snapshots: rda_store::session::SnapshotStore,
     /// The client's cache, saved and restored with the sessions.
@@ -192,6 +197,7 @@ impl Persister {
     ) -> Self {
         Self {
             sessions: SessionStore::new(Arc::clone(store.kv()), Arc::clone(store.leases())),
+            kv: Arc::clone(store.kv()),
             #[cfg(feature = "cache")]
             snapshots: rda_store::session::SnapshotStore::new(Arc::clone(store.kv())),
             #[cfg(feature = "cache")]
@@ -217,6 +223,14 @@ impl Persister {
         range: ShardRange,
         cancel: &Cancellation,
     ) -> Option<Started> {
+        // Snapshots and records that were never used (a crash, a failed
+        // save, a restart after they expired) are only dropped from a store
+        // without native expiry when expired entries are purged.
+        match self.kv.purge_expired().await {
+            Ok(0) => {}
+            Ok(purged) => tracing::debug!(purged, "purged expired store entries"),
+            Err(error) => tracing::warn!(%error, "could not purge expired store entries"),
+        }
         let total = range.total();
         let leases: Leases = Arc::new(Mutex::new(Vec::new()));
         let stop = Cancellation::new();
@@ -351,11 +365,18 @@ impl Persister {
         id: Option<u64>,
         wanted: bool,
     ) -> Result<(), String> {
-        let Some(cache) = &self.cache else {
-            return Ok(());
-        };
         let Some(id) = id else {
-            return Err("the session has no cache snapshot".to_owned());
+            return match self.cache {
+                Some(_) => Err("the session has no cache snapshot".to_owned()),
+                None => Ok(()),
+            };
+        };
+        let Some(cache) = &self.cache else {
+            // Written by a run with a cache; nothing will read it now.
+            if let Err(error) = self.snapshots.delete(shard.number, id).await {
+                tracing::warn!(shard = shard.number, %error, "could not delete an unused cache snapshot");
+            }
+            return Ok(());
         };
         let loaded = if wanted {
             self.snapshots.get(shard.number, id).await
@@ -527,7 +548,17 @@ impl Persister {
                     .await
                 {
                     Ok(()) => saved += 1,
-                    Err(error) => tracing::warn!(shard, %error, "could not save the session"),
+                    Err(error) => {
+                        tracing::warn!(shard, %error, "could not save the session");
+                        // No record points at the snapshot: nothing would
+                        // ever read or delete it.
+                        #[cfg(feature = "cache")]
+                        if let Some(snapshot) = record.snapshot
+                            && let Err(error) = self.snapshots.delete(shard, snapshot).await
+                        {
+                            tracing::warn!(shard, %error, "could not delete the unused cache snapshot");
+                        }
+                    }
                 }
             }
         }
@@ -611,10 +642,12 @@ mod tests {
     const UNAVAILABLE: u8 = 1;
     const CONFLICT: u8 = 2;
 
-    /// Leases in memory whose renewal fails on demand.
+    /// Leases in memory whose renewal (and, with `current` set, the check
+    /// of a fenced write) fails on demand.
     struct Flaky {
         inner: Arc<Memory>,
         renew: AtomicU8,
+        current: AtomicU8,
     }
 
     impl LeaseStore for Flaky {
@@ -644,32 +677,48 @@ mod tests {
         }
 
         fn current<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
-            self.inner.current(key)
+            match self.current.load(Ordering::SeqCst) {
+                UNAVAILABLE => Box::pin(async { Err(StoreError::unavailable("down")) }),
+                _ => self.inner.current(key),
+            }
         }
     }
 
     /// A persister on leases whose renewal the test controls.
     fn flaky() -> (TestClock, SessionStore, Arc<Flaky>, Arc<Persister>) {
+        let (clock, memory, leases, persister) = flaky_with(None);
+        let sessions = SessionStore::new(memory, leases.clone());
+        (clock, sessions, leases, persister)
+    }
+
+    /// Like [`flaky`], with the given cache (when the feature is on) and
+    /// the memory store itself.
+    fn flaky_with(
+        #[cfg(feature = "cache")] cache: Option<Arc<rda_cache::Cache>>,
+        #[cfg(not(feature = "cache"))] _cache: Option<()>,
+    ) -> (TestClock, Arc<Memory>, Arc<Flaky>, Arc<Persister>) {
         let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
         let memory = Arc::new(Memory::new(Arc::new(clock.clone())));
         let leases = Arc::new(Flaky {
             inner: Arc::clone(&memory),
             renew: AtomicU8::new(RENEW),
+            current: AtomicU8::new(RENEW),
         });
         let sessions = SessionStore::new(memory.clone(), leases.clone());
         let persister = Arc::new(Persister {
-            sessions: sessions.clone(),
+            sessions,
+            kv: memory.clone(),
             #[cfg(feature = "cache")]
-            snapshots: rda_store::session::SnapshotStore::new(memory),
+            snapshots: rda_store::session::SnapshotStore::new(memory.clone()),
             #[cfg(feature = "cache")]
-            cache: None,
+            cache,
             options: Persistence::new().lease_ttl(TTL),
             owner: "test-owner".to_owned(),
             clock: Arc::new(clock.clone()),
             token: Token::new("a.b").unwrap(),
             intents: Intents::GUILDS,
         });
-        (clock, sessions, leases, persister)
+        (clock, memory, leases, persister)
     }
 
     /// Runs one shard whose renewals answer `answer` for `failing`, then
@@ -774,5 +823,55 @@ mod tests {
             sessions.acquire(0, "next", TTL).await.unwrap().is_some(),
             "the lease was released"
         );
+    }
+
+    #[cfg(feature = "cache")]
+    #[tokio::test(start_paused = true)]
+    async fn a_snapshot_whose_session_could_not_be_saved_is_deleted() {
+        use rda_store::session::SnapshotStore;
+
+        let cache = Arc::new(rda_cache::Cache::new());
+        let (clock, memory, leases, persister) = flaky_with(Some(cache));
+        let started = persister
+            .start(ShardRange::full(1).unwrap(), &Cancellation::new())
+            .await
+            .unwrap();
+        park(&started, 0, 3, &clock);
+        // The snapshot is written, then the fenced save of the record fails.
+        leases.current.store(UNAVAILABLE, Ordering::SeqCst);
+        let before = clock.wall().as_unix_millis() as u64;
+        persister.finish(started, true).await;
+        let after = clock.wall().as_unix_millis() as u64;
+        let snapshots = SnapshotStore::new(memory.clone());
+        for id in before..=after + 10 {
+            assert_eq!(
+                snapshots.get(0, id).await.unwrap(),
+                None,
+                "snapshot {id} was left behind"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn expired_entries_are_purged_at_startup() {
+        use rda_store::kv::{Expect, Kv};
+
+        let (clock, memory, _, persister) = flaky_with(None);
+        memory
+            .put(
+                "rda:snapshot:0:1",
+                vec![1],
+                Some(Duration::from_secs(1)),
+                Expect::Any,
+            )
+            .await
+            .unwrap();
+        clock.advance(Duration::from_secs(2)).await;
+        let started = persister
+            .start(ShardRange::full(1).unwrap(), &Cancellation::new())
+            .await
+            .unwrap();
+        assert_eq!(memory.purge_expired(), 0, "already purged");
+        persister.finish(started, false).await;
     }
 }
