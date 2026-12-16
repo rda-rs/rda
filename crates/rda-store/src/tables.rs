@@ -22,15 +22,15 @@ use std::time::Duration;
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Wall};
 
-pub use crate::engine::{Entries, Table, Txn as Transaction};
+use crate::StoreError;
 use crate::engine::{self, Txn};
+pub use crate::engine::{Entries, Table, Txn as Transaction};
 use crate::kv::{Expect, Kv, KvEntry};
 use crate::lease::{Lease, LeaseStore};
 use crate::queue::{
     ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, NewJob, QueueListener, QueueSignals, QueueStats,
     QueueStore, Retry,
 };
-use crate::StoreError;
 
 /// A synchronous, transactional backend of ordered byte-key maps, one per
 /// [`Table`]: what a [`TableStore`] needs.

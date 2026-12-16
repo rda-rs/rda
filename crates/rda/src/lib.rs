@@ -116,6 +116,8 @@ pub mod client;
 pub mod config;
 #[cfg(feature = "framework")]
 pub mod context;
+#[cfg(feature = "worker-09")]
+mod durable;
 #[cfg(any(
     feature = "http-mode",
     all(feature = "webhook-events", not(target_arch = "wasm32"))
@@ -658,7 +660,10 @@ pub use rda_macros::group;
 /// into the next; see [`JobHandler::migrate`](crate::jobs::JobHandler::migrate))
 /// and `crate = path`. Durations use [`secs`](crate::prelude::secs) and the
 /// other helpers, which are in scope inside the keys.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    all(feature = "worker-09", target_arch = "wasm32")
+))]
 pub use rda_macros::job;
 
 /// Makes an `async fn` a recurring task: a unit struct of the same name

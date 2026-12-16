@@ -89,13 +89,62 @@
 //! }
 //! ```
 //!
+//! # Durable jobs
+//!
+//! [`#[job]`](crate::job) functions run in a Durable Object: a
+//! [`JobQueue`] keeps the jobs in the object's SQLite storage and runs the
+//! due ones from the object's alarm with [`Jobs::drain`](crate::jobs::Jobs::drain),
+//! with the retries, backoff and dead set of every RDA job. The Worker
+//! enqueues through [`job_store`], one request to the object per call.
+//! Declare the object's class in your crate and forward to the queue:
+//!
+//! ```ignore
+//! use rda::jobs::Jobs;
+//! use worker::wasm_bindgen; // `#[durable_object]` names it
+//! use worker::{DurableObject, Env, Request, Response, durable_object};
+//!
+//! #[durable_object]
+//! pub struct BotJobs(rda::workers::JobQueue);
+//!
+//! impl DurableObject for BotJobs {
+//!     fn new(state: worker::State, env: Env) -> Self {
+//!         Self(rda::workers::JobQueue::new(state, env, |jobs, _env| Ok(jobs.register(remind))))
+//!     }
+//!
+//!     async fn fetch(&self, request: Request) -> worker::Result<Response> {
+//!         self.0.fetch(request).await
+//!     }
+//!
+//!     async fn alarm(&self) -> worker::Result<Response> {
+//!         self.0.alarm().await
+//!     }
+//! }
+//!
+//! // In the `fetch` handler's closure: the same job types, as state.
+//! let jobs = Jobs::new(rda::workers::job_store(env, "JOBS")?).register(remind);
+//! Ok(HttpBot::builder(key).commands(remindme).state(jobs))
+//! ```
+//!
+//! Bind the class in `wrangler.toml` and declare it as a SQLite class
+//! (the queue uses the object's SQLite storage; see the `worker` crate's
+//! README):
+//!
+//! ```toml
+//! [durable_objects]
+//! bindings = [{ name = "JOBS", class_name = "BotJobs" }]
+//!
+//! [[migrations]]
+//! tag = "v1"
+//! new_sqlite_classes = ["BotJobs"]
+//! ```
+//!
 //! # Differences from a server
 //!
 //! - To keep a bot between the requests of one isolate, build it
 //!   yourself, store the [`InteractionHandler`] and call [`serve`].
-//! - There are no durable jobs or tasks (no process stays up to run
-//!   them); use [Cron Triggers](#cron-triggers), Cloudflare Queues or
-//!   Durable Objects.
+//! - Jobs run one at a time in the [job queue object](#durable-jobs), not
+//!   beside the handlers, and there are no tasks; recurring work uses
+//!   [Cron Triggers](#cron-triggers).
 //! - The clock is the JavaScript clock, which on Workers advances only
 //!   across I/O, not while code runs: durations measured around pure
 //!   computation read zero. Cooldowns, deadlines and the automatic defer,
@@ -120,11 +169,16 @@ use rda_store::StoreError;
 use worker::wasm_bindgen::JsValue;
 
 use crate::error::{Error, Result};
+
+mod jobs;
+mod sql;
+
 use crate::http_mode::{
     CronTriggers, HttpBotBuilder, InteractionHandler, InteractionRequest, InteractionResponse,
     ReplayStore, ScheduledCtx, d1,
 };
 use crate::sync::{Either, SystemClock, first};
+pub use jobs::{JobQueue, job_store};
 
 /// The Worker secret that holds the bot token: `DISCORD_TOKEN`.
 pub const TOKEN_SECRET: &str = "DISCORD_TOKEN";

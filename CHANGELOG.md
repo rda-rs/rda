@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Cloudflare Workers: durable jobs. `#[job]` functions and `rda::jobs`
+  build with `worker-09`; `rda::workers::JobQueue` is a Durable Object
+  that keeps the jobs in its SQLite storage and runs the due ones from
+  its alarm (`Jobs::drain`, with retries, backoff and the dead set), and
+  `rda::workers::job_store(env, binding)` gives the Worker a `Store` whose
+  enqueues and management calls go to the object. The Workers example
+  has a `/remindme` command and the `wrangler.toml` binding and
+  migration.
 - `Jobs::drain()` returns a `Drain` that runs the jobs due now, one at a
   time with the same retries, backoff, misfire handling and dead set as a
   `Worker`, and reports in a `DrainReport` how many it handled, whether
