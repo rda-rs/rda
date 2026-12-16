@@ -881,6 +881,108 @@ where
     assert_eq!(ok(store.stats(q, later_now).await, "stats").dead, 3);
 }
 
+/// Tests [`QueueStore`] at the edges of the time range: run times of
+/// `i64::MIN` and `i64::MAX` milliseconds and values that a 64-bit float
+/// cannot hold exactly come back unchanged, and a claim or heartbeat for
+/// [`Duration::MAX`] (or any visibility that runs past the end of time)
+/// saturates at `i64::MAX` milliseconds instead of failing or wrapping.
+/// A job whose run time is `i64::MAX` waits forever; one at `i64::MIN`
+/// is due at once.
+///
+/// # Panics
+///
+/// Panics when the store violates the contract or an operation fails.
+pub async fn extreme_times<S>(store: &S)
+where
+    S: QueueStore + ?Sized,
+{
+    let q = "conformance:extremes";
+    let now = due_now(store, q).await;
+    let end = Wall::from_unix_millis(i64::MAX);
+    let start = Wall::from_unix_millis(i64::MIN);
+    // Above 2^53: the nearest 64-bit floats are 16 apart.
+    let odd_millis = 123_456_789_012_345_679;
+    let odd = Wall::from_unix_millis(odd_millis);
+    let enqueue = |payload: &'static [u8], at: Wall, priority: JobPriority| {
+        store.enqueue(
+            q,
+            NewJob::new(payload.to_vec()).run_at(at).priority(priority),
+        )
+    };
+    let never = ok(enqueue(b"never", end, JobPriority::Bulk).await, "enqueue").id();
+    let far = ok(enqueue(b"far", odd, JobPriority::Normal).await, "enqueue").id();
+    let past = ok(enqueue(b"past", start, JobPriority::Bulk).await, "enqueue").id();
+
+    let states = |jobs: Vec<crate::queue::JobInfo>| -> Vec<JobState> {
+        jobs.into_iter().map(|job| job.state).collect()
+    };
+    assert_eq!(
+        states(ok(store.list(q, 10).await, "list")),
+        [
+            JobState::Waiting { run_at: end },
+            JobState::Waiting { run_at: odd },
+            JobState::Waiting { run_at: start },
+        ],
+        "run times are kept exactly"
+    );
+    assert_eq!(ok(store.next_due(q).await, "next_due"), Some(start));
+
+    let claimed = ok(store.claim(q, "w", 10, Duration::MAX).await, "claim");
+    assert_eq!(
+        claimed.iter().map(|job| job.id).collect::<Vec<_>>(),
+        [past],
+        "only the job at the start of time is due"
+    );
+    let job = &claimed[0];
+    assert_eq!(job.due_at, start);
+    assert_eq!(job.locked_until, end, "a claim for Duration::MAX saturates");
+    assert_eq!(
+        ok(store.list_after(q, Some(far), 1).await, "list_after")[0].state,
+        JobState::Claimed {
+            worker: "w".into(),
+            locked_until: end,
+        }
+    );
+    assert_eq!(ok(store.next_due(q).await, "next_due"), Some(odd));
+    assert!(ok(store.claim(q, "w", 10, secs(10)).await, "claim").is_empty());
+
+    let odd_visibility = Duration::from_millis(odd_millis as u64);
+    assert_eq!(
+        ok(store.heartbeat(job, odd_visibility).await, "heartbeat"),
+        now.saturating_add(odd_visibility),
+        "a lapse beyond 2^53 ms is exact"
+    );
+    assert_eq!(
+        ok(store.heartbeat(job, Duration::MAX).await, "heartbeat"),
+        end,
+        "a heartbeat for Duration::MAX saturates"
+    );
+
+    ok(store.release(job, Retry::at(start)).await, "release");
+    let again = ok(store.claim(q, "w", 10, secs(10)).await, "claim");
+    assert_eq!(again.iter().map(|job| job.id).collect::<Vec<_>>(), [past]);
+    assert_eq!(again[0].due_at, start);
+    assert_eq!(again[0].locked_until, now.saturating_add(secs(10)));
+    ok(store.complete(&again[0]).await, "complete");
+
+    let stats = ok(store.stats(q, now).await, "stats");
+    assert_eq!((stats.scheduled, stats.due, stats.oldest_due), (2, 0, None));
+    let stats = ok(store.stats(q, end).await, "stats");
+    assert_eq!(
+        (stats.scheduled, stats.due, stats.oldest_due),
+        (0, 2, Some(odd)),
+        "at the end of time every job is due"
+    );
+    assert_eq!(
+        ok(store.list(q, usize::MAX).await, "list").len(),
+        2,
+        "the largest page size is accepted"
+    );
+    assert!(ok(store.claim(q, "w", usize::MAX, secs(10)).await, "claim").is_empty());
+    assert!(ok(store.remove(q, never).await, "remove"));
+    assert!(ok(store.remove(q, far).await, "remove"));
+}
+
 /// Checks the wake-up signals of [`QueueStore::listen`]: a listener
 /// completes after [`enqueue`](QueueStore::enqueue) adds a job, and after
 /// [`retry_dead`](QueueStore::retry_dead) puts one back (on a backend with

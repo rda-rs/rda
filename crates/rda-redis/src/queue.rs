@@ -20,7 +20,11 @@
 //!   `:derr:<id>`, indexed by `:dead` (by ID) and `:died` (by death time).
 //!
 //! Sorted set members are zero-padded IDs, so jobs due at the same time
-//! sort by ID.
+//! sort by ID. Scores are 64-bit floats, so they are held within 2^53 ms
+//! (about 285,000 years) of the epoch, where they are exact; the hashes keep
+//! every time exactly, as decimal text, and replies read times from there.
+//! A claim lapse past `i64::MAX` ms saturates there, as on the other
+//! backends.
 
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -69,6 +73,42 @@ local function push_error(id, attempt, at, message)
   redis.call('RPUSH', errors(id), attempt .. '|' .. at .. '|' .. message)
   redis.call('LTRIM', errors(id), -10, -1)
 end
+-- Lua numbers reach Redis with 14 significant digits, so times always
+-- travel as decimal text: `text` formats an integer exactly (below 2^53).
+local function text(n) return string.format('%.0f', n) end
+-- `t` (the store time, below 2^53 in size) plus `ms` (the decimal text of
+-- a non-negative i64) as decimal text, exact at any size and saturating at
+-- i64::MAX like the other backends: both are split at 10^8 so every part
+-- stays exact in a double.
+local function later(t, ms)
+  local th = math.floor(t / 1e8)
+  local tl = t - th * 1e8
+  local mh = tonumber(string.sub(ms, 1, -9)) or 0
+  local lo = tl + tonumber(string.sub(ms, -8))
+  local hi = th + mh + math.floor(lo / 1e8)
+  lo = lo % 1e8
+  if hi > 92233720368 or (hi == 92233720368 and lo > 54775807) then
+    return '9223372036854775807'
+  end
+  if hi <= 0 then return text(hi * 1e8 + lo) end
+  return text(hi) .. string.format('%08d', lo)
+end
+-- The sorted set score of the time `at` (decimal text), held within 2^53
+-- so the score is exact. Later or earlier times share the bound and are
+-- read from the job's record, which keeps them exactly.
+local function score(at)
+  local n = tonumber(at)
+  if n > 9007199254740992 then return '9007199254740992' end
+  if n < -9007199254740992 then return '-9007199254740992' end
+  return at
+end
+-- The exact due time of job `id` (decimal text), or nil when it is gone.
+local function due_time(id)
+  local h = redis.call('HMGET', job(id), 'c', 'r', 'l')
+  if not h[1] then return nil end
+  if h[1] == '0' then return h[2] end
+  return h[3]
+end
 ";
 
 fn queue_script(body: &str) -> Script {
@@ -85,21 +125,21 @@ if ARGV[4] ~= '' then
   local id = holder(ARGV[4])
   if id then return {0, tonumber(id)} end
 end
-local id = tonumber(ARGV[8])
+local id = ARGV[8]
 if redis.call('EXISTS', job(id)) == 1 or redis.call('EXISTS', b .. ':dead:' .. id) == 1 then
   return redis.error_reply('the job ID counter is behind the queue')
 end
-local run = now()
-if ARGV[3] ~= '' then run = tonumber(ARGV[3]) end
+local run = ARGV[3]
+if run == '' then run = text(now()) end
 redis.call('HSET', job(id), 'a', 0, 'p', ARGV[5], 'r', run, 'c', 0, 'w', '', 'l', 0, 'd', ARGV[2])
 if ARGV[4] ~= '' then
   redis.call('HSET', job(id), 'u', ARGV[4])
   redis.call('HSET', b .. ':unique', ARGV[4], id)
 end
-redis.call('ZADD', b .. ':due:' .. ARGV[5], run, pad(id))
+redis.call('ZADD', b .. ':due:' .. ARGV[5], score(run), pad(id))
 redis.call('ZADD', b .. ':ids', id, pad(id))
 redis.call('PUBLISH', ARGV[6], ARGV[7])
-return {1, id}
+return {1, tonumber(id)}
 ",
     )
 });
@@ -114,10 +154,10 @@ local t = now()
 local max = tonumber(ARGV[3])
 local candidates = {}
 for level = 0, 3 do
-  local due = redis.call('ZRANGEBYSCORE', b .. ':due:' .. level, '-inf', t, 'WITHSCORES', 'LIMIT', 0, max)
+  local due = redis.call('ZRANGEBYSCORE', b .. ':due:' .. level, '-inf', text(t), 'WITHSCORES', 'LIMIT', 0, ARGV[3])
   for i = 1, #due, 2 do
     local at = tonumber(due[i + 1])
-    table.insert(candidates, {tonumber(due[i]), at + level * tonumber(ARGV[5]), level, at})
+    table.insert(candidates, {tonumber(due[i]), at + level * tonumber(ARGV[5]), level})
   end
 end
 table.sort(candidates, function(x, y)
@@ -127,17 +167,18 @@ end)
 local out = {}
 for i = 1, math.min(max, #candidates) do
   local c = candidates[i]
-  if redis.call('EXISTS', job(c[1])) == 0 then
+  local due = due_time(c[1])
+  if not due then
     redis.call('ZREM', b .. ':due:' .. c[3], pad(c[1]))
   else
     local claim = redis.call('INCR', b .. ':seq')
     local attempt = redis.call('HINCRBY', job(c[1]), 'a', 1)
-    local lapse = t + tonumber(ARGV[4])
+    local lapse = later(t, ARGV[4])
     redis.call('HSET', job(c[1]), 'c', claim, 'w', ARGV[2], 'l', lapse)
-    redis.call('ZADD', b .. ':due:' .. c[3], lapse, pad(c[1]))
-    redis.call('ZADD', b .. ':claimed', lapse, pad(c[1]))
+    redis.call('ZADD', b .. ':due:' .. c[3], score(lapse), pad(c[1]))
+    redis.call('ZADD', b .. ':claimed', score(lapse), pad(c[1]))
     local h = redis.call('HMGET', job(c[1]), 'd', 'cp')
-    table.insert(out, {c[1], attempt, c[3], claim, lapse, c[4], h[1], h[2]})
+    table.insert(out, {c[1], attempt, c[3], claim, lapse, due, h[1], h[2]})
   end
 end
 return out
@@ -151,11 +192,11 @@ static HEARTBEAT: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
 if not claimed(ARGV[2], ARGV[3]) then return nil end
-local lapse = now() + tonumber(ARGV[4])
+local lapse = later(now(), ARGV[4])
 local level = redis.call('HGET', job(ARGV[2]), 'p')
 redis.call('HSET', job(ARGV[2]), 'l', lapse)
-redis.call('ZADD', b .. ':due:' .. level, lapse, pad(ARGV[2]))
-redis.call('ZADD', b .. ':claimed', lapse, pad(ARGV[2]))
+redis.call('ZADD', b .. ':due:' .. level, score(lapse), pad(ARGV[2]))
+redis.call('ZADD', b .. ':claimed', score(lapse), pad(ARGV[2]))
 return lapse
 ",
     )
@@ -182,14 +223,14 @@ static SETTLE: LazyLock<Script> = LazyLock::new(|| {
         r"
 local id = ARGV[2]
 if not claimed(id, ARGV[3]) then return 0 end
-local t = now()
+local t = text(now())
 local h = redis.call('HMGET', job(id), 'a', 'p')
 if ARGV[7] == '1' then push_error(id, h[1], t, ARGV[8]) end
 if ARGV[4] == 'release' then
   local attempt = tonumber(h[1])
   if ARGV[6] == '1' and attempt > 0 then attempt = attempt - 1 end
   redis.call('HSET', job(id), 'a', attempt, 'r', ARGV[5], 'c', 0, 'w', '', 'l', 0)
-  redis.call('ZADD', b .. ':due:' .. h[2], ARGV[5], pad(id))
+  redis.call('ZADD', b .. ':due:' .. h[2], score(ARGV[5]), pad(id))
   redis.call('ZREM', b .. ':claimed', pad(id))
   return 1
 end
@@ -234,7 +275,7 @@ static LIST: LazyLock<Script> = LazyLock::new(|| {
         r"
 local from = '-inf'
 if ARGV[2] ~= '' then from = '(' .. ARGV[2] end
-local ids = redis.call('ZRANGEBYSCORE', b .. ':ids', from, '+inf', 'LIMIT', 0, tonumber(ARGV[3]))
+local ids = redis.call('ZRANGEBYSCORE', b .. ':ids', from, '+inf', 'LIMIT', 0, ARGV[3])
 local out = {}
 for _, id in ipairs(ids) do
   local n = tonumber(id)
@@ -252,15 +293,15 @@ return out
 static NEXT_DUE: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
-local earliest = nil
+local earliest, at = nil, nil
 for level = 0, 3 do
   local first = redis.call('ZRANGE', b .. ':due:' .. level, 0, 0, 'WITHSCORES')
   if first[2] then
-    local at = tonumber(first[2])
-    if not earliest or at < earliest then earliest = at end
+    local due = due_time(tonumber(first[1])) or first[2]
+    if not earliest or tonumber(due) < earliest then earliest, at = tonumber(due), due end
   end
 end
-return earliest
+return at
 ",
     )
 });
@@ -270,19 +311,19 @@ return earliest
 static STATS: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
-local t = tonumber(ARGV[2])
+local t = score(ARGV[2])
 local total = redis.call('ZCARD', b .. ':ids')
 local running = redis.call('ZCOUNT', b .. ':claimed', '(' .. t, '+inf')
-local due, oldest = 0, nil
+local due, oldest, at = 0, nil, nil
 for level = 0, 3 do
   due = due + redis.call('ZCOUNT', b .. ':due:' .. level, '-inf', t)
   local first = redis.call('ZRANGEBYSCORE', b .. ':due:' .. level, '-inf', t, 'WITHSCORES', 'LIMIT', 0, 1)
   if first[2] then
-    local at = tonumber(first[2])
-    if not oldest or at < oldest then oldest = at end
+    local found = due_time(tonumber(first[1])) or first[2]
+    if not oldest or tonumber(found) < oldest then oldest, at = tonumber(found), found end
   end
 end
-return {total - due - running, due, running, redis.call('ZCARD', b .. ':dead'), oldest}
+return {total - due - running, due, running, redis.call('ZCARD', b .. ':dead'), at}
 ",
     )
 });
@@ -294,7 +335,7 @@ static DEAD: LazyLock<Script> = LazyLock::new(|| {
         r"
 local from = '-inf'
 if ARGV[2] ~= '' then from = '(' .. ARGV[2] end
-local ids = redis.call('ZRANGEBYSCORE', b .. ':dead', from, '+inf', 'LIMIT', 0, tonumber(ARGV[3]))
+local ids = redis.call('ZRANGEBYSCORE', b .. ':dead', from, '+inf', 'LIMIT', 0, ARGV[3])
 local out = {}
 for _, id in ipairs(ids) do
   local n = tonumber(id)
@@ -331,7 +372,7 @@ if redis.call('EXISTS', b .. ':derr:' .. id) == 1 then
 end
 redis.call('ZREM', b .. ':dead', pad(id))
 redis.call('ZREM', b .. ':died', pad(id))
-redis.call('ZADD', b .. ':due:' .. h[1], ARGV[3], pad(id))
+redis.call('ZADD', b .. ':due:' .. h[1], score(ARGV[3]), pad(id))
 redis.call('ZADD', b .. ':ids', id, pad(id))
 redis.call('PUBLISH', ARGV[4], ARGV[5])
 return {1, tonumber(id)}
