@@ -292,6 +292,15 @@ It has the same JSON type as [`new_value`](Self::new_value) for the same
 [`RawValue::as_i64`](crate::raw::RawValue::as_i64) for simple values,
 [`RawValue::into_typed`](crate::raw::RawValue::into_typed) for the type that
 matches the key."""
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Guild
+# Members Chunk"; developers/reference.mdx, "Snowflakes" (IDs echoed as sent).
+"GuildMembersChunk.not_found" = """
+The user IDs from the request's `user_ids` that are not members of the
+guild; `None` when Discord leaves the key out.
+
+Discord echoes the IDs back in the form the request sent them, so an ID
+sent as a JSON number comes back as a number; both forms read as user
+IDs."""
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

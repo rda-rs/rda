@@ -3657,8 +3657,13 @@ pub struct GuildMembersChunk {
     pub members: Vec<crate::guild::GuildMember>,
     /// The `nonce` field.
     pub nonce: Option<crate::message::Nonce>,
-    /// The `not_found` field.
-    pub not_found: Option<Vec<crate::raw::RawValue>>,
+    /// The user IDs from the request's `user_ids` that are not members of the
+    /// guild; `None` when Discord leaves the key out.
+    ///
+    /// Discord echoes the IDs back in the form the request sent them, so an ID
+    /// sent as a JSON number comes back as a number; both forms read as user
+    /// IDs.
+    pub not_found: Option<Vec<crate::id::Id<crate::id::marker::UserMarker>>>,
     /// The `presences` field.
     pub presences: Option<Vec<crate::gateway::Presence>>,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -3726,7 +3731,9 @@ impl<'de> serde_core::Deserialize<'de> for GuildMembersChunk {
                 let mut field_2: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_3: Option<Vec<crate::guild::GuildMember>> = None;
                 let mut field_4: Option<crate::message::Nonce> = None;
-                let mut field_5: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_5: Option<
+                    Vec<crate::id::Id<crate::id::marker::UserMarker>>,
+                > = None;
                 let mut field_6: Option<Vec<crate::gateway::Presence>> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -3742,7 +3749,9 @@ impl<'de> serde_core::Deserialize<'de> for GuildMembersChunk {
                         }
                         5u16 => {
                             field_5 = map
-                                .next_value::<Option<Vec<crate::raw::RawValue>>>()?;
+                                .next_value::<
+                                    Option<Vec<crate::id::Id<crate::id::marker::UserMarker>>>,
+                                >()?;
                         }
                         6u16 => {
                             field_6 = map

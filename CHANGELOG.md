@@ -2944,6 +2944,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `rda_model::gateway::GuildMembersChunk::not_found` is
+  now `Option<Vec<Id<UserMarker>>>` instead of
+  `Option<Vec<RawValue>>`. IDs Discord echoes back as JSON numbers
+  (because the request sent them as numbers) read as user IDs too.
+  `rda::members::MemberChunks::not_found` yields `UserId` values instead
+  of `&RawValue`.
 - **Breaking:** `rda_model::guild::Guild::stickers` is now
   `Option<Vec<GuildSticker>>`: `None` when the guild object has no
   `stickers` key, which Discord documents as optional, instead of an

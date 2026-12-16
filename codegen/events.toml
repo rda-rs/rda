@@ -773,7 +773,10 @@ fields.guild_id = "snowflake"
 fields.members = "[GuildMemberResponse]"
 fields.chunk_index = "integer"
 fields.chunk_count = "integer"
-fields."not_found?" = "[any]"
+# discord: discord-api-docs developers/reference.mdx ("Snowflakes"
+# example): an ID the request sent as a number comes back as a number.
+markers.not_found = "User"
+fields."not_found?" = "[snowflake]"
 fields."presences?" = "[Presence]"
 fields."nonce?" = "string"
 
