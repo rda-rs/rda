@@ -518,6 +518,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     for option in options.iter().filter(|option| !option.extractor_only) {
         check_slash_name(&option.name, option.span, errors);
         check_description(&option.desc, option.span, errors);
+        check_integer_bounds(option, errors);
         if !option.is_known_option() {
             continue;
         }
@@ -866,6 +867,50 @@ fn prefix_bounds(option: &OptionParam, private: &TokenStream) -> Option<TokenStr
     })
 }
 
+/// Reports a fractional `min` or `max` literal on an integer parameter:
+/// Discord takes whole numbers as an INTEGER option's bounds, and the
+/// value would otherwise only be rejected when the command is validated.
+fn check_integer_bounds(option: &OptionParam, errors: &mut Errors) {
+    const INTEGERS: [&str; 8] = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"];
+    let is_integer =
+        innermost_segment(&option.ty).is_some_and(|name| INTEGERS.contains(&name.as_str()));
+    if !is_integer {
+        return;
+    }
+    for bound in [&option.min, &option.max].into_iter().flatten() {
+        let fractional = match bound {
+            Expr::Lit(syn::ExprLit {
+                lit: Lit::Float(float),
+                ..
+            }) => float
+                .base10_parse::<f64>()
+                .is_ok_and(|value| value.fract() != 0.0),
+            _ => false,
+        };
+        if fractional {
+            errors.at(
+                bound.span(),
+                "an integer option's `min` and `max` are whole numbers",
+            );
+        }
+    }
+}
+
+/// The last path segment of `ty`, looking through `Option<..>`.
+fn innermost_segment(ty: &Type) -> Option<String> {
+    let Type::Path(path) = ty else {
+        return None;
+    };
+    let last = path.path.segments.last()?;
+    if last.ident == "Option"
+        && let syn::PathArguments::AngleBracketed(arguments) = &last.arguments
+        && let Some(syn::GenericArgument::Type(inner)) = arguments.args.first()
+    {
+        return innermost_segment(inner);
+    }
+    Some(last.ident.to_string())
+}
+
 /// `Option<..>` by its last path segment: the macro cannot resolve types,
 /// and this decides only the option order check (the runtime uses the
 /// type's own `REQUIRED`).
@@ -987,6 +1032,32 @@ pub(crate) fn check_description(desc: &str, span: Span, errors: &mut Errors) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fractional_bounds_on_integers_are_reported() {
+        let expanded = expand(
+            quote!(),
+            quote! {
+                /// Roll a die
+                async fn roll(ctx: Ctx, #[option(min = 1.5, max = 6)] sides: Option<i64>) -> Result {
+                    Ok(())
+                }
+            },
+        )
+        .to_string();
+        assert!(expanded.contains("whole numbers"), "{expanded}");
+        let fine = expand(
+            quote!(),
+            quote! {
+                /// Scale
+                async fn scale(ctx: Ctx, #[option(min = 0.5)] factor: f64) -> Result {
+                    Ok(())
+                }
+            },
+        )
+        .to_string();
+        assert!(!fine.contains("compile_error"), "{fine}");
+    }
 
     #[test]
     fn checks_needs_a_completer() {

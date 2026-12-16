@@ -28,6 +28,13 @@ const CHOICES_MAX: usize = 25;
 const CHOICE_TEXT_MAX: usize = 100;
 const TOTAL_CHARS_MAX: usize = 8000;
 // discord: developers/interactions/application-commands.mdx, "Application
+// Command Option Structure": `min_length` 0-6000, `max_length` 1-6000.
+const LENGTH_MAX: u16 = 6000;
+// discord: developers/interactions/application-commands.mdx, "Application
+// Command Option Type": NUMBER is "Any double between -2^53 and 2^53".
+/// The largest magnitude of a NUMBER option's value: 2^53.
+const NUMBER_MAX: f64 = 9_007_199_254_740_992.0;
+// discord: developers/interactions/application-commands.mdx, "Application
 // Command Option Type": INTEGER is "Any integer between -2^53+1 and
 // 2^53-1".
 /// The largest magnitude of an [`Integer`](OptionKind::Integer) option's
@@ -132,6 +139,15 @@ impl Text {
             default: default.into(),
             localized: BTreeMap::new(),
         }
+    }
+
+    /// Whether the default and every translation are within `range`
+    /// characters.
+    fn all_lengths_in(&self, range: std::ops::RangeInclusive<usize>) -> bool {
+        self.localized
+            .values()
+            .chain([&self.default])
+            .all(|text| range.contains(&text.chars().count()))
     }
 
     /// Discord counts the longest variant toward the total size.
@@ -692,6 +708,15 @@ impl CommandSpec {
     /// characters, descriptions, option and choice counts, option order and
     /// nesting, locale tags, and the 8000-character total.
     ///
+    /// Each option may only set the fields its kind takes, with values in
+    /// range: choices and autocomplete on string, integer and number
+    /// options, with choice values of the option's type; `min_value` and
+    /// `max_value` on integer options (whole numbers within
+    /// ±[`INTEGER_MAX`]) and number options (within ±2^53), the minimum not
+    /// above the maximum; `min_length` (0-6000) and `max_length` (1-6000)
+    /// on string options, likewise in order; channel types on channel
+    /// options and file types on attachment options.
+    ///
     /// # Errors
     ///
     /// The first [`CommandError`] found.
@@ -711,8 +736,7 @@ impl CommandSpec {
             // discord: interactions/application-commands.mdx, "Entry Point
             // Commands": an option-less command of type 4.
             CommandKind::EntryPoint => {
-                let length = self.name.default.chars().count();
-                if !(1..=NAME_MAX).contains(&length) {
+                if !self.name.all_lengths_in(1..=NAME_MAX) {
                     return fail(&path, "the name must be 1-32 characters");
                 }
                 check_locales(&self.name, &path)?;
@@ -722,8 +746,7 @@ impl CommandSpec {
                 }
             }
             _ => {
-                let length = self.name.default.chars().count();
-                if !(1..=NAME_MAX).contains(&length) {
+                if !self.name.all_lengths_in(1..=NAME_MAX) {
                     return fail(&path, "the name must be 1-32 characters");
                 }
                 if !self.description.default.is_empty() || !self.options.is_empty() {
@@ -1048,7 +1071,9 @@ fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(
                 "autocomplete cannot be used with choices",
             ));
         }
+        check_kind_fields(option, &path)?;
         for (name, value) in &option.choices {
+            check_locales(name, &path)?;
             let texts = name.localized.values().chain([&name.default]);
             let long_value = matches!(value, ChoiceValue::String(text)
                 if !(1..=CHOICE_TEXT_MAX).contains(&text.chars().count()));
@@ -1064,6 +1089,100 @@ fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(
             }
         }
         check_options(&option.options, &path, depth + 1)?;
+    }
+    Ok(())
+}
+
+/// Checks that `option` sets only the fields its kind takes, with values
+/// in range.
+// discord: developers/interactions/application-commands.mdx, "Application
+// Command Option Structure": the "Valid Option Types" column, the
+// `min_length`/`max_length` ranges, and "Application Command Option
+// Type" for the INTEGER and NUMBER ranges.
+fn check_kind_fields(option: &CommandOption, path: &str) -> Result<(), CommandError> {
+    let fail = |what| Err(CommandError::new(path, what));
+    let kind = option.kind;
+    let numeric = matches!(kind, OptionKind::Integer | OptionKind::Number);
+    let takes_choices = numeric || kind == OptionKind::String;
+    if !option.choices.is_empty() && !takes_choices {
+        return fail("choices are only for string, integer and number options");
+    }
+    if option.autocomplete && !takes_choices {
+        return fail("autocomplete is only for string, integer and number options");
+    }
+    for (_, value) in &option.choices {
+        let fits = match (kind, value) {
+            (OptionKind::String, ChoiceValue::String(_)) => true,
+            (OptionKind::Integer, ChoiceValue::Integer(number)) => {
+                number.unsigned_abs() <= INTEGER_MAX.unsigned_abs()
+            }
+            (OptionKind::Number, ChoiceValue::Number(number)) => number.abs() <= NUMBER_MAX,
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "compared with 2^53, which converts exactly"
+            )]
+            (OptionKind::Number, ChoiceValue::Integer(number)) => {
+                (*number as f64).abs() <= NUMBER_MAX
+            }
+            _ => false,
+        };
+        if !fits {
+            return fail(
+                "a choice's value must have the option's type: text for a string option, a \
+                 whole number within ±(2^53 - 1) for an integer option, a number within \
+                 ±2^53 for a number option",
+            );
+        }
+    }
+    let bounds = [option.min_value, option.max_value];
+    if bounds.iter().any(Option::is_some) && !numeric {
+        return fail("min_value and max_value are only for integer and number options");
+    }
+    for bound in bounds.into_iter().flatten() {
+        let fits = if kind == OptionKind::Integer {
+            #[expect(clippy::cast_precision_loss, reason = "2^53 - 1 converts exactly")]
+            let limit = INTEGER_MAX as f64;
+            bound.fract() == 0.0 && bound.abs() <= limit
+        } else {
+            bound.abs() <= NUMBER_MAX
+        };
+        if !fits {
+            return fail(if kind == OptionKind::Integer {
+                "an integer option's min_value and max_value are whole numbers within \
+                 ±(2^53 - 1)"
+            } else {
+                "a number option's min_value and max_value are within ±2^53"
+            });
+        }
+    }
+    if let (Some(min), Some(max)) = (option.min_value, option.max_value)
+        && min > max
+    {
+        return fail("min_value is larger than max_value");
+    }
+    let lengths = [option.min_length, option.max_length];
+    if lengths.iter().any(Option::is_some) && kind != OptionKind::String {
+        return fail("min_length and max_length are only for string options");
+    }
+    if option.min_length.is_some_and(|min| min > LENGTH_MAX) {
+        return fail("min_length is 0-6000");
+    }
+    if option
+        .max_length
+        .is_some_and(|max| !(1..=LENGTH_MAX).contains(&max))
+    {
+        return fail("max_length is 1-6000");
+    }
+    if let (Some(min), Some(max)) = (option.min_length, option.max_length)
+        && min > max
+    {
+        return fail("min_length is larger than max_length");
+    }
+    if !option.channel_types.is_empty() && kind != OptionKind::Channel {
+        return fail("channel types are only for channel options");
+    }
+    if !option.file_types.is_empty() && kind != OptionKind::Attachment {
+        return fail("file types are only for attachment options");
     }
     Ok(())
 }
@@ -1596,6 +1715,89 @@ mod tests {
             json.contains(r#""max_value":9007199254740992"#)
                 && json.contains(r#""min_value":-9007199254740992"#),
             "{json}"
+        );
+    }
+
+    #[test]
+    fn option_fields_must_fit_the_option_kind() {
+        let with = |option: CommandOption| {
+            CommandSpec::slash("x", "x")
+                .option(option)
+                .validate()
+                .map_err(|error| error.what)
+        };
+        let fails = |option: CommandOption, part: &str| {
+            let what = with(option).unwrap_err();
+            assert!(what.contains(part), "`{what}` should mention `{part}`");
+        };
+        let string = || CommandOption::string("a", "a");
+        let integer = || CommandOption::integer("a", "a");
+        let number = || CommandOption::number("a", "a");
+
+        // Choices: only on string, integer and number options, and with a
+        // value of the option's type.
+        fails(
+            CommandOption::user("a", "a").choice("x", ChoiceValue::String("x".into())),
+            "choices are only",
+        );
+        fails(string().choice("x", ChoiceValue::Integer(1)), "type");
+        fails(integer().choice("x", ChoiceValue::Number(1.5)), "type");
+        fails(integer().choice("x", ChoiceValue::Integer(1 << 53)), "type");
+        assert_eq!(
+            with(integer().choice("x", ChoiceValue::Integer(INTEGER_MAX))),
+            Ok(())
+        );
+        assert_eq!(with(number().choice("x", ChoiceValue::Integer(2))), Ok(()));
+        fails(
+            CommandOption::boolean("a", "a").autocomplete(),
+            "autocomplete",
+        );
+        let mut bad_locale = string().choice("Red", ChoiceValue::String("red".into()));
+        bad_locale.choices[0]
+            .0
+            .localized
+            .insert("xx".into(), "Rot".into());
+        fails(bad_locale, "locale");
+
+        // Bounds: numbers only, whole on integers, in order and in range.
+        fails(string().min_value(1.0), "min_value");
+        fails(integer().min_value(1.5), "whole");
+        fails(integer().max_value(9_007_199_254_740_992.0), "whole");
+        fails(number().max_value(1e300), "2^53");
+        fails(integer().value_range(Some(5.0), Some(1.0)), "larger");
+        assert_eq!(with(number().value_range(Some(-0.5), Some(0.5))), Ok(()));
+
+        // Lengths: strings only, 0-6000 and 1-6000, in order.
+        fails(integer().max_length(5), "min_length and max_length");
+        fails(string().min_length(6001), "min_length is 0-6000");
+        fails(string().max_length(0), "max_length is 1-6000");
+        fails(string().length_range(Some(10), Some(5)), "larger");
+        assert_eq!(with(string().length_range(Some(0), Some(6000))), Ok(()));
+
+        fails(string().channel_types([0]), "channel types");
+        fails(string().file_types(["image"]), "file types");
+    }
+
+    #[test]
+    fn menu_and_entry_point_translations_are_at_most_32_characters() {
+        let long = "x".repeat(33);
+        assert!(
+            CommandSpec::message("Report")
+                .name_localization("de", long.as_str())
+                .validate()
+                .is_err()
+        );
+        assert!(
+            CommandSpec::entry_point("Launch", "Open the game")
+                .name_localization("de", long.as_str())
+                .validate()
+                .is_err()
+        );
+        assert_eq!(
+            CommandSpec::user("Report")
+                .name_localization("de", "Melden")
+                .validate(),
+            Ok(())
         );
     }
 

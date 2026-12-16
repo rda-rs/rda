@@ -3470,6 +3470,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `CommandSpec::validate` (run when the client is built) catches option
+  definitions Discord rejects at registration: choices or autocomplete
+  on options other than string, integer and number; a choice value of
+  another type than its option; `min_value`/`max_value` on other
+  options, fractional or beyond ±(2^53 - 1) on an integer option, or a
+  minimum above the maximum; `min_length`/`max_length` on other options,
+  outside 0-6000 and 1-6000, or out of order; channel types on
+  non-channel options and file types on non-attachment options;
+  choice-name translations for locales Discord does not have; and
+  translated context-menu and entry point names over 32 characters.
+  `#[command]` rejects a fractional `min` or `max` on an integer
+  parameter at compile time.
 - Integer options use Discord's documented range, -(2^53 - 1) to
   2^53 - 1. A `u64` parameter used to register a maximum of 2^53, out of
   range, and sent it as `9007199254740992.0` because normalization kept
