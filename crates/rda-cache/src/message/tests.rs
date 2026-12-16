@@ -333,6 +333,48 @@ fn poll_votes_are_counted_on_the_message() {
 }
 
 #[test]
+fn a_poll_without_results_keeps_the_cached_counts() {
+    let cache = messages(Lru(10));
+    ready(&cache);
+    let poll = |results: &str| {
+        format!(
+            r#","poll":{{"question":{{"text":"Kaffee oder Tee?"}},"answers":[{{"answer_id":1,"poll_media":{{"text":"Kaffee"}}}},{{"answer_id":2,"poll_media":{{"text":"Tee"}}}}],"expiry":"2017-07-12T17:27:07+00:00","allow_multiselect":false,"layout_type":1{results}}}"#
+        )
+    };
+    let counted = poll(
+        r#","results":{"is_finalized":false,"answer_counts":[{"id":2,"count":3,"me_voted":true}]}"#,
+    );
+    cache.apply(&event(
+        EventKind::MessageCreate,
+        &message_json(1, TEXT, "", &counted),
+    ));
+    // discord: developers/resources/poll.mdx, "Poll Results Object":
+    // missing results are unknown, not zero votes.
+    cache.apply(&event(
+        EventKind::MessageUpdate,
+        &message_json(1, TEXT, "edited", &poll("")),
+    ));
+    let cached = cache.message(id(1)).unwrap().poll().unwrap().clone();
+    assert_eq!(cached.poll.results, None);
+    assert_eq!(
+        cached
+            .answer_counts
+            .iter()
+            .map(|count| (count.answer_id, count.count, count.me_voted))
+            .collect::<Vec<_>>(),
+        [(2, 3, true)]
+    );
+    // A poll first seen without results starts without counts.
+    cache.apply(&event(
+        EventKind::MessageCreate,
+        &message_json(2, TEXT, "", &poll("")),
+    ));
+    let fresh = cache.message(id(2)).unwrap().poll().unwrap().clone();
+    assert!(fresh.answer_counts.is_empty());
+    assert!(!fresh.is_finalized);
+}
+
+#[test]
 fn deleted_or_hidden_channels_threads_and_guilds_drop_their_messages() {
     let cache = messages(Lru(10));
     let fixture = include_str!("../../../rda-model/tests/fixtures/guild_create.json");

@@ -1168,7 +1168,12 @@ impl MessageExt for Message {
         // current user created can be ended, and only before they end.
         let check = match &self.poll {
             None => Err(Error::user("This message has no poll to end.")),
-            Some(poll) if poll.results.is_finalized => {
+            Some(poll)
+                if poll
+                    .results
+                    .as_ref()
+                    .is_some_and(|results| results.is_finalized) =>
+            {
                 Err(Error::user("This poll has already ended."))
             }
             Some(_) => Gate::of(via).own_message(self.author.id),

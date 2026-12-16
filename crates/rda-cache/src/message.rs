@@ -244,10 +244,14 @@ pub struct CachedReaction {
 #[non_exhaustive]
 pub struct CachedPoll {
     /// The poll as Discord last sent it. Its `results` are from that
-    /// moment; read [`answer_counts`](Self::answer_counts) for the counts
-    /// since.
+    /// moment, and `None` when Discord left them out; read
+    /// [`answer_counts`](Self::answer_counts) for the counts since.
     pub poll: Poll,
     /// The votes per answer. An answer without an entry has no votes.
+    ///
+    /// When a message arrives with a poll whose `results` are missing, the
+    /// counts cached for the poll before are kept; with nothing cached
+    /// before, the list starts empty and only the vote events fill it.
     pub answer_counts: Vec<PollAnswerCount>,
     /// Whether Discord has counted the votes precisely; while a poll runs,
     /// its counts may be a little off.
@@ -318,7 +322,7 @@ impl CachedMessage {
             (None, None) => Box::default(),
         };
         let poll = match (&message.poll, old) {
-            (Some(poll), _) => Some(CachedPoll::new(poll)),
+            (Some(poll), old) => Some(CachedPoll::new(poll, old.and_then(Self::poll))),
             (None, Some(old)) => old.poll().cloned(),
             (None, None) => None,
         };
@@ -412,10 +416,21 @@ impl CachedReaction {
 }
 
 impl CachedPoll {
-    fn new(poll: &Poll) -> Self {
+    /// The poll as Discord sent it. Without `results`, which means Discord
+    /// did not fetch them rather than that nobody voted, the counts of
+    /// `old`, the poll as cached before, are kept.
+    fn new(poll: &Poll, old: Option<&Self>) -> Self {
+        // discord: developers/resources/poll.mdx, "Poll Results Object":
+        // missing results are unknown results; earlier ones stay usable.
+        let Some(results) = &poll.results else {
+            return Self {
+                answer_counts: old.map(|old| old.answer_counts.clone()).unwrap_or_default(),
+                is_finalized: old.is_some_and(|old| old.is_finalized),
+                poll: poll.clone(),
+            };
+        };
         Self {
-            answer_counts: poll
-                .results
+            answer_counts: results
                 .answer_counts
                 .iter()
                 .map(|entry| PollAnswerCount {
@@ -424,7 +439,7 @@ impl CachedPoll {
                     me_voted: entry.me_voted,
                 })
                 .collect(),
-            is_finalized: poll.results.is_finalized,
+            is_finalized: results.is_finalized,
             poll: poll.clone(),
         }
     }

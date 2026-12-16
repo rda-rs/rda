@@ -27,10 +27,14 @@ secret = [
 # Structure": `user_id?`). A guild object may come without stickers
 # (discord: developers/resources/guild.mdx, "Guild Structure": `stickers?`);
 # `None` tells a `GUILD_UPDATE` that left them out from one that cleared them.
+# A poll may come without results where Discord did not fetch them; that
+# means unknown results, not no votes (discord: developers/resources/poll.mdx,
+# "Poll Object Structure": `results?`, and "Poll Results Object").
 nullable = [
     "AuditLogEntryResponse.action_type",
     "EntitlementResponse.user_id",
     "GuildResponse.stickers",
+    "PollResponse.results",
 ]
 # Fields whose name is in [field_type] but that hold something else: a team
 # member's `permissions` are permission names such as "*", not a bit set.

@@ -206,3 +206,32 @@ fn voice_channel_effect_reads_sound_ids_as_strings_and_numbers() {
     assert_eq!(emoji.id, None);
     assert_eq!(emoji.name.as_deref(), Some("\u{1F389}"));
 }
+
+#[test]
+fn message_reads_a_poll_without_results() {
+    // discord: discord-api-docs developers/resources/poll.mdx, "Poll
+    // Results Object": `results` may be missing, meaning unknown results.
+    let mut message: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/message.json")).unwrap();
+    message["guild_id"] = "1".into();
+    message["poll"] = serde_json::json!({
+        "question": {"text": "Lunch?"},
+        "answers": [
+            {"answer_id": 1, "poll_media": {"text": "Pizza"}},
+            {"answer_id": 2, "poll_media": {"text": "Salad"}}
+        ],
+        "expiry": "2026-01-03T03:04:05.678+00:00",
+        "allow_multiselect": false,
+        "layout_type": 1
+    });
+    let json = serde_json::to_string(&message).unwrap();
+    let DispatchEvent::MessageCreate(message) = parse("MESSAGE_CREATE", &json) else {
+        panic!("expected a message create");
+    };
+    let poll = message.poll.as_ref().unwrap();
+    assert_eq!(poll.answers.len(), 2);
+    assert_eq!(poll.results, None);
+    // Written back without the key, as received.
+    let written = serde_json::to_value(&*message).unwrap();
+    assert!(written["poll"].get("results").is_none());
+}
