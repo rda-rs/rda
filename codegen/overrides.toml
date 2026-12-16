@@ -873,6 +873,645 @@ The message may have been deleted since, so the ID may not resolve."""
 "ChannelSelectComponentResponse.default_values" = "The channels selected when the menu is shown."
 "ChannelSelectDefaultValueResponse.id" = "The ID of the channel selected by default."
 "ChannelSelectDefaultValueResponse.type" = "The kind of value; always a channel here."
+# discord: discord-api-docs developers/resources/guild.mdx, "Guild
+# Structure", "Guild Features", "System Channel Flags", "Guild Preview
+# Structure" and "Incidents Data Structure"; developers/resources/user.mdx,
+# "Get Current User Guilds".
+"{GuildPreviewResponse,GuildResponse,GuildWithCountsResponse,MyGuildResponse}.id" = "The ID of the guild."
+"{GuildPreviewResponse,GuildResponse,GuildWithCountsResponse,MyGuildResponse}.name" = """
+The name of the guild (2 to 100 characters, without leading or trailing
+whitespace)."""
+"{GuildPreviewResponse,GuildResponse,GuildWithCountsResponse,MyGuildResponse}.icon" = """
+The hash of the guild's icon, for building its CDN URL; `None` when the
+guild has no icon. A hash starting with `a_` is an animated icon."""
+"{GuildPreviewResponse,GuildResponse,GuildWithCountsResponse}.splash" = """
+The hash of the guild's invite splash image, the background of its invite
+page; `None` when it has none."""
+"{GuildPreviewResponse,GuildResponse,GuildWithCountsResponse}.discovery_splash" = """
+The hash of the guild's splash image in server discovery; `None` when it
+has none. Only guilds with the `DISCOVERABLE` feature can set one."""
+"{GuildPreviewResponse,GuildResponse,GuildWithCountsResponse}.description" = """
+The guild's description, shown in server discovery and invites; `None`
+when it has none."""
+"{GuildPreviewResponse,GuildResponse,GuildWithCountsResponse}.home_header" = """
+The hash of the header image of the guild's Server Guide; `None` when it
+has none. Discord's documentation does not describe this field."""
+"{GuildPreviewResponse,GuildResponse,GuildWithCountsResponse}.emojis" = "The guild's custom emojis."
+"{GuildPreviewResponse,GuildResponse,GuildWithCountsResponse,MyGuildResponse}.features" = """
+The features the guild has, such as `COMMUNITY`, `VANITY_URL` or
+`ANIMATED_ICON`; features this version of RDA does not know are kept as
+unknown values."""
+"{GuildResponse,GuildWithCountsResponse}.banner" = """
+The hash of the guild's banner image; `None` when it has none. A hash
+starting with `a_` is an animated banner."""
+"MyGuildResponse.banner" = "The hash of the guild's banner image; `None` when it has none."
+"{GuildResponse,GuildWithCountsResponse}.stickers" = "The guild's custom stickers; `None` when Discord leaves them out."
+"GuildPreviewResponse.stickers" = "The guild's custom stickers."
+"{GuildResponse,GuildWithCountsResponse}.owner_id" = "The ID of the user who owns the guild."
+"{GuildResponse,GuildWithCountsResponse}.afk_channel_id" = """
+The ID of the voice channel members are moved to after being idle for
+[`afk_timeout`](Self::afk_timeout); `None` when no AFK channel is set."""
+"{GuildResponse,GuildWithCountsResponse}.afk_timeout" = """
+How long a member must be idle in voice, in seconds, before being moved
+to the AFK channel: 60, 300, 900, 1800 or 3600."""
+"{GuildResponse,GuildWithCountsResponse}.widget_enabled" = "Whether the guild's widget is turned on."
+"{GuildResponse,GuildWithCountsResponse}.widget_channel_id" = """
+The ID of the channel the guild's widget creates invites to; `None` when
+the widget offers no invite."""
+"{GuildResponse,GuildWithCountsResponse}.verification_level" = """
+What a member's account must meet before they can talk in the guild, from
+no requirement to a verified phone number."""
+"{GuildResponse,GuildWithCountsResponse}.default_message_notifications" = """
+Whether members are notified of every message or only of mentions, unless
+they change it for themselves."""
+"{GuildResponse,GuildWithCountsResponse}.explicit_content_filter" = """
+Whose media Discord scans for explicit content: nobody's, members without
+roles, or every member."""
+"{GuildResponse,GuildWithCountsResponse}.roles" = "The guild's roles, including the `@everyone` role, whose ID is the guild's ID."
+"{GuildResponse,GuildWithCountsResponse}.mfa_level" = """
+Whether moderators must have two-factor authentication enabled to take
+moderation actions."""
+"{GuildResponse,GuildWithCountsResponse}.application_id" = """
+The ID of the application that created the guild, for a guild created by
+a bot; `None` otherwise."""
+"{GuildResponse,GuildWithCountsResponse}.system_channel_id" = """
+The ID of the channel Discord posts system messages to, such as member
+joins and boosts; `None` when none is set."""
+"{GuildResponse,GuildWithCountsResponse}.system_channel_flags" = """
+The system messages turned off for the system channel, as a raw bit set:
+`1 << 0` member joins, `1 << 1` boosts, `1 << 2` setup tips, `1 << 3`
+join sticker replies, `1 << 4` role subscription purchases and `1 << 5`
+their sticker replies."""
+"{GuildResponse,GuildWithCountsResponse}.rules_channel_id" = """
+The ID of the channel a Community guild shows its rules in; `None` when
+none is set."""
+"{GuildResponse,GuildWithCountsResponse}.max_presences" = """
+The most presences the guild can hold; `None` (sent as `null`) for all
+but the largest guilds."""
+"{GuildResponse,GuildWithCountsResponse}.max_members" = "The most members the guild can have."
+"{GuildResponse,GuildWithCountsResponse}.vanity_url_code" = """
+The code of the guild's vanity invite (`discord.gg/<code>`); `None` when it
+has none."""
+"{GuildResponse,GuildWithCountsResponse}.premium_tier" = "The guild's Server Boost level, from none to level 3."
+"{GuildResponse,GuildWithCountsResponse}.premium_subscription_count" = "How many boosts the guild has right now."
+"{GuildResponse,GuildWithCountsResponse}.preferred_locale" = """
+The language of a Community guild, used in server discovery, in notices
+from Discord and in interactions; `en-US` unless changed."""
+"{GuildResponse,GuildWithCountsResponse}.public_updates_channel_id" = """
+The ID of the channel where a Community guild's moderators get notices
+from Discord; `None` when none is set."""
+"{GuildResponse,GuildWithCountsResponse}.safety_alerts_channel_id" = """
+The ID of the channel where a Community guild's moderators get safety
+alerts, such as raid warnings; `None` when none is set."""
+"{GuildResponse,GuildWithCountsResponse}.max_video_channel_users" = "The most users who can watch video in one voice channel at once."
+"{GuildResponse,GuildWithCountsResponse}.max_stage_video_channel_users" = "The most users who can watch video in one stage channel at once."
+"{GuildResponse,GuildWithCountsResponse}.nsfw" = "Whether the guild is marked as age-restricted."
+"{GuildResponse,GuildWithCountsResponse}.nsfw_level" = "The guild's age-restriction level."
+"{GuildResponse,GuildWithCountsResponse}.premium_progress_bar_enabled" = "Whether the guild shows the boost progress bar."
+"{GuildResponse,GuildWithCountsResponse}.premium_progress_bar_enabled_user_updated_at" = """
+When a member last turned the boost progress bar on or off; `None` when
+it never was or Discord leaves it out. Discord's documentation does not
+describe this field."""
+"{GuildResponse,GuildWithCountsResponse}.region" = """
+The voice region ID of the guild; deprecated by Discord, which now sets
+the region per voice channel (`rtc_region`)."""
+"{GuildResponse,GuildWithCountsResponse}.incidents_data" = """
+The guild's active security measures, such as paused invites or direct
+messages; `None` when there are none."""
+"{GuildPreviewResponse,GuildWithCountsResponse,MyGuildResponse}.approximate_member_count" = """
+About how many members the guild has. Discord returns it for a guild or
+the current user's guilds only when the request asks for counts."""
+"{GuildPreviewResponse,GuildWithCountsResponse,MyGuildResponse}.approximate_presence_count" = """
+About how many members of the guild are online (not offline). Discord
+returns it for a guild or the current user's guilds only when the request
+asks for counts."""
+"MyGuildResponse.owner" = "Whether the current user owns the guild."
+"MyGuildResponse.permissions" = """
+The current user's permissions in the guild, from their roles; channel
+overwrites and implicit permissions are not included."""
+"GuildIncidentsDataResponse.invites_disabled_until" = """
+When invites to the guild are allowed again; `None` when they are not
+paused."""
+"GuildIncidentsDataResponse.dms_disabled_until" = """
+When direct messages between the guild's members are allowed again;
+`None` when they are not paused."""
+# discord: discord-api-docs developers/resources/guild.mdx, "Guild Member
+# Structure" and "Guild Member Flags"; developers/reference.mdx, "Image
+# Formatting".
+"{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.nick" = "The member's nickname in the guild; `None` when they have none."
+"{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.avatar" = """
+The hash of the member's avatar for this guild, which replaces their user
+avatar there; `None` when they have none."""
+"{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.banner" = """
+The hash of the member's profile banner for this guild; `None` when they
+have none."""
+"{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.roles" = """
+The IDs of the member's roles. The `@everyone` role is not listed, as
+every member has it."""
+"{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.joined_at" = "When the user joined the guild."
+"{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.premium_since" = """
+When the member started boosting the guild; `None` when they do not boost
+it."""
+"{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.flags" = """
+The member's flags as a raw bit set, `0` when none are set: for example
+`1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
+bypasses verification and `1 << 4` a guest."""
+"{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.pending" = """
+Whether the member has not yet passed the guild's Membership Screening;
+such members cannot act in the guild until they do."""
+"{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.communication_disabled_until" = """
+When the member's timeout ends; `None` (or a time in the past) when they
+are not timed out. A timed-out member cannot send messages, react or join
+voice."""
+"{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.avatar_decoration_data" = """
+The avatar decoration the member uses in this guild; `None` when they use
+none."""
+"{BasicGuildMemberResponse,GuildMemberResponse,PrivateGuildMemberResponse}.collectibles" = """
+The collectibles the member shows in this guild, such as a nameplate;
+`None` when they have none."""
+"{GuildMemberResponse,PrivateGuildMemberResponse}.user" = "The user this member is."
+"{GuildMemberResponse,PrivateGuildMemberResponse}.deaf" = "Whether the member is deafened in the guild's voice channels by a moderator."
+"{GuildMemberResponse,PrivateGuildMemberResponse}.mute" = "Whether the member is muted in the guild's voice channels by a moderator."
+"PrivateGuildMemberResponse.permissions" = """
+The member's computed permissions as a bit set; `None` when Discord
+leaves it out."""
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Guild
+# Member Update Event Fields"; developers/resources/guild.mdx, "Guild
+# Member Structure" (guests have a `null` join time).
+"GuildMemberUpdate.joined_at" = """
+When the user joined the guild; `None` when Discord sends `null`, as it
+does for a member invited as a guest."""
+"GuildMemberUpdate.deaf" = """
+Whether the member is deafened in the guild's voice channels by a
+moderator; `None` when the update leaves it out, which does not mean
+`false`."""
+"GuildMemberUpdate.mute" = """
+Whether the member is muted in the guild's voice channels by a moderator;
+`None` when the update leaves it out, which does not mean `false`."""
+"GuildMemberUpdate.pending" = """
+Whether the member has not yet passed the guild's Membership Screening;
+`None` when the update leaves it out."""
+"GuildMemberUpdate.flags" = """
+The member's flags as a raw bit set; `None` when the update leaves them
+out, which does not mean that no flags are set."""
+# discord: discord-api-docs developers/resources/guild.mdx, "Integration
+# Structure", "Integration Account Structure", "Integration Application
+# Structure" and "Integration Expire Behaviors".
+"{DiscordIntegrationResponse,ExternalConnectionIntegrationResponse,GuildSubscriptionIntegrationResponse,PartialDiscordIntegrationResponse,PartialExternalConnectionIntegrationResponse,PartialGuildSubscriptionIntegrationResponse}.id" = "The ID of the integration."
+"{DiscordIntegrationResponse,ExternalConnectionIntegrationResponse,GuildSubscriptionIntegrationResponse,PartialDiscordIntegrationResponse,PartialExternalConnectionIntegrationResponse,PartialGuildSubscriptionIntegrationResponse}.name" = "The name of the integration; `None` when Discord sends `null`."
+"{DiscordIntegrationResponse,ExternalConnectionIntegrationResponse,GuildSubscriptionIntegrationResponse,PartialDiscordIntegrationResponse,PartialExternalConnectionIntegrationResponse,PartialGuildSubscriptionIntegrationResponse}.type" = """
+The kind of integration: a Discord application, a Twitch or YouTube
+connection, or a guild subscription."""
+"{DiscordIntegrationResponse,ExternalConnectionIntegrationResponse,GuildSubscriptionIntegrationResponse,PartialDiscordIntegrationResponse,PartialExternalConnectionIntegrationResponse,PartialGuildSubscriptionIntegrationResponse}.account" = "The account on the integrated service the integration is linked to."
+"{DiscordIntegrationResponse,ExternalConnectionIntegrationResponse,GuildSubscriptionIntegrationResponse}.enabled" = "Whether the integration is enabled."
+"DiscordIntegrationResponse.application" = "The application (bot or OAuth2 app) the integration installed."
+"DiscordIntegrationResponse.scopes" = "The OAuth2 scopes the application was authorized with."
+"DiscordIntegrationResponse.user" = """
+The user who added the application to the guild; `None` when Discord
+leaves it out, as it does for some older integrations."""
+"PartialDiscordIntegrationResponse.application_id" = "The ID of the application the integration installed."
+"ExternalConnectionIntegrationResponse.user" = "The user whose external account the integration connects."
+"ExternalConnectionIntegrationResponse.syncing" = "Whether the integration is syncing right now."
+"ExternalConnectionIntegrationResponse.role_id" = """
+The ID of the role the integration gives to subscribers of the external
+account; `None` when it uses none."""
+"ExternalConnectionIntegrationResponse.enable_emoticons" = """
+Whether emoticons from the external service are synced to the guild;
+Discord supports this only for Twitch."""
+"ExternalConnectionIntegrationResponse.expire_behavior" = """
+What happens to a member whose subscription ends: the subscriber role is
+removed or they are kicked."""
+"ExternalConnectionIntegrationResponse.expire_grace_period" = """
+How many days a member keeps the subscriber role after their subscription
+ends: 1, 3, 7, 14 or 30."""
+"ExternalConnectionIntegrationResponse.synced_at" = "When the integration last synced."
+"ExternalConnectionIntegrationResponse.subscriber_count" = "How many subscribers the external account has."
+"ExternalConnectionIntegrationResponse.revoked" = "Whether the integration was revoked."
+"AccountResponse.id" = "The ID of the account on the integrated service, such as a Twitch or YouTube channel ID."
+"AccountResponse.name" = "The name of the account on the integrated service; `None` when Discord sends `null`."
+"IntegrationApplicationResponse.id" = "The ID of the application."
+"IntegrationApplicationResponse.name" = "The name of the application."
+"IntegrationApplicationResponse.icon" = "The hash of the application's icon; `None` when it has none."
+"IntegrationApplicationResponse.description" = "The description of the application, possibly empty."
+"IntegrationApplicationResponse.bot" = "The application's bot user; `None` when it has no bot or Discord leaves it out."
+"IntegrationApplicationResponse.cover_image" = "The hash of the application's default Rich Presence invite cover image."
+"IntegrationApplicationResponse.flags" = """
+The application's public flags as a bit set, in the legacy integer form
+that holds no bits above 30."""
+"IntegrationApplicationResponse.flags_new" = """
+The application's public flags as a decimal string holding every bit,
+including those above 30 that [`flags`](Self::flags) cannot carry."""
+"IntegrationApplicationResponse.primary_sku_id" = "The ID of the application's game SKU, for a game sold on Discord."
+"IntegrationApplicationResponse.type" = "The kind of application; `None` when Discord sends `null`."
+# discord: discord-api-docs developers/resources/guild.mdx, "Ban
+# Structure", "Bulk Guild Ban", "Begin Guild Prune" and "Get Guild Vanity
+# URL"; developers/resources/permissions.mdx.
+"GuildBanResponse.user" = "The banned user."
+"GuildBanResponse.reason" = "The reason given for the ban; `None` when none was given."
+"BulkBanUsersResponse.banned_users" = "The IDs of the users the request banned."
+"BulkBanUsersResponse.failed_users" = """
+The IDs of the users the request did not ban, including users who were
+banned already."""
+"GuildPruneResponse.pruned" = """
+How many members were removed, or would be removed by a dry run; `None`
+when the prune request turned off counting, as large guilds should."""
+"VanityURLResponse.code" = "The code of the guild's vanity invite; `None` when the guild has none set."
+"VanityURLResponse.uses" = "How many times the vanity invite has been used."
+"VanityURLResponse.error" = """
+An error Discord attached to the vanity invite; `None` when there is
+none. Discord's documentation does not describe this field."""
+"VanityURLErrorResponse.code" = "The numeric error code Discord gave for the vanity invite."
+"VanityURLErrorResponse.message" = "The human-readable message of the error."
+"PermissionsResponse.permissions" = """
+The permissions Discord computed for the member or role, as a bit set."""
+# discord: discord-api-docs developers/resources/channel.mdx, "Channel
+# Structure" and "Channel Flags".
+"GuildChannelResponse.id" = "The ID of the channel."
+"GuildChannelResponse.type" = "The kind of channel: text, voice, category, announcement, stage, forum, media, ..."
+"GuildChannelResponse.guild_id" = "The ID of the guild the channel is in."
+"GuildChannelResponse.name" = "The name of the channel (1 to 100 characters)."
+"GuildChannelResponse.position" = """
+The sorting position of the channel in the channel list; channels with
+the same position are sorted by ID."""
+"GuildChannelResponse.flags" = """
+The channel's flags as a raw bit set, such as `1 << 4` (`REQUIRE_TAG`)
+for a forum or media channel whose posts must have a tag."""
+"GuildChannelResponse.parent_id" = """
+The ID of the category the channel is in; `None` when it is in no
+category. A category holds at most 50 channels."""
+"GuildChannelResponse.permission_overwrites" = "The permission overwrites of roles and members in this channel."
+"GuildChannelResponse.permissions" = """
+The permissions of the user who used an interaction in this channel,
+overwrites included but implicit permissions not; only set in the
+resolved data of an interaction."""
+"GuildChannelResponse.topic" = """
+The topic of the channel (up to 1024 characters, or 4096 for forum and
+media channels); `None` when it has none or the channel kind has no
+topic."""
+"GuildChannelResponse.nsfw" = "Whether the channel is age-restricted."
+"GuildChannelResponse.last_message_id" = """
+The ID of the last message sent in the channel (for a forum or media
+channel, of its last post); `None` when there is none. It may point to a
+message or post that no longer exists."""
+"GuildChannelResponse.last_pin_timestamp" = "When a message in the channel was last pinned; `None` when none was."
+"GuildChannelResponse.rate_limit_per_user" = """
+The slowmode delay: how many seconds a user must wait between two
+messages (0 to 21600). Bots and members with `BYPASS_SLOWMODE` are not
+limited."""
+"GuildChannelResponse.bitrate" = "The bitrate of a voice or stage channel, in bits per second."
+"GuildChannelResponse.user_limit" = "The most users allowed in a voice or stage channel at once; `0` means no limit."
+"GuildChannelResponse.rtc_region" = """
+The voice region ID of a voice or stage channel; `None` when Discord
+picks the region automatically."""
+"GuildChannelResponse.video_quality_mode" = """
+The camera video quality of a voice or stage channel; Discord uses
+automatic quality when it is absent."""
+"GuildChannelResponse.default_auto_archive_duration" = """
+The inactivity time after which new threads in the channel archive
+themselves, copied to each thread when it is created."""
+"GuildChannelResponse.default_thread_rate_limit_per_user" = """
+The slowmode delay, in seconds, given to new threads in the channel when
+they are created; later changes do not reach existing threads."""
+"GuildChannelResponse.available_tags" = "The tags that can be applied to posts in a forum or media channel."
+"GuildChannelResponse.default_reaction_emoji" = """
+The emoji shown on the reaction button of posts in a forum or media
+channel; `None` when none is set."""
+"GuildChannelResponse.default_sort_order" = """
+How posts in a forum or media channel are sorted by default; `None` when
+no order is set and each user's own preference applies."""
+"GuildChannelResponse.default_forum_layout" = "How the posts of a forum channel are shown by default: as a list or a gallery."
+"GuildChannelResponse.default_tag_setting" = """
+Whether a thread search in the channel must match all of the given tags
+or only some of them, by default; `None` when not set. Discord's
+documentation does not describe this field."""
+# discord: discord-api-docs developers/resources/application.mdx,
+# "Activity Location Object".
+"GuildChannelLocation.id" = "The unique identifier of the location."
+"GuildChannelLocation.kind" = "The kind of location: here a guild channel."
+"GuildChannelLocation.channel_id" = "The ID of the guild channel the activity runs in."
+"GuildChannelLocation.guild_id" = "The ID of the guild of the channel."
+# discord: discord-api-docs developers/resources/emoji.mdx, "Emoji
+# Structure" and "Premium Emoji".
+"EmojiResponse.id" = "The ID of the emoji."
+"EmojiResponse.name" = "The name of the emoji, which is used in `:name:` form in messages."
+"EmojiResponse.roles" = """
+The IDs of the roles allowed to use the emoji; empty when every member
+can use it."""
+"EmojiResponse.user" = """
+The user who uploaded the emoji; `None` unless the bot has the
+`CREATE_GUILD_EXPRESSIONS` or `MANAGE_GUILD_EXPRESSIONS` permission (for
+an application's own emoji, Discord always includes it)."""
+"EmojiResponse.require_colons" = "Whether the emoji must be wrapped in colons to be used."
+"EmojiResponse.managed" = "Whether the emoji is managed by an integration, such as Twitch emoticons."
+"EmojiResponse.animated" = "Whether the emoji is animated."
+"EmojiResponse.available" = """
+Whether the emoji can be used right now; `false` when the guild lost the
+Server Boosts that gave it the emoji slot."""
+# discord: discord-api-docs developers/resources/sticker.mdx, "Sticker
+# Structure" and "Modify Guild Sticker".
+"GuildStickerResponse.id" = "The ID of the sticker."
+"GuildStickerResponse.name" = "The name of the sticker (2 to 30 characters)."
+"GuildStickerResponse.description" = "The description of the sticker; `None` when it has none."
+"GuildStickerResponse.tags" = """
+The words that suggest the sticker when typing (at most 200 characters).
+Stickers created in the Discord client carry the name of an emoji here."""
+"GuildStickerResponse.type" = "The kind of sticker; always a guild sticker here."
+"GuildStickerResponse.format_type" = "The file format of the sticker; `None` when Discord sends `null`."
+"GuildStickerResponse.available" = """
+Whether the sticker can be used right now; `false` when the guild lost
+the Server Boosts that gave it the sticker slot."""
+"GuildStickerResponse.guild_id" = "The ID of the guild that owns the sticker."
+"GuildStickerResponse.user" = """
+The user who uploaded the sticker; `None` unless the bot has the
+`CREATE_GUILD_EXPRESSIONS` or `MANAGE_GUILD_EXPRESSIONS` permission."""
+# discord: discord-api-docs developers/resources/soundboard.mdx,
+# "Soundboard Sound Structure" and "List Guild Soundboard Sounds".
+"SoundboardSoundResponse.name" = "The name of the sound (2 to 32 characters)."
+"SoundboardSoundResponse.sound_id" = """
+The ID of the sound, which also locates its file on the CDN. Discord's
+default sounds have small IDs such as `1`."""
+"SoundboardSoundResponse.volume" = "The volume the sound plays at, from 0.0 to 1.0."
+"SoundboardSoundResponse.emoji_id" = "The ID of the sound's custom emoji; `None` when it has a Unicode emoji or none."
+"SoundboardSoundResponse.emoji_name" = "The sound's Unicode emoji; `None` when it has a custom emoji or none."
+"SoundboardSoundResponse.guild_id" = "The ID of the guild the sound belongs to; `None` for Discord's default sounds."
+"SoundboardSoundResponse.available" = """
+Whether the sound can be played right now; `false` when the guild lost
+the Server Boosts that gave it the sound slot."""
+"SoundboardSoundResponse.user" = """
+The user who uploaded the sound; `None` unless the bot has the
+`CREATE_GUILD_EXPRESSIONS` or `MANAGE_GUILD_EXPRESSIONS` permission."""
+"ListGuildSoundboardSoundsResponse.items" = "The soundboard sounds of the guild."
+# discord: discord-api-docs developers/topics/permissions.mdx, "Role
+# Structure", "Role Tags Structure", "Role Colors Object" and "Role
+# Flags".
+"GuildRoleResponse.id" = "The ID of the role; the `@everyone` role has the guild's ID."
+"GuildRoleResponse.name" = "The name of the role (at most 100 characters)."
+"GuildRoleResponse.color" = """
+The role's color as an RGB integer, `0` for no color; deprecated by
+Discord in favor of [`colors`](Self::colors), whose primary color it
+matches."""
+"GuildRoleResponse.colors" = """
+The role's colors: the primary color and, for a gradient or holographic
+role, a second and third."""
+"GuildRoleResponse.hoist" = "Whether members with the role are shown apart from online members in the member list."
+"GuildRoleResponse.icon" = "The hash of the role's icon; `None` when it has none."
+"GuildRoleResponse.unicode_emoji" = "The Unicode emoji shown as the role's icon; `None` when it has none."
+"GuildRoleResponse.position" = """
+The position of the role in the role list, where higher roles outrank
+lower ones; roles with the same position are sorted by ID."""
+"GuildRoleResponse.permissions" = "The permissions the role grants."
+"GuildRoleResponse.managed" = """
+Whether the role is managed by an integration, such as a bot's own role
+or the booster role; such roles cannot be given to members by hand."""
+"GuildRoleResponse.mentionable" = "Whether anyone can mention the role."
+"GuildRoleResponse.tags" = """
+What the role belongs to, such as a bot or integration; `None` for an
+ordinary role."""
+"GuildRoleResponse.flags" = """
+The role's flags as a raw bit set; `1 << 0` (`IN_PROMPT`) marks a role
+members can pick in an onboarding prompt."""
+"{GuildRoleColorsResponse,GuildTemplateRoleColorsResponse}.primary_color" = "The role's main color as an RGB integer; `0` when it has no color."
+"{GuildRoleColorsResponse,GuildTemplateRoleColorsResponse}.secondary_color" = """
+The second color of a gradient role, as an RGB integer; `None` for a
+role with one color. Only guilds with the `ENHANCED_ROLE_COLORS` feature
+can set it."""
+"{GuildRoleColorsResponse,GuildTemplateRoleColorsResponse}.tertiary_color" = """
+The third color, which makes the gradient holographic, as an RGB
+integer; `None` when not set. Only guilds with the `ENHANCED_ROLE_COLORS`
+feature can set it."""
+"GuildRoleTagsResponse.bot_id" = "The ID of the bot the role belongs to; `None` when it is not a bot's role."
+"GuildRoleTagsResponse.integration_id" = """
+The ID of the integration the role belongs to; `None` when it belongs to
+none. A role whose integration is the guild subscription integration is
+a subscription role."""
+"GuildRoleTagsResponse.subscription_listing_id" = """
+The ID of the role subscription SKU and listing the role belongs to;
+`None` when it is not a subscription role."""
+# discord: discord-api-docs developers/resources/guild.mdx, "Guild Widget
+# Settings Structure", "Guild Widget Structure" and "Widget Style
+# Options".
+"WidgetSettingsResponse.enabled" = "Whether the guild's widget is turned on."
+"WidgetSettingsResponse.channel_id" = """
+The ID of the channel the widget creates invites to; `None` when the
+widget offers no invite."""
+"WidgetResponse.id" = "The ID of the guild."
+"WidgetResponse.name" = "The name of the guild (2 to 100 characters)."
+"WidgetResponse.instant_invite" = "An invite URL to the widget's invite channel; `None` when the widget offers no invite."
+"WidgetResponse.channels" = "The voice and stage channels that `@everyone` can access."
+"WidgetResponse.members" = """
+Online members, as anonymized widget users (at most 100); not every
+online member of a large guild is listed."""
+"WidgetResponse.presence_count" = "How many members of the guild are online."
+"WidgetChannel.id" = "The ID of the channel."
+"WidgetChannel.name" = "The name of the channel."
+"WidgetChannel.position" = "The sorting position of the channel in the channel list."
+"WidgetMember.id" = """
+An identifier of the member within the widget; Discord replaces the real
+user ID with it to keep members anonymous."""
+"WidgetMember.username" = "The member's name as the widget shows it."
+"WidgetMember.discriminator" = "The member's discriminator; always `0000`, as widget users are anonymized."
+"WidgetMember.avatar_url" = "The URL of the member's avatar image."
+"WidgetMember.status" = "The member's online status, such as `online`, `idle` or `dnd`."
+"WidgetMember.activity" = "What the member is playing or doing; `None` when nothing is shown."
+"WidgetMember.channel_id" = "The ID of the voice channel the member is in; `None` when they are in none."
+"WidgetMember.deaf" = "Whether the member is deafened by a moderator; `None` when Discord leaves it out."
+"WidgetMember.mute" = "Whether the member is muted by a moderator; `None` when Discord leaves it out."
+"WidgetMember.self_deaf" = "Whether the member deafened themselves; `None` when Discord leaves it out."
+"WidgetMember.self_mute" = "Whether the member muted themselves; `None` when Discord leaves it out."
+"WidgetMember.suppress" = """
+Whether the member is suppressed (not allowed to speak), as in a stage
+channel; `None` when Discord leaves it out."""
+"WidgetActivity.name" = "The name of the activity, such as the game being played."
+# discord: discord-api-docs developers/resources/guild.mdx, "Welcome Screen
+# Structure" and "Welcome Screen Channel Structure".
+"GuildWelcomeScreenResponse.description" = "The guild description shown on the welcome screen; `None` when none is set."
+"GuildWelcomeScreenResponse.welcome_channels" = "The channels shown on the welcome screen (at most five)."
+"GuildWelcomeScreenChannelResponse.channel_id" = "The ID of the channel."
+"GuildWelcomeScreenChannelResponse.description" = "The text shown next to the channel."
+"GuildWelcomeScreenChannelResponse.emoji_id" = "The ID of the channel's custom emoji; `None` when it has a Unicode emoji or none."
+"GuildWelcomeScreenChannelResponse.emoji_name" = """
+The name of the channel's custom emoji, or the Unicode emoji itself;
+`None` when the channel has no emoji."""
+# discord: discord-api-docs developers/resources/guild.mdx, "Guild
+# Onboarding Structure", "Onboarding Prompt Structure", "Prompt Option
+# Structure", "Onboarding Mode" and "Prompt Types".
+"{GuildOnboardingResponse,UserGuildOnboardingResponse}.guild_id" = "The ID of the guild the onboarding belongs to."
+"{GuildOnboardingResponse,UserGuildOnboardingResponse}.prompts" = """
+The questions shown during onboarding and in the guild's Channels & Roles
+page."""
+"{GuildOnboardingResponse,UserGuildOnboardingResponse}.default_channel_ids" = "The IDs of the channels every new member is added to automatically."
+"{GuildOnboardingResponse,UserGuildOnboardingResponse}.enabled" = "Whether onboarding is turned on in the guild."
+"{GuildOnboardingResponse,UserGuildOnboardingResponse}.mode" = """
+Which settings count toward the requirements for turning onboarding on:
+only the default channels, or the default channels and the prompts."""
+"OnboardingPromptResponse.id" = "The ID of the prompt."
+"OnboardingPromptResponse.type" = "How the prompt shows its options: as multiple choice or as a dropdown."
+"OnboardingPromptResponse.options" = "The answers a member can pick."
+"OnboardingPromptResponse.title" = "The question the prompt asks."
+"OnboardingPromptResponse.single_select" = "Whether a member can pick only one option."
+"OnboardingPromptResponse.required" = "Whether a member must answer the prompt to finish onboarding."
+"OnboardingPromptResponse.in_onboarding" = """
+Whether the prompt is part of the onboarding flow; when `false` it only
+appears on the Channels & Roles page."""
+"OnboardingPromptOptionResponse.id" = "The ID of the option."
+"OnboardingPromptOptionResponse.channel_ids" = "The IDs of the channels a member is added to when they pick the option."
+"OnboardingPromptOptionResponse.role_ids" = "The IDs of the roles a member gets when they pick the option."
+"OnboardingPromptOptionResponse.emoji" = "The emoji shown with the option."
+"OnboardingPromptOptionResponse.title" = "The text of the option."
+"OnboardingPromptOptionResponse.description" = "The description shown under the option."
+"SettingsEmojiResponse.id" = "The ID of a custom emoji; `None` for a Unicode emoji or no emoji."
+"SettingsEmojiResponse.name" = """
+The name of a custom emoji, or the Unicode emoji itself; `None` when no
+emoji is set."""
+"SettingsEmojiResponse.animated" = "Whether the custom emoji is animated."
+# discord: discord-api-spec (Server Guide schemas); Discord's documentation
+# only names the Server Guide (developers/reference.mdx, "Message
+# Formatting") and its audit log events.
+"GuildHomeSettingsResponse.guild_id" = "The ID of the guild the Server Guide belongs to."
+"GuildHomeSettingsResponse.enabled" = "Whether the Server Guide is turned on."
+"GuildHomeSettingsResponse.welcome_message" = "The welcome message shown at the top of the Server Guide; `None` when none is set."
+"GuildHomeSettingsResponse.new_member_actions" = "The tasks the Server Guide suggests to new members, such as reading or talking in a channel."
+"GuildHomeSettingsResponse.resource_channels" = "The channels the Server Guide lists as resources."
+"WelcomeMessageResponse.author_ids" = "The IDs of the members shown as the authors of the welcome message."
+"WelcomeMessageResponse.message" = "The text of the welcome message."
+"NewMemberActionResponse.channel_id" = "The ID of the channel the task is about."
+"NewMemberActionResponse.action_type" = "What the task asks the new member to do in the channel: view it or talk in it."
+"NewMemberActionResponse.title" = "The title of the task."
+"NewMemberActionResponse.description" = "The description of the task."
+"NewMemberActionResponse.emoji" = "The emoji shown with the task; `None` when it has none."
+"NewMemberActionResponse.icon" = "The hash of the task's icon image; `None` when it has none."
+"ResourceChannelResponse.channel_id" = "The ID of the resource channel."
+"ResourceChannelResponse.title" = "The title shown for the resource."
+"ResourceChannelResponse.description" = "The description shown for the resource."
+"ResourceChannelResponse.emoji" = "The emoji shown with the resource; `None` when it has none."
+"ResourceChannelResponse.icon" = "The hash of the resource's icon image; `None` when it has none."
+# discord: discord-api-spec (guild join request schemas); Discord's
+# documentation does not describe member applications.
+"GuildJoinRequestsListResponse.guild_join_requests" = "The join requests on this page; `None` when Discord leaves the key out."
+"GuildJoinRequestsListResponse.total" = "How many join requests match in total; `None` when Discord leaves it out."
+"GuildJoinRequestResponse.id" = "The ID of the join request."
+"GuildJoinRequestResponse.guild_id" = "The ID of the guild the request is for."
+"GuildJoinRequestResponse.user_id" = "The ID of the user who asked to join."
+"GuildJoinRequestResponse.user" = "The user who asked to join; `None` when Discord leaves it out or sends `null`."
+"GuildJoinRequestResponse.created_at" = "When the request was created."
+"GuildJoinRequestResponse.application_status" = """
+Where the request stands: started, submitted and awaiting review,
+approved or rejected; `None` when Discord sends `null`."""
+"GuildJoinRequestResponse.form_responses" = """
+The applicant's answers to the guild's join form; `None` when there are
+none."""
+"GuildJoinRequestResponse.reviewed_at" = "When a moderator reviewed the request; `None` while it is not reviewed."
+"GuildJoinRequestResponse.actioned_by_user" = "The moderator who approved or rejected the request; `None` while it is not reviewed."
+"GuildJoinRequestResponse.rejection_reason" = "Why the request was rejected; only set when it was."
+"{MultipleChoiceFormFieldResponse,ParagraphFormFieldResponse,TermsFormFieldResponse}.field_type" = "The kind of form field."
+"{MultipleChoiceFormFieldResponse,ParagraphFormFieldResponse,TermsFormFieldResponse}.label" = "The label shown above the field."
+"{MultipleChoiceFormFieldResponse,ParagraphFormFieldResponse,TermsFormFieldResponse}.description" = "The help text shown below the label; `None` when there is none."
+"{MultipleChoiceFormFieldResponse,ParagraphFormFieldResponse,TermsFormFieldResponse}.required" = "Whether the applicant must fill in the field."
+"MultipleChoiceFormFieldResponse.choices" = "The choices the applicant can pick from."
+"MultipleChoiceFormFieldResponse.response" = """
+The index of the choice the applicant picked, in
+[`choices`](Self::choices); `None` when they gave no answer."""
+"ParagraphFormFieldResponse.placeholder" = "The text shown while the input is empty."
+"ParagraphFormFieldResponse.response" = "The text the applicant wrote; `None` when they gave no answer."
+"TermsFormFieldResponse.values" = "The terms the applicant must accept."
+"TermsFormFieldResponse.response" = "Whether the applicant accepted the terms; `None` when they gave no answer."
+# discord: discord-api-docs developers/resources/message.mdx, "Search
+# Guild Messages" (response body).
+"GuildSearchResponse.doing_deep_historical_index" = "Whether Discord is building the guild's full history into the search index."
+"GuildSearchResponse.documents_indexed" = """
+How many documents the running indexing has covered so far; `None` when
+no indexing runs."""
+"GuildSearchResponse.total_results" = "How many messages match the search in total, across all pages."
+"GuildSearchResponse.messages" = """
+The messages found, each wrapped in its own list. The inner lists used to
+hold surrounding messages for context; Discord now sends only the match."""
+"GuildSearchResponse.threads" = "The threads the found messages are in; `None` when Discord leaves them out."
+"GuildSearchResponse.members" = """
+The bot's thread member objects for the returned threads it has joined;
+`None` when Discord leaves them out."""
+# discord: discord-api-spec (guild product purchase schema); Discord's
+# documentation does not describe it.
+"GuildProductPurchaseResponse.listing_id" = "The ID of the guild product listing that was bought."
+"GuildProductPurchaseResponse.product_name" = "The name of the product that was bought."
+# discord: discord-api-docs developers/resources/guild-template.mdx,
+# "Guild Template Structure" and its example (placeholder IDs are
+# integers; the `@everyone` role is 0).
+"GuildTemplateResponse.code" = "The code of the template, which identifies it and appears in its link."
+"GuildTemplateResponse.name" = "The name of the template (1 to 100 characters)."
+"GuildTemplateResponse.description" = "The description of the template (at most 120 characters); `None` when it has none."
+"GuildTemplateResponse.usage_count" = "How many guilds were created from the template."
+"GuildTemplateResponse.creator_id" = "The ID of the user who created the template."
+"GuildTemplateResponse.creator" = "The user who created the template; `None` when Discord sends `null`."
+"GuildTemplateResponse.created_at" = "When the template was created."
+"GuildTemplateResponse.updated_at" = "When the template was last synced with its source guild."
+"GuildTemplateResponse.source_guild_id" = "The ID of the guild the template was made from."
+"GuildTemplateResponse.serialized_source_guild" = """
+The snapshot of the source guild the template holds: its settings,
+roles and channels, with integer placeholders in place of real IDs."""
+"GuildTemplateResponse.is_dirty" = """
+Whether the source guild has changed since the template was last synced;
+`None` when Discord sends `null`."""
+"GuildTemplateSnapshotResponse.name" = "The name of the guild."
+"GuildTemplateSnapshotResponse.description" = "The description of the guild; `None` when it has none."
+"GuildTemplateSnapshotResponse.region" = "The guild's voice region ID; deprecated by Discord and usually `None`."
+"GuildTemplateSnapshotResponse.verification_level" = "What a member's account must meet before they can talk in the guild."
+"GuildTemplateSnapshotResponse.default_message_notifications" = "Whether members are notified of every message or only of mentions by default."
+"GuildTemplateSnapshotResponse.explicit_content_filter" = "Whose media Discord scans for explicit content."
+"GuildTemplateSnapshotResponse.preferred_locale" = "The preferred language of the guild."
+"GuildTemplateSnapshotResponse.afk_timeout" = "How long a member must be idle in voice, in seconds, before being moved to the AFK channel."
+"GuildTemplateSnapshotResponse.afk_channel_id" = "The placeholder ID of the AFK channel in [`channels`](Self::channels); `None` when none is set."
+"GuildTemplateSnapshotResponse.system_channel_id" = """
+The placeholder ID of the system message channel in
+[`channels`](Self::channels); `None` when none is set."""
+"GuildTemplateSnapshotResponse.system_channel_flags" = "The system messages turned off for the system channel, as a raw bit set."
+"GuildTemplateSnapshotResponse.roles" = "The guild's roles; the `@everyone` role has the placeholder ID 0."
+"GuildTemplateSnapshotResponse.channels" = "The guild's channels, with placeholder IDs."
+"GuildTemplateRoleResponse.id" = "The placeholder ID of the role within the template; `0` is the `@everyone` role."
+"GuildTemplateRoleResponse.name" = "The name of the role."
+"GuildTemplateRoleResponse.color" = """
+The role's color as an RGB integer, `0` for no color; superseded by
+[`colors`](Self::colors)."""
+"GuildTemplateRoleResponse.colors" = "The role's colors; `None` when Discord sends `null`."
+"GuildTemplateRoleResponse.hoist" = "Whether members with the role are shown apart from online members in the member list."
+"GuildTemplateRoleResponse.icon" = "The hash of the role's icon; `None` when it has none."
+"GuildTemplateRoleResponse.unicode_emoji" = "The Unicode emoji shown as the role's icon; `None` when it has none."
+"GuildTemplateRoleResponse.permissions" = "The permissions the role grants."
+"GuildTemplateRoleResponse.mentionable" = "Whether anyone can mention the role."
+"GuildTemplateChannelResponse.id" = "The placeholder ID of the channel within the template."
+"GuildTemplateChannelResponse.type" = "The kind of channel."
+"GuildTemplateChannelResponse.name" = "The name of the channel."
+"GuildTemplateChannelResponse.position" = "The sorting position of the channel in the channel list."
+"GuildTemplateChannelResponse.parent_id" = "The placeholder ID of the category the channel is in; `None` when it is in none."
+"GuildTemplateChannelResponse.topic" = "The topic of the channel; `None` when it has none."
+"GuildTemplateChannelResponse.nsfw" = "Whether the channel is age-restricted."
+"GuildTemplateChannelResponse.rate_limit_per_user" = "The slowmode delay in seconds; `0` when slowmode is off."
+"GuildTemplateChannelResponse.bitrate" = "The bitrate of a voice channel, in bits per second."
+"GuildTemplateChannelResponse.user_limit" = "The most users allowed in a voice channel at once; `0` means no limit."
+"GuildTemplateChannelResponse.permission_overwrites" = """
+The permission overwrites of the channel; role overwrites name roles by
+their placeholder IDs."""
+"GuildTemplateChannelResponse.available_tags" = "The tags of a forum or media channel; `None` for other channels."
+"GuildTemplateChannelResponse.default_auto_archive_duration" = "The inactivity time after which new threads archive themselves; `None` when not set."
+"GuildTemplateChannelResponse.default_thread_rate_limit_per_user" = "The slowmode delay in seconds given to new threads; `None` when not set."
+"GuildTemplateChannelResponse.default_reaction_emoji" = "The emoji on the reaction button of posts in a forum or media channel; `None` when not set."
+"GuildTemplateChannelResponse.default_sort_order" = "How posts in a forum or media channel are sorted by default; `None` when not set."
+"GuildTemplateChannelResponse.default_forum_layout" = "How the posts of a forum channel are shown by default; `None` when not set."
+"GuildTemplateChannelResponse.default_tag_setting" = """
+Whether a thread search must match all of the given tags or only some of
+them, by default; `None` when not set."""
+"GuildTemplateChannelResponse.template" = """
+A string Discord sends for each channel of a template snapshot; its
+meaning is not documented."""
+"GuildTemplateChannelResponse.theme_color" = """
+A color of the channel as an RGB integer; `None` when not set. Discord's
+documentation does not describe this field."""
+"GuildTemplateChannelTags.id" = "The placeholder ID of the tag within the template; `None` when Discord sends `null`."
+"GuildTemplateChannelTags.name" = "The name of the tag."
+"GuildTemplateChannelTags.emoji_id" = "The ID of the tag's custom emoji; `None` when it has a Unicode emoji or none."
+"GuildTemplateChannelTags.emoji_name" = "The tag's Unicode emoji; `None` when it has a custom emoji or none."
+"GuildTemplateChannelTags.moderated" = """
+Whether only members with `MANAGE_THREADS` can add the tag to a post or
+remove it; `None` when Discord sends `null`."""
 
 # Docs for generated structs and enums, by schema name, replacing the generic
 # "Discord's `X` object." line. Written for RDA, not copied from Discord's
@@ -972,6 +1611,85 @@ ThreadMetadataResponse = "The state only threads have: archiving, locking and in
 ThreadSearchResponse = "One page of the threads found by a thread search."
 ThreadsResponse = "A list of threads, such as the active threads of a guild or one page of the archived threads of a channel, with the bot's memberships in them."
 TypingIndicatorResponse = "Discord's answer to starting the typing indicator in a channel; it carries no fields."
+# discord: discord-api-docs developers/resources/guild.mdx, emoji.mdx,
+# sticker.mdx, soundboard.mdx, guild-template.mdx and
+# developers/topics/permissions.mdx (object and enum tables);
+# discord-api-spec for the schemas Discord's documentation leaves out.
+AfkTimeouts = "How long a member may be idle in voice before being moved to the AFK channel."
+GuildExplicitContentFilterTypes = "Whose media a guild's explicit content filter scans."
+GuildFeatures = "A feature a guild has, unlocked by boosts, partnership, Community settings and the like."
+GuildJoinRequestApplicationStatus = "Where a request to join a guild stands."
+GuildMemberVerificationFormFieldType = "The kind of a field in a guild's join form."
+GuildMFALevel = "Whether a guild requires moderators to use two-factor authentication."
+GuildNSFWContentLevel = "The age-restriction level of a guild."
+GuildOnboardingMode = "Which settings count toward the requirements for turning a guild's onboarding on."
+IntegrationExpireBehaviorTypes = "What happens to a member whose subscription through an integration ends."
+IntegrationExpireGracePeriodTypes = "How many days a member keeps an integration's subscriber role after their subscription ends."
+IntegrationTypes = "The kind of a guild integration."
+NewMemberActionType = "What a Server Guide task asks a new member to do in a channel."
+OnboardingPromptType = "How an onboarding prompt shows its options."
+VerificationLevels = "What a member's account must meet before they can talk in a guild."
+WidgetImageStyles = "The look of a guild widget image."
+WidgetUserDiscriminator = "The discriminator of a widget user, which is always anonymized."
+AccountResponse = "The account on an integrated service, such as Twitch or YouTube, that an integration is linked to."
+BasicGuildMemberResponse = "A guild member without their user and voice state, as an interaction's resolved data carries it."
+BulkBanUsersResponse = "The result of banning several users at once: who was banned and who was not."
+DiscordIntegrationResponse = "A Discord application (bot or OAuth2 app) installed in a guild."
+EmojiResponse = "A custom emoji of a guild or an application."
+ExternalConnectionIntegrationResponse = "A guild integration with an external service, such as a Twitch or YouTube channel."
+GuildResponse = "A guild (server), as Discord returns it after changing it."
+GuildBanResponse = "A ban of a user from a guild."
+GuildChannelResponse = "A channel in a guild, such as a text, voice, category, forum or stage channel."
+GuildChannelLocation = "The guild channel an embedded activity instance runs in."
+GuildHomeSettingsResponse = "The Server Guide of a guild: its welcome message, new member tasks and resource channels."
+GuildIncidentsDataResponse = "The security measures active in a guild, such as paused invites or direct messages."
+GuildJoinRequestResponse = "A user's request to join a guild that reviews applications."
+GuildJoinRequestsListResponse = "One page of the join requests of a guild."
+GuildMemberResponse = "A member of a guild: a user with their nickname, roles and other guild-specific data."
+GuildOnboardingResponse = "The onboarding flow of a guild, as Discord returns it after changing it."
+GuildPreviewResponse = "A preview of a guild, which can be read without being a member if the guild allows it."
+GuildProductPurchaseResponse = "The guild product a purchase notification message announces."
+GuildPruneResponse = "The result of pruning inactive members from a guild, or of counting them first."
+GuildRoleResponse = "A role in a guild, which carries permissions and a color for its members."
+GuildRoleColorsResponse = "The colors of a role: one color, a gradient, or a holographic style."
+GuildRoleTagsResponse = "What a role belongs to: a bot, an integration or a role subscription."
+GuildSearchResponse = "One page of the messages found by a message search in a guild."
+GuildStickerResponse = "A sticker uploaded to a guild."
+GuildSubscriptionIntegrationResponse = "The integration behind a guild's role subscriptions."
+GuildTemplateResponse = "A guild template: a snapshot of a guild's settings, roles and channels that new guilds can be created from."
+GuildTemplateChannelResponse = "A channel in a guild template snapshot, with placeholder IDs."
+GuildTemplateChannelTags = "A forum or media channel tag in a guild template snapshot."
+GuildTemplateRoleResponse = "A role in a guild template snapshot, with a placeholder ID."
+GuildTemplateRoleColorsResponse = "The colors of a role in a guild template snapshot."
+GuildTemplateSnapshotResponse = "The guild a template holds: its settings, roles and channels."
+GuildWelcomeScreenResponse = "The welcome screen a Community guild shows to new members."
+GuildWelcomeScreenChannelResponse = "A channel shown on a guild's welcome screen."
+GuildWithCountsResponse = "A guild (server) as Discord returns it on request, with approximate member counts if they were asked for."
+IntegrationApplicationResponse = "The application a Discord integration installed in a guild."
+ListGuildSoundboardSoundsResponse = "The soundboard sounds of a guild."
+MultipleChoiceFormFieldResponse = "A field of a guild's join form where the applicant picks one choice."
+MyGuildResponse = "A guild the current user is in, with their ownership and permissions there."
+NewMemberActionResponse = "A task the Server Guide suggests to new members."
+OnboardingPromptResponse = "A question asked during a guild's onboarding."
+OnboardingPromptOptionResponse = "An answer of an onboarding prompt, with the channels and roles it gives."
+ParagraphFormFieldResponse = "A field of a guild's join form where the applicant writes a long text."
+PartialDiscordIntegrationResponse = "A Discord application integration with only its main fields."
+PartialExternalConnectionIntegrationResponse = "An external service integration with only its main fields."
+PartialGuildSubscriptionIntegrationResponse = "A guild subscription integration with only its main fields."
+PermissionsResponse = "The permissions Discord computed for a member or role."
+PrivateGuildMemberResponse = "The current user's own member data in a guild."
+ResourceChannelResponse = "A channel the Server Guide lists as a resource."
+SettingsEmojiResponse = "The emoji of an onboarding option or Server Guide entry: a custom emoji or a Unicode one."
+SoundboardSoundResponse = "A soundboard sound: one of Discord's default sounds or one uploaded to a guild."
+TermsFormFieldResponse = "A field of a guild's join form where the applicant must accept terms."
+VanityURLResponse = "The vanity invite of a guild and how often it was used."
+VanityURLErrorResponse = "An error attached to a guild's vanity invite."
+WelcomeMessageResponse = "The welcome message of a guild's Server Guide."
+WidgetResponse = "The public data of a guild widget: online members and voice channels."
+WidgetActivity = "What a member shown in a guild widget is playing or doing."
+WidgetChannel = "A voice or stage channel shown in a guild widget."
+WidgetMember = "An anonymized online member shown in a guild widget."
+WidgetSettingsResponse = "The settings of a guild's widget."
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

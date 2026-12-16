@@ -1541,15 +1541,17 @@ impl<'de> serde_core::Deserialize<'de> for UserCommunicationDisabledActionMetada
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserGuildOnboarding {
-    /// The `default_channel_ids` field.
+    /// The IDs of the channels every new member is added to automatically.
     pub default_channel_ids: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `enabled` field.
+    /// Whether onboarding is turned on in the guild.
     pub enabled: bool,
-    /// The `guild_id` field.
+    /// The ID of the guild the onboarding belongs to.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `mode` field.
+    /// Which settings count toward the requirements for turning onboarding on:
+    /// only the default channels, or the default channels and the prompts.
     pub mode: crate::guild::GuildOnboardingMode,
-    /// The `prompts` field.
+    /// The questions shown during onboarding and in the guild's Channels & Roles
+    /// page.
     pub prompts: Vec<crate::guild::OnboardingPrompt>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
