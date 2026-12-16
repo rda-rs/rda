@@ -3202,6 +3202,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `Modal::validate` refuses a `FileUpload` or `CheckboxGroup` whose
+  minimum is above its maximum, counting Discord's defaults (one file;
+  all options), which Discord rejects.
+
 - Cloudflare Workers: a storage error while the job queue object reads
   when the next job is due no longer deletes its alarm, which left
   queued jobs waiting for the next enqueue; the safety alarm stays and

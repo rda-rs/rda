@@ -625,6 +625,21 @@ impl Modal {
                             usize::from(max),
                         ));
                     }
+                    // discord: developers/components/reference.mdx, "File
+                    // Upload Structure": min_values and max_values both
+                    // default to 1.
+                    let (min, max) = (
+                        upload.min_values.unwrap_or(1),
+                        upload.max_values.unwrap_or(1),
+                    );
+                    if min > max {
+                        return Err(ValidationError::new(
+                            path,
+                            "min_values (at most max_values, which defaults to 1)",
+                            usize::from(max),
+                            usize::from(min),
+                        ));
+                    }
                     if upload.file_types.len() > usize::from(MAX_FILES) {
                         return Err(ValidationError::new(
                             path,
@@ -647,6 +662,19 @@ impl Modal {
                             "max_values (at most the number of options)",
                             group.options.len(),
                             usize::from(max),
+                        ));
+                    }
+                    // discord: developers/components/reference.mdx,
+                    // "Checkbox Group Structure": min_values defaults to 1,
+                    // max_values to the number of options.
+                    let min = usize::from(group.min_values.unwrap_or(1));
+                    let max = group.max_values.map_or(group.options.len(), usize::from);
+                    if min > max {
+                        return Err(ValidationError::new(
+                            path,
+                            "min_values (at most max_values, which defaults to the number of options)",
+                            max,
+                            min,
                         ));
                     }
                 }
@@ -922,6 +950,27 @@ mod tests {
             json.contains(r#"{"type":23,"custom_id":"contact","default":true}"#),
             "{json}"
         );
+    }
+
+    #[test]
+    fn a_minimum_above_the_default_maximum_is_refused() {
+        let upload = Modal::new("m", "t").label("a", FileUpload::new("f").min(3));
+        assert!(
+            upload
+                .validate()
+                .unwrap_err()
+                .what
+                .starts_with("min_values")
+        );
+        let upload = Modal::new("m", "t").label("a", FileUpload::new("f").min(3).max(3));
+        assert!(upload.validate().is_ok());
+
+        let options = [ChoiceOption::new("One", "1"), ChoiceOption::new("Two", "2")];
+        let group =
+            Modal::new("m", "t").label("a", CheckboxGroup::new("c", options.clone()).min(3));
+        assert!(group.validate().unwrap_err().what.starts_with("min_values"));
+        let group = Modal::new("m", "t").label("a", CheckboxGroup::new("c", options).min(2));
+        assert!(group.validate().is_ok());
     }
 
     #[test]
