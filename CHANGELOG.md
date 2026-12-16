@@ -2956,6 +2956,11 @@ All crates in the workspace share one version and one changelog.
   (`Label`), the `{label, url}` objects clients send (`Link`), and keeps
   any other value as `Unknown`, so an unexpected shape never fails a
   presence; `label()` and `url()` read either form.
+- **Breaking:** `rda_model::gateway::InviteCreate::target_application`
+  is now `Option<PartialApplication>` instead of `Option<RawValue>`. The
+  new `rda_model::gateway::PartialApplication` requires only `id`; its
+  other documented fields (name, icon, description, flags, ...) are
+  optional, and unknown keys are kept with `retain-unknown`.
 - **Breaking:** `rda_model::guild::Guild::stickers` is now
   `Option<Vec<GuildSticker>>`: `None` when the guild object has no
   `stickers` key, which Discord documents as optional, instead of an

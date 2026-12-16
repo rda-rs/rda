@@ -306,6 +306,37 @@ the activity has none.
 Bots receive only each button's label, as
 [`ActivityButton::Label`](crate::gateway::ActivityButton::Label): Discord
 does not share the URLs the buttons open."""
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Invite
+# Create" and "Invite Target Types".
+"InviteCreate.target_application" = """
+The application whose embedded activity the invite opens, with the fields
+Discord chose to include; set when
+[`target_type`](Self::target_type) is
+[`EmbeddedApplication`](crate::invite::InviteTargetType::EmbeddedApplication)."""
+# discord: discord-api-docs developers/resources/application.mdx,
+# "Application Structure"; every field but `id` may be left out.
+"PartialApplication.id" = "The application's ID."
+"PartialApplication.name" = "The application's name."
+"PartialApplication.icon" = "The hash of the application's icon; `None` when the key is missing or the application has no icon."
+"PartialApplication.description" = "The application's description, possibly empty."
+"PartialApplication.type" = "The kind of application; `None` when missing or `null`."
+"PartialApplication.cover_image" = "The hash of the application's default rich presence invite cover image."
+"PartialApplication.flags" = """
+The application's public flags as a bit set (the legacy integer form,
+without the bits above 30)."""
+"PartialApplication.verify_key" = """
+The hex-encoded public key that verifies the signatures of interaction
+requests Discord sends to the application."""
+"PartialApplication.bot_public" = "Whether anyone, not only the owner, can add the application's bot to a guild."
+"PartialApplication.bot_require_code_grant" = "Whether adding the application's bot needs the full OAuth2 code grant flow."
+"PartialApplication.guild_id" = "The guild the application is linked to, such as its support server."
+"PartialApplication.primary_sku_id" = "The ID of the application's game SKU, for a game sold on Discord."
+"PartialApplication.slug" = "The URL slug of the application's store page, for a game sold on Discord."
+"PartialApplication.max_participants" = "The most participants the embedded activity allows; `None` when missing or `null`."
+"PartialApplication.rpc_origins" = "The RPC origin URLs the application allows, if RPC is enabled."
+"PartialApplication.tags" = "Tags that describe the application's content and features (at most five)."
+"PartialApplication.terms_of_service_url" = "The URL of the application's terms of service."
+"PartialApplication.privacy_policy_url" = "The URL of the application's privacy policy."
 "GuildMembersChunk.not_found" = """
 The user IDs from the request's `user_ids` that are not members of the
 guild; `None` when Discord leaves the key out.

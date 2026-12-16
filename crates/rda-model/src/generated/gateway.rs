@@ -4402,8 +4402,11 @@ pub struct InviteCreate {
     pub max_uses: i64,
     /// The `role_ids` field.
     pub role_ids: Option<Vec<crate::id::Id<crate::id::marker::RoleMarker>>>,
-    /// The `target_application` field.
-    pub target_application: Option<crate::raw::RawValue>,
+    /// The application whose embedded activity the invite opens, with the fields
+    /// Discord chose to include; set when
+    /// [`target_type`](Self::target_type) is
+    /// [`EmbeddedApplication`](crate::invite::InviteTargetType::EmbeddedApplication).
+    pub target_application: Option<crate::gateway::PartialApplication>,
     /// The `target_type` field.
     pub target_type: Option<crate::invite::InviteTargetType>,
     /// The `target_user` field.
@@ -4507,7 +4510,7 @@ impl<'de> serde_core::Deserialize<'de> for InviteCreate {
                 let mut field_8: Option<
                     Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
                 > = None;
-                let mut field_9: Option<crate::raw::RawValue> = None;
+                let mut field_9: Option<crate::gateway::PartialApplication> = None;
                 let mut field_10: Option<crate::invite::InviteTargetType> = None;
                 let mut field_11: Option<crate::user::User> = None;
                 let mut field_12: Option<bool> = None;
@@ -4540,7 +4543,8 @@ impl<'de> serde_core::Deserialize<'de> for InviteCreate {
                                 >()?;
                         }
                         9u16 => {
-                            field_9 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            field_9 = map
+                                .next_value::<Option<crate::gateway::PartialApplication>>()?;
                         }
                         10u16 => {
                             field_10 = map
@@ -6027,6 +6031,256 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionRemoveEmoji {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "message_id",
                         ))?,
+                    extra: extra.finish(),
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `PartialApplication` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct PartialApplication {
+    /// Whether anyone, not only the owner, can add the application's bot to a guild.
+    pub bot_public: Option<bool>,
+    /// Whether adding the application's bot needs the full OAuth2 code grant flow.
+    pub bot_require_code_grant: Option<bool>,
+    /// The hash of the application's default rich presence invite cover image.
+    pub cover_image: Option<crate::image_hash::ImageHash>,
+    /// The application's description, possibly empty.
+    pub description: Option<crate::str::Str>,
+    /// The application's public flags as a bit set (the legacy integer form,
+    /// without the bits above 30).
+    pub flags: Option<i64>,
+    /// The guild the application is linked to, such as its support server.
+    pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+    /// The hash of the application's icon; `None` when the key is missing or the application has no icon.
+    pub icon: Option<crate::image_hash::ImageHash>,
+    /// The application's ID.
+    pub id: crate::id::Id<crate::id::marker::ApplicationMarker>,
+    /// The most participants the embedded activity allows; `None` when missing or `null`.
+    pub max_participants: Option<i64>,
+    /// The application's name.
+    pub name: Option<crate::str::Str>,
+    /// The ID of the application's game SKU, for a game sold on Discord.
+    pub primary_sku_id: Option<crate::id::Id<crate::id::marker::SkuMarker>>,
+    /// The URL of the application's privacy policy.
+    pub privacy_policy_url: Option<crate::str::Str>,
+    /// The RPC origin URLs the application allows, if RPC is enabled.
+    pub rpc_origins: Option<Vec<crate::str::Str>>,
+    /// The URL slug of the application's store page, for a game sold on Discord.
+    pub slug: Option<crate::str::Str>,
+    /// Tags that describe the application's content and features (at most five).
+    pub tags: Option<Vec<crate::str::Str>>,
+    /// The URL of the application's terms of service.
+    pub terms_of_service_url: Option<crate::str::Str>,
+    /// The kind of application; `None` when missing or `null`.
+    pub kind: Option<crate::application::ApplicationType>,
+    /// The hex-encoded public key that verifies the signatures of interaction
+    /// requests Discord sends to the application.
+    pub verify_key: Option<crate::str::Str>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for PartialApplication {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.bot_public {
+            state.serialize_entry("bot_public", value)?;
+        }
+        if let Some(value) = &self.bot_require_code_grant {
+            state.serialize_entry("bot_require_code_grant", value)?;
+        }
+        if let Some(value) = &self.cover_image {
+            state.serialize_entry("cover_image", value)?;
+        }
+        if let Some(value) = &self.description {
+            state.serialize_entry("description", value)?;
+        }
+        if let Some(value) = &self.flags {
+            state.serialize_entry("flags", value)?;
+        }
+        if let Some(value) = &self.guild_id {
+            state.serialize_entry("guild_id", value)?;
+        }
+        if let Some(value) = &self.icon {
+            state.serialize_entry("icon", value)?;
+        }
+        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.max_participants {
+            state.serialize_entry("max_participants", value)?;
+        }
+        if let Some(value) = &self.name {
+            state.serialize_entry("name", value)?;
+        }
+        if let Some(value) = &self.primary_sku_id {
+            state.serialize_entry("primary_sku_id", value)?;
+        }
+        if let Some(value) = &self.privacy_policy_url {
+            state.serialize_entry("privacy_policy_url", value)?;
+        }
+        if let Some(value) = &self.rpc_origins {
+            state.serialize_entry("rpc_origins", value)?;
+        }
+        if let Some(value) = &self.slug {
+            state.serialize_entry("slug", value)?;
+        }
+        if let Some(value) = &self.tags {
+            state.serialize_entry("tags", value)?;
+        }
+        if let Some(value) = &self.terms_of_service_url {
+            state.serialize_entry("terms_of_service_url", value)?;
+        }
+        if let Some(value) = &self.kind {
+            state.serialize_entry("type", value)?;
+        }
+        if let Some(value) = &self.verify_key {
+            state.serialize_entry("verify_key", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for PartialApplication {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "bot_public" => 0u16,
+                "bot_require_code_grant" => 1u16,
+                "cover_image" => 2u16,
+                "description" => 3u16,
+                "flags" => 4u16,
+                "guild_id" => 5u16,
+                "icon" => 6u16,
+                "id" => 7u16,
+                "max_participants" => 8u16,
+                "name" => 9u16,
+                "primary_sku_id" => 10u16,
+                "privacy_policy_url" => 11u16,
+                "rpc_origins" => 12u16,
+                "slug" => 13u16,
+                "tags" => 14u16,
+                "terms_of_service_url" => 15u16,
+                "type" => 16u16,
+                "verify_key" => 17u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = PartialApplication;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord PartialApplication object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<PartialApplication, A::Error> {
+                let mut field_0: Option<bool> = None;
+                let mut field_1: Option<bool> = None;
+                let mut field_2: Option<crate::image_hash::ImageHash> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<i64> = None;
+                let mut field_5: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_6: Option<crate::image_hash::ImageHash> = None;
+                let mut field_7: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_8: Option<i64> = None;
+                let mut field_9: Option<crate::str::Str> = None;
+                let mut field_10: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
+                let mut field_11: Option<crate::str::Str> = None;
+                let mut field_12: Option<Vec<crate::str::Str>> = None;
+                let mut field_13: Option<crate::str::Str> = None;
+                let mut field_14: Option<Vec<crate::str::Str>> = None;
+                let mut field_15: Option<crate::str::Str> = None;
+                let mut field_16: Option<crate::application::ApplicationType> = None;
+                let mut field_17: Option<crate::str::Str> = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<bool>>()?,
+                        1u16 => field_1 = map.next_value::<Option<bool>>()?,
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
+                        4u16 => field_4 = map.next_value::<Option<i64>>()?,
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+                                >()?;
+                        }
+                        6u16 => {
+                            field_6 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = map.next_value::<Option<i64>>()?,
+                        9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
+                        10u16 => {
+                            field_10 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::SkuMarker>>,
+                                >()?;
+                        }
+                        11u16 => field_11 = map.next_value::<Option<crate::str::Str>>()?,
+                        12u16 => {
+                            field_12 = map.next_value::<Option<Vec<crate::str::Str>>>()?;
+                        }
+                        13u16 => field_13 = map.next_value::<Option<crate::str::Str>>()?,
+                        14u16 => {
+                            field_14 = map.next_value::<Option<Vec<crate::str::Str>>>()?;
+                        }
+                        15u16 => field_15 = map.next_value::<Option<crate::str::Str>>()?,
+                        16u16 => {
+                            field_16 = map
+                                .next_value::<
+                                    Option<crate::application::ApplicationType>,
+                                >()?;
+                        }
+                        17u16 => field_17 = map.next_value::<Option<crate::str::Str>>()?,
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(PartialApplication {
+                    bot_public: field_0,
+                    bot_require_code_grant: field_1,
+                    cover_image: field_2,
+                    description: field_3,
+                    flags: field_4,
+                    guild_id: field_5,
+                    icon: field_6,
+                    id: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    max_participants: field_8,
+                    name: field_9,
+                    primary_sku_id: field_10,
+                    privacy_policy_url: field_11,
+                    rpc_origins: field_12,
+                    slug: field_13,
+                    tags: field_14,
+                    terms_of_service_url: field_15,
+                    kind: field_16,
+                    verify_key: field_17,
                     extra: extra.finish(),
                 })
             }

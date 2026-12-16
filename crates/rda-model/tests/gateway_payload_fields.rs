@@ -91,3 +91,44 @@ fn presence_reads_activity_buttons_in_both_shapes() {
         serde_json::json!([{"label": "Join", "url": "https://example.com/"}, 7])
     );
 }
+
+#[test]
+fn invite_create_reads_a_partial_target_application() {
+    use rda_model::invite::InviteTargetType;
+
+    // discord: discord-api-docs developers/events/gateway-events.mdx,
+    // "Invite Create": `target_application` is a partial application.
+    let json = r#"{"channel_id": "2", "code": "abcdef", "created_at": "2026-01-02T03:04:05.678+00:00",
+        "guild_id": "1", "max_age": 86400, "max_uses": 0, "target_type": 2,
+        "target_application": {"id": "880218394199220334", "name": "Watch Together",
+            "icon": "fe2b7fa334817b0346d57416ad75e93b", "description": "", "max_participants": -1,
+            "flags": 0},
+        "temporary": false, "uses": 0, "expires_at": null}"#;
+    let DispatchEvent::InviteCreate(invite) = parse("INVITE_CREATE", json) else {
+        panic!("expected an invite");
+    };
+    assert_eq!(
+        invite.target_type,
+        Some(InviteTargetType::EmbeddedApplication)
+    );
+    let application = invite.target_application.as_ref().unwrap();
+    assert_eq!(application.id.get(), 880_218_394_199_220_334);
+    assert_eq!(application.name.as_deref(), Some("Watch Together"));
+    assert_eq!(application.max_participants, Some(-1));
+    assert_eq!(application.verify_key, None);
+    let written = serde_json::to_value(&*invite).unwrap();
+    assert_eq!(written["target_application"]["name"], "Watch Together");
+
+    // Only the ID is required.
+    let json = r#"{"channel_id": "2", "code": "abcdef", "created_at": "2026-01-02T03:04:05.678+00:00",
+        "max_age": 0, "max_uses": 0, "target_type": 2, "target_application": {"id": "3"},
+        "temporary": false, "uses": 0, "expires_at": null}"#;
+    let DispatchEvent::InviteCreate(invite) = parse("INVITE_CREATE", json) else {
+        panic!("expected an invite");
+    };
+    let application = invite.target_application.as_ref().unwrap();
+    assert_eq!(
+        (application.id.get(), application.name.as_deref()),
+        (3, None)
+    );
+}
