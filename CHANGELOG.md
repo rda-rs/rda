@@ -3293,6 +3293,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The built-in HTTP server of `http_mode` and `webhook_events` no longer
+  sends `Content-Length` with a `204 No Content` (or another status
+  without a body), which RFC 9110 forbids and strict proxies refuse.
 - Jobs time everything they compare with or write to the store on the
   store's clock, so a host whose wall clock is off by minutes from the
   Redis or PostgreSQL server no longer mistimes jobs. Lateness (for

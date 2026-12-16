@@ -57,17 +57,30 @@ const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
 impl Response {
     /// The bytes on the wire, with `Connection: close` unless `keep_alive`.
+    ///
+    /// A status that cannot have a body (`1xx`, `204`, `304`) is written
+    /// without `Content-Length` and without a body: RFC 9110 (sections
+    /// 8.6 and 15) forbids the header on `1xx` and `204`, and a client may
+    /// take it on `304` for the length of a body that is not there.
     fn encode(&self, keep_alive: bool) -> Vec<u8> {
+        let bodiless = self.status.starts_with('1')
+            || self.status.starts_with("204")
+            || self.status.starts_with("304");
         let mut out = format!("HTTP/1.1 {}\r\n", self.status);
-        if let Some(content_type) = self.content_type {
+        if let Some(content_type) = self.content_type.filter(|_| !bodiless) {
             out.push_str(&format!("Content-Type: {content_type}\r\n"));
         }
+        if !bodiless {
+            out.push_str(&format!("Content-Length: {}\r\n", self.body.len()));
+        }
         out.push_str(&format!(
-            "Content-Length: {}\r\nCache-Control: no-store\r\nConnection: {}\r\n{}\r\n",
-            self.body.len(),
+            "Cache-Control: no-store\r\nConnection: {}\r\n{}\r\n",
             if keep_alive { "keep-alive" } else { "close" },
             self.headers
         ));
+        if bodiless {
+            return out.into_bytes();
+        }
         let mut out = out.into_bytes();
         out.extend_from_slice(&self.body);
         out
@@ -582,9 +595,11 @@ mod tests {
         let text = String::from_utf8(Response::empty("204 No Content").encode(true)).unwrap();
         assert_eq!(
             text,
-            "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nCache-Control: no-store\r\n\
-             Connection: keep-alive\r\n\r\n"
+            "HTTP/1.1 204 No Content\r\nCache-Control: no-store\r\nConnection: keep-alive\r\n\r\n",
+            "a 204 carries no Content-Length"
         );
+        let empty = String::from_utf8(Response::empty("200 OK").encode(false)).unwrap();
+        assert!(empty.contains("Content-Length: 0\r\n"), "{empty}");
         let body = Response::with_body("200 OK", "application/json", b"{}".to_vec()).encode(false);
         let text = String::from_utf8(body).unwrap();
         assert!(text.starts_with("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"));
