@@ -114,6 +114,7 @@ fn setup_faulty(act: Act, options: JobOptions) -> (Setup, Arc<Faulty>) {
         clock: clock.clone(),
         heartbeat_delay: Mutex::new(Duration::ZERO),
         heartbeat_fails: std::sync::atomic::AtomicBool::new(false),
+        heartbeat_hangs: std::sync::atomic::AtomicBool::new(false),
     });
     let store = store.with_queues(Arc::clone(&faulty) as Arc<dyn rda_store::QueueStore>);
     (setup_on(store, clock, act, options), faulty)
@@ -132,12 +133,14 @@ fn setup_on(store: Store, clock: TestClock, act: Act, options: JobOptions) -> Se
 }
 
 /// A queue that passes every call to `inner`, except that heartbeats can
-/// be made slow (on the clock) or fail as if the store were unreachable.
+/// be made slow (on the clock), fail as if the store were unreachable, or
+/// never answer, as over a stalled connection.
 struct Faulty {
     inner: Arc<dyn rda_store::QueueStore>,
     clock: TestClock,
     heartbeat_delay: Mutex<Duration>,
     heartbeat_fails: std::sync::atomic::AtomicBool,
+    heartbeat_hangs: std::sync::atomic::AtomicBool,
 }
 
 mod faulty {
@@ -178,6 +181,9 @@ mod faulty {
             visibility: Duration,
         ) -> BoxFuture<'a, Result<Wall, StoreError>> {
             Box::pin(async move {
+                if self.heartbeat_hangs.load(Ordering::Relaxed) {
+                    std::future::pending::<()>().await;
+                }
                 let delay = *self.heartbeat_delay.lock().unwrap();
                 if !delay.is_zero() {
                     self.clock.sleep(delay).await;
@@ -716,6 +722,25 @@ async fn a_job_whose_claim_cannot_be_renewed_is_stopped_before_it_lapses() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_job_whose_renewal_hangs_is_stopped_at_the_fence() {
+    let (s, faulty) = setup_faulty(Act::Work(secs(100), false), fast());
+    let (_stop, _worker) = spawn(s.jobs.worker().visibility(secs(9)));
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    // From now on the store never answers a renewal; the first one is
+    // sent at 3 s and the claim, made at 0 s, lapses at 9 s.
+    faulty
+        .heartbeat_hangs
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    s.clock.sleep(secs(4)).await;
+    assert_eq!(s.jobs.counters().lost, 0, "the fence is at 5.4 s");
+    // The hanging renewal is given up at 3/5 of the visibility, so the run
+    // stops before its claim lapses instead of waiting for the store.
+    s.clock.sleep(secs(1)).await;
+    assert_eq!(s.jobs.counters().lost, 1, "stopped at the fence");
+}
+
+#[tokio::test(start_paused = true)]
 async fn shutdown_waits_for_running_jobs() {
     let s = setup(Act::Work(secs(3), false), fast());
     let (stop, worker) = spawn(s.jobs.worker());
@@ -749,12 +774,13 @@ async fn shutdown_puts_back_unfinished_jobs_without_using_an_attempt() {
 #[tokio::test(start_paused = true)]
 async fn a_job_that_finishes_while_the_shutdown_grace_runs_out_is_done() {
     let (s, faulty) = setup_faulty(Act::Work(secs(5), false), fast());
-    let worker = s.jobs.worker().visibility(secs(3)).shutdown_grace(secs(5));
+    let worker = s.jobs.worker().visibility(secs(12)).shutdown_grace(secs(5));
     let (stop, worker) = spawn(worker);
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(Duration::from_millis(500)).await;
     // Renewals now take two seconds: the job finishes (at 5 s) while the
-    // worker waits for one, and the grace (until 5.5 s) runs out meanwhile.
+    // worker waits for the one sent at 4.5 s (answered at 6.5 s, before
+    // the fence at 7.2 s), and the grace (until 5.5 s) runs out meanwhile.
     *faulty.heartbeat_delay.lock().unwrap() = secs(2);
     stop.send(()).unwrap();
     worker.await.unwrap();

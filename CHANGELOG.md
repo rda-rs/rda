@@ -3293,6 +3293,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A job worker whose claim renewal hangs (a stalled store connection
+  without a timeout) now stops the job at three fifths of the
+  visibility, as for a failing renewal. Each renewal is bounded on the
+  clock by the time left until its job's fence, and jobs are renewed in
+  fence order, so a call that never returns no longer lets the claim
+  lapse while the job keeps running.
 - `workers::serve` (and `workers::handle`) no longer buffers a request
   body of any size before the 1 MiB check: a `Content-Length` above it
   is refused with `413` before the body is read, a longer body without
