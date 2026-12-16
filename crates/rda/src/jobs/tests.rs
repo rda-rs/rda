@@ -1704,6 +1704,25 @@ mod drain {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn the_time_budget_is_measured_on_the_monotonic_clock() {
+        let Setup { clock, jobs, log } = setup(Act::Work(secs(3), false), fast());
+        for n in 0..3 {
+            jobs.enqueue_as::<Probe>(n.to_string()).await.unwrap();
+        }
+        // The wall clock steps forward while the first job runs; the drain
+        // still starts jobs for five seconds of its own time: the second
+        // at 3 s, but not a third at 6 s.
+        let jump = async {
+            clock.sleep(secs(1)).await;
+            clock.jump_wall(rda_base::time::JumpKind::Forward, secs(10));
+        };
+        let (report, ()) = tokio::join!(jobs.drain().time_budget(secs(5)).run(), jump);
+        let report = report.unwrap();
+        assert_eq!((report.handled, report.more), (2, true));
+        assert_eq!(log.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_backlog_in_one_queue_does_not_hold_up_another() {
         let s = setup(Act::Succeed, fast());
         let jobs = two_queues(&s);

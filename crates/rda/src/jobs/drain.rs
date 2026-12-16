@@ -138,11 +138,19 @@ impl Drain {
         self
     }
 
-    /// How long a drain starts new jobs (default 30 seconds), measured on
-    /// the store's clock. A job that started in time runs to its end or
-    /// its timeout. On Cloudflare Workers the clock advances only across
-    /// I/O, so this counts the time jobs spend waiting for Discord and
-    /// the store, not the computation between.
+    /// How long a drain starts new jobs (default 30 seconds). A job that
+    /// started in time runs to its end or its timeout.
+    ///
+    /// The budget is a duration of this invocation, so it is measured on
+    /// the local monotonic clock (the [`Clock`] of the store), not on the
+    /// store's clock that due times and claim lapses use: a difference
+    /// between the two clocks does not change how long the drain runs, and
+    /// a jump of the wall clock neither cuts the drain short nor makes it
+    /// run on. On Cloudflare Workers the clock advances only across I/O,
+    /// so this counts the time jobs spend waiting for Discord and the
+    /// store, not the computation between.
+    ///
+    /// [`Clock`]: rda_base::time::Clock
     pub fn time_budget(mut self, budget: Duration) -> Self {
         self.time_budget = budget;
         self
@@ -167,7 +175,8 @@ impl Drain {
         let store = self.jobs.store();
         let clock = Arc::clone(store.clock());
         let queues = Arc::clone(store.queues());
-        let deadline = clock.wall().saturating_add(self.time_budget);
+        // A local duration: see `time_budget`.
+        let deadline = clock.mono().saturating_add(self.time_budget);
         let name = format!("rda-drain-{:016x}", random(clock.mono()));
         let store_queues = self.jobs.store_queues(None);
         let mut handled = 0;
@@ -179,7 +188,7 @@ impl Drain {
         'passes: while !active.is_empty() {
             let mut index = 0;
             while index < active.len() {
-                if handled >= self.max_jobs || clock.wall() >= deadline {
+                if handled >= self.max_jobs || clock.mono() >= deadline {
                     stopped = true;
                     break 'passes;
                 }

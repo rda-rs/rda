@@ -3293,6 +3293,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `Drain::time_budget` is measured on the monotonic clock. It used the
+  wall clock, so a forward step of the system time (an NTP correction)
+  ended a drain early and a backward step let it start jobs past its
+  budget.
 - A job worker whose claim renewal hangs (a stalled store connection
   without a timeout) now stops the job at three fifths of the
   visibility, as for a failing renewal. Each renewal is bounded on the
