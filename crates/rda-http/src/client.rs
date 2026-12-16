@@ -1733,9 +1733,21 @@ impl Inner {
             RouteKind::Standard,
             "/users/@me".to_owned(),
         );
+        // If this future is dropped mid-check, the guard ends the check as
+        // inconclusive, so no one waits for a verdict that never comes.
+        let leader = VerifyLeader {
+            inner: self,
+            finished: false,
+        };
         // Only a second 401 proves the token invalid; anything inconclusive
         // (a network error, a 5xx) keeps it.
         let valid = self.send_once(&me).await != Some(401);
+        leader.finish(valid);
+        valid
+    }
+
+    /// Ends a 401 check: sets the token state and tells the waiters.
+    fn end_verify(&self, valid: bool) {
         let waiters = {
             let mut guard = self.lock();
             let previous = std::mem::replace(
@@ -1750,7 +1762,6 @@ impl Inner {
         for waiter in waiters {
             let _ = waiter.send(valid);
         }
-        valid
     }
 
     /// Sends `route` once, without retries or verification, and returns the
@@ -1852,6 +1863,29 @@ impl Inner {
         self.clock
             .sleep(Duration::from_millis(fastrand::u64(..=millis)))
             .await;
+    }
+}
+
+/// The leader of a 401 check. Dropped before [`finish`](Self::finish) (its
+/// request was cancelled), it ends the check as inconclusive: the token is
+/// kept and the waiters are released.
+struct VerifyLeader<'a> {
+    inner: &'a Inner,
+    finished: bool,
+}
+
+impl VerifyLeader<'_> {
+    fn finish(mut self, valid: bool) {
+        self.finished = true;
+        self.inner.end_verify(valid);
+    }
+}
+
+impl Drop for VerifyLeader<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.inner.end_verify(true);
+        }
     }
 }
 

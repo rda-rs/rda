@@ -245,6 +245,61 @@ async fn a_401_confirmed_by_users_me_stops_all_bot_requests() {
     assert_eq!(seen[1].uri().path(), "/api/v10/users/@me");
 }
 
+/// Like [`Script`], but `GET /users/@me` never answers.
+struct SilentMe(Arc<Script>);
+
+impl Transport for SilentMe {
+    fn send(&self, request: http::Request<Bytes>) -> BoxFuture<'static, Reply> {
+        if request.uri().path().ends_with("/users/@me") {
+            self.0.seen.lock().unwrap().push(request);
+            return Box::pin(std::future::pending());
+        }
+        self.0.send(request)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_401_check_releases_the_requests_it_held() {
+    let script = Script::new([response(401, &[], ""), response(200, &[], "{}")]);
+    let clock = TestClock::new(Wall::from_unix_millis(0));
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .base_url("https://discord.test/api/v10/")
+        .transport(Arc::new(SilentMe(script.clone())))
+        .build(&runtime, Arc::new(clock.clone()))
+        .unwrap();
+    // POST, so the requests are not coalesced into the leader's.
+    let request = |http: Http| async move {
+        http.request(&route(Method::Post, RouteKind::Standard), None, secs(1))
+            .await
+    };
+    // Gets the 401 and starts the check, which never gets an answer.
+    let leader = tokio::spawn(request(http.clone()));
+    settle().await;
+    let held = tokio::spawn(request(http.clone()));
+    settle().await;
+    assert!(!held.is_finished(), "held while the token is checked");
+    leader.abort();
+    settle().await;
+    assert!(held.is_finished(), "released when the check was cancelled");
+    held.await.unwrap().unwrap();
+    // Later requests are not held either.
+    script
+        .replies
+        .lock()
+        .unwrap()
+        .push_back(response(200, &[], "{}"));
+    let start = clock.mono();
+    request(http).await.unwrap();
+    assert_eq!(clock.mono(), start);
+}
+
+async fn settle() {
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_401_on_one_route_with_a_working_token_fails_only_that_request() {
     let script = Script::new([

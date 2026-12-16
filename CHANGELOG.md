@@ -3251,6 +3251,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- REST: when the request that started a token check after a 401 is
+  cancelled while `GET /users/@me` is in flight, the check now ends as
+  inconclusive (the token is kept). Before, the client stayed in the
+  checking state for good: every later bot request was held for two
+  seconds and a later 401 waited forever.
+
 - REST rate limiter: a request cancelled just after the limiter granted
   it, before the grant reached it, now gives its slots back. Before, the
   grant was lost: a route whose bucket was still unknown stayed blocked
