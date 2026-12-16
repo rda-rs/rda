@@ -356,6 +356,16 @@ What the refused request was about; its shape depends on
 "RequestGuildMembersRateLimit.nonce" = """
 The nonce the refused request was sent with, which the members chunks
 would have carried; `None` when the request had none."""
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Voice
+# Channel Effect Send"; developers/resources/soundboard.mdx (default sounds
+# have small IDs such as "1").
+"VoiceChannelEffectSend.sound_id" = """
+The soundboard sound that was played, for a soundboard effect; `None` for
+an emoji reaction.
+
+Discord may send the ID as a string or as a JSON number (default sounds
+have small IDs); both read as the same ID, which is written back as a
+string."""
 "GuildMembersChunk.not_found" = """
 The user IDs from the request's `user_ids` that are not members of the
 guild; `None` when Discord leaves the key out.

@@ -1132,7 +1132,9 @@ fields.user_id = "snowflake"
 fields."emoji?" = "EmojiResponse | null"
 fields."animation_type?" = "integer | null"
 fields."animation_id?" = "integer"
-fields."sound_id?" = "any"
+# discord: discord-api-docs developers/events/gateway-events.mdx, "Voice
+# Channel Effect Send" ("snowflake or integer"); the ID type reads both.
+fields."sound_id?" = "snowflake"
 fields."sound_volume?" = "number"
 
 [schema.VoiceChannelStartTimeUpdate]

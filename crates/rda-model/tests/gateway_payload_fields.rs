@@ -163,3 +163,35 @@ fn rate_limited_reads_member_request_metadata() {
     );
     assert_eq!(limited.request_guild_members(), None);
 }
+
+#[test]
+fn voice_channel_effect_reads_sound_ids_as_strings_and_numbers() {
+    // discord: discord-api-docs developers/events/gateway-events.mdx,
+    // "Voice Channel Effect Send": `sound_id` is a snowflake or an integer.
+    let effect = |sound_id: &str| {
+        let json = format!(
+            r#"{{"channel_id": "2", "guild_id": "1", "user_id": "3", "animation_type": 0,
+                "animation_id": 7, "sound_id": {sound_id}, "sound_volume": 0.5}}"#
+        );
+        let DispatchEvent::VoiceChannelEffectSend(effect) =
+            parse("VOICE_CHANNEL_EFFECT_SEND", &json)
+        else {
+            panic!("expected a voice channel effect");
+        };
+        effect
+    };
+    let custom = effect(r#""1106714396018884649""#);
+    assert_eq!(custom.sound_id.unwrap().get(), 1_106_714_396_018_884_649);
+    let default = effect("3");
+    assert_eq!(default.sound_id.unwrap().get(), 3);
+    assert_eq!(serde_json::to_value(&*default).unwrap()["sound_id"], "3");
+
+    let json = r#"{"channel_id": "2", "guild_id": "1", "user_id": "3",
+        "emoji": {"id": "41771983429993937", "name": "party", "animated": false},
+        "animation_type": 1, "animation_id": 0}"#;
+    let DispatchEvent::VoiceChannelEffectSend(reaction) = parse("VOICE_CHANNEL_EFFECT_SEND", json)
+    else {
+        panic!("expected a voice channel effect");
+    };
+    assert_eq!(reaction.sound_id, None);
+}

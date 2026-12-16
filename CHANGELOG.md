@@ -2967,6 +2967,10 @@ All crates in the workspace share one version and one changelog.
   refused member request, or `Unknown` with the metadata of any other
   shape as Discord sent it. `RateLimited::request_guild_members()`
   returns the member request metadata only for opcode 8.
+- **Breaking:** `rda_model::gateway::VoiceChannelEffectSend::sound_id`
+  is now `Option<Id<SoundboardSoundMarker>>` instead of
+  `Option<RawValue>`. Discord sends it as a string or a JSON number; both
+  read as the ID, which serializes as a string.
 - **Breaking:** `rda_model::guild::Guild::stickers` is now
   `Option<Vec<GuildSticker>>`: `None` when the guild object has no
   `stickers` key, which Discord documents as optional, instead of an

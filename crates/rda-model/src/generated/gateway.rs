@@ -8360,8 +8360,13 @@ pub struct VoiceChannelEffectSend {
     pub emoji: Option<crate::guild::Emoji>,
     /// The `guild_id` field.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `sound_id` field.
-    pub sound_id: Option<crate::raw::RawValue>,
+    /// The soundboard sound that was played, for a soundboard effect; `None` for
+    /// an emoji reaction.
+    ///
+    /// Discord may send the ID as a string or as a JSON number (default sounds
+    /// have small IDs); both read as the same ID, which is written back as a
+    /// string.
+    pub sound_id: Option<crate::id::Id<crate::id::marker::SoundboardSoundMarker>>,
     /// The `sound_volume` field.
     pub sound_volume: Option<f64>,
     /// The `user_id` field.
@@ -8439,7 +8444,9 @@ impl<'de> serde_core::Deserialize<'de> for VoiceChannelEffectSend {
                 > = None;
                 let mut field_3: Option<crate::guild::Emoji> = None;
                 let mut field_4: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
-                let mut field_5: Option<crate::raw::RawValue> = None;
+                let mut field_5: Option<
+                    crate::id::Id<crate::id::marker::SoundboardSoundMarker>,
+                > = None;
                 let mut field_6: Option<f64> = None;
                 let mut field_7: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut extra = crate::de::Extra::default();
@@ -8455,7 +8462,12 @@ impl<'de> serde_core::Deserialize<'de> for VoiceChannelEffectSend {
                         }
                         4u16 => field_4 = Some(map.next_value()?),
                         5u16 => {
-                            field_5 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            field_5 = map
+                                .next_value::<
+                                    Option<
+                                        crate::id::Id<crate::id::marker::SoundboardSoundMarker>,
+                                    >,
+                                >()?;
                         }
                         6u16 => field_6 = map.next_value::<Option<f64>>()?,
                         7u16 => field_7 = Some(map.next_value()?),
