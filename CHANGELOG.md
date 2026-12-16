@@ -3638,6 +3638,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The Redis broker's `RedisConsumer` keeps a partition's events in order
+  when the partition moves to another worker. A worker could give a
+  partition up while one of its blocking reads still listed it; Redis
+  then handed that read the partition's next event, which stayed pending
+  at the old worker while the new owner read the later events, so the
+  event arrived last (or only after the partition moved again). A worker
+  now keeps a partition until no read of it is outstanding and every
+  event it delivered there was acknowledged, delivers events a late read
+  returns for a partition it is giving up, and, for a while after taking
+  a partition, claims older events pending at another consumer before
+  delivering what it read. On taking a partition it also claims events
+  left pending at itself from an earlier hold.
 - The `persist` module docs explain that a `LocalStore` supports only
   stop-then-start deploys (its file lock makes a second process fail to
   open it) and that overlapping deploys need a shared store such as
