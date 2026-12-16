@@ -1020,12 +1020,10 @@ fn a_refresh_restores_a_suspect_guild_but_never_overwrites_a_ready_one() {
             .into_bytes(),
         )
         .unwrap();
-        CacheCommand::Refresh(Box::new(GuildRefresh::new(
-            *fresh,
-            vec![*text],
-            threads,
-            None,
-        )))
+        CacheCommand::Refresh(Box::new(
+            GuildRefresh::new(*fresh, vec![*text], threads, None)
+                .with_base_version(guild.version()),
+        ))
     };
 
     cache.submit(refresh()).unwrap();
@@ -1053,6 +1051,116 @@ fn a_refresh_restores_a_suspect_guild_but_never_overwrites_a_ready_one() {
         cache.current_member(guild_id()).is_some(),
         "kept without a fetched member"
     );
+}
+
+/// A REST copy of the fixture guild with `channels`, as fetched while the
+/// cache's guild had version `base`.
+fn fixture_refresh(channels: &[u64], base: Option<u64>) -> CacheCommand {
+    let DispatchEvent::GuildUpdate(fresh) = event(EventKind::GuildUpdate, FIXTURE) else {
+        unreachable!()
+    };
+    let channels = channels
+        .iter()
+        .map(|id| {
+            let DispatchEvent::ChannelCreate(channel) =
+                event(EventKind::ChannelCreate, &channel(*id, 0))
+            else {
+                unreachable!()
+            };
+            *channel
+        })
+        .collect();
+    let threads = <rda_model::channel::Threads as rda_model::json::FromJson>::from_json(
+        &mut br#"{"threads":[],"members":[],"has_more":false}"#.to_vec(),
+    )
+    .unwrap();
+    let refresh = GuildRefresh::new(*fresh, channels, threads, None);
+    CacheCommand::Refresh(Box::new(match base {
+        Some(base) => refresh.with_base_version(base),
+        None => refresh,
+    }))
+}
+
+#[test]
+fn a_refresh_never_undoes_events_applied_after_its_fetch_began() {
+    let cache = bot_cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    cache.mark_suspect(guild_id());
+    let base = guild.version();
+
+    // While the REST requests are in flight: a channel is deleted, and a
+    // channel and a role are created.
+    cache.apply(&event(EventKind::ChannelDelete, &channel(TEXT, 0)));
+    cache.apply(&event(EventKind::ChannelCreate, &channel(500, 0)));
+    cache.apply(&event(
+        EventKind::GuildRoleCreate,
+        &format!(r#"{{"guild_id":"{GUILD}","role":{}}}"#, role(600, 0)),
+    ));
+    assert_ne!(guild.version(), base, "the events moved the version");
+
+    // The responses predate all three.
+    cache
+        .submit(fixture_refresh(&[TEXT, VOICE], Some(base)))
+        .unwrap();
+    cache.run_commands(0);
+    let structure = guild.structure();
+    assert!(
+        structure.channel(ChannelId::new(TEXT).unwrap()).is_none(),
+        "the deleted channel does not come back"
+    );
+    assert!(
+        structure.channel(ChannelId::new(500).unwrap()).is_some(),
+        "the new channel stays"
+    );
+    assert!(
+        structure.role(RoleId::new(600).unwrap()).is_some(),
+        "the new role stays"
+    );
+    assert_eq!(
+        guild.state(),
+        GuildCacheState::Suspect,
+        "a partial refresh does not make the guild ready"
+    );
+
+    // Without a base version the same holds.
+    cache.submit(fixture_refresh(&[TEXT, VOICE], None)).unwrap();
+    cache.run_commands(0);
+    assert!(
+        guild
+            .structure()
+            .channel(ChannelId::new(TEXT).unwrap())
+            .is_none()
+    );
+    assert_eq!(guild.state(), GuildCacheState::Suspect);
+
+    // A fetch that began after the events replaces the data, except what
+    // was deleted recently.
+    cache
+        .submit(fixture_refresh(&[TEXT, VOICE], Some(guild.version())))
+        .unwrap();
+    cache.run_commands(0);
+    let structure = guild.structure();
+    assert_eq!(guild.state(), GuildCacheState::Ready);
+    assert!(structure.channel(ChannelId::new(TEXT).unwrap()).is_none());
+    assert!(structure.channel(ChannelId::new(VOICE).unwrap()).is_some());
+    assert!(
+        structure.channel(ChannelId::new(500).unwrap()).is_none(),
+        "replaced by the newer REST copy"
+    );
+}
+
+#[test]
+fn only_structure_events_move_a_guild_version() {
+    let cache = bot_cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    let before = guild.version();
+    cache.apply(&event(
+        EventKind::TypingStart,
+        &format!(r#"{{"channel_id":"{TEXT}","guild_id":"{GUILD}","user_id":"5","timestamp":1}}"#),
+    ));
+    assert_eq!(guild.version(), before);
+    cache.apply(&event(EventKind::ChannelUpdate, &channel(TEXT, 0)));
+    assert!(guild.version() > before);
 }
 
 #[test]

@@ -3251,6 +3251,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Cache: `CacheCommand::Refresh` no longer undoes gateway events that
+  arrived while its REST requests were in flight. Before, a channel
+  deleted in that window came back as a ghost no event would remove, and
+  a channel or role created in it vanished, while the guild was marked
+  `Ready`. Guilds now carry a change counter, `GuildCache::version`; a
+  refresh built with `GuildRefresh::with_base_version` (as
+  `rda::helpers::refresh_guild` does) replaces the guild only if the
+  version did not move. Otherwise, or without a base version, it only
+  adds missing channels, roles and threads and leaves the guild in its
+  state, so it can be fetched again. Recently deleted channels, roles
+  and threads are never added back.
+
 - Gateway: an uncompressed message larger than `ShardOptions::max_message`
   no longer makes the shard reconnect and resume over and over. The
   WebSocket layer refused such a message unread, the shard resumed, and

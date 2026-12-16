@@ -73,15 +73,29 @@ pub enum CacheCommand {
     /// event would ever remove it). Ignored for a guild the cache does not
     /// know.
     FillIfAbsent(CacheEntity),
-    /// Replaces a guild's data with a fresh REST copy, if the guild is not
+    /// Restores a guild from a fresh REST copy, if the guild is not
     /// [`Ready`](crate::GuildCacheState::Ready) (a ready guild's events are
-    /// newer than any REST response). Then the guild is `Ready` again.
+    /// newer than any REST response).
     ///
-    /// The structure (metadata, roles, emojis, stickers, channels), the
-    /// active threads and the bot's membership are replaced. Obfuscated
-    /// channels are kept, since REST never returns channels the bot cannot
-    /// see. Voice states, stage instances, scheduled events and other
-    /// members cannot be fetched over REST and stay as they were.
+    /// If no event changed the guild since the fetch began (its
+    /// [`version`](crate::GuildCache::version) still equals the refresh's
+    /// [`base_version`](GuildRefresh::base_version)), the structure
+    /// (metadata, roles, emojis, stickers, channels), the active threads
+    /// and the bot's membership are replaced, and the guild is `Ready`
+    /// again. Obfuscated channels are kept, since REST never returns
+    /// channels the bot cannot see. Voice states, stage instances,
+    /// scheduled events and other members cannot be fetched over REST and
+    /// stay as they were.
+    ///
+    /// If events did change the guild in between (or the base version is
+    /// unknown), the REST copy is older than some of the cached data, so it
+    /// only fills gaps: channels, roles and threads the cache lacks are
+    /// added, and the metadata, emojis, stickers and bot member only if the
+    /// cache has none. Nothing cached is replaced or removed, and the guild
+    /// keeps its state: fetch it again for a full refresh.
+    ///
+    /// Either way, a channel, role or thread deleted recently is never
+    /// added back: no later event would remove it again.
     Refresh(Box<GuildRefresh>),
     /// Removes the candidates a [`Sweeper`] found, after checking each one
     /// again. Queued by [`Cache::sweep`](crate::Cache::sweep).
@@ -129,6 +143,11 @@ pub struct GuildRefresh {
     pub thread_members: Vec<ThreadMember>,
     /// The bot's own membership, if it was fetched.
     pub current_member: Option<GuildMember>,
+    /// The guild's [`version`](crate::GuildCache::version) read before the
+    /// first request was sent; `None` if unknown, which the refresh treats
+    /// as "events may have changed the guild since". Set it with
+    /// [`with_base_version`](Self::with_base_version).
+    pub base_version: Option<u64>,
 }
 
 impl GuildRefresh {
@@ -145,7 +164,18 @@ impl GuildRefresh {
             threads: threads.threads,
             thread_members: threads.members,
             current_member,
+            base_version: None,
         }
+    }
+
+    /// Records `version`, the guild's
+    /// [`GuildCache::version`](crate::GuildCache::version) read before the
+    /// first request was sent. Without it the refresh only fills gaps and
+    /// never makes the guild `Ready` (see [`CacheCommand::Refresh`]).
+    #[must_use]
+    pub fn with_base_version(mut self, version: u64) -> Self {
+        self.base_version = Some(version);
+        self
     }
 }
 

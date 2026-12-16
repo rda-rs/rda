@@ -57,6 +57,15 @@ mod refresh {
     /// writer as a [`CacheCommand::Refresh`], which replaces the guild's data if
     /// it is not `Ready` (for example `Suspect` after a failed update).
     ///
+    /// The guild's [`version`](rda_cache::GuildCache::version) is read before
+    /// the first request. If gateway events change the guild while the
+    /// requests are in flight, the REST copy is partly older than the cache:
+    /// the refresh then only fills gaps (it never brings back a deleted
+    /// channel or drops a new one) and leaves the guild in its state. Check
+    /// [`GuildCache::state`](rda_cache::GuildCache::state) after the command
+    /// ran and call this again, about a second later, while it is not
+    /// `Ready`.
+    ///
     /// It sends four requests, one after another: the guild, its channels, its
     /// active threads, and the bot's own member (skipped if the cache has not
     /// seen a `READY`, since the bot's user ID is not known then). Call it at
@@ -72,6 +81,7 @@ mod refresh {
         cache: &Cache,
         guild: GuildId,
     ) -> Result<(), RefreshError> {
+        let base_version = cache.guild(guild).map(|cached| cached.version());
         let metadata = http
             .api()
             .get_guild(guild)
@@ -96,7 +106,10 @@ mod refresh {
             ),
             None => None,
         };
-        let refresh = GuildRefresh::new(metadata.into(), channels, threads, current_member);
+        let mut refresh = GuildRefresh::new(metadata.into(), channels, threads, current_member);
+        if let Some(version) = base_version {
+            refresh = refresh.with_base_version(version);
+        }
         cache
             .submit(CacheCommand::Refresh(Box::new(refresh)))
             .map_err(RefreshError::Submit)

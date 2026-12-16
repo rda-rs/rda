@@ -108,6 +108,8 @@ pub struct Cache {
     current_user: AtomicU64,
     /// The shard count from `READY`; 0 until then.
     shard_total: AtomicU64,
+    /// The last [`GuildCache::version`] handed out.
+    versions: AtomicU64,
     /// One command mailbox per shard.
     mailboxes: papaya::HashMap<u64, Arc<command::Mailbox>>,
     /// Users of cached members, shared by all guilds.

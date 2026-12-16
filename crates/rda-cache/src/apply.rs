@@ -39,6 +39,12 @@ impl Cache {
     /// gateway event itself would describe badly (a channel becoming hidden
     /// or visible); deliver that to handlers instead of `event`.
     pub fn apply(&self, event: &DispatchEvent) -> Option<CacheEvent> {
+        // Before the change, so a change that panics half-way still counts.
+        if let Some(cache) =
+            refreshed_guild(event, self.current_user_id()).and_then(|id| self.guild(id))
+        {
+            cache.set_version(self.versions.fetch_add(1, Ordering::AcqRel) + 1);
+        }
         match event {
             DispatchEvent::Ready(ready) => self.ready(ready),
             DispatchEvent::GuildCreate(guild) => self.guild_create(guild),
@@ -982,6 +988,10 @@ impl Cache {
         if cache.state() == GuildCacheState::Ready {
             return;
         }
+        // Unchanged since the fetch began: the REST copy is the newest data.
+        // Otherwise events after the fetch are newer than parts of it, and
+        // it may only fill gaps.
+        let current = refresh.base_version == Some(cache.version());
         let GuildRefresh {
             guild,
             channels,
@@ -991,39 +1001,88 @@ impl Cache {
             ..
         } = refresh;
         let owner = Some(guild.owner_id);
+        let channels = channels.iter().filter_map(|channel| match channel {
+            Channel::Guild(channel) if !cache.is_tombstoned(channel.id) => Some(channel),
+            _ => None,
+        });
+        let threads = threads
+            .into_iter()
+            .filter(|thread| !cache.is_tombstoned(thread.id));
         cache.update(|structure| {
-            // Hidden channels are never in a REST response; keep them.
-            structure
-                .channels
-                .retain(|_, channel| channel.visible().is_none());
-            for channel in &channels {
-                if let Channel::Guild(channel) = channel {
+            if current {
+                // Hidden channels are never in a REST response; keep them.
+                structure
+                    .channels
+                    .retain(|_, channel| channel.visible().is_none());
+                for channel in channels {
                     structure
                         .channels
                         .insert(channel.id, CachedChannel::from_channel(channel));
                 }
+                structure.set_guild(guild);
+                structure.roles.retain(|id, _| !cache.is_tombstoned(*id));
+                return;
             }
-            structure.set_guild(guild);
+            for channel in channels {
+                structure
+                    .channels
+                    .entry(channel.id)
+                    .or_insert_with(|| CachedChannel::from_channel(channel));
+            }
+            if structure.guild.is_none() {
+                structure.set_guild(guild);
+                structure.roles.retain(|id, _| !cache.is_tombstoned(*id));
+            } else {
+                for role in guild.roles {
+                    if !cache.is_tombstoned(role.id) {
+                        structure
+                            .roles
+                            .entry(role.id)
+                            .or_insert_with(|| Arc::new(role));
+                    }
+                }
+            }
         });
-        *cache.threads.write() = Threads {
-            members: hashbrown::HashMap::new(),
-            joined: thread_members
-                .iter()
-                .map(|member| member.id.cast())
-                .collect(),
-            threads: threads
-                .into_iter()
-                .map(|thread| (thread.id, Arc::new(thread)))
-                .collect(),
-        };
-        if let Some(member) = current_member {
+        let mut joined: hashbrown::HashSet<ChannelId> = thread_members
+            .iter()
+            .map(|member| member.id.cast())
+            .collect();
+        {
+            let mut cached = cache.threads.write();
+            if current {
+                *cached = Threads {
+                    members: hashbrown::HashMap::new(),
+                    joined,
+                    threads: threads
+                        .map(|thread| (thread.id, Arc::new(thread)))
+                        .collect(),
+                };
+            } else {
+                let cached = &mut *cached;
+                for thread in threads {
+                    if let hashbrown::hash_map::Entry::Vacant(entry) =
+                        cached.threads.entry(thread.id)
+                    {
+                        if joined.remove(&thread.id) {
+                            cached.joined.insert(thread.id);
+                        }
+                        entry.insert(Arc::new(thread));
+                    }
+                }
+            }
+        }
+        if let Some(member) = current_member
+            && (current || cache.member(member.user.id).is_none())
+        {
             let in_voice = cache.in_voice(member.user.id);
             let admitted = self.admit(&member.user, owner, in_voice, |user| {
                 CachedMember::from_member(&member, user)
             });
             self.store(cache, member.user.id, admitted);
         }
-        cache.set_state(GuildCacheState::Ready);
+        if current {
+            cache.set_state(GuildCacheState::Ready);
+        }
     }
 
     /// Guild member `user_id` left, was kicked or banned: its member,
@@ -1065,6 +1124,35 @@ impl Cache {
 /// The guild whose [`applied`](GuildCache::applied) position orders `event`:
 /// its guild if Discord sends it on that guild's shard, `None` otherwise.
 ///
+/// The guild whose [`GuildCache::version`] `event` moves: events that
+/// change data a [`CacheCommand::Refresh`](crate::CacheCommand::Refresh)
+/// replaces (metadata, roles, emojis, stickers, channels, threads and the
+/// bot's own membership). `None` for every other event.
+fn refreshed_guild(event: &DispatchEvent, current_user: Option<UserId>) -> Option<GuildId> {
+    let own = |user: UserId| Some(user) == current_user;
+    match event {
+        DispatchEvent::GuildCreate(_)
+        | DispatchEvent::GuildUpdate(_)
+        | DispatchEvent::ChannelCreate(_)
+        | DispatchEvent::ChannelUpdate(_)
+        | DispatchEvent::ChannelDelete(_)
+        | DispatchEvent::GuildRoleCreate(_)
+        | DispatchEvent::GuildRoleUpdate(_)
+        | DispatchEvent::GuildRoleDelete(_)
+        | DispatchEvent::GuildEmojisUpdate(_)
+        | DispatchEvent::GuildStickersUpdate(_)
+        | DispatchEvent::ThreadCreate(_)
+        | DispatchEvent::ThreadUpdate(_)
+        | DispatchEvent::ThreadDelete(_)
+        | DispatchEvent::ThreadListSync(_)
+        | DispatchEvent::ThreadMemberUpdate(_)
+        | DispatchEvent::ThreadMembersUpdate(_) => event.guild_id(),
+        DispatchEvent::GuildMemberAdd(member) if own(member.user.id) => Some(member.guild_id),
+        DispatchEvent::GuildMemberUpdate(member) if own(member.user.id) => Some(member.guild_id),
+        _ => None,
+    }
+}
+
 /// An [`EventPosition`] is only comparable within one shard's stream.
 /// Entitlement and subscription events come on shard 0 only, even when an
 /// entitlement belongs to a guild routed to another shard, so comparing or

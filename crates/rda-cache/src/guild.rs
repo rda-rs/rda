@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use arc_swap::ArcSwap;
 use parking_lot::RwLock;
@@ -485,6 +485,8 @@ pub struct GuildCache {
     state: AtomicU8,
     structure: ArcSwap<GuildStructure>,
     applied: parking_lot::Mutex<Option<EventPosition>>,
+    /// See [`version`](Self::version).
+    version: AtomicU64,
     tombstones: parking_lot::Mutex<Tombstones>,
     pub(crate) threads: RwLock<Threads>,
     pub(crate) members: RwLock<hashbrown::HashMap<UserId, Arc<CachedMember>>>,
@@ -508,6 +510,7 @@ impl GuildCache {
             state: AtomicU8::new(state.to_u8()),
             structure: ArcSwap::from_pointee(structure),
             applied: parking_lot::Mutex::new(None),
+            version: AtomicU64::new(0),
             tombstones: parking_lot::Mutex::default(),
             threads: RwLock::default(),
             members: RwLock::default(),
@@ -539,6 +542,27 @@ impl GuildCache {
     /// [`Cache::apply_at`](crate::Cache::apply_at), if any.
     pub fn applied(&self) -> Option<EventPosition> {
         *self.applied.lock()
+    }
+
+    /// The guild's change version: a number that grows whenever an event
+    /// changes the data a [`CacheCommand::Refresh`](crate::CacheCommand::Refresh)
+    /// would replace (metadata, roles, emojis, stickers, channels, threads
+    /// and the bot's own membership). Other events (messages, presences,
+    /// voice states, other members) leave it alone.
+    ///
+    /// Read it before fetching a guild over REST and hand it to
+    /// [`GuildRefresh::with_base_version`](crate::GuildRefresh::with_base_version):
+    /// if the version moved by the time the refresh runs, events changed
+    /// the guild after the fetch began, and the refresh does not overwrite
+    /// them. Versions come from one counter per [`Cache`](crate::Cache), so
+    /// a guild that left and came back never repeats an earlier version.
+    /// `0` until the first such event.
+    pub fn version(&self) -> u64 {
+        self.version.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_version(&self, version: u64) {
+        self.version.store(version, Ordering::Release);
     }
 
     /// Whether entity `id` (a channel, thread or role) of this guild was
