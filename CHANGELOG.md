@@ -3251,6 +3251,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- REST rate limiter: a bucket whose window has passed now lets at most
+  its limit of requests through until a response reports the new reset.
+  Before, every request waiting on the bucket was let through at once
+  after a reset, which drew 429s that count toward the invalid request
+  limit.
+
 - `Modal::validate` refuses a `FileUpload` or `CheckboxGroup` whose
   minimum is above its maximum, counting Discord's defaults (one file;
   all options), which Discord rejects.

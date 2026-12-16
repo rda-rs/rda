@@ -34,13 +34,22 @@ struct Bucket {
     limit: u32,
     remaining: u32,
     reset_at: Mono,
+    /// The longest `reset_after` seen: the best estimate of the window.
+    window: Duration,
 }
 
 impl Bucket {
     /// Refills the bucket when its window has passed.
+    ///
+    /// The refilled window gets a provisional end one window from now, so
+    /// at most `limit` requests go before a response reports the real reset;
+    /// without it every later check at the same instant would refill again.
+    /// The responses of the new window then only move the end later (see
+    /// [`Limiter::update`]).
     fn refresh(&mut self, now: Mono) {
         if now >= self.reset_at {
             self.remaining = self.limit;
+            self.reset_at = now + self.window;
         }
     }
 }
@@ -166,8 +175,10 @@ impl Limiter {
                 limit: headers.limit,
                 remaining: headers.remaining,
                 reset_at,
+                window: headers.reset_after,
             });
             bucket.limit = headers.limit;
+            bucket.window = bucket.window.max(headers.reset_after);
             if now >= bucket.reset_at {
                 // A new window: the response is the newest information.
                 bucket.remaining = headers.remaining;
@@ -269,6 +280,33 @@ mod tests {
             limiter.check(MESSAGES, RouteKind::Standard, at(5010)),
             Decision::Go,
             "the window refilled"
+        );
+    }
+
+    #[test]
+    fn a_refilled_bucket_allows_only_its_limit_until_a_response_arrives() {
+        let mut limiter = Limiter::new(1000);
+        limiter.check(MESSAGES, RouteKind::Standard, at(0));
+        limiter.update(MESSAGES, Some(&headers("abc", 5, 0, 1000)), None, at(0));
+        let granted = (0..40)
+            .filter(|_| limiter.check(MESSAGES, RouteKind::Standard, at(1000)) == Decision::Go)
+            .count();
+        assert_eq!(granted, 5, "one window's worth after the reset");
+        assert_eq!(
+            limiter.check(MESSAGES, RouteKind::Standard, at(1000)),
+            Decision::Until(at(2000)),
+            "the provisional reset is one window later"
+        );
+        // A response of the new window reports a later real reset, which
+        // moves the estimate.
+        limiter.update(MESSAGES, Some(&headers("abc", 5, 4, 1000)), None, at(1050));
+        assert_eq!(
+            limiter.check(MESSAGES, RouteKind::Standard, at(2000)),
+            Decision::Until(at(2050))
+        );
+        assert_eq!(
+            limiter.check(MESSAGES, RouteKind::Standard, at(2050)),
+            Decision::Go
         );
     }
 
