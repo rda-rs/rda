@@ -1032,7 +1032,7 @@ mod projection {
         assert_eq!(sticker(20).await.unwrap().tags.as_ref(), "wave");
         let projected = reader.guild(guild()).await.unwrap().unwrap();
         assert_eq!(projected.emojis.len(), 2, "emojis come from their own hash");
-        assert_eq!(projected.stickers.len(), 1);
+        assert_eq!(projected.stickers.map(|stickers| stickers.len()), Some(1));
 
         // The whole list is replaced; an older event is ignored.
         apply(
@@ -1068,6 +1068,22 @@ mod projection {
             .map(|emoji| emoji.id.get())
             .collect();
         assert_eq!(ids, [13]);
+
+        // A `GUILD_UPDATE` without the optional `stickers` keeps them.
+        let json = FIXTURE.replacen("\n  \"stickers\": [],", "", 1);
+        assert!(
+            !json.contains("\"stickers\""),
+            "the fixture's stickers line moved"
+        );
+        apply(
+            &projection,
+            &[
+                (stickers_update(&[21]), at(7)),
+                (event(EventKind::GuildUpdate, &json), at(8)),
+            ],
+        )
+        .await;
+        assert!(sticker(21).await.is_some(), "kept");
         cleanup(&url, &prefix).await;
     }
 

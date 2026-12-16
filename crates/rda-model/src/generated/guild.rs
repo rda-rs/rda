@@ -1990,7 +1990,7 @@ pub struct Guild {
     /// The `splash` field.
     pub splash: Option<crate::image_hash::ImageHash>,
     /// The `stickers` field.
-    pub stickers: Vec<crate::guild::GuildSticker>,
+    pub stickers: Option<Vec<crate::guild::GuildSticker>>,
     /// The `system_channel_flags` field.
     pub system_channel_flags: i64,
     /// The `system_channel_id` field.
@@ -2095,7 +2095,9 @@ impl serde_core::Serialize for Guild {
         if let Some(value) = &self.splash {
             state.serialize_entry("splash", value)?;
         }
-        state.serialize_entry("stickers", &self.stickers)?;
+        if let Some(value) = &self.stickers {
+            state.serialize_entry("stickers", value)?;
+        }
         state.serialize_entry("system_channel_flags", &self.system_channel_flags)?;
         if let Some(value) = &self.system_channel_id {
             state.serialize_entry("system_channel_id", value)?;
@@ -2315,7 +2317,10 @@ impl<'de> serde_core::Deserialize<'de> for Guild {
                             field_33 = map
                                 .next_value::<Option<crate::image_hash::ImageHash>>()?;
                         }
-                        34u16 => field_34 = Some(map.next_value()?),
+                        34u16 => {
+                            field_34 = map
+                                .next_value::<Option<Vec<crate::guild::GuildSticker>>>()?;
+                        }
                         35u16 => field_35 = Some(map.next_value()?),
                         36u16 => {
                             field_36 = map
@@ -2395,7 +2400,7 @@ impl<'de> serde_core::Deserialize<'de> for Guild {
                     rules_channel_id: field_31,
                     safety_alerts_channel_id: field_32,
                     splash: field_33,
-                    stickers: field_34.unwrap_or_default(),
+                    stickers: field_34,
                     system_channel_flags: field_35.unwrap_or_default(),
                     system_channel_id: field_36,
                     vanity_url_code: field_37,

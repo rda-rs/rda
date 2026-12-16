@@ -359,7 +359,7 @@ impl RedisCacheProjection {
         let mut guild: Guild = parse(&mut json, "guild")?;
         guild.roles = parse_all(roles, "role")?;
         guild.emojis = parse_all(emojis, "emoji")?;
-        guild.stickers = parse_all(stickers, "sticker")?;
+        guild.stickers = Some(parse_all(stickers, "sticker")?);
         Ok(Some(guild))
     }
 
@@ -806,12 +806,13 @@ impl RedisCacheProjection {
 }
 
 /// Writes a guild's metadata (roles, emojis and stickers apart) and
-/// replaces its roles, emojis and stickers, as the local cache does.
+/// replaces its roles, emojis and stickers (the stickers only if the guild
+/// has the list), as the local cache does.
 fn push_guild(ops: &mut Vec<Op>, guild: &Guild) -> Option<()> {
     let mut metadata = guild.clone();
     metadata.roles = Vec::new();
     metadata.emojis = Vec::new();
-    metadata.stickers = Vec::new();
+    metadata.stickers = None;
     metadata.extra = None;
     ops.push(Op::new("guild", guild.id.get(), json(&metadata)?));
     ops.push(Op::new("role*", 0, Vec::new()));
@@ -819,7 +820,12 @@ fn push_guild(ops: &mut Vec<Op>, guild: &Guild) -> Option<()> {
         ops.push(Op::new("role", role.id.get(), json(role)?));
     }
     push_emojis(ops, &guild.emojis)?;
-    push_stickers(ops, &guild.stickers)
+    // discord: developers/resources/guild.mdx, "Guild Structure":
+    // `stickers?`; a guild without the list keeps the stored stickers.
+    match &guild.stickers {
+        Some(stickers) => push_stickers(ops, stickers),
+        None => Some(()),
+    }
 }
 
 /// Replaces a guild's emojis with `emojis`.

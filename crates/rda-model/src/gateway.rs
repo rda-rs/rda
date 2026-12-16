@@ -268,7 +268,7 @@ impl From<&AvailableGuild> for crate::guild::Guild {
             rules_channel_id: guild.rules_channel_id,
             safety_alerts_channel_id: guild.safety_alerts_channel_id,
             splash: guild.splash.clone(),
-            stickers: guild.stickers.clone(),
+            stickers: Some(guild.stickers.clone()),
             system_channel_flags: guild.system_channel_flags,
             system_channel_id: guild.system_channel_id,
             vanity_url_code: guild.vanity_url_code.clone(),

@@ -203,7 +203,8 @@ impl GuildStructure {
     }
 
     /// Takes the metadata of `guild`, moving its roles, emojis and stickers
-    /// into their own maps.
+    /// into their own maps. Stickers are optional in a guild object: without
+    /// them (`None`), the cached ones stay.
     pub(crate) fn set_guild(&mut self, mut guild: Guild) {
         self.roles = std::mem::take(&mut guild.roles)
             .into_iter()
@@ -213,16 +214,18 @@ impl GuildStructure {
             .into_iter()
             .map(|emoji| (emoji.id, Arc::new(emoji)))
             .collect();
-        self.stickers = std::mem::take(&mut guild.stickers)
-            .into_iter()
-            .map(|sticker| (sticker.id, Arc::new(sticker)))
-            .collect();
+        if let Some(stickers) = guild.stickers.take() {
+            self.stickers = stickers
+                .into_iter()
+                .map(|sticker| (sticker.id, Arc::new(sticker)))
+                .collect();
+        }
         self.guild = Some(Arc::new(guild));
     }
 
     /// The guild's metadata (name, icon, features, settings, ...), once its
-    /// data arrived. Its `roles`, `emojis` and `stickers` lists are empty:
-    /// those live in their own maps ([`role`](Self::role),
+    /// data arrived. Its `roles` and `emojis` lists are empty and its
+    /// `stickers` are `None`: those live in their own maps ([`role`](Self::role),
     /// [`emoji`](Self::emoji), [`sticker`](Self::sticker)).
     pub fn guild(&self) -> Option<&Arc<Guild>> {
         self.guild.as_ref()

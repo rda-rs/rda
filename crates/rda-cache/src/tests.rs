@@ -823,6 +823,38 @@ fn concurrent_acquires_and_releases_leave_no_entry_behind() {
 }
 
 #[test]
+fn a_guild_update_without_stickers_keeps_the_cached_ones() {
+    let cache = cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    let sticker = format!(
+        r#"{{"id":"21","name":"s21","tags":"x","type":2,"format_type":1,"description":null,"available":true,"guild_id":"{GUILD}"}}"#
+    );
+    cache.apply(&event(
+        EventKind::GuildStickersUpdate,
+        &format!(r#"{{"guild_id":"{GUILD}","stickers":[{sticker}]}}"#),
+    ));
+    assert_eq!(guild.structure().stickers().count(), 1);
+
+    // `stickers` is optional in a guild object.
+    let update =
+        FIXTURE
+            .replacen("Discord Testers", "Renamed", 1)
+            .replacen("\n  \"stickers\": [],", "", 1);
+    assert!(
+        !update.contains("\"stickers\""),
+        "the fixture's stickers line moved"
+    );
+    cache.apply(&event(EventKind::GuildUpdate, &update));
+    let structure = guild.structure();
+    assert_eq!(structure.name(), "Renamed");
+    assert_eq!(structure.stickers().count(), 1, "kept");
+
+    // A list that is sent replaces them.
+    cache.apply(&event(EventKind::GuildUpdate, FIXTURE));
+    assert_eq!(guild.structure().stickers().count(), 0);
+}
+
+#[test]
 fn emojis_stickers_and_metadata_follow_their_events() {
     let cache = cache();
     let guild = cache.guild(guild_id()).unwrap();

@@ -2915,6 +2915,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `rda_model::guild::Guild::stickers` is now
+  `Option<Vec<GuildSticker>>`: `None` when the guild object has no
+  `stickers` key, which Discord documents as optional, instead of an
+  empty list. Migration: read it with `guild.stickers.as_deref()
+  .unwrap_or_default()` where a slice is needed. The guild metadata a
+  cache holds has `stickers: None`; the stickers are in their own map.
+
 - **Breaking:** `rda_model::gateway::GuildMemberUpdate::deaf`, `mute`,
   `pending` (now `Option<bool>`) and `flags` (now `Option<i64>`) are
   `None` when Discord leaves them out of the event, instead of reading
@@ -3256,6 +3263,11 @@ All crates in the workspace share one version and one changelog.
   retries.
 
 ### Fixed
+
+- Cache: a `GUILD_UPDATE` without the optional `stickers` list no longer
+  clears the guild's cached stickers; they are replaced only when the
+  list is sent. `rda_redis::RedisCacheProjection` keeps the stored
+  stickers the same way.
 
 - Cache: `GUILD_MEMBER_UPDATE` no longer resets a member's `deaf`,
   `mute`, `pending` and `flags` when the event leaves them out (for

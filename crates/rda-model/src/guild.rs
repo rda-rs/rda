@@ -48,7 +48,7 @@ impl From<GuildWithCounts> for Guild {
             rules_channel_id: guild.rules_channel_id,
             safety_alerts_channel_id: guild.safety_alerts_channel_id,
             splash: guild.splash,
-            stickers: guild.stickers,
+            stickers: Some(guild.stickers),
             system_channel_flags: guild.system_channel_flags,
             system_channel_id: guild.system_channel_id,
             vanity_url_code: guild.vanity_url_code,
