@@ -1079,93 +1079,124 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationActionExecution {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct AvailableGuild {
-    /// The `afk_channel_id` field.
+    /// The ID of the voice channel members are moved to after being idle for
+    /// [`afk_timeout`](Self::afk_timeout); `None` when no AFK channel is set.
     pub afk_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `afk_timeout` field.
+    /// How long a member must be idle in voice, in seconds, before being moved
+    /// to the AFK channel: 60, 300, 900, 1800 or 3600.
     pub afk_timeout: crate::guild::AfkTimeout,
-    /// The `application_id` field.
+    /// The ID of the application that created the guild, for a guild created by
+    /// a bot; `None` otherwise.
     pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// The `banner` field.
+    /// The hash of the guild's banner image; `None` when it has none. A hash
+    /// starting with `a_` is an animated banner.
     pub banner: Option<crate::image_hash::ImageHash>,
-    /// The `default_message_notifications` field.
+    /// Whether members are notified of every message or only of mentions, unless
+    /// they change it for themselves.
     pub default_message_notifications: crate::user::UserNotificationSettings,
-    /// The `description` field.
+    /// The guild's description, shown in server discovery and invites; `None`
+    /// when it has none.
     pub description: Option<crate::str::Str>,
-    /// The `discovery_splash` field.
+    /// The hash of the guild's splash image in server discovery; `None` when it
+    /// has none. Only guilds with the `DISCOVERABLE` feature can set one.
     pub discovery_splash: Option<crate::image_hash::ImageHash>,
-    /// The `emojis` field.
+    /// The guild's custom emojis.
     pub emojis: Vec<crate::guild::Emoji>,
-    /// The `explicit_content_filter` field.
+    /// Whose media Discord scans for explicit content: nobody's, members without
+    /// roles, or every member.
     pub explicit_content_filter: crate::guild::GuildExplicitContentFilterType,
-    /// The `features` field.
+    /// The features the guild has, such as `COMMUNITY`, `VANITY_URL` or
+    /// `ANIMATED_ICON`; features this version of RDA does not know are kept as
+    /// unknown values.
     pub features: Vec<crate::guild::GuildFeature>,
-    /// The `home_header` field.
+    /// The hash of the header image of the guild's Server Guide; `None` when it
+    /// has none. Discord's documentation does not describe this field.
     pub home_header: Option<crate::str::Str>,
-    /// The `icon` field.
+    /// The hash of the guild's icon, for building its CDN URL; `None` when the
+    /// guild has no icon. A hash starting with `a_` is an animated icon.
     pub icon: Option<crate::image_hash::ImageHash>,
-    /// The `id` field.
+    /// The ID of the guild.
     pub id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `incidents_data` field.
+    /// The guild's active security measures, such as paused invites or direct
+    /// messages; `None` when there are none.
     pub incidents_data: Option<crate::guild::GuildIncidentsData>,
-    /// The `max_members` field.
+    /// The most members the guild can have.
     pub max_members: i64,
-    /// The `max_presences` field.
+    /// The most presences the guild can hold; `None` (sent as `null`) for all
+    /// but the largest guilds.
     pub max_presences: Option<i64>,
-    /// The `max_stage_video_channel_users` field.
+    /// The most users who can watch video in one stage channel at once.
     pub max_stage_video_channel_users: i64,
-    /// The `max_video_channel_users` field.
+    /// The most users who can watch video in one voice channel at once.
     pub max_video_channel_users: i64,
-    /// The `mfa_level` field.
+    /// Whether moderators must have two-factor authentication enabled to take
+    /// moderation actions.
     pub mfa_level: crate::guild::GuildMfaLevel,
-    /// The `name` field.
+    /// The name of the guild (2 to 100 characters, without leading or trailing
+    /// whitespace).
     pub name: crate::str::Str,
-    /// The `nsfw` field.
+    /// Whether the guild is marked as age-restricted.
     pub nsfw: bool,
-    /// The `nsfw_level` field.
+    /// The guild's age-restriction level.
     pub nsfw_level: crate::guild::GuildNsfwLevel,
-    /// The `owner_id` field.
+    /// The ID of the user who owns the guild.
     pub owner_id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `preferred_locale` field.
+    /// The language of a Community guild, used in server discovery, in notices
+    /// from Discord and in interactions; `en-US` unless changed.
     pub preferred_locale: crate::user::Locale,
-    /// The `premium_progress_bar_enabled` field.
+    /// Whether the guild shows the boost progress bar.
     pub premium_progress_bar_enabled: bool,
-    /// The `premium_progress_bar_enabled_user_updated_at` field.
+    /// When a member last turned the boost progress bar on or off; `None` when
+    /// it never was or Discord leaves it out. Discord's documentation does not
+    /// describe this field.
     pub premium_progress_bar_enabled_user_updated_at: Option<
         crate::timestamp::Timestamp,
     >,
-    /// The `premium_subscription_count` field.
+    /// How many boosts the guild has right now.
     pub premium_subscription_count: i64,
-    /// The `premium_tier` field.
+    /// The guild's Server Boost level, from none to level 3.
     pub premium_tier: crate::user::PremiumGuildTier,
-    /// The `public_updates_channel_id` field.
+    /// The ID of the channel where a Community guild's moderators get notices
+    /// from Discord; `None` when none is set.
     pub public_updates_channel_id: Option<
         crate::id::Id<crate::id::marker::ChannelMarker>,
     >,
-    /// The `region` field.
+    /// The voice region ID of the guild; deprecated by Discord, which now sets
+    /// the region per voice channel (`rtc_region`).
     pub region: crate::str::Str,
-    /// The `roles` field.
+    /// The guild's roles, including the `@everyone` role, whose ID is the guild's ID.
     pub roles: Vec<crate::guild::GuildRole>,
-    /// The `rules_channel_id` field.
+    /// The ID of the channel a Community guild shows its rules in; `None` when
+    /// none is set.
     pub rules_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `safety_alerts_channel_id` field.
+    /// The ID of the channel where a Community guild's moderators get safety
+    /// alerts, such as raid warnings; `None` when none is set.
     pub safety_alerts_channel_id: Option<
         crate::id::Id<crate::id::marker::ChannelMarker>,
     >,
-    /// The `splash` field.
+    /// The hash of the guild's invite splash image, the background of its invite
+    /// page; `None` when it has none.
     pub splash: Option<crate::image_hash::ImageHash>,
-    /// The `stickers` field.
+    /// The guild's custom stickers; `None` when Discord leaves them out.
     pub stickers: Vec<crate::guild::GuildSticker>,
-    /// The `system_channel_flags` field.
+    /// The system messages turned off for the system channel, as a raw bit set:
+    /// `1 << 0` member joins, `1 << 1` boosts, `1 << 2` setup tips, `1 << 3`
+    /// join sticker replies, `1 << 4` role subscription purchases and `1 << 5`
+    /// their sticker replies.
     pub system_channel_flags: i64,
-    /// The `system_channel_id` field.
+    /// The ID of the channel Discord posts system messages to, such as member
+    /// joins and boosts; `None` when none is set.
     pub system_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `vanity_url_code` field.
+    /// The code of the guild's vanity invite (`discord.gg/<code>`); `None` when it
+    /// has none.
     pub vanity_url_code: Option<crate::str::Str>,
-    /// The `verification_level` field.
+    /// What a member's account must meet before they can talk in the guild, from
+    /// no requirement to a verified phone number.
     pub verification_level: crate::guild::VerificationLevel,
-    /// The `widget_channel_id` field.
+    /// The ID of the channel the guild's widget creates invites to; `None` when
+    /// the widget offers no invite.
     pub widget_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `widget_enabled` field.
+    /// Whether the guild's widget is turned on.
     pub widget_enabled: bool,
     /// The `channels` field.
     pub channels: Vec<crate::channel::Channel>,
@@ -2297,19 +2328,20 @@ impl<'de> serde_core::Deserialize<'de> for GatewayBotSessionStartLimit {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GatewayDiscordIntegration {
-    /// The `account` field.
+    /// The account on the integrated service the integration is linked to.
     pub account: crate::guild::Account,
-    /// The `application` field.
+    /// The application (bot or OAuth2 app) the integration installed.
     pub application: crate::guild::IntegrationApplication,
-    /// The `enabled` field.
+    /// Whether the integration is enabled.
     pub enabled: bool,
-    /// The `id` field.
+    /// The ID of the integration.
     pub id: crate::id::Id<crate::id::marker::IntegrationMarker>,
-    /// The `name` field.
+    /// The name of the integration; `None` when Discord sends `null`.
     pub name: Option<crate::str::Str>,
-    /// The `scopes` field.
+    /// The OAuth2 scopes the application was authorized with.
     pub scopes: Vec<crate::application::OAuth2Scope>,
-    /// The `type` field.
+    /// The kind of integration: a Discord application, a Twitch or YouTube
+    /// connection, or a guild subscription.
     pub kind: crate::guild::IntegrationType,
     /// The `guild_id` field.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
@@ -2428,31 +2460,36 @@ impl<'de> serde_core::Deserialize<'de> for GatewayDiscordIntegration {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GatewayExternalConnectionIntegration {
-    /// The `account` field.
+    /// The account on the integrated service the integration is linked to.
     pub account: crate::guild::Account,
-    /// The `enable_emoticons` field.
+    /// Whether emoticons from the external service are synced to the guild;
+    /// Discord supports this only for Twitch.
     pub enable_emoticons: Option<bool>,
-    /// The `enabled` field.
+    /// Whether the integration is enabled.
     pub enabled: bool,
-    /// The `expire_behavior` field.
+    /// What happens to a member whose subscription ends: the subscriber role is
+    /// removed or they are kicked.
     pub expire_behavior: Option<crate::guild::IntegrationExpireBehaviorType>,
-    /// The `expire_grace_period` field.
+    /// How many days a member keeps the subscriber role after their subscription
+    /// ends: 1, 3, 7, 14 or 30.
     pub expire_grace_period: Option<crate::guild::IntegrationExpireGracePeriodType>,
-    /// The `id` field.
+    /// The ID of the integration.
     pub id: crate::str::Str,
-    /// The `name` field.
+    /// The name of the integration; `None` when Discord sends `null`.
     pub name: Option<crate::str::Str>,
-    /// The `revoked` field.
+    /// Whether the integration was revoked.
     pub revoked: Option<bool>,
-    /// The `role_id` field.
+    /// The ID of the role the integration gives to subscribers of the external
+    /// account; `None` when it uses none.
     pub role_id: Option<crate::id::Id<crate::id::marker::RoleMarker>>,
-    /// The `subscriber_count` field.
+    /// How many subscribers the external account has.
     pub subscriber_count: Option<i64>,
-    /// The `synced_at` field.
+    /// When the integration last synced.
     pub synced_at: Option<crate::timestamp::Timestamp>,
-    /// The `syncing` field.
+    /// Whether the integration is syncing right now.
     pub syncing: Option<bool>,
-    /// The `type` field.
+    /// The kind of integration: a Discord application, a Twitch or YouTube
+    /// connection, or a guild subscription.
     pub kind: crate::guild::IntegrationType,
     /// The `guild_id` field.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
@@ -2633,15 +2670,16 @@ impl<'de> serde_core::Deserialize<'de> for GatewayExternalConnectionIntegration 
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GatewayGuildSubscriptionIntegration {
-    /// The `account` field.
+    /// The account on the integrated service the integration is linked to.
     pub account: crate::guild::Account,
-    /// The `enabled` field.
+    /// Whether the integration is enabled.
     pub enabled: bool,
-    /// The `id` field.
+    /// The ID of the integration.
     pub id: crate::id::Id<crate::id::marker::IntegrationMarker>,
-    /// The `name` field.
+    /// The name of the integration; `None` when Discord sends `null`.
     pub name: Option<crate::str::Str>,
-    /// The `type` field.
+    /// The kind of integration: a Discord application, a Twitch or YouTube
+    /// connection, or a guild subscription.
     pub kind: crate::guild::IntegrationType,
     /// The `guild_id` field.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
@@ -3133,33 +3171,44 @@ impl<'de> serde_core::Deserialize<'de> for GuildIntegrationsUpdate {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildMemberAdd {
-    /// The `avatar` field.
+    /// The hash of the member's avatar for this guild, which replaces their user
+    /// avatar there; `None` when they have none.
     pub avatar: Option<crate::image_hash::ImageHash>,
-    /// The `avatar_decoration_data` field.
+    /// The avatar decoration the member uses in this guild; `None` when they use
+    /// none.
     pub avatar_decoration_data: Option<crate::user::UserAvatarDecoration>,
-    /// The `banner` field.
+    /// The hash of the member's profile banner for this guild; `None` when they
+    /// have none.
     pub banner: Option<crate::image_hash::ImageHash>,
-    /// The `collectibles` field.
+    /// The collectibles the member shows in this guild, such as a nameplate;
+    /// `None` when they have none.
     pub collectibles: Option<crate::user::UserCollectibles>,
-    /// The `communication_disabled_until` field.
+    /// When the member's timeout ends; `None` (or a time in the past) when they
+    /// are not timed out. A timed-out member cannot send messages, react or join
+    /// voice.
     pub communication_disabled_until: Option<crate::timestamp::Timestamp>,
-    /// The `deaf` field.
+    /// Whether the member is deafened in the guild's voice channels by a moderator.
     pub deaf: bool,
-    /// The `flags` field.
+    /// The member's flags as a raw bit set, `0` when none are set: for example
+    /// `1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
+    /// bypasses verification and `1 << 4` a guest.
     pub flags: i64,
-    /// The `joined_at` field.
+    /// When the user joined the guild.
     pub joined_at: crate::timestamp::Timestamp,
-    /// The `mute` field.
+    /// Whether the member is muted in the guild's voice channels by a moderator.
     pub mute: bool,
-    /// The `nick` field.
+    /// The member's nickname in the guild; `None` when they have none.
     pub nick: Option<crate::str::Str>,
-    /// The `pending` field.
+    /// Whether the member has not yet passed the guild's Membership Screening;
+    /// such members cannot act in the guild until they do.
     pub pending: bool,
-    /// The `premium_since` field.
+    /// When the member started boosting the guild; `None` when they do not boost
+    /// it.
     pub premium_since: Option<crate::timestamp::Timestamp>,
-    /// The `roles` field.
+    /// The IDs of the member's roles. The `@everyone` role is not listed, as
+    /// every member has it.
     pub roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
-    /// The `user` field.
+    /// The user this member is.
     pub user: crate::user::User,
     /// The `guild_id` field.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
@@ -3419,35 +3468,49 @@ impl<'de> serde_core::Deserialize<'de> for GuildMemberRemove {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildMemberUpdate {
-    /// The `avatar` field.
+    /// The hash of the member's avatar for this guild, which replaces their user
+    /// avatar there; `None` when they have none.
     pub avatar: Option<crate::image_hash::ImageHash>,
-    /// The `avatar_decoration_data` field.
+    /// The avatar decoration the member uses in this guild; `None` when they use
+    /// none.
     pub avatar_decoration_data: Option<crate::user::UserAvatarDecoration>,
-    /// The `banner` field.
+    /// The hash of the member's profile banner for this guild; `None` when they
+    /// have none.
     pub banner: Option<crate::image_hash::ImageHash>,
-    /// The `collectibles` field.
+    /// The collectibles the member shows in this guild, such as a nameplate;
+    /// `None` when they have none.
     pub collectibles: Option<crate::user::UserCollectibles>,
-    /// The `communication_disabled_until` field.
+    /// When the member's timeout ends; `None` (or a time in the past) when they
+    /// are not timed out. A timed-out member cannot send messages, react or join
+    /// voice.
     pub communication_disabled_until: Option<crate::timestamp::Timestamp>,
-    /// The `nick` field.
+    /// The member's nickname in the guild; `None` when they have none.
     pub nick: Option<crate::str::Str>,
-    /// The `premium_since` field.
+    /// When the member started boosting the guild; `None` when they do not boost
+    /// it.
     pub premium_since: Option<crate::timestamp::Timestamp>,
-    /// The `roles` field.
+    /// The IDs of the member's roles. The `@everyone` role is not listed, as
+    /// every member has it.
     pub roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
-    /// The `user` field.
+    /// The user this member is.
     pub user: crate::user::User,
-    /// The `deaf` field.
+    /// Whether the member is deafened in the guild's voice channels by a
+    /// moderator; `None` when the update leaves it out, which does not mean
+    /// `false`.
     pub deaf: Option<bool>,
-    /// The `flags` field.
+    /// The member's flags as a raw bit set; `None` when the update leaves them
+    /// out, which does not mean that no flags are set.
     pub flags: Option<i64>,
     /// The `guild_id` field.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `joined_at` field.
+    /// When the user joined the guild; `None` when Discord sends `null`, as it
+    /// does for a member invited as a guest.
     pub joined_at: Option<crate::timestamp::Timestamp>,
-    /// The `mute` field.
+    /// Whether the member is muted in the guild's voice channels by a moderator;
+    /// `None` when the update leaves it out, which does not mean `false`.
     pub mute: Option<bool>,
-    /// The `pending` field.
+    /// Whether the member has not yet passed the guild's Membership Screening;
+    /// `None` when the update leaves it out.
     pub pending: Option<bool>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -6328,31 +6391,42 @@ impl<'de> serde_core::Deserialize<'de> for PartialApplication {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PartialMember {
-    /// The `avatar` field.
+    /// The hash of the member's avatar for this guild, which replaces their user
+    /// avatar there; `None` when they have none.
     pub avatar: Option<crate::image_hash::ImageHash>,
-    /// The `avatar_decoration_data` field.
+    /// The avatar decoration the member uses in this guild; `None` when they use
+    /// none.
     pub avatar_decoration_data: Option<crate::user::UserAvatarDecoration>,
-    /// The `banner` field.
+    /// The hash of the member's profile banner for this guild; `None` when they
+    /// have none.
     pub banner: Option<crate::image_hash::ImageHash>,
-    /// The `collectibles` field.
+    /// The collectibles the member shows in this guild, such as a nameplate;
+    /// `None` when they have none.
     pub collectibles: Option<crate::user::UserCollectibles>,
-    /// The `communication_disabled_until` field.
+    /// When the member's timeout ends; `None` (or a time in the past) when they
+    /// are not timed out. A timed-out member cannot send messages, react or join
+    /// voice.
     pub communication_disabled_until: Option<crate::timestamp::Timestamp>,
-    /// The `deaf` field.
+    /// Whether the member is deafened in the guild's voice channels by a moderator.
     pub deaf: bool,
-    /// The `flags` field.
+    /// The member's flags as a raw bit set, `0` when none are set: for example
+    /// `1 << 0` rejoined the guild, `1 << 1` completed onboarding, `1 << 2`
+    /// bypasses verification and `1 << 4` a guest.
     pub flags: i64,
-    /// The `joined_at` field.
+    /// When the user joined the guild.
     pub joined_at: crate::timestamp::Timestamp,
-    /// The `mute` field.
+    /// Whether the member is muted in the guild's voice channels by a moderator.
     pub mute: bool,
-    /// The `nick` field.
+    /// The member's nickname in the guild; `None` when they have none.
     pub nick: Option<crate::str::Str>,
-    /// The `pending` field.
+    /// Whether the member has not yet passed the guild's Membership Screening;
+    /// such members cannot act in the guild until they do.
     pub pending: bool,
-    /// The `premium_since` field.
+    /// When the member started boosting the guild; `None` when they do not boost
+    /// it.
     pub premium_since: Option<crate::timestamp::Timestamp>,
-    /// The `roles` field.
+    /// The IDs of the member's roles. The `@everyone` role is not listed, as
+    /// every member has it.
     pub roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -8179,33 +8253,43 @@ impl<'de> serde_core::Deserialize<'de> for UnavailableGuild {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserWithMember {
-    /// The `accent_color` field.
+    /// The user's banner color as an RGB integer, used when they have no banner
+    /// image; `None` when not set or left out.
     pub accent_color: Option<i64>,
-    /// The `avatar` field.
+    /// The hash of the user's avatar, for building its CDN URL; `None` when the
+    /// user has the default avatar. A hash starting with `a_` is animated.
     pub avatar: Option<crate::image_hash::ImageHash>,
-    /// The `avatar_decoration_data` field.
+    /// The avatar decoration the user uses; `None` when they use none.
     pub avatar_decoration_data: Option<crate::user::UserAvatarDecoration>,
-    /// The `banner` field.
+    /// The hash of the user's profile banner; `None` when they have none or
+    /// Discord leaves it out.
     pub banner: Option<crate::image_hash::ImageHash>,
-    /// The `bot` field.
+    /// Whether the user is the bot user of an application; `None` means it is not.
     pub bot: Option<bool>,
-    /// The `collectibles` field.
+    /// The collectibles the user shows, such as a nameplate; `None` when they have none.
     pub collectibles: Option<crate::user::UserCollectibles>,
-    /// The `discriminator` field.
+    /// The four-digit tag that used to follow the username; `"0"` for users who
+    /// moved to the unique username system.
     pub discriminator: crate::str::Str,
-    /// The `flags` field.
+    /// The flags of the user's account as a raw bit set, such as `1 << 0`
+    /// Discord staff or `1 << 16` verified bot.
     pub flags: i64,
-    /// The `global_name` field.
+    /// The user's display name, shown instead of the username where set; `None`
+    /// when the user has not set one.
     pub global_name: Option<crate::str::Str>,
-    /// The `id` field.
+    /// The ID of the user.
     pub id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `primary_guild` field.
+    /// The server tag the user shows next to their name, from their primary
+    /// guild; `None` when they show none.
     pub primary_guild: Option<crate::user::UserPrimaryGuild>,
-    /// The `public_flags` field.
+    /// The flags of the user's account that are shown on their profile, as a
+    /// raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
+    /// bot developer.
     pub public_flags: i64,
-    /// The `system` field.
+    /// Whether the user is an official Discord system user, which sends urgent
+    /// messages; `None` means it is not.
     pub system: Option<bool>,
-    /// The `username` field.
+    /// The user's username; it is not guaranteed to be unique across Discord.
     pub username: crate::str::Str,
     /// The email address of the account; sent only with the `email` OAuth2 scope (and in `READY`) and may be `null` (source: discord-api-docs developers/resources/user.mdx, User Object).
     pub email: Option<crate::str::Str>,
