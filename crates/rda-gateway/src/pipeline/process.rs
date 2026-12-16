@@ -114,6 +114,13 @@ impl Stages {
     /// handlers that keep copies of the cache) then sees the removal as if
     /// Discord had sent it. The cache itself is not touched again.
     ///
+    /// When a queued [`CacheCommand::Refresh`](rda_cache::CacheCommand::Refresh)
+    /// restores a guild and makes it `Ready` (its `GUILD_CREATE` did not
+    /// parse or was too large, and the guild was fetched over REST), the
+    /// task dispatches a [`Lifecycle::GuildRefilled`] notice for it the
+    /// same way, so whatever waits for the guild's `GUILD_CREATE` (the
+    /// client's readiness) counts it as arrived.
+    ///
     /// A known event that does not parse never reaches the cache, so the
     /// cache misses whatever it changed. Its guild
     /// ([`DispatchParseError::guild_id`]) is marked `Suspect` as well; for a
@@ -274,19 +281,24 @@ impl Stages {
 }
 
 /// The event that tells the consumers of shard `shard` about `outcome`, a
-/// change a cache command made: a `GUILD_DELETE` for a removed guild.
+/// change a cache command made: a `GUILD_DELETE` for a removed guild, a
+/// [`Lifecycle::GuildRefilled`] for a guild restored over REST.
 #[cfg(feature = "cache")]
 fn announcement(
     shard: u32,
     clock: &dyn Clock,
     outcome: rda_cache::CommandOutcome,
 ) -> Option<Envelope> {
-    let rda_cache::CommandOutcome::GuildRemoved {
-        guild_id,
-        last_known,
-    } = outcome
-    else {
-        return None;
+    let (guild_id, last_known) = match outcome {
+        rda_cache::CommandOutcome::GuildRemoved {
+            guild_id,
+            last_known,
+        } => (guild_id, last_known),
+        rda_cache::CommandOutcome::GuildRefilled { guild_id } => {
+            let notice = Payload::Lifecycle(Lifecycle::GuildRefilled { guild_id });
+            return Some(Envelope::new(shard, clock.mono(), notice));
+        }
+        _ => return None,
     };
     // discord: developers/events/gateway-events.mdx, "Guild Delete": an
     // unavailable guild object whose `unavailable` is not set means the bot

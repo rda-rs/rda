@@ -42,8 +42,10 @@
 //!
 //! A shard counts as ready once it received `READY` (or `RESUMED`) and a
 //! `GUILD_CREATE` (or `GUILD_DELETE`) for every guild `READY` listed. A
-//! guild Discord never sends (during an outage) holds the shard back for
-//! at most 15 seconds after the last guild arrived ([`GUILD_WAIT`]).
+//! guild whose `GUILD_CREATE` did not parse or was too large counts once
+//! the cache's automatic refresh has restored it over REST. A guild
+//! Discord never sends (during an outage) holds the shard back for at
+//! most 15 seconds after the last guild arrived ([`GUILD_WAIT`]).
 //! Without the `GUILDS` intent no guilds are sent, so the shard is ready
 //! with `READY`.
 //!
@@ -763,6 +765,11 @@ impl HealthMonitor {
             }
             Payload::Event(DispatchEvent::GuildDelete(guild)) => {
                 self.guild_arrived(shard, guild.id);
+            }
+            // A guild whose GUILD_CREATE was lost and that was restored
+            // over REST arrived all the same.
+            Payload::Lifecycle(Lifecycle::GuildRefilled { guild_id }) => {
+                self.guild_arrived(shard, *guild_id);
             }
             // The session started even if its READY could not be read; the
             // guild wait then has nothing to wait for.

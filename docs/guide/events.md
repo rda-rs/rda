@@ -402,7 +402,11 @@ once a second and two guilds at a time; when gateway events changed the
 guild while it was fetched, the copy only fills gaps and the guild is
 fetched again a second later, and failed requests are retried after 2,
 4, 8, ... seconds, at most a minute apart. The
-`rda_cache_refresh_total{outcome}` metric counts the refreshes.
+`rda_cache_refresh_total{outcome}` metric counts the refreshes. A guild
+whose `GUILD_CREATE` was lost this way after `READY` counts toward the
+shard's readiness once its refresh made it `Ready`: the pipeline
+dispatches a `Lifecycle::GuildRefilled` notice for it, so readiness does
+not wait out the guild timeout.
 
 When the bot is no longer in a suspect guild, for example because the
 `GUILD_DELETE` for a kick did not parse, Discord answers the refresh

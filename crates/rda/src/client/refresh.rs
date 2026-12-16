@@ -548,6 +548,52 @@ mod tests {
         pipeline.cancel();
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_guild_create_refilled_over_rest_counts_for_readiness() {
+        use crate::health::ShardReadiness;
+
+        let (discord, _) = setup();
+        let cache = Arc::new(Cache::new());
+        apply(&cache, EventKind::Ready, READY);
+        let (clock, _registry, _stop) = start(&discord, &cache);
+        // The shard waits for the guild READY listed.
+        let health = Arc::new(crate::health::HealthMonitor::new(Arc::new(clock.clone())));
+        health.begin();
+        health.set_shards(0..1, true);
+        health.ready(0, [guild()]);
+        let (_frames, receiver) = tokio::sync::mpsc::channel(1);
+        let pipeline = Cancellation::new();
+        drop(tokio::spawn(rda_gateway::pipeline::process::run(
+            0,
+            receiver,
+            Arc::new(Observe(Arc::clone(&health))),
+            rda_gateway::pipeline::process::Stages::new().cache(Arc::clone(&cache)),
+            Arc::new(clock.clone()),
+            pipeline.clone(),
+        )));
+
+        // The guild's GUILD_CREATE does not parse; the refresher fetches
+        // the guild instead.
+        lose(
+            &cache,
+            "GUILD_CREATE",
+            r#"{"id":"197038439483310086","name":["not","a","name"]}"#,
+        );
+        clock.advance(INTERVAL).await;
+        settle().await;
+        assert_eq!(discord.calls().len(), 4);
+        // The processing task runs the refresh on its next tick.
+        clock.advance(Duration::from_millis(250)).await;
+        settle().await;
+        assert_eq!(state(&cache), GuildCacheState::Ready);
+        assert_eq!(
+            health.snapshot().shards(),
+            &[ShardReadiness::Ready],
+            "the refilled guild arrived, long before the guild wait ends"
+        );
+        pipeline.cancel();
+    }
+
     /// Runs the dispatch frame of event `kind` with payload `data` through
     /// the pipeline's handling of events that do not parse.
     fn lose(cache: &Cache, kind: &str, data: &str) {

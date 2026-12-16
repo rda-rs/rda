@@ -3301,6 +3301,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Health readiness counts a guild whose `GUILD_CREATE` did not parse or
+  was too large once the cache's refresher has restored it over REST.
+  Such a guild used to hold its shard in `Loading` until the 15-second
+  guild wait ran out. A refresh that replaces a guild's data and makes it
+  `Ready` now reports the new `CommandOutcome::GuildRefilled` through
+  `Cache::run_commands_with`, and the gateway pipeline dispatches the new
+  `Lifecycle::GuildRefilled { guild_id }` notice for it, which the health
+  monitor takes as the guild's arrival.
 - The REST client remembers sublimits. A 429 without rate limit headers
   (a sublimit, such as two channel renames per ten minutes) used to be
   forgotten after its retry, so every later request of the same kind
