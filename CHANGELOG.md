@@ -3533,6 +3533,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The notes the interaction worker and in-memory Views send on their
+  own (an expired or someone else's View, a handler that panicked or
+  timed out) now use the client's translations; they used to come in
+  the built-in English or German only.
 - A submission of a modal opened with `Ctx::modal` that does not match
   the form's struct is now answered with the short ephemeral failure
   note before the error is returned; the user used to be left on

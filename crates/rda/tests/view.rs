@@ -158,3 +158,45 @@ async fn a_malformed_view_id_gets_the_expired_note() {
         );
     }
 }
+
+#[cfg(feature = "i18n")]
+#[tokio::test(start_paused = true)]
+async fn the_views_notes_use_the_routers_translations() {
+    use rda::i18n::Locales;
+    use rda::interaction::router::Router;
+
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    let tracker = TaskTracker::new();
+    let runtime = TokioRuntime::new(tracker.clone());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let locales = Locales::new("en-US")
+        .unwrap()
+        .add("fr", "rda-view-expired = Ce menu a expiré.")
+        .unwrap();
+    let router = Router::new(Arc::clone(&clock)).state(locales);
+    let mut config = WorkerConfig::default();
+    config.auto_defer = false;
+    let worker = InteractionWorker::new(http, router, Arc::clone(&clock), tracker, config);
+
+    let frame = r#"{"op":0,"s":1,"t":"INTERACTION_CREATE","d":{"id":"8","application_id":"3",
+        "type":3,"token":"tok","locale":"fr","user":{"id":"42","username":"u",
+        "discriminator":"0"},"message":{"id":"9"},"data":{"custom_id":"v:ff:inc",
+        "component_type":2}}}"#;
+    worker.accept(InteractionFrame::new(
+        0,
+        Bytes::from_static(frame.as_bytes()),
+        clock.mono(),
+        None,
+    ));
+    RealClock::new().sleep(Duration::from_millis(10)).await;
+    let sent = bodies(&discord);
+    assert!(sent[0].contains("Ce menu a expiré."), "{}", sent[0]);
+}

@@ -300,6 +300,19 @@ fn read_entitlements(value: Option<&RawValue>) -> (Vec<Parsed<Entitlement>>, usi
     (entitlements, unparsed)
 }
 
+/// The shared values of `handler` if it is a router.
+fn router_states(handler: &dyn std::any::Any) -> Option<States> {
+    use super::router::Router;
+    handler
+        .downcast_ref::<Router>()
+        .or_else(|| {
+            handler
+                .downcast_ref::<Arc<Router>>()
+                .map(|router| &**router)
+        })
+        .map(Router::states)
+}
+
 /// Runs the handler for one interaction.
 pub trait InteractionHandler: MaybeSend + MaybeSync + 'static {
     /// The work for `interaction`.
@@ -437,6 +450,12 @@ pub struct InteractionWorker {
 struct Inner {
     http: Http,
     handler: Arc<dyn InteractionHandler>,
+    /// The shared values of the handler when it is a
+    /// [`Router`](super::router::Router): every interaction carries them
+    /// from the start, so what the worker and the Views answer without
+    /// the router (an expired View, a handler that panicked) is
+    /// translated like the router's answers.
+    states: States,
     clock: Arc<dyn Clock>,
     tracker: TaskTracker,
     permits: Arc<Semaphore>,
@@ -463,6 +482,11 @@ impl InteractionWorker {
     /// interaction, in tasks of `tracker`. Without
     /// [`WorkerConfig::views`] it opens a View store of its own, timed
     /// by `clock`, whose expiry tasks run in `tracker`.
+    ///
+    /// When `handler` is a [`Router`](super::router::Router) (or an
+    /// `Arc` of one), the notes the worker and the Views send on their
+    /// own, such as "This menu has expired.", use the router's
+    /// translations too.
     pub fn new(
         http: Http,
         handler: impl InteractionHandler,
@@ -480,9 +504,11 @@ impl InteractionWorker {
                 super::view::DEFAULT_VIEW_TIMEOUT,
             ));
         }
+        let states = router_states(&handler).unwrap_or_default();
         Self {
             inner: Arc::new(Inner {
                 http,
+                states,
                 handler: Arc::new(handler),
                 clock,
                 tracker,
@@ -655,7 +681,7 @@ impl InteractionWorker {
                 entitlements,
             }),
             responder,
-            states: States::default(),
+            states: inner.states.clone(),
             #[cfg(feature = "gateway")]
             waiters: inner.config.waiters.clone(),
             views: inner.config.views.clone(),
