@@ -3202,6 +3202,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Cloudflare Workers: a storage error while the job queue object reads
+  when the next job is due no longer deletes its alarm, which left
+  queued jobs waiting for the next enqueue; the safety alarm stays and
+  checks again a minute later.
+
 - Cloudflare Workers: a request granted by the shared rate limits and
   dropped before its response (a cancelled handler, the end of
   `waitUntil`) is still reported, so its route is no longer held for

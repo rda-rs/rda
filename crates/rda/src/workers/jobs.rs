@@ -549,7 +549,9 @@ impl JobQueue {
         }
         match drain.run().await {
             Ok(report) if report.more => storage.set_alarm(0_i64).await?,
-            Ok(_) => match self.next_due(inner, None).await {
+            // The drain read the next due time itself: a store error there
+            // fails the run and leaves the safety alarm set.
+            Ok(report) => match report.next_due {
                 Some(due) => storage.set_alarm(at(due)).await?,
                 None => storage.delete_alarm().await?,
             },
@@ -562,10 +564,20 @@ impl JobQueue {
 
     /// Moves the alarm to the earliest due job when that is sooner.
     async fn wake(&self, inner: &Inner, queue: &str) -> worker::Result<()> {
-        let Some(due) = self.next_due(inner, Some(queue)).await else {
-            return Ok(());
-        };
         let storage = self.state.storage();
+        let due = match self.next_due(inner, Some(queue)).await {
+            Ok(Some(due)) => due,
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                // Unknown when the job is due: make sure an alarm comes,
+                // which then reads it again.
+                tracing::warn!(%error, queue, "could not read the next due job; checking again in a minute");
+                if storage.get_alarm().await?.is_none() {
+                    storage.set_alarm(SAFETY_ALARM).await?;
+                }
+                return Ok(());
+            }
+        };
         let current = storage.get_alarm().await?;
         if current.is_none_or(|current| current > due.as_unix_millis()) {
             storage.set_alarm(at(due)).await?;
@@ -574,18 +586,20 @@ impl JobQueue {
     }
 
     /// The earliest due time of the registered queues and `extra`.
-    async fn next_due(&self, inner: &Inner, extra: Option<&str>) -> Option<Wall> {
+    async fn next_due(
+        &self,
+        inner: &Inner,
+        extra: Option<&str>,
+    ) -> Result<Option<Wall>, rda_store::StoreError> {
         let mut queues = inner.jobs.store_queues(None);
         queues.extend(extra.map(str::to_owned));
         let mut next: Option<Wall> = None;
         for queue in &queues {
-            match inner.store.next_due(queue).await {
-                Ok(Some(due)) => next = Some(next.map_or(due, |next| next.min(due))),
-                Ok(None) => {}
-                Err(error) => tracing::warn!(%error, queue, "could not read the next due job"),
+            if let Some(due) = inner.store.next_due(queue).await? {
+                next = Some(next.map_or(due, |next| next.min(due)));
             }
         }
-        next
+        Ok(next)
     }
 }
 
