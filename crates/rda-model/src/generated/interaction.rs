@@ -289,39 +289,41 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandType {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum InteractionCallbackType {
-    /// The `PONG` value.
+    /// Acknowledges a ping, the check Discord sends to an interactions endpoint URL.
     ///
     /// Discord value: `1`.
     Pong,
-    /// The `CHANNEL_MESSAGE_WITH_SOURCE` value.
+    /// Answers with a message.
     ///
     /// Discord value: `4`.
     ChannelMessageWithSource,
-    /// The `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` value.
+    /// Acknowledges now and sends the message later by editing the response; the
+    /// user sees a loading state meanwhile.
     ///
     /// Discord value: `5`.
     DeferredChannelMessageWithSource,
-    /// The `DEFERRED_UPDATE_MESSAGE` value.
+    /// For components and modals: acknowledges now and edits the original message
+    /// later, without a loading state.
     ///
     /// Discord value: `6`.
     DeferredUpdateMessage,
-    /// The `UPDATE_MESSAGE` value.
+    /// For components and modals: edits the message the component is on.
     ///
     /// Discord value: `7`.
     UpdateMessage,
-    /// The `APPLICATION_COMMAND_AUTOCOMPLETE_RESULT` value.
+    /// Answers an autocomplete interaction with suggested choices.
     ///
     /// Discord value: `8`.
     ApplicationCommandAutocompleteResult,
-    /// The `MODAL` value.
+    /// Answers with a popup modal.
     ///
     /// Discord value: `9`.
     Modal,
-    /// The `LAUNCH_ACTIVITY` value.
+    /// Launches the application's activity; only for applications with activities enabled.
     ///
     /// Discord value: `12`.
     LaunchActivity,
-    /// The `SOCIAL_LAYER_SKU_PURCHASE_ELIGIBILITY` value.
+    /// Answers whether a SKU may be bought through the Social SDK; not documented by Discord.
     ///
     /// Discord value: `13`.
     SocialLayerSkuPurchaseEligibility,

@@ -10,23 +10,23 @@ use crate::unknown::UnknownValue;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ActivityActionType {
-    /// The `JOIN` value.
+    /// An invitation to join the sender's party.
     ///
     /// Discord value: `1`.
     Join,
-    /// The `SPECTATE` value.
+    /// An invitation to spectate the sender's game.
     ///
     /// Discord value: `2`.
     Spectate,
-    /// The `LISTEN` value.
+    /// An invitation to listen along with the sender.
     ///
     /// Discord value: `3`.
     Listen,
-    /// The `JOIN_REQUEST` value.
+    /// A request to join the sender's party.
     ///
     /// Discord value: `5`.
     JoinRequest,
-    /// The `STREAM_REQUEST` value.
+    /// A request to watch the sender's stream.
     ///
     /// Discord value: `6`.
     StreamRequest,
@@ -138,27 +138,27 @@ impl<'de> serde_core::Deserialize<'de> for AllowedMentionType {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum AuthorType {
-    /// The `USER` value.
+    /// Messages sent by user accounts.
     ///
     /// Discord value: `"user"`.
     User,
-    /// The `BOT` value.
+    /// Messages sent by bots.
     ///
     /// Discord value: `"bot"`.
     Bot,
-    /// The `WEBHOOK` value.
+    /// Messages sent by webhooks.
     ///
     /// Discord value: `"webhook"`.
     Webhook,
-    /// The `NO_USER` value.
+    /// Leaves out messages sent by user accounts.
     ///
     /// Discord value: `"-user"`.
     NoUser,
-    /// The `NO_BOT` value.
+    /// Leaves out messages sent by bots.
     ///
     /// Discord value: `"-bot"`.
     NoBot,
-    /// The `NO_WEBHOOK` value.
+    /// Leaves out messages sent by webhooks.
     ///
     /// Discord value: `"-webhook"`.
     NoWebhook,
@@ -644,7 +644,7 @@ impl<'de> serde_core::Deserialize<'de> for PollLayoutType {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PurchaseType {
-    /// The `GUILD_PRODUCT` value.
+    /// The purchase of a guild product from the guild's shop.
     ///
     /// Discord value: `0`.
     GuildProduct,
@@ -742,75 +742,75 @@ impl<'de> serde_core::Deserialize<'de> for ReactionType {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SearchHasOption {
-    /// The `LINK` value.
+    /// Messages with a link.
     ///
     /// Discord value: `"link"`.
     Link,
-    /// The `EMBED` value.
+    /// Messages with an embed.
     ///
     /// Discord value: `"embed"`.
     Embed,
-    /// The `FILE` value.
+    /// Messages with an attachment.
     ///
     /// Discord value: `"file"`.
     File,
-    /// The `IMAGE` value.
+    /// Messages with an image.
     ///
     /// Discord value: `"image"`.
     Image,
-    /// The `VIDEO` value.
+    /// Messages with a video.
     ///
     /// Discord value: `"video"`.
     Video,
-    /// The `SOUND` value.
+    /// Messages with a sound attachment.
     ///
     /// Discord value: `"sound"`.
     Sound,
-    /// The `STICKER` value.
+    /// Messages with a sticker.
     ///
     /// Discord value: `"sticker"`.
     Sticker,
-    /// The `POLL` value.
+    /// Messages with a poll.
     ///
     /// Discord value: `"poll"`.
     Poll,
-    /// The `SNAPSHOT` value.
+    /// Messages that forward another message.
     ///
     /// Discord value: `"snapshot"`.
     Snapshot,
-    /// The `NO_LINK` value.
+    /// Messages without a link.
     ///
     /// Discord value: `"-link"`.
     NoLink,
-    /// The `NO_EMBED` value.
+    /// Messages without an embed.
     ///
     /// Discord value: `"-embed"`.
     NoEmbed,
-    /// The `NO_FILE` value.
+    /// Messages without an attachment.
     ///
     /// Discord value: `"-file"`.
     NoFile,
-    /// The `NO_IMAGE` value.
+    /// Messages without an image.
     ///
     /// Discord value: `"-image"`.
     NoImage,
-    /// The `NO_VIDEO` value.
+    /// Messages without a video.
     ///
     /// Discord value: `"-video"`.
     NoVideo,
-    /// The `NO_SOUND` value.
+    /// Messages without a sound attachment.
     ///
     /// Discord value: `"-sound"`.
     NoSound,
-    /// The `NO_STICKER` value.
+    /// Messages without a sticker.
     ///
     /// Discord value: `"-sticker"`.
     NoSticker,
-    /// The `NO_POLL` value.
+    /// Messages without a poll.
     ///
     /// Discord value: `"-poll"`.
     NoPoll,
-    /// The `NO_SNAPSHOT` value.
+    /// Messages that do not forward another message.
     ///
     /// Discord value: `"-snapshot"`.
     NoSnapshot,
@@ -890,11 +890,11 @@ impl<'de> serde_core::Deserialize<'de> for SearchHasOption {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SearchSortingMode {
-    /// The `RELEVANCE` value.
+    /// Best match for the search query first.
     ///
     /// Discord value: `"relevance"`.
     Relevance,
-    /// The `TIMESTAMP` value.
+    /// By when the message was sent; the default.
     ///
     /// Discord value: `"timestamp"`.
     Timestamp,
@@ -942,11 +942,11 @@ impl<'de> serde_core::Deserialize<'de> for SearchSortingMode {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SearchSortingOrder {
-    /// The `ASC` value.
+    /// Oldest or lowest first.
     ///
     /// Discord value: `"asc"`.
     Asc,
-    /// The `DESC` value.
+    /// Newest or highest first; the default.
     ///
     /// Discord value: `"desc"`.
     Desc,
@@ -994,23 +994,23 @@ impl<'de> serde_core::Deserialize<'de> for SearchSortingOrder {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SearchableEmbedType {
-    /// The `IMAGE` value.
+    /// Messages with an image embed.
     ///
     /// Discord value: `"image"`.
     Image,
-    /// The `VIDEO` value.
+    /// Messages with a video embed.
     ///
     /// Discord value: `"video"`.
     Video,
-    /// The `GIFV` value.
+    /// Messages with an animated GIF (gifv) embed; older messages may not be indexed under it.
     ///
     /// Discord value: `"gif"`.
     Gifv,
-    /// The `SOUND` value.
+    /// Messages with a sound embed.
     ///
     /// Discord value: `"sound"`.
     Sound,
-    /// The `ARTICLE` value.
+    /// Messages with an article embed.
     ///
     /// Discord value: `"article"`.
     Article,
@@ -1064,19 +1064,19 @@ impl<'de> serde_core::Deserialize<'de> for SearchableEmbedType {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum StickerFormatType {
-    /// The `PNG` value.
+    /// A still PNG image.
     ///
     /// Discord value: `1`.
     Png,
-    /// The `APNG` value.
+    /// An animated PNG image.
     ///
     /// Discord value: `2`.
     Apng,
-    /// The `LOTTIE` value.
+    /// A Lottie animation (JSON vector animation).
     ///
     /// Discord value: `3`.
     Lottie,
-    /// The `GIF` value.
+    /// An animated GIF image.
     ///
     /// Discord value: `4`.
     Gif,

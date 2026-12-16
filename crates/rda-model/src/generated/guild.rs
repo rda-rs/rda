@@ -10,23 +10,23 @@ use crate::unknown::UnknownValue;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum AfkTimeout {
-    /// The `ONE_MINUTE` value.
+    /// One minute (60 seconds).
     ///
     /// Discord value: `60`.
     OneMinute,
-    /// The `FIVE_MINUTES` value.
+    /// Five minutes (300 seconds).
     ///
     /// Discord value: `300`.
     FiveMinutes,
-    /// The `FIFTEEN_MINUTES` value.
+    /// Fifteen minutes (900 seconds).
     ///
     /// Discord value: `900`.
     FifteenMinutes,
-    /// The `THIRTY_MINUTES` value.
+    /// Thirty minutes (1800 seconds).
     ///
     /// Discord value: `1800`.
     ThirtyMinutes,
-    /// The `ONE_HOUR` value.
+    /// One hour (3600 seconds).
     ///
     /// Discord value: `3600`.
     OneHour,
@@ -536,19 +536,19 @@ impl<'de> serde_core::Deserialize<'de> for GuildMfaLevel {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum GuildNsfwLevel {
-    /// The `DEFAULT` value.
+    /// No level was set for the guild.
     ///
     /// Discord value: `0`.
     Default,
-    /// The `EXPLICIT` value.
+    /// The guild has explicit content.
     ///
     /// Discord value: `1`.
     Explicit,
-    /// The `SAFE` value.
+    /// The guild is safe for all audiences.
     ///
     /// Discord value: `2`.
     Safe,
-    /// The `AGE_RESTRICTED` value.
+    /// The guild is only for adults.
     ///
     /// Discord value: `3`.
     AgeRestricted,
@@ -774,19 +774,19 @@ impl<'de> serde_core::Deserialize<'de> for IntegrationExpireGracePeriodType {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum IntegrationType {
-    /// The `DISCORD` value.
+    /// A Discord application, such as a bot.
     ///
     /// Discord value: `"discord"`.
     Discord,
-    /// The `TWITCH` value.
+    /// A Twitch channel, for subscriber roles.
     ///
     /// Discord value: `"twitch"`.
     Twitch,
-    /// The `YOUTUBE` value.
+    /// A YouTube channel, for member roles.
     ///
     /// Discord value: `"youtube"`.
     Youtube,
-    /// The `GUILD_SUBSCRIPTION` value.
+    /// The guild's role subscriptions.
     ///
     /// Discord value: `"guild_subscription"`.
     GuildSubscription,
@@ -838,11 +838,11 @@ impl<'de> serde_core::Deserialize<'de> for IntegrationType {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum NewMemberActionType {
-    /// The `VIEW` value.
+    /// The new member is asked to look at a channel.
     ///
     /// Discord value: `0`.
     View,
-    /// The `TALK` value.
+    /// The new member is asked to send a message in a channel.
     ///
     /// Discord value: `1`.
     Talk,
@@ -1082,7 +1082,7 @@ impl<'de> serde_core::Deserialize<'de> for WidgetImageStyle {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum WidgetUserDiscriminator {
-    /// The `ZEROES` value.
+    /// Widget members always carry the placeholder discriminator `0000`.
     ///
     /// Discord value: `"0000"`.
     Zeroes,

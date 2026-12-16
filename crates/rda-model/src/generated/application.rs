@@ -120,35 +120,35 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationExplicitContentFilterType 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ApplicationIdentityProviderAuthType {
-    /// The `OIDC` value.
+    /// An OpenID Connect ID token.
     ///
     /// Discord value: `"OIDC"`.
     Oidc,
-    /// The `EPIC_ONLINE_SERVICES_ACCESS_TOKEN` value.
+    /// An Epic Online Services (EOS Auth) access token.
     ///
     /// Discord value: `"EPIC_ONLINE_SERVICES_ACCESS_TOKEN"`.
     EpicOnlineServicesAccessToken,
-    /// The `EPIC_ONLINE_SERVICES_ID_TOKEN` value.
+    /// An Epic Online Services ID token, from EOS Auth or EOS Connect.
     ///
     /// Discord value: `"EPIC_ONLINE_SERVICES_ID_TOKEN"`.
     EpicOnlineServicesIdToken,
-    /// The `STEAM_SESSION_TICKET` value.
+    /// A Steam web auth ticket generated with Discord as the identity.
     ///
     /// Discord value: `"STEAM_SESSION_TICKET"`.
     SteamSessionTicket,
-    /// The `UNITY_SERVICES_ID_TOKEN` value.
+    /// A Unity Services ID token.
     ///
     /// Discord value: `"UNITY_SERVICES_ID_TOKEN"`.
     UnityServicesIdToken,
-    /// The `DISCORD_BOT_ISSUED_ACCESS_TOKEN` value.
+    /// An access token for a user authenticated through the Social SDK bot token endpoint.
     ///
     /// Discord value: `"DISCORD_BOT_ISSUED_ACCESS_TOKEN"`.
     DiscordBotIssuedAccessToken,
-    /// The `APPLE_ID_TOKEN` value.
+    /// A Sign in with Apple ID token.
     ///
     /// Discord value: `"APPLE_ID_TOKEN"`.
     AppleIdToken,
-    /// The `PLAYSTATION_NETWORK_ID_TOKEN` value.
+    /// A PlayStation Network ID token.
     ///
     /// Discord value: `"PLAYSTATION_NETWORK_ID_TOKEN"`.
     PlaystationNetworkIdToken,
@@ -260,7 +260,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIntegrationType {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ApplicationType {
-    /// The `GUILD_ROLE_SUBSCRIPTIONS` value.
+    /// An application that runs a guild's role subscriptions; not documented by Discord.
     ///
     /// Discord value: `4`.
     GuildRoleSubscriptions,
@@ -598,19 +598,19 @@ pub enum ApplicationWebhookEventType {
     ///
     /// Discord value: `"AUTO_MODERATION_ACTION_EXECUTION"`.
     AutoModerationActionExecution,
-    /// The `GUILD_SOUNDBOARD_SOUNDS_UPDATE` value.
+    /// Several soundboard sounds of a guild were changed at once.
     ///
     /// Discord value: `"GUILD_SOUNDBOARD_SOUNDS_UPDATE"`.
     GuildSoundboardSoundsUpdate,
-    /// The `GUILD_SOUNDBOARD_SOUND_CREATE` value.
+    /// A soundboard sound was added to a guild.
     ///
     /// Discord value: `"GUILD_SOUNDBOARD_SOUND_CREATE"`.
     GuildSoundboardSoundCreate,
-    /// The `GUILD_SOUNDBOARD_SOUND_UPDATE` value.
+    /// A soundboard sound of a guild was changed.
     ///
     /// Discord value: `"GUILD_SOUNDBOARD_SOUND_UPDATE"`.
     GuildSoundboardSoundUpdate,
-    /// The `GUILD_SOUNDBOARD_SOUND_DELETE` value.
+    /// A soundboard sound was removed from a guild.
     ///
     /// Discord value: `"GUILD_SOUNDBOARD_SOUND_DELETE"`.
     GuildSoundboardSoundDelete,
@@ -618,7 +618,7 @@ pub enum ApplicationWebhookEventType {
     ///
     /// Discord value: `"QUEST_USER_ENROLLMENT"`.
     QuestUserEnrollment,
-    /// The `RATE_LIMITED` value.
+    /// A gateway request was refused because of a rate limit.
     ///
     /// Discord value: `"RATE_LIMITED"`.
     RateLimited,

@@ -186,11 +186,11 @@ impl<'de> serde_core::Deserialize<'de> for ForumLayout {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PermissionOverwriteType {
-    /// The `ROLE` value.
+    /// The overwrite applies to a role.
     ///
     /// Discord value: `0`.
     Role,
-    /// The `MEMBER` value.
+    /// The overwrite applies to a single member.
     ///
     /// Discord value: `1`.
     Member,
@@ -458,19 +458,19 @@ impl<'de> serde_core::Deserialize<'de> for ThreadSortOrder {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ThreadSortingMode {
-    /// The `RELEVANCE` value.
+    /// Best match for the search query first.
     ///
     /// Discord value: `"relevance"`.
     Relevance,
-    /// The `CREATION_TIME` value.
+    /// By when the thread was created.
     ///
     /// Discord value: `"creation_time"`.
     CreationTime,
-    /// The `LAST_MESSAGE_TIME` value.
+    /// By when the last message was sent in the thread.
     ///
     /// Discord value: `"last_message_time"`.
     LastMessageTime,
-    /// The `ARCHIVE_TIME` value.
+    /// By when the thread was archived.
     ///
     /// Discord value: `"archive_time"`.
     ArchiveTime,

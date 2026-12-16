@@ -10,27 +10,27 @@ use crate::unknown::UnknownValue;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ButtonStyleType {
-    /// The `PRIMARY` value.
+    /// A blurple button for the main or recommended action; needs a `custom_id`.
     ///
     /// Discord value: `1`.
     Primary,
-    /// The `SECONDARY` value.
+    /// A grey button for an alternative or supporting action; needs a `custom_id`.
     ///
     /// Discord value: `2`.
     Secondary,
-    /// The `SUCCESS` value.
+    /// A green button for confirming or completing something; needs a `custom_id`.
     ///
     /// Discord value: `3`.
     Success,
-    /// The `DANGER` value.
+    /// A red button for an action that cannot be undone; needs a `custom_id`.
     ///
     /// Discord value: `4`.
     Danger,
-    /// The `LINK` value.
+    /// A grey button that opens a URL and sends no interaction; needs a `url`.
     ///
     /// Discord value: `5`.
     Link,
-    /// The `PREMIUM` value.
+    /// A button that offers one of the application's SKUs for purchase; needs a `sku_id`.
     ///
     /// Discord value: `6`.
     Premium,
@@ -298,15 +298,15 @@ impl<'de> serde_core::Deserialize<'de> for MessageComponentType {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SnowflakeSelectDefaultValueType {
-    /// The `USER` value.
+    /// The ID is a user's.
     ///
     /// Discord value: `"user"`.
     User,
-    /// The `ROLE` value.
+    /// The ID is a role's.
     ///
     /// Discord value: `"role"`.
     Role,
-    /// The `CHANNEL` value.
+    /// The ID is a channel's.
     ///
     /// Discord value: `"channel"`.
     Channel,
