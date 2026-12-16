@@ -103,7 +103,8 @@ the `InteractionHandler` from `HttpBot::into_handler` (for example in a
   every request, so on its own it refuses replays within one request
   only, and each request has its own rate limiter. Add a
   [D1 replay store](#refusing-replays-across-requests) to refuse replays
-  across requests and isolates.
+  across requests and isolates, and
+  [shared rate limits](#shared-rate-limits) to share Discord's limits.
 - **No gateway.** There is no cache, no gateway events, no collectors and
   no `Ctx::modal`: in this build those APIs do not exist, so using them is
   a compile error. Use routed components and modals instead.
@@ -304,12 +305,80 @@ effect; the store of `job_store` holds only jobs (its key-value and lease
 parts return errors). Recurring work still belongs in
 [Cron Triggers](#cron-triggers).
 
+## Shared rate limits
+
+Every request builds its own REST client, and a client limits only its
+own requests. A bot that sends many requests from many isolates at once
+can then exceed Discord's per-route buckets or its global limit (50
+requests per second) together, and collect 429s. A Durable Object can
+keep the limits for every isolate instead:
+
+```toml
+[durable_objects]
+bindings = [
+  { name = "JOBS", class_name = "BotJobs" },
+  { name = "RDA_RATE_LIMITS", class_name = "BotRateLimits" },
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BotJobs", "BotRateLimits"]
+```
+
+(Add a new migration with a new tag instead when `v1` is already
+deployed.) Declare the class in your crate:
+
+```rust
+use worker::wasm_bindgen;
+use worker::{DurableObject, Env, Request, Response, durable_object};
+
+#[durable_object]
+pub struct BotRateLimits(rda::workers::SharedRateLimits);
+
+impl DurableObject for BotRateLimits {
+    fn new(state: worker::State, env: Env) -> Self {
+        Self(rda::workers::SharedRateLimits::new(state, env))
+    }
+
+    async fn fetch(&self, request: Request) -> worker::Result<Response> {
+        self.0.fetch(request).await
+    }
+}
+```
+
+That is all: when the Worker has a binding named `RDA_RATE_LIMITS`
+(`rda::workers::RATE_LIMITS_BINDING`), every REST client the adapter
+builds (in `handle`, `scheduled` and the job queue) asks the object
+before it sends an ordinary bot request and tells it what Discord
+answered. The object follows the same rules as a single RDA client: it
+learns each route's bucket from Discord's headers, lets one request at a
+time through on a route whose bucket it does not know yet, keeps the
+remaining requests of every bucket, closes a bucket or the global limit
+on a 429 until its `Retry-After`, and counts the global limit in
+one-second windows. A bot with a higher global limit uses
+`SharedRateLimits::new(state, env).global_limit(n)`.
+
+Interaction responses and follow-ups never wait for the object: they are
+exempt from the global limit, and the three-second deadline matters more.
+Webhook-token and OAuth2 requests also go directly.
+
+Each limited request costs two small requests to the object (before and
+after), and one object serves the whole bot, so it adds a little latency
+to every limited request. If the object cannot be reached, a
+request is sent without it and a warning logged; a request that would
+wait more than 15 seconds is sent anyway, and Discord's 429 handling of
+the client takes over. The object keeps the limits in memory: after the
+runtime evicts it, it learns the buckets again from the next responses.
+For a REST client you build yourself, pass
+`rda::workers::shared_rate_limits(&env, "RDA_RATE_LIMITS")?` to
+`HttpBuilder::transport`.
+
 ## What builds for wasm32
 
 | Piece | Crate and feature | What it does |
 |---|---|---|
 | Commands, components, modals, middleware | `rda`, `default-features = false, features = ["http-mode"]` | The whole command framework and `HttpBot::into_handler`, without tokio: locks, timers and tasks come from the JavaScript event loop. |
-| Workers adapter | `rda`, feature `worker-09` | `rda::workers::{handle, serve, scheduled, D1ReplayStore, JobQueue, job_store}` on the `worker` 0.9 crate, and `rda::jobs` with `Jobs::drain`. |
+| Workers adapter | `rda`, feature `worker-09` | `rda::workers::{handle, serve, scheduled, D1ReplayStore, JobQueue, job_store, SharedRateLimits}` on the `worker` 0.9 crate, and `rda::jobs` with `Jobs::drain`. |
 | Request verification | `rda-rt`, feature `crypto` | `RequestVerifier` checks Discord's Ed25519 signature and the timestamp window with pure-Rust crates (strict verification), with the same results as on native targets. |
 | REST client | `rda-http`, feature `fetch` | `Http` with `FetchTransport`, which sends requests through the runtime's global `fetch`. |
 | Clock and tasks | `rda-rt` (always on `wasm32`) | `WasmClock`, `WasmRuntime`, and `TaskTracker` with a cancellation tree. |
@@ -322,6 +391,5 @@ global `fetch` can call `HttpBot::into_handler` and
 
 ## Not available yet
 
-- a rate limiter shared between isolates through a Durable Object;
 - `rda commands sync` for Worker projects, which cannot be run as a
   native program to export their commands.
