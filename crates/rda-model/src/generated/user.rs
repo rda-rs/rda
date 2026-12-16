@@ -3,7 +3,7 @@
 
 use crate::str::Str;
 use crate::unknown::UnknownValue;
-/// Discord's `ConnectedAccountProviders` values.
+/// A service a user can connect to their Discord account, such as GitHub, Steam or YouTube.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -175,7 +175,7 @@ impl<'de> serde_core::Deserialize<'de> for ConnectedAccountProvider {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `ConnectedAccountVisibility` values.
+/// Who can see a connected account on a user's profile.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -227,7 +227,7 @@ impl<'de> serde_core::Deserialize<'de> for ConnectedAccountVisibility {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `AvailableLocalesEnum` values.
+/// A language Discord supports, used for a user's client language, a guild's preferred locale and localized command names.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -471,7 +471,7 @@ impl<'de> serde_core::Deserialize<'de> for Locale {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `NameplatePalette` values.
+/// The background color palette of a nameplate.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -583,7 +583,7 @@ impl<'de> serde_core::Deserialize<'de> for NameplatePalette {
         crate::de::string(deserializer, Self::from_value)
     }
 }
-/// Discord's `PremiumGuildTiers` values.
+/// The Server Boost level of a guild.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -647,7 +647,7 @@ impl<'de> serde_core::Deserialize<'de> for PremiumGuildTier {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `PremiumTypes` values.
+/// The kind of Nitro subscription a user has.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -711,7 +711,7 @@ impl<'de> serde_core::Deserialize<'de> for PremiumType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `UserNotificationSettings` values.
+/// Whether a guild's members are notified of every message or only of mentions by default.
 ///
 /// Values this version of RDA does not know are kept in
 /// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
@@ -763,29 +763,30 @@ impl<'de> serde_core::Deserialize<'de> for UserNotificationSettings {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
-/// Discord's `ConnectedAccountResponse` object.
+/// An account on another service that a user connected to their Discord account.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ConnectedAccount {
-    /// The `friend_sync` field.
+    /// Whether friends from the connected service are synced to Discord.
     pub friend_sync: bool,
-    /// The `id` field.
+    /// The ID of the account on the connected service.
     pub id: crate::str::Str,
-    /// The `integrations` field.
+    /// The guild integrations that use the connection, such as a Twitch
+    /// subscription integration; `None` when Discord leaves them out.
     pub integrations: Option<Vec<crate::user::ConnectedAccountIntegration>>,
-    /// The `name` field.
+    /// The username of the account on the connected service; `None` when Discord sends `null`.
     pub name: Option<crate::str::Str>,
-    /// The `revoked` field.
+    /// Whether the connection was revoked; `None` means it was not.
     pub revoked: Option<bool>,
-    /// The `show_activity` field.
+    /// Whether activities from the connected service are shown in the user's presence.
     pub show_activity: bool,
-    /// The `two_way_link` field.
+    /// Whether Discord holds an OAuth2 token for the account on the connected service.
     pub two_way_link: bool,
-    /// The `type` field.
+    /// The service the account is on, such as GitHub, Steam or YouTube.
     pub kind: crate::user::ConnectedAccountProvider,
-    /// The `verified` field.
+    /// Whether the connection is verified.
     pub verified: bool,
-    /// The `visibility` field.
+    /// Who can see the connection on the user's profile: only the user or everyone.
     pub visibility: crate::user::ConnectedAccountVisibility,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -921,15 +922,15 @@ impl<'de> serde_core::Deserialize<'de> for ConnectedAccount {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ConnectedAccountGuildResponse` object.
+/// The guild an integration of a connected account is in.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ConnectedAccountGuild {
-    /// The `icon` field.
+    /// The hash of the guild's icon; `None` when it has none.
     pub icon: Option<crate::image_hash::ImageHash>,
-    /// The `id` field.
+    /// The ID of the guild.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `name` field.
+    /// The name of the guild.
     pub name: crate::str::Str,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1011,17 +1012,17 @@ impl<'de> serde_core::Deserialize<'de> for ConnectedAccountGuild {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ConnectedAccountIntegrationResponse` object.
+/// A guild integration that uses a user's connected account.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ConnectedAccountIntegration {
-    /// The `account` field.
+    /// The account on the connected service the integration uses.
     pub account: crate::guild::Account,
-    /// The `guild` field.
+    /// The guild the integration is in.
     pub guild: crate::user::ConnectedAccountGuild,
-    /// The `id` field.
+    /// The ID of the integration.
     pub id: crate::str::Str,
-    /// The `type` field.
+    /// The kind of integration, such as Twitch or YouTube.
     pub kind: crate::guild::IntegrationType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1103,37 +1104,47 @@ impl<'de> serde_core::Deserialize<'de> for ConnectedAccountIntegration {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserResponse` object.
+/// A Discord user: a person or a bot.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct User {
-    /// The `accent_color` field.
+    /// The user's banner color as an RGB integer, used when they have no banner
+    /// image; `None` when not set or left out.
     pub accent_color: Option<i64>,
-    /// The `avatar` field.
+    /// The hash of the user's avatar, for building its CDN URL; `None` when the
+    /// user has the default avatar. A hash starting with `a_` is animated.
     pub avatar: Option<crate::image_hash::ImageHash>,
-    /// The `avatar_decoration_data` field.
+    /// The avatar decoration the user uses; `None` when they use none.
     pub avatar_decoration_data: Option<crate::user::UserAvatarDecoration>,
-    /// The `banner` field.
+    /// The hash of the user's profile banner; `None` when they have none or
+    /// Discord leaves it out.
     pub banner: Option<crate::image_hash::ImageHash>,
-    /// The `bot` field.
+    /// Whether the user is the bot user of an application; `None` means it is not.
     pub bot: Option<bool>,
-    /// The `collectibles` field.
+    /// The collectibles the user shows, such as a nameplate; `None` when they have none.
     pub collectibles: Option<crate::user::UserCollectibles>,
-    /// The `discriminator` field.
+    /// The four-digit tag that used to follow the username; `"0"` for users who
+    /// moved to the unique username system.
     pub discriminator: crate::str::Str,
-    /// The `flags` field.
+    /// The flags of the user's account as a raw bit set, such as `1 << 0`
+    /// Discord staff or `1 << 16` verified bot.
     pub flags: i64,
-    /// The `global_name` field.
+    /// The user's display name, shown instead of the username where set; `None`
+    /// when the user has not set one.
     pub global_name: Option<crate::str::Str>,
-    /// The `id` field.
+    /// The ID of the user.
     pub id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `primary_guild` field.
+    /// The server tag the user shows next to their name, from their primary
+    /// guild; `None` when they show none.
     pub primary_guild: Option<crate::user::UserPrimaryGuild>,
-    /// The `public_flags` field.
+    /// The flags of the user's account that are shown on their profile, as a
+    /// raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
+    /// bot developer.
     pub public_flags: i64,
-    /// The `system` field.
+    /// Whether the user is an official Discord system user, which sends urgent
+    /// messages; `None` means it is not.
     pub system: Option<bool>,
-    /// The `username` field.
+    /// The user's username; it is not guaranteed to be unique across Discord.
     pub username: crate::str::Str,
     /// The email address of the account; sent only with the `email` OAuth2 scope (and in `READY`) and may be `null` (source: discord-api-docs developers/resources/user.mdx, User Object).
     pub email: Option<crate::str::Str>,
@@ -1313,13 +1324,13 @@ impl<'de> serde_core::Deserialize<'de> for User {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserAvatarDecorationResponse` object.
+/// An avatar decoration: an image shown around a user's avatar.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserAvatarDecoration {
-    /// The `asset` field.
+    /// The hash of the avatar decoration image, for building its CDN URL.
     pub asset: crate::str::Str,
-    /// The `sku_id` field.
+    /// The ID of the SKU the avatar decoration is sold as; `None` when Discord sends `null`.
     pub sku_id: Option<crate::id::Id<crate::id::marker::SkuMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1395,11 +1406,11 @@ impl<'de> serde_core::Deserialize<'de> for UserAvatarDecoration {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserCollectiblesResponse` object.
+/// The collectibles a user shows on their profile, apart from avatar decorations and profile effects.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserCollectibles {
-    /// The `nameplate` field.
+    /// The nameplate shown behind the user's name in the member list; `None` when they have none.
     pub nameplate: Option<crate::user::UserNameplate>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1467,11 +1478,12 @@ impl<'de> serde_core::Deserialize<'de> for UserCollectibles {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserCommunicationDisabledActionMetadataResponse` object.
+/// The details of an auto moderation action that times a member out.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserCommunicationDisabledActionMetadata {
-    /// The `duration_seconds` field.
+    /// How long the member is timed out for, in seconds (at most 2419200, four
+    /// weeks).
     pub duration_seconds: i64,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1537,7 +1549,7 @@ impl<'de> serde_core::Deserialize<'de> for UserCommunicationDisabledActionMetada
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserGuildOnboardingResponse` object.
+/// The onboarding flow of a guild, as Discord returns it on request.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserGuildOnboarding {
@@ -1645,17 +1657,17 @@ impl<'de> serde_core::Deserialize<'de> for UserGuildOnboarding {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserNameplateResponse` object.
+/// A nameplate: a background shown behind a user's name in the member list.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserNameplate {
-    /// The `asset` field.
+    /// The path of the nameplate image on the CDN.
     pub asset: crate::str::Str,
-    /// The `label` field.
+    /// The label of the nameplate; Discord does not use it at the moment.
     pub label: crate::str::Str,
-    /// The `palette` field.
+    /// The background color palette of the nameplate.
     pub palette: crate::user::NameplatePalette,
-    /// The `sku_id` field.
+    /// The ID of the SKU the nameplate is sold as; `None` when Discord sends `null`.
     pub sku_id: Option<crate::id::Id<crate::id::marker::SkuMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1743,47 +1755,60 @@ impl<'de> serde_core::Deserialize<'de> for UserNameplate {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserPIIResponse` object.
+/// The current user, with the private fields that only they can see, such as their email address.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserPii {
-    /// The `accent_color` field.
+    /// The user's banner color as an RGB integer, used when they have no banner
+    /// image; `None` when not set or left out.
     pub accent_color: Option<i64>,
-    /// The `avatar` field.
+    /// The hash of the user's avatar, for building its CDN URL; `None` when the
+    /// user has the default avatar. A hash starting with `a_` is animated.
     pub avatar: Option<crate::image_hash::ImageHash>,
-    /// The `avatar_decoration_data` field.
+    /// The avatar decoration the user uses; `None` when they use none.
     pub avatar_decoration_data: Option<crate::user::UserAvatarDecoration>,
-    /// The `banner` field.
+    /// The hash of the user's profile banner; `None` when they have none or
+    /// Discord leaves it out.
     pub banner: Option<crate::image_hash::ImageHash>,
-    /// The `bot` field.
+    /// Whether the user is the bot user of an application; `None` means it is not.
     pub bot: Option<bool>,
-    /// The `collectibles` field.
+    /// The collectibles the user shows, such as a nameplate; `None` when they have none.
     pub collectibles: Option<crate::user::UserCollectibles>,
-    /// The `discriminator` field.
+    /// The four-digit tag that used to follow the username; `"0"` for users who
+    /// moved to the unique username system.
     pub discriminator: crate::str::Str,
-    /// The `email` field.
+    /// The user's email address; only set with the `email` OAuth2 scope, and
+    /// `None` when the account has no email address.
     pub email: Option<crate::str::Str>,
-    /// The `flags` field.
+    /// The flags of the user's account as a raw bit set, such as `1 << 0`
+    /// Discord staff or `1 << 16` verified bot.
     pub flags: i64,
-    /// The `global_name` field.
+    /// The user's display name, shown instead of the username where set; `None`
+    /// when the user has not set one.
     pub global_name: Option<crate::str::Str>,
-    /// The `id` field.
+    /// The ID of the user.
     pub id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `locale` field.
+    /// The language the user chose for their Discord client.
     pub locale: crate::user::Locale,
-    /// The `mfa_enabled` field.
+    /// Whether the user has two-factor authentication turned on.
     pub mfa_enabled: bool,
-    /// The `premium_type` field.
+    /// The kind of Nitro subscription the user has; `None` when Discord leaves
+    /// it out.
     pub premium_type: Option<crate::user::PremiumType>,
-    /// The `primary_guild` field.
+    /// The server tag the user shows next to their name, from their primary
+    /// guild; `None` when they show none.
     pub primary_guild: Option<crate::user::UserPrimaryGuild>,
-    /// The `public_flags` field.
+    /// The flags of the user's account that are shown on their profile, as a
+    /// raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
+    /// bot developer.
     pub public_flags: i64,
-    /// The `system` field.
+    /// Whether the user is an official Discord system user, which sends urgent
+    /// messages; `None` means it is not.
     pub system: Option<bool>,
-    /// The `username` field.
+    /// The user's username; it is not guaranteed to be unique across Discord.
     pub username: crate::str::Str,
-    /// The `verified` field.
+    /// Whether the user's email address is verified; only set with the `email`
+    /// OAuth2 scope.
     pub verified: Option<bool>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -1993,17 +2018,19 @@ impl<'de> serde_core::Deserialize<'de> for UserPii {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserPrimaryGuildResponse` object.
+/// The server tag a user shows next to their name, and the guild it comes from.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserPrimaryGuild {
-    /// The `badge` field.
+    /// The hash of the server tag's badge image; `None` when not set.
     pub badge: Option<crate::image_hash::ImageHash>,
-    /// The `identity_enabled` field.
+    /// Whether the user shows the guild's server tag. It is `false` when the
+    /// user removed the tag themselves and `None` when Discord removed it, for
+    /// example because the guild no longer offers tags.
     pub identity_enabled: Option<bool>,
-    /// The `identity_guild_id` field.
+    /// The ID of the guild whose server tag the user shows; `None` when they show none.
     pub identity_guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `tag` field.
+    /// The text of the server tag (at most 4 characters); `None` when not set.
     pub tag: Option<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2097,15 +2124,19 @@ impl<'de> serde_core::Deserialize<'de> for UserPrimaryGuild {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserProfileMetadataResponse` object.
+/// The trigger settings of an auto moderation rule that checks member profiles.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserProfileMetadata {
-    /// The `allow_list` field.
+    /// The words or phrases that never trigger the rule (at most 100, each at
+    /// most 60 characters).
     pub allow_list: Vec<crate::str::Str>,
-    /// The `keyword_filter` field.
+    /// The words or phrases that trigger the rule when found in a member's
+    /// profile (at most 1000, each at most 60 characters); wildcards set how
+    /// each matches.
     pub keyword_filter: Vec<crate::str::Str>,
-    /// The `regex_patterns` field.
+    /// Regular expressions, in Rust regex syntax, that trigger the rule when they
+    /// match a member's profile (at most 10, each at most 260 characters).
     pub regex_patterns: Vec<crate::str::Str>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2187,25 +2218,25 @@ impl<'de> serde_core::Deserialize<'de> for UserProfileMetadata {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserSelectComponentResponse` object.
+/// A select menu in a message that lets the user choose users.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserSelectComponent {
-    /// The `custom_id` field.
+    /// The developer-defined ID of the select menu (1 to 100 characters), sent back with every interaction.
     pub custom_id: crate::str::Str,
-    /// The `default_values` field.
+    /// The users selected when the menu is shown.
     pub default_values: Option<Vec<crate::user::UserSelectDefaultValue>>,
-    /// The `disabled` field.
+    /// Whether the select menu is disabled; `None` means it is not.
     pub disabled: Option<bool>,
-    /// The `id` field.
+    /// The numeric identifier of the component within the message.
     pub id: i64,
-    /// The `max_values` field.
+    /// The most users that can be chosen (1 to 25).
     pub max_values: i64,
-    /// The `min_values` field.
+    /// The fewest users that must be chosen (0 to 25).
     pub min_values: i64,
-    /// The `placeholder` field.
+    /// The text shown while nothing is selected (at most 150 characters).
     pub placeholder: Option<crate::str::Str>,
-    /// The `type` field.
+    /// The component type; always the user select (5).
     pub kind: crate::component::MessageComponentType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
@@ -2325,13 +2356,13 @@ impl<'de> serde_core::Deserialize<'de> for UserSelectComponent {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `UserSelectDefaultValueResponse` object.
+/// A user a user select menu has selected when it is shown.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserSelectDefaultValue {
-    /// The `id` field.
+    /// The ID of the user selected by default.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
-    /// The `type` field.
+    /// The kind of value; always a user here.
     pub kind: crate::component::SnowflakeSelectDefaultValueType,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of

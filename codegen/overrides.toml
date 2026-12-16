@@ -1512,6 +1512,121 @@ documentation does not describe this field."""
 "GuildTemplateChannelTags.moderated" = """
 Whether only members with `MANAGE_THREADS` can add the tag to a post or
 remove it; `None` when Discord sends `null`."""
+# discord: discord-api-docs developers/resources/user.mdx, "User
+# Structure", "User Flags", "Premium Types" and "User Primary Guild";
+# developers/reference.mdx, "Image Formatting"; developers/change-log.mdx,
+# "Unique Usernames on Discord" (discriminator "0").
+"{UserPIIResponse,UserResponse}.id" = "The ID of the user."
+"{UserPIIResponse,UserResponse}.username" = """
+The user's username; it is not guaranteed to be unique across Discord."""
+"{UserPIIResponse,UserResponse}.discriminator" = """
+The four-digit tag that used to follow the username; `"0"` for users who
+moved to the unique username system."""
+"{UserPIIResponse,UserResponse}.global_name" = """
+The user's display name, shown instead of the username where set; `None`
+when the user has not set one."""
+"{UserPIIResponse,UserResponse}.avatar" = """
+The hash of the user's avatar, for building its CDN URL; `None` when the
+user has the default avatar. A hash starting with `a_` is animated."""
+"{UserPIIResponse,UserResponse}.bot" = "Whether the user is the bot user of an application; `None` means it is not."
+"{UserPIIResponse,UserResponse}.system" = """
+Whether the user is an official Discord system user, which sends urgent
+messages; `None` means it is not."""
+"{UserPIIResponse,UserResponse}.banner" = """
+The hash of the user's profile banner; `None` when they have none or
+Discord leaves it out."""
+"{UserPIIResponse,UserResponse}.accent_color" = """
+The user's banner color as an RGB integer, used when they have no banner
+image; `None` when not set or left out."""
+"{UserPIIResponse,UserResponse}.flags" = """
+The flags of the user's account as a raw bit set, such as `1 << 0`
+Discord staff or `1 << 16` verified bot."""
+"{UserPIIResponse,UserResponse}.public_flags" = """
+The flags of the user's account that are shown on their profile, as a
+raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
+bot developer."""
+"{UserPIIResponse,UserResponse}.avatar_decoration_data" = "The avatar decoration the user uses; `None` when they use none."
+"{UserPIIResponse,UserResponse}.collectibles" = "The collectibles the user shows, such as a nameplate; `None` when they have none."
+"{UserPIIResponse,UserResponse}.primary_guild" = """
+The server tag the user shows next to their name, from their primary
+guild; `None` when they show none."""
+"UserPIIResponse.mfa_enabled" = "Whether the user has two-factor authentication turned on."
+"UserPIIResponse.locale" = "The language the user chose for their Discord client."
+"UserPIIResponse.verified" = """
+Whether the user's email address is verified; only set with the `email`
+OAuth2 scope."""
+"UserPIIResponse.email" = """
+The user's email address; only set with the `email` OAuth2 scope, and
+`None` when the account has no email address."""
+"UserPIIResponse.premium_type" = """
+The kind of Nitro subscription the user has; `None` when Discord leaves
+it out."""
+"UserPrimaryGuildResponse.identity_guild_id" = "The ID of the guild whose server tag the user shows; `None` when they show none."
+"UserPrimaryGuildResponse.identity_enabled" = """
+Whether the user shows the guild's server tag. It is `false` when the
+user removed the tag themselves and `None` when Discord removed it, for
+example because the guild no longer offers tags."""
+"UserPrimaryGuildResponse.tag" = "The text of the server tag (at most 4 characters); `None` when not set."
+"UserPrimaryGuildResponse.badge" = "The hash of the server tag's badge image; `None` when not set."
+# discord: discord-api-docs developers/resources/user.mdx, "Avatar
+# Decoration Data Structure", "Collectible Structure" and "Nameplate
+# Structure".
+"UserAvatarDecorationResponse.asset" = "The hash of the avatar decoration image, for building its CDN URL."
+"UserAvatarDecorationResponse.sku_id" = "The ID of the SKU the avatar decoration is sold as; `None` when Discord sends `null`."
+"UserCollectiblesResponse.nameplate" = "The nameplate shown behind the user's name in the member list; `None` when they have none."
+"UserNameplateResponse.sku_id" = "The ID of the SKU the nameplate is sold as; `None` when Discord sends `null`."
+"UserNameplateResponse.asset" = "The path of the nameplate image on the CDN."
+"UserNameplateResponse.label" = "The label of the nameplate; Discord does not use it at the moment."
+"UserNameplateResponse.palette" = "The background color palette of the nameplate."
+# discord: discord-api-docs developers/resources/user.mdx, "Connection
+# Structure", "Services" and "Visibility Types".
+"ConnectedAccountResponse.id" = "The ID of the account on the connected service."
+"ConnectedAccountResponse.name" = "The username of the account on the connected service; `None` when Discord sends `null`."
+"ConnectedAccountResponse.type" = "The service the account is on, such as GitHub, Steam or YouTube."
+"ConnectedAccountResponse.revoked" = "Whether the connection was revoked; `None` means it was not."
+"ConnectedAccountResponse.integrations" = """
+The guild integrations that use the connection, such as a Twitch
+subscription integration; `None` when Discord leaves them out."""
+"ConnectedAccountResponse.verified" = "Whether the connection is verified."
+"ConnectedAccountResponse.friend_sync" = "Whether friends from the connected service are synced to Discord."
+"ConnectedAccountResponse.show_activity" = "Whether activities from the connected service are shown in the user's presence."
+"ConnectedAccountResponse.two_way_link" = "Whether Discord holds an OAuth2 token for the account on the connected service."
+"ConnectedAccountResponse.visibility" = "Who can see the connection on the user's profile: only the user or everyone."
+"ConnectedAccountIntegrationResponse.id" = "The ID of the integration."
+"ConnectedAccountIntegrationResponse.type" = "The kind of integration, such as Twitch or YouTube."
+"ConnectedAccountIntegrationResponse.account" = "The account on the connected service the integration uses."
+"ConnectedAccountIntegrationResponse.guild" = "The guild the integration is in."
+"ConnectedAccountGuildResponse.id" = "The ID of the guild."
+"ConnectedAccountGuildResponse.name" = "The name of the guild."
+"ConnectedAccountGuildResponse.icon" = "The hash of the guild's icon; `None` when it has none."
+# discord: discord-api-docs developers/resources/auto-moderation.mdx,
+# "Trigger Metadata", "Trigger Metadata Field Limits" and "Action
+# Metadata".
+"UserCommunicationDisabledActionMetadataResponse.duration_seconds" = """
+How long the member is timed out for, in seconds (at most 2419200, four
+weeks)."""
+"UserProfileMetadataResponse.keyword_filter" = """
+The words or phrases that trigger the rule when found in a member's
+profile (at most 1000, each at most 60 characters); wildcards set how
+each matches."""
+"UserProfileMetadataResponse.regex_patterns" = """
+Regular expressions, in Rust regex syntax, that trigger the rule when they
+match a member's profile (at most 10, each at most 260 characters)."""
+"UserProfileMetadataResponse.allow_list" = """
+The words or phrases that never trigger the rule (at most 100, each at
+most 60 characters)."""
+# discord: discord-api-docs developers/components/reference.mdx, "User
+# Select Structure" and "Default Value Structure".
+"UserSelectComponentResponse.type" = "The component type; always the user select (5)."
+"UserSelectComponentResponse.id" = "The numeric identifier of the component within the message."
+"UserSelectComponentResponse.custom_id" = "The developer-defined ID of the select menu (1 to 100 characters), sent back with every interaction."
+"UserSelectComponentResponse.placeholder" = "The text shown while nothing is selected (at most 150 characters)."
+"UserSelectComponentResponse.min_values" = "The fewest users that must be chosen (0 to 25)."
+"UserSelectComponentResponse.max_values" = "The most users that can be chosen (1 to 25)."
+"UserSelectComponentResponse.disabled" = "Whether the select menu is disabled; `None` means it is not."
+"UserSelectComponentResponse.default_values" = "The users selected when the menu is shown."
+"UserSelectDefaultValueResponse.id" = "The ID of the user selected by default."
+"UserSelectDefaultValueResponse.type" = "The kind of value; always a user here."
 
 # Docs for generated structs and enums, by schema name, replacing the generic
 # "Discord's `X` object." line. Written for RDA, not copied from Discord's
@@ -1690,6 +1805,30 @@ WidgetActivity = "What a member shown in a guild widget is playing or doing."
 WidgetChannel = "A voice or stage channel shown in a guild widget."
 WidgetMember = "An anonymized online member shown in a guild widget."
 WidgetSettingsResponse = "The settings of a guild's widget."
+# discord: discord-api-docs developers/resources/user.mdx,
+# developers/reference.mdx ("Locales"), auto-moderation.mdx and
+# developers/components/reference.mdx (object and enum tables).
+ConnectedAccountProviders = "A service a user can connect to their Discord account, such as GitHub, Steam or YouTube."
+ConnectedAccountVisibility = "Who can see a connected account on a user's profile."
+AvailableLocalesEnum = "A language Discord supports, used for a user's client language, a guild's preferred locale and localized command names."
+NameplatePalette = "The background color palette of a nameplate."
+PremiumGuildTiers = "The Server Boost level of a guild."
+PremiumTypes = "The kind of Nitro subscription a user has."
+UserNotificationSettings = "Whether a guild's members are notified of every message or only of mentions by default."
+ConnectedAccountResponse = "An account on another service that a user connected to their Discord account."
+ConnectedAccountGuildResponse = "The guild an integration of a connected account is in."
+ConnectedAccountIntegrationResponse = "A guild integration that uses a user's connected account."
+UserResponse = "A Discord user: a person or a bot."
+UserAvatarDecorationResponse = "An avatar decoration: an image shown around a user's avatar."
+UserCollectiblesResponse = "The collectibles a user shows on their profile, apart from avatar decorations and profile effects."
+UserCommunicationDisabledActionMetadataResponse = "The details of an auto moderation action that times a member out."
+UserGuildOnboardingResponse = "The onboarding flow of a guild, as Discord returns it on request."
+UserNameplateResponse = "A nameplate: a background shown behind a user's name in the member list."
+UserPIIResponse = "The current user, with the private fields that only they can see, such as their email address."
+UserPrimaryGuildResponse = "The server tag a user shows next to their name, and the guild it comes from."
+UserProfileMetadataResponse = "The trigger settings of an auto moderation rule that checks member profiles."
+UserSelectComponentResponse = "A select menu in a message that lets the user choose users."
+UserSelectDefaultValueResponse = "A user a user select menu has selected when it is shown."
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

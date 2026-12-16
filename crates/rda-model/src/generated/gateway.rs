@@ -8271,33 +8271,43 @@ impl<'de> serde_core::Deserialize<'de> for UnavailableGuild {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct UserWithMember {
-    /// The `accent_color` field.
+    /// The user's banner color as an RGB integer, used when they have no banner
+    /// image; `None` when not set or left out.
     pub accent_color: Option<i64>,
-    /// The `avatar` field.
+    /// The hash of the user's avatar, for building its CDN URL; `None` when the
+    /// user has the default avatar. A hash starting with `a_` is animated.
     pub avatar: Option<crate::image_hash::ImageHash>,
-    /// The `avatar_decoration_data` field.
+    /// The avatar decoration the user uses; `None` when they use none.
     pub avatar_decoration_data: Option<crate::user::UserAvatarDecoration>,
-    /// The `banner` field.
+    /// The hash of the user's profile banner; `None` when they have none or
+    /// Discord leaves it out.
     pub banner: Option<crate::image_hash::ImageHash>,
-    /// The `bot` field.
+    /// Whether the user is the bot user of an application; `None` means it is not.
     pub bot: Option<bool>,
-    /// The `collectibles` field.
+    /// The collectibles the user shows, such as a nameplate; `None` when they have none.
     pub collectibles: Option<crate::user::UserCollectibles>,
-    /// The `discriminator` field.
+    /// The four-digit tag that used to follow the username; `"0"` for users who
+    /// moved to the unique username system.
     pub discriminator: crate::str::Str,
-    /// The `flags` field.
+    /// The flags of the user's account as a raw bit set, such as `1 << 0`
+    /// Discord staff or `1 << 16` verified bot.
     pub flags: i64,
-    /// The `global_name` field.
+    /// The user's display name, shown instead of the username where set; `None`
+    /// when the user has not set one.
     pub global_name: Option<crate::str::Str>,
-    /// The `id` field.
+    /// The ID of the user.
     pub id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `primary_guild` field.
+    /// The server tag the user shows next to their name, from their primary
+    /// guild; `None` when they show none.
     pub primary_guild: Option<crate::user::UserPrimaryGuild>,
-    /// The `public_flags` field.
+    /// The flags of the user's account that are shown on their profile, as a
+    /// raw bit set, such as `1 << 16` verified bot or `1 << 17` early verified
+    /// bot developer.
     pub public_flags: i64,
-    /// The `system` field.
+    /// Whether the user is an official Discord system user, which sends urgent
+    /// messages; `None` means it is not.
     pub system: Option<bool>,
-    /// The `username` field.
+    /// The user's username; it is not guaranteed to be unique across Discord.
     pub username: crate::str::Str,
     /// The email address of the account; sent only with the `email` OAuth2 scope (and in `READY`) and may be `null` (source: discord-api-docs developers/resources/user.mdx, User Object).
     pub email: Option<crate::str::Str>,
