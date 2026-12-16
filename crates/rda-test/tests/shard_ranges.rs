@@ -144,6 +144,12 @@ fn shard_of(identify: &str) -> u32 {
 /// buckets: the first identifies shards 0 and 1 (buckets 0 and 1) at once,
 /// the second's shards 2 and 3 wait for the same buckets to open again.
 async fn two_processes_share_the_pacing(first: ClientBuilder, second: ClientBuilder) {
+    // Measured from before the first process starts: its identifies are
+    // sent after this point, so the second process may identify no
+    // earlier than five seconds later. The time the fake gateway reads the
+    // first identifies would be later than when they were sent whenever
+    // the machine is busy.
+    let started = RealClock::new().mono();
     let one = start(
         first
             .shards(ShardRange::new(0, 2, 4).unwrap())
@@ -153,7 +159,7 @@ async fn two_processes_share_the_pacing(first: ClientBuilder, second: ClientBuil
         2,
     )
     .await;
-    let (_one_connections, shards, one_at) = identified(&one, 2).await;
+    let (_one_connections, shards, _) = identified(&one, 2).await;
     assert_eq!(shards, [0, 1], "the first process runs shards 0 and 1");
     let two = start(
         second
@@ -166,7 +172,7 @@ async fn two_processes_share_the_pacing(first: ClientBuilder, second: ClientBuil
     .await;
     let (_two_connections, shards, two_at) = identified(&two, 2).await;
     assert_eq!(shards, [2, 3], "the second process runs shards 2 and 3");
-    let waited = two_at.saturating_duration_since(one_at);
+    let waited = two_at.saturating_duration_since(started);
     // discord: topics/gateway.mdx, "Max Concurrency": one identify per
     // bucket every 5 seconds.
     assert!(
