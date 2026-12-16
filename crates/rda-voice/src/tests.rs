@@ -470,6 +470,35 @@ async fn a_voice_server_that_keeps_failing_is_joined_again_a_few_times() {
 }
 
 #[tokio::test]
+async fn a_late_leave_does_not_end_the_next_call() {
+    let setup = setup(Duration::from_secs(5)).await;
+    let (fake, voice) = (&setup.fake, &setup.voice);
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    // Leave and join again at once; the leave's voice state (no channel)
+    // arrives only after the new join was sent.
+    setup.gateway.answer.store(false, Ordering::SeqCst);
+    call.leave().await;
+    let joining = join_unanswered(&setup, CHANNEL).await;
+    voice.on_voice_state(&voice_state(None));
+    voice.on_voice_state(&voice_state_in_session(Some(CHANNEL), "session-new"));
+    voice.on_voice_server(&voice_server("token-new", Some(&fake.endpoint)));
+    let call = joining.await.unwrap().unwrap();
+    assert_eq!(call.state(), CallState::Connected);
+    assert_eq!(
+        last_identify(fake),
+        ("session-new".into(), "token-new".into())
+    );
+
+    // Once in the channel, a state without one is a disconnect.
+    let mut events = call.events();
+    voice.on_voice_state(&voice_state(None));
+    assert_eq!(
+        next(&mut events).await,
+        CallEvent::Disconnected(DisconnectReason::Kicked)
+    );
+}
+
+#[tokio::test]
 async fn being_disconnected_ends_the_call() {
     let Setup {
         fake,

@@ -353,6 +353,7 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         fresh_server: false,
         connection: None,
         connected_as: None,
+        awaiting_channel: true,
         waiting: None,
         shut_down: false,
         failed_sessions: 0,
@@ -388,6 +389,10 @@ struct Driver {
     connection: Option<Connection>,
     /// The session ID and channel `connection` was set up with.
     connected_as: Option<(String, Option<ChannelId>)>,
+    /// Whether no voice state with a channel came since the last join to
+    /// another channel. Until one does, a state without a channel is the
+    /// late answer to an earlier leave, not a disconnect of this call.
+    awaiting_channel: bool,
     /// Waiting for a new voice server until then; the call ends with the
     /// reason if none comes.
     waiting: Option<(Mono, DisconnectReason)>,
@@ -516,6 +521,7 @@ impl Driver {
                     self.session_id = None;
                     self.server = None;
                     self.fresh_server = false;
+                    self.awaiting_channel = true;
                     let connected = *self.state.borrow() == CallState::Connected;
                     if connected {
                         self.reconnecting();
@@ -530,9 +536,17 @@ impl Driver {
                 session_id,
             } => {
                 let Some(channel) = channel else {
+                    if self.awaiting_channel {
+                        // The leave of a call that just ended (or of the
+                        // channel this call moves away from), delivered
+                        // after this join.
+                        tracing::debug!(guild = %self.settings.guild, "ignored a voice state without a channel while joining");
+                        return false;
+                    }
                     // Out of voice without a leave from us.
                     return self.finish(DisconnectReason::Kicked, false);
                 };
+                self.awaiting_channel = false;
                 // A connection set up before this state (the voice server
                 // update came first) used another session or channel: set
                 // it up again with this one.

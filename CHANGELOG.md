@@ -3293,6 +3293,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Leaving voice and joining again at once with `rda-voice` no longer
+  ends the new call as `Kicked`. The voice state of the leave (no
+  channel) could arrive after the new join and was taken as a
+  disconnect of the new call. A call now ignores voice states without a
+  channel until it has seen one with a channel since its join.
+
 - An `rda-voice` call whose voice session cannot be resumed joins again
   for a new session instead of ending. After five failed resume
   attempts the call ended with `DisconnectReason::Unreachable`, although
