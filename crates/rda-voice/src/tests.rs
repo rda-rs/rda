@@ -273,6 +273,32 @@ async fn a_move_reconnects_with_a_fresh_session() {
 }
 
 #[tokio::test]
+async fn a_voice_server_heard_again_keeps_the_connection() {
+    let Setup { fake, voice, .. } = setup(Duration::from_secs(5)).await;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let mut events = call.events();
+    // The same update again (for example offered twice by a busy shard)
+    // changes nothing; a new token connects again.
+    for _ in 0..5 {
+        voice.on_voice_server(&voice_server("token-0", Some(&fake.endpoint)));
+        voice.on_voice_state(&voice_state(Some(CHANNEL)));
+    }
+    let clock = RealClock::new();
+    tokio::select! {
+        event = events.next() => panic!("unexpected call event {event:?}"),
+        () = clock.sleep(Duration::from_millis(300)) => {}
+    }
+    assert_eq!(fake.state().connections, 1, "no new voice connection");
+    assert_eq!(call.state(), CallState::Connected);
+    voice.on_voice_server(&voice_server("token-new", Some(&fake.endpoint)));
+    assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+    assert_eq!(next(&mut events).await, CallEvent::Connected);
+    let identifies = fake.sent(0);
+    assert_eq!(identifies.len(), 2);
+    assert_eq!(identifies[1]["d"]["token"], "token-new");
+}
+
+#[tokio::test]
 async fn a_resume_keeps_playing() {
     let Setup { fake, voice, .. } = setup(Duration::from_secs(5)).await;
     let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();

@@ -3293,6 +3293,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Voice backends hear each voice event once. When the event dispatcher
+  was full, a shard offered the same event again every 10 ms, and the
+  client handed it to the voice connector each time: a `READY` made every
+  call (and every Lavalink player) rejoin its channel every 10 ms, and a
+  `VOICE_SERVER_UPDATE` restarted the voice connection every 10 ms until
+  the dispatcher took the event. `rda-voice` calls also ignore a voice
+  server update for the server their connection already uses.
+
 - Jobs time everything they compare with or write to the store on the
   store's clock, so a host whose wall clock is off by minutes from the
   Redis or PostgreSQL server no longer mistimes jobs. Lateness (for

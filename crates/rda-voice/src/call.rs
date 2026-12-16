@@ -517,6 +517,14 @@ impl Driver {
                 // Information" and the main gateway's Voice Server Update:
                 // a null endpoint means the server is being reallocated.
                 None => self.wait_for_server(DisconnectReason::ServerNotFound),
+                // The server the running connection already uses (an
+                // update heard twice): nothing to do.
+                Some(endpoint)
+                    if self.connection.is_some()
+                        && self
+                            .server
+                            .as_ref()
+                            .is_some_and(|(known, at)| *known == token && *at == endpoint) => {}
                 Some(endpoint) => {
                     self.server = Some((token, endpoint));
                     self.fresh_server = true;
