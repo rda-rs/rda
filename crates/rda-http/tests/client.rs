@@ -135,6 +135,59 @@ async fn a_bucket_429_is_retried_after_its_wait() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_sublimit_429_is_retried_after_its_wait_within_max_wait() {
+    // No rate limit headers and a JSON body: a sublimit, which the limiter
+    // knows nothing about.
+    let sublimit = || {
+        response(
+            429,
+            &[("via", "1.1 google")],
+            r#"{"message": "You are being rate limited.", "retry_after": 2, "global": false}"#,
+        )
+    };
+    let script = Script::new([sublimit(), response(200, &[], "{}"), sublimit()]);
+    let (http, clock) = client(&script);
+    let start = clock.mono();
+    http.request(&route(Method::Patch, RouteKind::Standard), None, secs(5))
+        .await
+        .unwrap();
+    assert_eq!(clock.mono() - start, secs(2), "the retry waited");
+    let error = http
+        .request(&route(Method::Patch, RouteKind::Standard), None, secs(1))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, HttpError::RateLimited { retry_after, .. } if retry_after == secs(2)),
+        "{error}"
+    );
+    assert_eq!(clock.mono() - start, secs(2), "no wait past max_wait");
+    assert_eq!(
+        script.seen.lock().unwrap().len(),
+        3,
+        "no retry past max_wait"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_global_429_on_a_webhook_route_is_waited_out_by_the_client() {
+    let global = [
+        ("x-ratelimit-global", "true"),
+        ("x-ratelimit-scope", "global"),
+        ("via", "1.1 google"),
+    ];
+    let script = Script::new([
+        response(429, &global, r#"{"retry_after": 3, "global": true}"#),
+        response(200, &[], "{}"),
+    ]);
+    let (http, clock) = client(&script);
+    let start = clock.mono();
+    http.request(&route(Method::Post, RouteKind::Webhook), None, secs(5))
+        .await
+        .unwrap();
+    assert_eq!(clock.mono() - start, secs(3));
+}
+
+#[tokio::test(start_paused = true)]
 async fn reject_on_ratelimit_fails_instead_of_retrying() {
     let limited = [
         ("x-ratelimit-bucket", "abc"),

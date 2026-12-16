@@ -29,6 +29,7 @@ use crate::proxy::{
 use crate::ratelimit::{
     AcquireError, BrakeLevel, DEFAULT_GLOBAL_PER_SECOND, ForbiddenGuilds, INVALID_REQUEST_LIMIT,
     InvalidRequests, RateLimitHeaders, RateLimitStats, RateLimiter, TooManyKind, classify_429,
+    limiter_holds_retry,
 };
 use crate::retry_budget::RetryBudget;
 use crate::route::{Major, Method, Route, RouteKind};
@@ -1387,6 +1388,16 @@ impl Http {
                 if too_many.is_invalid_request() {
                     inner.record_invalid();
                 }
+                // Whether the limiter makes the retry wait out this 429.
+                let held = permit.is_some()
+                    && limiter_holds_retry(
+                        route.key(),
+                        route.kind(),
+                        too_many.kind,
+                        headers
+                            .as_ref()
+                            .is_some_and(|headers| headers.bucket.is_some()),
+                    );
                 if let Some(permit) = permit {
                     permit.complete(headers, Some(too_many));
                 }
@@ -1412,8 +1423,20 @@ impl Http {
                         retry_after: too_many.retry_after,
                     });
                 }
-                if attempt < MAX_ATTEMPTS && inner.try_retry() {
+                // discord: discord-api-docs topics/rate-limits.mdx (Exceeding A
+                // Rate Limit: rely on `Retry-After` / `retry_after` to know when
+                // to retry). A 429 the limiter does not gate (a sublimit, a
+                // global 429 on a route outside the global limit) is waited
+                // out here, within the request's `max_wait`.
+                if attempt < MAX_ATTEMPTS
+                    && (held || too_many.retry_after <= max_wait)
+                    && inner.try_retry()
+                {
                     inner.metrics.retry();
+                    if !held {
+                        inner.clock.sleep(too_many.retry_after).await;
+                        stats.waited = stats.waited.saturating_add(too_many.retry_after);
+                    }
                     continue;
                 }
                 return Err(HttpError::RateLimited {

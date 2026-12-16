@@ -3251,6 +3251,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- REST: a 429 the rate limiter does not gate (a sublimit without rate
+  limit headers, or a global 429 on a webhook or OAuth route) is now
+  retried only after its `retry_after`, and only when that fits the
+  request's `max_wait`; otherwise the request fails with `RateLimited`.
+  Before, it was retried at once, drawing more 429s that count toward
+  the invalid request limit.
+
 - REST: when the request that started a token check after a 401 is
   cancelled while `GET /users/@me` is in flight, the check now ends as
   inconclusive (the token is kept). Before, the client stayed in the

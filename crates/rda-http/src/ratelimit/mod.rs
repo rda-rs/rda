@@ -15,4 +15,5 @@ pub use brakes::{
 pub(crate) use forbidden::ForbiddenGuilds;
 pub(crate) use headers::seconds;
 pub use headers::{RateLimitHeaders, Scope, TooMany, TooManyKind, classify_429};
+pub(crate) use state::limiter_holds_retry;
 pub use stats::RateLimitStats;

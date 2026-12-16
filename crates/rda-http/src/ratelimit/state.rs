@@ -213,6 +213,26 @@ impl Limiter {
     }
 }
 
+/// Whether [`Limiter::update`] makes the next request on `key` wait out a
+/// 429 of `too_many`, so a retry asks the limiter and need not wait itself.
+/// `has_bucket` is whether the 429 named its bucket (`X-RateLimit-Bucket`).
+///
+/// The global gate holds only requests counted against the global limit; a
+/// bucket closes only when the route tracks one and the 429 named it; a
+/// sublimit or a Cloudflare ban closes nothing.
+pub(crate) fn limiter_holds_retry(
+    key: RouteKey,
+    kind: RouteKind,
+    too_many: TooManyKind,
+    has_bucket: bool,
+) -> bool {
+    match too_many {
+        TooManyKind::Global => kind == RouteKind::Standard,
+        TooManyKind::Bucket | TooManyKind::Shared => has_bucket && tracks_bucket(key),
+        _ => false,
+    }
+}
+
 /// Interaction callbacks are not tracked by bucket.
 // discord: discord-api-docs interactions/receiving-and-responding.mdx
 // (interaction responses are not bound to the bot's rate limits).
