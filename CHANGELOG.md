@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Resolver::thread`, `Resolver::emoji`, `Resolver::sticker` and
+  `Resolver::voice_state` follow the resolver chain like the guild,
+  channel, role and member lookups: the local cache, then the external
+  store (`ExternalStore::thread`/`emoji`/`sticker`/`voice_state`), then
+  Discord. A thread fetched from Discord is offered to the cache, which
+  takes it if it can see the parent channel; emojis, stickers and voice
+  states fetched from Discord are not added to it. `voice_state` returns
+  `None` when the user is not in a voice channel ("unknown voice state").
 - `rda_redis::RedisCacheProjection` keeps threads: the active threads
   of `GUILD_CREATE`, `THREAD_CREATE`/`UPDATE`/`DELETE` (archived threads
   stay until deleted), `THREAD_LIST_SYNC` (replaces the active threads of

@@ -43,13 +43,18 @@ use std::sync::Arc;
 
 use rda_cache::{Cache, CacheCommand, CacheEntity, CachedMember, ExternalStore};
 use rda_http::client::Http;
-use rda_model::channel::Channel;
-use rda_model::guild::{Guild, GuildChannel, GuildMember, GuildRole};
-use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
+use rda_model::channel::{Channel, Thread};
+use rda_model::guild::{Emoji, Guild, GuildChannel, GuildMember, GuildRole, GuildSticker};
+use rda_model::id::{ChannelId, EmojiId, GuildId, RoleId, StickerId, UserId};
+use rda_model::voice::VoiceState;
 
 use crate::error::{Error, Result};
 #[cfg(feature = "framework")]
 use crate::interaction::ctx::State;
+
+/// Discord's JSON error code for a user who is not in a voice channel.
+// discord: discord-api-docs topics/opcodes-and-status-codes (10065)
+const UNKNOWN_VOICE_STATE: u32 = 10_065;
 
 /// The external store given to the client, kept among its shared values
 /// so every handler context can build a [`Resolver`] with it.
@@ -70,9 +75,12 @@ pub(crate) struct ExternalSource(pub(crate) Arc<dyn ExternalStore>);
 /// - The **external store**, if one is set, answers next. A miss or an
 ///   error there (a store that cannot be reached) goes on to REST; errors
 ///   are logged at `debug`.
-/// - **REST** answers last. A guild channel or role fetched there is
-///   offered to the local cache (`CacheCommand::FillIfAbsent`), which takes
-///   it only if it has the guild and no newer data.
+/// - **REST** answers last. A guild channel, thread or role fetched there
+///   is offered to the local cache (`CacheCommand::FillIfAbsent`), which
+///   takes it only if it has the guild and no newer data. Members, emojis,
+///   stickers and voice states fetched there are not: which of them the
+///   cache keeps is its policy's decision, and emojis and stickers come
+///   complete with the guild and its events.
 ///
 /// Values from the external store or REST can be as old as the time the
 /// store took to write them or the request took to come back; they are the
@@ -275,6 +283,128 @@ impl Resolver {
         Ok(ResolvedMember::Fetched(Box::new(found)))
     }
 
+    /// A thread, active or archived.
+    ///
+    /// The local cache answers for the threads it keeps (active ones, and
+    /// archived ones while Discord keeps sending them); a thread fetched
+    /// over REST is offered to it, which takes it only if it knows the
+    /// guild and can see the thread's parent channel.
+    ///
+    /// # Errors
+    ///
+    /// The REST error when no earlier source has the thread and Discord's
+    /// answer is an error (`404` for an unknown channel, `403` for a
+    /// private thread the bot cannot see); an internal error when the
+    /// channel is not a thread.
+    pub async fn thread(&self, thread: ChannelId) -> Result<Arc<Thread>> {
+        if let Some(cache) = &self.cache
+            && let Some(guild) = cache.guild_of_channel(thread)
+            && let Some(found) = self.local(guild, |cached| cached.thread(thread))
+        {
+            return Ok(found);
+        }
+        if let Some(found) = self.ask("thread", |store| store.thread(thread)).await {
+            return Ok(Arc::new(found));
+        }
+        match self.http.api().get_channel(thread).await? {
+            Channel::Thread(found) => {
+                self.fill(CacheEntity::Thread(Box::new(found.clone())));
+                Ok(Arc::new(found))
+            }
+            _ => Err(Error::internal(format!("channel {thread} is not a thread"))),
+        }
+    }
+
+    /// A custom emoji of `guild`.
+    ///
+    /// An emoji fetched over REST is not added to the local cache: the
+    /// cache gets a guild's emojis complete with the guild and keeps them
+    /// current from their events, so one it lacks was either removed by
+    /// its emoji sweep on purpose or is not in the guild.
+    ///
+    /// # Errors
+    ///
+    /// The REST error when no earlier source has the emoji and Discord's
+    /// answer is an error (`404` when the guild has no such emoji).
+    pub async fn emoji(&self, guild: GuildId, emoji: EmojiId) -> Result<Arc<Emoji>> {
+        if let Some(found) = self.local(guild, |cached| cached.structure().emoji(emoji).cloned()) {
+            return Ok(found);
+        }
+        if let Some(found) = self.ask("emoji", |store| store.emoji(guild, emoji)).await {
+            return Ok(Arc::new(found));
+        }
+        let found = self.http.api().get_guild_emoji(guild, emoji).await?;
+        Ok(Arc::new(found))
+    }
+
+    /// A sticker of `guild`.
+    ///
+    /// Like [`emoji`](Self::emoji), a sticker fetched over REST is not
+    /// added to the local cache.
+    ///
+    /// # Errors
+    ///
+    /// The REST error when no earlier source has the sticker and Discord's
+    /// answer is an error (`404` when the guild has no such sticker).
+    pub async fn sticker(&self, guild: GuildId, sticker: StickerId) -> Result<Arc<GuildSticker>> {
+        if let Some(found) =
+            self.local(guild, |cached| cached.structure().sticker(sticker).cloned())
+        {
+            return Ok(found);
+        }
+        if let Some(found) = self
+            .ask("sticker", |store| store.sticker(guild, sticker))
+            .await
+        {
+            return Ok(Arc::new(found));
+        }
+        let found = self
+            .http
+            .api()
+            .get_guild_sticker(guild, sticker.cast())
+            .await?;
+        Ok(Arc::new(found))
+    }
+
+    /// The voice state of `user` in `guild`, or `None` when the user is
+    /// not in a voice channel there.
+    ///
+    /// The local cache answers for the voice states it keeps (the bot's
+    /// own always, every member's with the voice state cache policy), the
+    /// external store for the ones it keeps; a miss in either says nothing
+    /// about whether the user is in voice, so Discord is asked next. A
+    /// voice state fetched over REST is not added to the local cache,
+    /// whose policy decides which voice states it keeps.
+    ///
+    /// # Errors
+    ///
+    /// The REST error when no earlier source has the voice state and
+    /// Discord's answer is an error other than "unknown voice state" (for
+    /// example `403` when the user is in a channel the bot may not
+    /// connect to).
+    pub async fn voice_state(
+        &self,
+        guild: GuildId,
+        user: UserId,
+    ) -> Result<Option<Arc<VoiceState>>> {
+        if let Some(found) = self.local(guild, |cached| cached.voice_state(user)) {
+            return Ok(Some(found));
+        }
+        if let Some(found) = self
+            .ask("voice state", |store| store.voice_state(guild, user))
+            .await
+        {
+            return Ok(Some(Arc::new(found)));
+        }
+        match self.http.api().get_voice_state(guild, user).await {
+            Ok(found) => Ok(Some(Arc::new(found))),
+            // discord: discord-api-docs topics/opcodes-and-status-codes
+            // (JSON error code 10065, "Unknown voice state")
+            Err(error) if error.code() == Some(UNKNOWN_VOICE_STATE) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     /// Looks `guild` up in the local cache with `read`, unless the guild's
     /// data is not trustworthy right now.
     fn local<T>(
@@ -345,10 +475,21 @@ mod tests {
     const FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
     const GUILD: u64 = 197_038_439_483_310_086;
     const TEXT: u64 = 41_771_983_423_143_937;
+    const VOICE: u64 = 41_771_983_423_143_938;
+    const THREAD: u64 = 41_771_983_423_143_939;
+    /// The user Discord says is in no voice channel.
+    const NOT_IN_VOICE: u64 = 404;
 
     fn role_json(id: u64) -> String {
         format!(
             r#"{{"id":"{id}","name":"r{id}","color":0,"colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,"position":1,"permissions":"0","managed":false,"mentionable":false,"flags":0}}"#
+        )
+    }
+
+    /// A public thread in the text channel.
+    fn thread_json(id: u64) -> String {
+        format!(
+            r#"{{"id":"{id}","guild_id":"{GUILD}","type":11,"name":"t{id}","parent_id":"{TEXT}","owner_id":"9","message_count":0,"member_count":1,"flags":0,"rate_limit_per_user":0,"last_message_id":null,"total_message_sent":0,"thread_metadata":{{"archived":false,"auto_archive_duration":1440,"archive_timestamp":"2026-01-02T03:04:05.678+00:00","locked":false}}}}"#
         )
     }
 
@@ -373,13 +514,41 @@ mod tests {
             let path = request.uri().path().to_owned();
             self.paths.lock().unwrap().push(path.clone());
             let last = path.rsplit('/').next().unwrap_or("").parse().unwrap_or(1);
-            let body = if path.contains("/roles/") {
-                role_json(last)
+            let (status, body) = if path.contains("/roles/") {
+                (200, role_json(last))
+            } else if path.starts_with("/api/v10/channels/") {
+                (200, thread_json(last))
+            } else if path.contains("/emojis/") {
+                (
+                    200,
+                    format!(
+                        r#"{{"id":"{last}","name":"wave","roles":[],"require_colons":true,"managed":false,"animated":false,"available":true}}"#
+                    ),
+                )
+            } else if path.contains("/stickers/") {
+                (
+                    200,
+                    format!(
+                        r#"{{"id":"{last}","name":"hello","tags":"x","type":2,"format_type":1,"description":null,"available":true,"guild_id":"{GUILD}"}}"#
+                    ),
+                )
+            } else if path.contains("/voice-states/") && last == NOT_IN_VOICE {
+                (
+                    404,
+                    r#"{"message":"Unknown Voice State","code":10065}"#.to_owned(),
+                )
+            } else if path.contains("/voice-states/") {
+                (
+                    200,
+                    format!(
+                        r#"{{"guild_id":"{GUILD}","channel_id":"{VOICE}","user_id":"{last}","session_id":"s","deaf":false,"mute":false,"self_deaf":false,"self_mute":false,"self_video":false,"suppress":false,"request_to_speak_timestamp":null}}"#
+                    ),
+                )
             } else {
-                member_json(last)
+                (200, member_json(last))
             };
             let response = http::Response::builder()
-                .status(200)
+                .status(status)
                 .header("content-type", "application/json")
                 .body(Bytes::from(body))
                 .unwrap();
@@ -506,6 +675,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn threads_emojis_stickers_and_voice_states_follow_the_chain() {
+        let (resolver, cache, discord, _) = setup(false);
+        let cached = resolver
+            .thread(ChannelId::new(THREAD).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(cached.name.as_ref(), "a thread");
+        assert!(discord.paths.lock().unwrap().is_empty(), "answered locally");
+
+        // A thread only Discord has is fetched and offered to the cache.
+        let other = ChannelId::new(THREAD + 10).unwrap();
+        assert_eq!(
+            resolver.thread(other).await.unwrap().parent_id,
+            ChannelId::new(TEXT)
+        );
+        cache.run_commands(0);
+        assert!(cache.guild(guild()).unwrap().thread(other).is_some());
+        assert_eq!(resolver.thread(other).await.unwrap().id, other);
+        assert_eq!(discord.paths.lock().unwrap().len(), 1, "now local");
+
+        // Emojis and stickers come from Discord and stay out of the cache.
+        let emoji = rda_model::id::EmojiId::new(30).unwrap();
+        assert_eq!(resolver.emoji(guild(), emoji).await.unwrap().id, emoji);
+        let sticker = rda_model::id::StickerId::new(31).unwrap();
+        assert_eq!(
+            resolver.sticker(guild(), sticker).await.unwrap().id,
+            sticker
+        );
+        cache.run_commands(0);
+        let structure = cache.guild(guild()).unwrap().structure();
+        assert!(structure.emoji(emoji).is_none() && structure.sticker(sticker).is_none());
+
+        let in_voice = resolver
+            .voice_state(guild(), UserId::new(7).unwrap())
+            .await
+            .unwrap()
+            .expect("in voice");
+        assert_eq!(in_voice.channel_id, ChannelId::new(VOICE));
+        let out = resolver
+            .voice_state(guild(), UserId::new(NOT_IN_VOICE).unwrap())
+            .await
+            .unwrap();
+        assert!(out.is_none(), "unknown voice state means not in voice");
+        assert_eq!(
+            discord.paths.lock().unwrap()[1..],
+            [
+                format!("/api/v10/guilds/{GUILD}/emojis/30"),
+                format!("/api/v10/guilds/{GUILD}/stickers/31"),
+                format!("/api/v10/guilds/{GUILD}/voice-states/7"),
+                format!("/api/v10/guilds/{GUILD}/voice-states/{NOT_IN_VOICE}"),
+            ]
+        );
+    }
+
+    #[tokio::test]
     async fn a_failing_store_falls_back_to_discord() {
         let (resolver, _, discord, store) = setup(true);
         let role = resolver
@@ -566,6 +790,11 @@ mod tests {
         assert_eq!(text.guild_id, guild());
         let projected = resolver.guild(guild()).await.unwrap();
         assert_eq!(projected.id, guild());
+        let thread = resolver
+            .thread(ChannelId::new(THREAD).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(thread.guild_id, guild());
         assert!(discord.paths.lock().unwrap().is_empty(), "no REST request");
     }
 }

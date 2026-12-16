@@ -452,15 +452,36 @@ impl rda_cache::ExternalStore for Projection {
     > {
         Box::pin(async { Ok(None) })
     }
+
+    fn emoji(
+        &self,
+        _: rda_model::id::GuildId,
+        emoji: rda_model::id::EmojiId,
+    ) -> rda_base::rt::BoxFuture<
+        '_,
+        Result<Option<rda_model::guild::Emoji>, rda_cache::ExternalStoreError>,
+    > {
+        let json = format!(
+            r#"{{"id":"{emoji}","name":"wave","roles":[],"require_colons":true,"managed":false,"animated":false,"available":true}}"#
+        );
+        Box::pin(async move {
+            Ok(Some(
+                rda_model::json::from_slice(&mut json.into_bytes()).unwrap(),
+            ))
+        })
+    }
 }
 
-/// Names a role of this server
+/// Names a role and an emoji of this server
 #[cfg(feature = "cache")]
 #[rda::command]
 async fn rolename(ctx: Ctx) -> rda::Result {
     let role = rda_model::id::RoleId::new(77).unwrap();
     let found = ctx.resolve().role(ctx.guild_id()?, role).await?;
-    ctx.reply(format!("role {}", found.name)).await?;
+    let emoji = rda_model::id::EmojiId::new(78).unwrap();
+    let wave = ctx.resolve().emoji(ctx.guild_id()?, emoji).await?;
+    ctx.reply(format!("role {} emoji {}", found.name, wave.name))
+        .await?;
     Ok(())
 }
 
@@ -480,7 +501,10 @@ async fn http_mode_resolves_through_the_external_store() {
     let reply = handler.handle(handler_request(&signer, &body, 0)).await;
     assert_eq!(reply.status(), 200, "{reply:?}");
     let text = String::from_utf8(reply.into_body()).unwrap();
-    assert!(text.contains(r#""content":"role projected""#), "{text}");
+    assert!(
+        text.contains(r#""content":"role projected emoji wave""#),
+        "{text}"
+    );
     // No gateway cache, so the store answered and Discord was not asked.
     assert!(discord.calls().is_empty(), "{:?}", discord.calls());
     handler.shutdown().await;

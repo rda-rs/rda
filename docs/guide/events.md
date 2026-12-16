@@ -331,8 +331,8 @@ When the cache may not have what a handler needs (a role of a guild
 that is still loading, a member the policy does not keep), ask the
 resolver: `ctx.resolve()` in every handler context, or a `Resolver`
 parameter. It answers from the cache when it can and fetches from
-Discord otherwise; a channel or role it fetched goes into the cache, so
-the next lookup is local:
+Discord otherwise; a channel, thread or role it fetched goes into the
+cache, so the next lookup is local:
 
 ```rust
 /// Shows a role's name
@@ -344,7 +344,9 @@ async fn role_name(ctx: Ctx, role: RoleId) -> Result {
 }
 ```
 
-`channel`, `role`, `guild` and `member` are available. A guild whose
+`guild`, `channel`, `thread`, `role`, `member`, `emoji`, `sticker` and
+`voice_state` are available; `voice_state` gives `None` for a user who
+is not in a voice channel. A guild whose
 cache is stale or being repaired is skipped and fetched instead. Values
 fetched from Discord are as fresh as the request; for a check that must
 see the newest state, fetch it with `ctx.http()` directly.
