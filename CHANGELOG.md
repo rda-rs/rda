@@ -3323,6 +3323,35 @@ All crates in the workspace share one version and one changelog.
   only then puts back the jobs that were really stopped; before, such a
   finished job was released and ran a second time.
 
+- The Redis job queue skips and quarantines job records it cannot read,
+  as the `QueueStore` contract requires, instead of failing. One damaged
+  record (a field that is not a number, an unknown priority, a missing
+  payload, text that is not UTF-8, a malformed error entry) made every
+  listing of the queue fail, and a non-numeric attempt count made every
+  claim fail, so the queue stopped. Listings now leave such records out
+  without letting them take a place on a page, a claim moves them to the
+  queue's quarantine set (logging a warning) and goes on with the next
+  due jobs, their unique keys can be used again, and `remove` deletes
+  them. Unreadable dead jobs are left out of `dead_after`, and
+  `retry_dead` reports them as `Corrupt`. The attempt count now
+  saturates at `u32::MAX`. The check is available to every backend as
+  `conformance::corrupt_records`, with a hook that plants the damage.
+- The Postgres job queue accepts times at the end of the range. A job
+  with a run time near `i64::MAX` ms could not be enqueued (its claim
+  order index overflowed bigint), and a claim or heartbeat for a long
+  visibility such as `Duration::MAX` failed with `bigint out of range`.
+  Lapses now saturate at `i64::MAX` ms like on the other backends, and
+  migration 6 rebuilds the claim order index on a capped due time.
+- The Redis job queue keeps job times exact at any size. Run times
+  beyond about 10^14 ms (or far in the past) and claim lapses from long
+  visibilities were written as rounded floats such as
+  `9.2233720368548e+18`, after which listing the queue failed as corrupt
+  and a claim returned a wrong lapse. Times now travel as decimal text,
+  a lapse past `i64::MAX` ms saturates there as on the other backends,
+  due times come from the job's record instead of its index score, and a
+  claim or listing of `usize::MAX` jobs no longer fails. The new
+  `conformance::extreme_times`, part of `conformance::all`, checks the
+  edges of the time range on every backend.
 - The bot client no longer retries a suspect guild the bot has left
   forever. When a refresh finds the bot is no longer in the guild
   (`Unknown Guild` from any of its requests, or `Missing Access` from

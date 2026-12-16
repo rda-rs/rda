@@ -37,14 +37,15 @@ use rda_base::time::{Wall, secs};
 use crate::kv::{Expect, Kv};
 use crate::lease::LeaseStore;
 use crate::queue::{
-    Enqueued, JobPriority, JobState, MAX_ERROR_LEN, MAX_ERRORS, NewJob, QueueStats, QueueStore,
-    Retry,
+    Enqueued, JobId, JobPriority, JobState, MAX_ERROR_LEN, MAX_ERRORS, NewJob, QueueStats,
+    QueueStore, Retry,
 };
 use crate::{StoreError, StoreErrorKind};
 
 /// Runs [`kv`], [`lease`], [`queue`], [`priorities`], [`dead_jobs`],
-/// [`inspection`] and [`signals`] against one store. It needs a backend with a dead set;
-/// one without runs the other suites one by one.
+/// [`inspection`], [`extreme_times`] and [`signals`] against one store. It
+/// needs a backend with a dead set; one without runs the other suites one
+/// by one.
 ///
 /// # Panics
 ///
@@ -61,6 +62,7 @@ where
     priorities(store, &advance).await;
     dead_jobs(store, &advance).await;
     inspection(store, &advance).await;
+    extreme_times(store).await;
     signals(store).await;
 }
 
@@ -879,6 +881,180 @@ where
     let rest = ok(dead(Some(ids[2]), 2).await, "dead_after");
     assert_eq!(rest.iter().map(|j| j.id).collect::<Vec<_>>(), [ids[3]]);
     assert_eq!(ok(store.stats(q, later_now).await, "stats").dead, 3);
+}
+
+/// Tests [`QueueStore`] at the edges of the time range: run times of
+/// `i64::MIN` and `i64::MAX` milliseconds and values that a 64-bit float
+/// cannot hold exactly come back unchanged, and a claim or heartbeat for
+/// [`Duration::MAX`] (or any visibility that runs past the end of time)
+/// saturates at `i64::MAX` milliseconds instead of failing or wrapping.
+/// A job whose run time is `i64::MAX` waits forever; one at `i64::MIN`
+/// is due at once.
+///
+/// # Panics
+///
+/// Panics when the store violates the contract or an operation fails.
+pub async fn extreme_times<S>(store: &S)
+where
+    S: QueueStore + ?Sized,
+{
+    let q = "conformance:extremes";
+    let now = due_now(store, q).await;
+    let end = Wall::from_unix_millis(i64::MAX);
+    let start = Wall::from_unix_millis(i64::MIN);
+    // Above 2^53: the nearest 64-bit floats are 16 apart.
+    let odd_millis = 123_456_789_012_345_679;
+    let odd = Wall::from_unix_millis(odd_millis);
+    let enqueue = |payload: &'static [u8], at: Wall, priority: JobPriority| {
+        store.enqueue(
+            q,
+            NewJob::new(payload.to_vec()).run_at(at).priority(priority),
+        )
+    };
+    let never = ok(enqueue(b"never", end, JobPriority::Bulk).await, "enqueue").id();
+    let far = ok(enqueue(b"far", odd, JobPriority::Normal).await, "enqueue").id();
+    let past = ok(enqueue(b"past", start, JobPriority::Bulk).await, "enqueue").id();
+
+    let states = |jobs: Vec<crate::queue::JobInfo>| -> Vec<JobState> {
+        jobs.into_iter().map(|job| job.state).collect()
+    };
+    assert_eq!(
+        states(ok(store.list(q, 10).await, "list")),
+        [
+            JobState::Waiting { run_at: end },
+            JobState::Waiting { run_at: odd },
+            JobState::Waiting { run_at: start },
+        ],
+        "run times are kept exactly"
+    );
+    assert_eq!(ok(store.next_due(q).await, "next_due"), Some(start));
+
+    let claimed = ok(store.claim(q, "w", 10, Duration::MAX).await, "claim");
+    assert_eq!(
+        claimed.iter().map(|job| job.id).collect::<Vec<_>>(),
+        [past],
+        "only the job at the start of time is due"
+    );
+    let job = &claimed[0];
+    assert_eq!(job.due_at, start);
+    assert_eq!(job.locked_until, end, "a claim for Duration::MAX saturates");
+    assert_eq!(
+        ok(store.list_after(q, Some(far), 1).await, "list_after")[0].state,
+        JobState::Claimed {
+            worker: "w".into(),
+            locked_until: end,
+        }
+    );
+    assert_eq!(ok(store.next_due(q).await, "next_due"), Some(odd));
+    assert!(ok(store.claim(q, "w", 10, secs(10)).await, "claim").is_empty());
+
+    let odd_visibility = Duration::from_millis(odd_millis as u64);
+    assert_eq!(
+        ok(store.heartbeat(job, odd_visibility).await, "heartbeat"),
+        now.saturating_add(odd_visibility),
+        "a lapse beyond 2^53 ms is exact"
+    );
+    assert_eq!(
+        ok(store.heartbeat(job, Duration::MAX).await, "heartbeat"),
+        end,
+        "a heartbeat for Duration::MAX saturates"
+    );
+
+    ok(store.release(job, Retry::at(start)).await, "release");
+    let again = ok(store.claim(q, "w", 10, secs(10)).await, "claim");
+    assert_eq!(again.iter().map(|job| job.id).collect::<Vec<_>>(), [past]);
+    assert_eq!(again[0].due_at, start);
+    assert_eq!(again[0].locked_until, now.saturating_add(secs(10)));
+    ok(store.complete(&again[0]).await, "complete");
+
+    let stats = ok(store.stats(q, now).await, "stats");
+    assert_eq!((stats.scheduled, stats.due, stats.oldest_due), (2, 0, None));
+    let stats = ok(store.stats(q, end).await, "stats");
+    assert_eq!(
+        (stats.scheduled, stats.due, stats.oldest_due),
+        (0, 2, Some(odd)),
+        "at the end of time every job is due"
+    );
+    assert_eq!(
+        ok(store.list(q, usize::MAX).await, "list").len(),
+        2,
+        "the largest page size is accepted"
+    );
+    assert!(ok(store.claim(q, "w", usize::MAX, secs(10)).await, "claim").is_empty());
+    assert!(ok(store.remove(q, never).await, "remove"));
+    assert!(ok(store.remove(q, far).await, "remove"));
+}
+
+/// Tests how [`QueueStore`] treats a job record it cannot read (a damaged
+/// store, or data written by an incompatible version): [`claim`] and
+/// [`list`] skip it and keep serving the other jobs, a skipped record does
+/// not take a place on a page of [`list_after`], the record is no longer
+/// due once a claim has passed it, its unique key can be used by a new
+/// job, and [`remove`] deletes it.
+///
+/// Not part of [`all`]: the backend has to plant the damage. `corrupt`
+/// receives a queue and a job ID and must overwrite the stored record of
+/// that job so the backend cannot read it, for example by writing bytes
+/// that do not decode or a field that is not a number. A backend whose
+/// storage rules out unreadable records (typed columns with constraints)
+/// has nothing to plant and does not run this check.
+///
+/// [`claim`]: QueueStore::claim
+/// [`list`]: QueueStore::list
+/// [`list_after`]: QueueStore::list_after
+/// [`remove`]: QueueStore::remove
+///
+/// # Panics
+///
+/// Panics when the store violates the contract or an operation fails.
+pub async fn corrupt_records<S, C, F>(store: &S, corrupt: C)
+where
+    S: QueueStore + ?Sized,
+    C: Fn(&'static str, JobId) -> F,
+    F: Future<Output = ()>,
+{
+    let q = "conformance:corrupt";
+    let job = |payload: &[u8]| {
+        NewJob::new(payload.to_vec()).unique(payload.to_vec().escape_ascii().to_string())
+    };
+    let bad = ok(store.enqueue(q, job(b"bad")).await, "enqueue").id();
+    let good = ok(store.enqueue(q, job(b"good")).await, "enqueue").id();
+    corrupt(q, bad).await;
+
+    let listed: Vec<_> = ok(store.list(q, 10).await, "list")
+        .into_iter()
+        .map(|info| info.id)
+        .collect();
+    assert_eq!(listed, [good], "list skips the damaged record");
+    let page = ok(store.list_after(q, None, 1).await, "list_after");
+    assert_eq!(
+        page.iter().map(|info| info.id).collect::<Vec<_>>(),
+        [good],
+        "a skipped record does not take a place on a page"
+    );
+
+    // The damaged job is first in line; `claim` still hands out one job.
+    let claimed = ok(store.claim(q, "w", 1, secs(30)).await, "claim");
+    assert_eq!(
+        claimed.iter().map(|job| job.id).collect::<Vec<_>>(),
+        [good],
+        "claim skips the damaged record"
+    );
+    assert!(
+        ok(store.claim(q, "w", 10, secs(30)).await, "claim").is_empty(),
+        "the damaged record is no longer due"
+    );
+
+    // Its unique key is free again, and `remove` deletes the record.
+    let again = ok(store.enqueue(q, job(b"bad")).await, "enqueue");
+    assert!(
+        matches!(again, Enqueued::Created(id) if id != bad),
+        "a damaged job does not hold its unique key"
+    );
+    assert!(ok(store.remove(q, bad).await, "remove"));
+    assert!(!ok(store.remove(q, bad).await, "remove"));
+    ok(store.complete(&claimed[0]).await, "complete");
+    assert!(ok(store.remove(q, again.id()).await, "remove"));
 }
 
 /// Checks the wake-up signals of [`QueueStore::listen`]: a listener

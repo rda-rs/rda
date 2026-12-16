@@ -571,10 +571,12 @@ impl DeadJob {
 ///
 /// # Contract
 ///
-/// Every backend passes [`conformance::queue`](crate::conformance::queue)
-/// and [`conformance::priorities`](crate::conformance::priorities):
-/// [`claim`](Self::claim) hands out due jobs by priority with aging. A
-/// backend with a dead set also passes
+/// Every backend passes [`conformance::queue`](crate::conformance::queue),
+/// [`conformance::priorities`](crate::conformance::priorities) and
+/// [`conformance::extreme_times`](crate::conformance::extreme_times):
+/// [`claim`](Self::claim) hands out due jobs by priority with aging, and
+/// times are kept exactly over the whole range of [`Wall`], with claim
+/// lapses saturating at its end. A backend with a dead set also passes
 /// [`conformance::dead_jobs`](crate::conformance::dead_jobs);
 /// [`conformance::all`](crate::conformance::all) includes it, so a backend
 /// that keeps the default (no dead set) runs the other suites one by one.
@@ -612,8 +614,10 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     /// stays in the store but is never due again, so it cannot block the
     /// queue, and its unique key can be used by a new job. It no longer
     /// appears in [`list`](Self::list); [`remove`](Self::remove) deletes it.
-    /// `Memory` and `LocalStore` log a warning with the queue and the job's
-    /// ID when they quarantine a job.
+    /// `Memory`, `LocalStore` and the Redis store log a warning with the
+    /// queue and the job's ID when they quarantine a job. Backends check
+    /// this with
+    /// [`conformance::corrupt_records`](crate::conformance::corrupt_records).
     ///
     /// # Errors
     ///

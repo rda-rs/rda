@@ -394,12 +394,10 @@ mod tests {
     async fn corrupt_job_records_are_quarantined() {
         let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
         let store = Memory::new(Arc::new(clock));
-        queue::check_corrupt_records(&store, |id| {
+        crate::conformance::corrupt_records(&store, |name, id| {
             let store = store.clone();
             async move {
-                store
-                    .run(|txn, _| queue::corrupt(txn, "corrupt", id))
-                    .unwrap();
+                store.run(|txn, _| queue::corrupt(txn, name, id)).unwrap();
             }
         })
         .await;
