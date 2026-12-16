@@ -33,6 +33,8 @@ pub(crate) struct TopLevel {
     bot_permissions: Option<Expr>,
     /// `owners_only`: only the application's owners may use it.
     owners_only: bool,
+    /// `hidden`: left out of help listings.
+    pub(crate) hidden: bool,
     /// `requires_sku = expr`: a `SkuId` the user must be entitled to.
     requires_sku: Option<Expr>,
     /// `on_error = path`: an `async fn(ErrorCtx) -> Result` that gets the
@@ -45,7 +47,7 @@ pub(crate) struct TopLevel {
 
 /// The keys [`TopLevel::parse`] accepts, for error messages.
 pub(crate) const KEYS: &str = "guild_only, nsfw, default_permissions, user_permissions, bot_permissions, owners_only, requires_sku, contexts, \
-     install, check, cooldown, concurrency, defer, ephemeral, on_error, middleware";
+     install, check, cooldown, concurrency, defer, ephemeral, hidden, on_error, middleware";
 
 // discord: developers/interactions/application-commands.mdx, "Interaction
 // Context Types" (GUILD 0, BOT_DM 1, PRIVATE_CHANNEL 2) and resources/
@@ -166,6 +168,7 @@ impl TopLevel {
                 self.defer = Some(mode);
             }
             "ephemeral" => self.ephemeral = true,
+            "hidden" => self.hidden = true,
             "on_error" => {
                 if self.on_error.is_some() {
                     return Err(
@@ -316,6 +319,18 @@ impl TopLevel {
             tokens.extend(quote!(.requires_sku(#sku)));
         }
         Some(tokens)
+    }
+
+    /// A `fn is_hidden` for the `Command` impl when `hidden` is set;
+    /// `None` otherwise (the trait's default, not hidden, then applies).
+    pub(crate) fn is_hidden(&self) -> Option<TokenStream> {
+        self.hidden.then(|| {
+            quote! {
+                fn is_hidden(&self) -> bool {
+                    true
+                }
+            }
+        })
     }
 
     /// A `fn scope` for the `Command` impl, built from `on_error` and

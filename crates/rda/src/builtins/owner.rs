@@ -63,11 +63,16 @@ const PAGES: usize = 5;
 ///
 /// The prefix form exists so an owner can reach the command before the
 /// slash command is registered, or in a server where Discord hides it.
+///
+/// Both commands are hidden from [`help`](super::help) listings (see
+/// [`Command::is_hidden`]); [`hidden_if`](Self::hidden_if)`(false)` lists
+/// them like any other command.
 #[derive(Clone)]
 pub struct BuiltinCommand {
     command: BuiltCommand,
     prefix: PrefixSpec,
     run: fn(Ctx) -> BoxFuture<'static, Result>,
+    hidden: bool,
 }
 
 impl BuiltinCommand {
@@ -87,7 +92,26 @@ impl BuiltinCommand {
             command,
             prefix,
             run,
+            hidden: true,
         }
+    }
+
+    /// Hides the command from [`help`](super::help) listings if
+    /// `condition` is true, as it is by default, and lists it if it is
+    /// false. Either way the command works the same and stays limited to
+    /// the bot's owners.
+    ///
+    /// ```
+    /// use rda::builtins::{register, servers};
+    /// use rda::interaction::command::Command;
+    ///
+    /// assert!(register().is_hidden());
+    /// assert!(!servers().hidden_if(false).is_hidden());
+    /// ```
+    #[must_use]
+    pub fn hidden_if(mut self, condition: bool) -> Self {
+        self.hidden = condition;
+        self
     }
 }
 
@@ -96,6 +120,7 @@ impl fmt::Debug for BuiltinCommand {
         f.debug_struct("BuiltinCommand")
             .field("command", &self.command)
             .field("prefix", &self.prefix)
+            .field("hidden", &self.hidden)
             .finish_non_exhaustive()
     }
 }
@@ -131,6 +156,10 @@ impl Command for BuiltinCommand {
 
     fn call_prefix(&self, ctx: Ctx) -> BoxFuture<'static, Result> {
         (self.run)(ctx)
+    }
+
+    fn is_hidden(&self) -> bool {
+        self.hidden
     }
 }
 
@@ -511,8 +540,10 @@ mod tests {
     }
 
     #[test]
-    fn the_builtins_are_owner_only_hybrid_commands() {
+    fn the_builtins_are_hidden_owner_only_hybrid_commands() {
         for command in [register(), servers()] {
+            assert!(command.is_hidden());
+            assert!(!command.clone().hidden_if(false).is_hidden());
             assert!(command.permissions().owners_only);
             let prefix = command.prefix().expect("a prefix form");
             assert_eq!(prefix.name, command.spec().name());

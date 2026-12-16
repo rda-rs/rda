@@ -21,7 +21,8 @@
 //! server administrators only and that the framework allows to the bot's
 //! owners only. With [prefixes](crate::interaction::prefix) set up they
 //! are prefix commands as well (`!register guild`), so an owner can sync
-//! the slash commands before any exist.
+//! the slash commands before any exist. Both are left out of [`help`]'s
+//! list; [`BuiltinCommand::hidden_if`]`(false)` lists them.
 //!
 //! Their answers are in English, or German for users with the `de`
 //! locale. With [`ClientBuilder::locales`] (feature `i18n`) your
@@ -71,9 +72,10 @@ use rda_model::command::{CommandKind, CommandOption, CommandSpec};
 use serde_json::Value as Json;
 
 use crate::interaction::builder::{BuiltCommand, CommandBuilder};
+use crate::interaction::command::Owners;
 use crate::interaction::ctx::Ctx;
 use crate::interaction::mention::CommandIds;
-use crate::interaction::router::Catalog;
+use crate::interaction::router::{Catalog, Listed};
 use crate::messages::{Text, Translator, Value};
 
 mod owner;
@@ -106,6 +108,23 @@ const PAGE_CHARS: usize = 4000;
 /// from the commands registered with the client (or router) when `/help`
 /// runs, including those of plugins; context-menu commands have no
 /// description and are not listed.
+///
+/// # Hidden commands
+///
+/// Commands and subcommands marked hidden (`#[command(hidden)]`,
+/// [`CommandBuilder::hidden`], or [`Command::is_hidden`] in your own
+/// implementation) are left out of the list for everyone. Asked for by
+/// name (`/help command:servers`), a hidden command is shown to the bot's
+/// [owners](crate::interaction::command::Owners) only; everyone else gets
+/// "There is no such command.", as for a name that does not exist, so
+/// help never reveals what is hidden. [`register`] and [`servers`] are
+/// hidden unless you list them with
+/// [`BuiltinCommand::hidden_if`]`(false)`.
+///
+/// Commands limited to the owners with `owners_only` are not hidden by
+/// that alone: hide them too if others should not find them in help.
+///
+/// [`Command::is_hidden`]: crate::interaction::command::Command::is_hidden
 pub fn help() -> BuiltCommand {
     let spec = CommandSpec::slash("help", "Lists the bot's commands")
         .description_localization("de", "Zeigt die Befehle des Bots")
@@ -338,13 +357,21 @@ fn entries(specs: &[CommandSpec], locale: Option<&str>) -> Vec<Entry> {
 /// The answer of `/help`.
 fn help_embed(ctx: &Ctx, query: Option<&str>, page: i64) -> RichEmbed {
     let translator = translator(ctx);
-    let specs = ctx
+    let listed = ctx
         .states()
         .get::<Catalog>()
-        .map(|catalog| catalog.specs())
+        .map(|catalog| catalog.listed())
         .unwrap_or_default();
+    let specs: Vec<CommandSpec> = listed.iter().map(|listed| listed.spec.clone()).collect();
     let locale = ctx.locale().map(rda_model::user::Locale::value);
     let mut all = entries(&specs, locale);
+    // Hidden commands are never listed; asked for by name, the owners see
+    // them and everyone else gets the answer for an unknown command.
+    let owner = ctx
+        .states()
+        .get::<Owners>()
+        .is_ok_and(|owners| owners.contains(ctx.user_id()));
+    remove_hidden(&mut all, &listed, query.is_some() && owner);
     let ids = ctx.states().get::<CommandIds>().ok();
     let mention = |entry: &Entry| match ids
         .as_ref()
@@ -420,6 +447,22 @@ fn help_embed(ctx: &Ctx, query: Option<&str>, page: i64) -> RichEmbed {
     embed
 }
 
+/// Removes the entries of hidden commands and subcommands from `entries`,
+/// unless `keep` is set.
+fn remove_hidden(entries: &mut Vec<Entry>, listed: &[Listed], keep: bool) {
+    if keep {
+        return;
+    }
+    entries.retain(|entry| {
+        let path: Vec<&str> = entry.path.split(' ').skip(1).collect();
+        !listed
+            .iter()
+            .filter(|listed| listed.spec.kind() == CommandKind::Slash)
+            .find(|listed| listed.spec.name() == entry.root)
+            .is_some_and(|listed| listed.is_hidden_at(&path))
+    });
+}
+
 /// Splits `lines` into pages of at most [`PAGE_LINES`] lines and
 /// [`PAGE_CHARS`] characters; never returns no page.
 fn paginate(lines: impl Iterator<Item = String>) -> Vec<Vec<String>> {
@@ -483,5 +526,41 @@ mod tests {
             [("name".to_owned(), "The tag's name".to_owned(), true)]
         );
         assert_eq!(listed[2].description, "Lists the tags");
+    }
+
+    #[test]
+    fn hidden_commands_and_subcommands_are_left_out() {
+        use std::sync::Arc;
+
+        use crate::interaction::builder::GroupBuilder;
+        use crate::interaction::command::Command;
+
+        let handler = async |_: Ctx| Ok(());
+        let tag = GroupBuilder::new("tag", "Manages tags")
+            .subcommand(CommandBuilder::slash("add", "Adds a tag").handler(handler))
+            .subcommand(
+                CommandBuilder::slash("purge", "Removes every tag")
+                    .hidden()
+                    .handler(handler),
+            )
+            .build();
+        let commands: Vec<Arc<dyn Command>> = vec![
+            Arc::new(CommandBuilder::slash("roll", "Rolls a die").handler(handler)),
+            Arc::new(tag),
+            Arc::new(register()),
+            Arc::new(servers().hidden_if(false)),
+        ];
+        let listed: Vec<Listed> = commands.into_iter().map(Listed::new).collect();
+        let specs: Vec<CommandSpec> = listed.iter().map(|listed| listed.spec.clone()).collect();
+        let paths = |keep: bool| {
+            let mut all = entries(&specs, None);
+            remove_hidden(&mut all, &listed, keep);
+            all.into_iter().map(|entry| entry.path).collect::<Vec<_>>()
+        };
+        assert_eq!(paths(false), ["roll", "servers", "tag add"]);
+        assert_eq!(
+            paths(true),
+            ["register", "roll", "servers", "tag add", "tag purge"]
+        );
     }
 }

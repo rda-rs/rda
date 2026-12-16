@@ -128,3 +128,117 @@ fn builtins_carry_german_descriptions() {
         spec.validate().expect("a definition Discord accepts");
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn help_leaves_hidden_commands_out_and_shows_them_to_owners_by_name() {
+    use rda::interaction::command::Owners;
+    use rda_model::id::UserId;
+
+    let owner = UserId::new(42).unwrap();
+    let tag = GroupBuilder::new("tag", "Manages tags")
+        .subcommand(command("add", "Adds a tag"))
+        .subcommand(
+            CommandBuilder::slash("purge", "Removes every tag")
+                .hidden()
+                .handler(async |ctx: Ctx| {
+                    ctx.reply("purged").await?;
+                    Ok(())
+                }),
+        )
+        .build();
+    let bot = TestBot::new(|router| {
+        router
+            .state(Owners::new([owner]))
+            .register(command("roll", "Rolls a die"))
+            .register(tag)
+            .register(builtins::help())
+            .register(builtins::register())
+            .register(builtins::servers().hidden_if(false))
+    });
+    let listed = "`/help`: Lists the bot's commands\n`/roll`: Rolls a die\n\
+                  `/servers`: Lists the servers the bot is in\n`/tag add`: Adds a tag";
+    for user in [42, 7] {
+        let out = bot.slash("help").user(user).send().await;
+        assert_eq!(embed(&out)["description"], listed, "user {user}");
+    }
+
+    // Asked for by name, only an owner sees a hidden command.
+    let out = bot
+        .slash("help")
+        .option("command", "register")
+        .user(7)
+        .send()
+        .await;
+    assert_eq!(embed(&out)["description"], "There is no such command.");
+    let out = bot
+        .slash("help")
+        .option("command", "tag purge")
+        .user(7)
+        .send()
+        .await;
+    assert_eq!(embed(&out)["description"], "There is no such command.");
+    let out = bot
+        .slash("help")
+        .option("command", "tag")
+        .user(7)
+        .send()
+        .await;
+    assert_eq!(embed(&out)["description"], "`/tag add`: Adds a tag");
+
+    let out = bot
+        .slash("help")
+        .option("command", "register")
+        .user(42)
+        .send()
+        .await;
+    assert_eq!(embed(&out)["title"], "/register");
+    let out = bot
+        .slash("help")
+        .option("command", "tag")
+        .user(42)
+        .send()
+        .await;
+    assert_eq!(
+        embed(&out)["description"],
+        "`/tag add`: Adds a tag\n`/tag purge`: Removes every tag"
+    );
+
+    // Hidden commands still run.
+    let out = bot.subcommand("tag", &["purge"]).user(7).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("purged"));
+}
+
+/// Hides itself
+#[rda::command(hidden)]
+async fn secret(ctx: Ctx) -> rda::Result {
+    ctx.reply("found").await?;
+    Ok(())
+}
+
+/// Shows something
+#[rda::command(name = "show")]
+async fn backstage_show(ctx: Ctx) -> rda::Result {
+    ctx.reply("shown").await?;
+    Ok(())
+}
+
+/// Backstage tools
+#[rda::group(subcommands(backstage_show, secret))]
+pub struct backstage;
+
+/// Hidden tools
+#[rda::group(hidden, subcommands(backstage_show))]
+pub struct tools;
+
+#[test]
+fn the_hidden_key_marks_commands_and_groups() {
+    use rda::interaction::command::Command;
+
+    assert!(secret.is_hidden());
+    assert!(!backstage_show.is_hidden());
+    assert!(!backstage.is_hidden());
+    assert!(!backstage.is_hidden_at(&["show"]));
+    assert!(backstage.is_hidden_at(&["secret"]));
+    assert!(tools.is_hidden());
+    assert!(tools.is_hidden_at(&["show"]));
+}

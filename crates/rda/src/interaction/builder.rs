@@ -63,6 +63,7 @@ pub struct CommandBuilder {
     guards: Guards,
     completers: Vec<Completion>,
     scope: Scope,
+    hidden: bool,
 }
 
 impl fmt::Debug for CommandBuilder {
@@ -167,6 +168,7 @@ impl CommandBuilder {
             guards: Guards::default(),
             completers: Vec::new(),
             scope: Scope::new(),
+            hidden: false,
         }
     }
 
@@ -236,6 +238,23 @@ impl CommandBuilder {
     /// marks admin commands.
     pub fn owners_only_if(mut self, condition: bool) -> Self {
         self.permissions = self.permissions.owners_only_if(condition);
+        self
+    }
+
+    /// Leaves the command out of help listings such as the built-in
+    /// [`help`](crate::builtins::help) (the `hidden` key). The command is
+    /// still registered and works as before; see
+    /// [`Command::is_hidden`] for what hiding does and does not do.
+    pub fn hidden(self) -> Self {
+        self.hidden_if(true)
+    }
+
+    /// Hides the command from help listings like
+    /// [`hidden`](Self::hidden) if `condition` is true and lists it if it
+    /// is false. Use it when commands are built from data, such as a
+    /// configuration file.
+    pub fn hidden_if(mut self, condition: bool) -> Self {
+        self.hidden = condition;
         self
     }
 
@@ -356,6 +375,7 @@ impl CommandBuilder {
             completers: Arc::new(self.completers),
             handler: Arc::new(Erase(Arc::new(handler), std::marker::PhantomData)),
             scope: self.scope,
+            hidden: self.hidden,
         }
     }
 }
@@ -371,6 +391,7 @@ pub struct BuiltCommand {
     completers: Arc<Vec<Completion>>,
     handler: Arc<dyn Run>,
     scope: Scope,
+    hidden: bool,
 }
 
 impl fmt::Debug for BuiltCommand {
@@ -441,6 +462,10 @@ impl Command for BuiltCommand {
 
     fn scope(&self) -> Scope {
         self.scope.clone()
+    }
+
+    fn is_hidden(&self) -> bool {
+        self.hidden
     }
 }
 
@@ -610,6 +635,7 @@ pub struct GroupBuilder {
     guards: Guards,
     children: Vec<(String, Arc<dyn Command>)>,
     scope: Scope,
+    hidden: bool,
 }
 
 impl fmt::Debug for GroupBuilder {
@@ -639,6 +665,7 @@ impl GroupBuilder {
             guards: Guards::default(),
             children: Vec::new(),
             scope: Scope::new(),
+            hidden: false,
         }
     }
 
@@ -717,6 +744,24 @@ impl GroupBuilder {
         self
     }
 
+    /// Leaves the group and all of its subcommands out of help listings
+    /// such as the built-in [`help`](crate::builtins::help) (the `hidden`
+    /// key on a group). The group is still registered and works as
+    /// before; see [`Command::is_hidden`] for what hiding does and does
+    /// not do. To hide a single subcommand, hide that subcommand instead.
+    pub fn hidden(self) -> Self {
+        self.hidden_if(true)
+    }
+
+    /// Hides the group from help listings like
+    /// [`hidden`](Self::hidden) if `condition` is true and lists it if it
+    /// is false; a subcommand hidden on its own stays hidden. Use it when
+    /// commands are built from data, such as a configuration file.
+    pub fn hidden_if(mut self, condition: bool) -> Self {
+        self.hidden = condition;
+        self
+    }
+
     /// Requires an entitlement to `sku` (the `requires_sku` key): users
     /// without one get a premium button for it instead of the command.
     pub fn requires_sku(mut self, sku: rda_model::id::SkuId) -> Self {
@@ -764,6 +809,7 @@ impl GroupBuilder {
             guards: self.guards,
             children: Arc::new(self.children),
             scope: self.scope,
+            hidden: self.hidden,
         }
     }
 }
@@ -777,6 +823,7 @@ pub struct BuiltGroup {
     guards: Guards,
     children: Arc<Vec<(String, Arc<dyn Command>)>>,
     scope: Scope,
+    hidden: bool,
 }
 
 impl fmt::Debug for BuiltGroup {
@@ -903,6 +950,23 @@ impl Command for BuiltGroup {
                 all | child.all_bot_permissions()
             })
     }
+
+    fn is_hidden(&self) -> bool {
+        self.hidden
+    }
+
+    fn is_hidden_at(&self, path: &[&str]) -> bool {
+        if self.hidden {
+            return true;
+        }
+        let Some((name, rest)) = path.split_first() else {
+            return false;
+        };
+        self.children
+            .iter()
+            .find(|(child, _)| child == name)
+            .is_some_and(|(_, child)| child.is_hidden_at(rest))
+    }
 }
 
 #[cfg(test)]
@@ -935,5 +999,48 @@ mod tests {
             .ephemeral_if(false);
         assert_eq!(off.settings.ephemeral, Some(false));
         assert!(!off.permissions.owners_only);
+    }
+
+    #[test]
+    fn hidden_commands_and_subcommands_are_reported_by_path() {
+        let handler = async |_: Ctx| Ok(());
+        let command = || CommandBuilder::slash("info", "Show info");
+        assert!(!command().handler(handler).is_hidden());
+        assert!(command().hidden().handler(handler).is_hidden());
+        assert!(command().hidden_if(true).handler(handler).is_hidden());
+        assert!(
+            !command()
+                .hidden()
+                .hidden_if(false)
+                .handler(handler)
+                .is_hidden()
+        );
+
+        let add = CommandBuilder::slash("add", "Add a tag").handler(handler);
+        let purge = CommandBuilder::slash("purge", "Remove all tags")
+            .hidden()
+            .handler(handler);
+        let admin = GroupBuilder::new("admin", "Tag administration")
+            .subcommand(purge)
+            .build();
+        let tag = GroupBuilder::new("tag", "Manage tags")
+            .subcommand(add.clone())
+            .subcommand(admin.clone())
+            .build();
+        assert!(!tag.is_hidden());
+        assert!(!tag.is_hidden_at(&[]));
+        assert!(!tag.is_hidden_at(&["add"]));
+        assert!(!tag.is_hidden_at(&["admin"]));
+        assert!(tag.is_hidden_at(&["admin", "purge"]));
+        assert!(!tag.is_hidden_at(&["unknown"]));
+
+        let hidden = GroupBuilder::new("tag", "Manage tags")
+            .subcommand(add)
+            .subcommand(admin)
+            .hidden()
+            .build();
+        assert!(hidden.is_hidden());
+        assert!(hidden.is_hidden_at(&["add"]));
+        assert!(hidden.is_hidden_at(&["admin", "purge"]));
     }
 }
