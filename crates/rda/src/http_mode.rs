@@ -1022,29 +1022,37 @@ async fn initial_response(
     deadline: Mono,
     autocomplete: bool,
 ) -> Response {
-    let answered = match first(&mut receiver, clock.sleep_until(deadline)).await {
+    let initial = match first(&mut receiver, clock.sleep_until(deadline)).await {
         Either::Left(initial) => initial.ok(),
-        Either::Right(()) => None,
-    };
-    let initial = match answered {
-        Some(initial) => Some(initial),
-        None if !receiver.is_terminated() => {
-            // Defers through the responder, so its state knows; a no-op if
-            // an answer is being sent right now.
+        Either::Right(()) => {
+            // Defers through the responder, so its state knows. The defer
+            // and an answer being sent right now take turns on the
+            // responder's lock, and whichever goes first comes through the
+            // channel and then waits for its acknowledgement below: the
+            // channel must be watched while the defer runs.
             let ephemeral = responder.is_ephemeral_by_default();
-            let _ = responder.auto_defer(ephemeral).await;
-            receiver.try_recv().ok()
+            match first(&mut receiver, responder.auto_defer(ephemeral)).await {
+                Either::Left(initial) => initial.ok(),
+                // Nothing was deferred (an autocomplete request, or the
+                // interaction expired).
+                Either::Right(_) => receiver.try_recv().ok(),
+            }
         }
-        None => None,
     };
-    let Some(initial) = initial else {
+    let Some(InitialResponse { body, files, ack }) = initial else {
         if autocomplete {
             return Response::with_body("200 OK", "application/json", NO_CHOICES.to_vec());
         }
         return Response::text("503 Service Unavailable", "no answer");
     };
-    match initial.body.to_body(&initial.files) {
-        Some(body) => Response::with_body("200 OK", body.content_type, body.bytes.to_vec()),
+    match body.to_body(&files) {
+        Some(body) => {
+            // The responder may go on: its answer is the body now.
+            let _ = ack.send(());
+            Response::with_body("200 OK", body.content_type, body.bytes.to_vec())
+        }
+        // `ack` is dropped: the responder takes the interaction as expired
+        // instead of answered.
         None => Response::text("500 Internal Server Error", "the answer cannot be encoded"),
     }
 }

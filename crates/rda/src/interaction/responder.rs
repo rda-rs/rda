@@ -331,6 +331,12 @@ pub(crate) struct InitialResponse {
     pub(crate) body: InteractionResponse,
     /// The files sent with it; they make the body `multipart/form-data`.
     pub(crate) files: Vec<Upload>,
+    /// Sent by the endpoint once the response is the HTTP response body.
+    /// Dropped without sending when it never will be (the body could not
+    /// be encoded, or the request went away): the responder then takes
+    /// the interaction as expired. The responder holds its lock until
+    /// then, so later answers over REST are sent after the body exists.
+    pub(crate) ack: oneshot::Sender<()>,
 }
 
 impl fmt::Debug for Responder {
@@ -380,9 +386,12 @@ impl Responder {
     /// callback; the endpoint receives it from the returned channel. Every
     /// later response still goes over REST with the interaction token.
     ///
-    /// Call it before anything is sent. If the receiver is dropped before
-    /// the initial response is ready, that response fails with
-    /// [`ResponseError::Expired`]: Discord can no longer get it.
+    /// Call it before anything is sent. The initial response completes
+    /// when the endpoint sends its [`ack`](InitialResponse::ack). If the
+    /// receiver is dropped before the initial response is ready, or the
+    /// endpoint drops the response without acknowledging it, that
+    /// response fails with [`ResponseError::Expired`]: Discord can no
+    /// longer get it.
     pub(crate) fn initial_in_http_body(&self) -> oneshot::Receiver<InitialResponse> {
         let (sender, receiver) = oneshot::channel();
         *self
@@ -1084,7 +1093,7 @@ impl Inner {
         want_message: bool,
         files: &[Upload],
     ) -> Result<Option<Message>, ResponseError> {
-        if let Some(delivered) = self.deliver_in_http_body(body, files) {
+        if let Some(delivered) = self.deliver_in_http_body(body, files).await {
             return delivered;
         }
         let (id, token) = (self.target.id, self.target.token.as_str());
@@ -1144,30 +1153,36 @@ impl Inner {
 
 impl Inner {
     /// Hands the initial response to the HTTP endpoint when it travels in
-    /// the HTTP response body; `None` when it goes over REST. Discord does
-    /// not return the message for a body response, so a delivered one
-    /// gives `Ok(None)`.
-    fn deliver_in_http_body(
+    /// the HTTP response body and waits until the endpoint made it the
+    /// body; `None` when it goes over REST. Discord does not return the
+    /// message for a body response, so a delivered one gives `Ok(None)`.
+    async fn deliver_in_http_body(
         &self,
         body: &InteractionResponse,
         files: &[Upload],
     ) -> Option<Result<Option<Message>, ResponseError>> {
-        let mut path = self
-            .path
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let InitialPath::HttpBody(sender) = &mut *path else {
-            return None;
+        let sender = {
+            let mut path = self
+                .path
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let InitialPath::HttpBody(sender) = &mut *path else {
+                return None;
+            };
+            sender.take()
         };
+        let (ack, acked) = oneshot::channel();
         let response = InitialResponse {
             body: body.clone(),
             files: files.to_vec(),
+            ack,
         };
         // No sender left, or the endpoint stopped waiting (its budget ran
         // out or the connection closed): Discord never gets this response.
-        let delivered = sender
-            .take()
-            .is_some_and(|sender| sender.send(response).is_ok());
+        let handed_over = sender.is_some_and(|sender| sender.send(response).is_ok());
+        // The endpoint drops the acknowledgement when the response cannot
+        // become the body after all.
+        let delivered = handed_over && acked.await.is_ok();
         Some(if delivered {
             Ok(None)
         } else {
@@ -1182,5 +1197,81 @@ fn is_ambiguous(error: &HttpError) -> bool {
         HttpError::Transport { .. } => true,
         HttpError::Status { status, .. } => *status >= 500,
         _ => false,
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use rda_base::time::Wall;
+    use rda_model::secret::Token;
+    use rda_rt::test::TestClock;
+    use rda_rt::tokio::{RealClock, TokioRuntime};
+    use rda_test::mock::MockDiscord;
+
+    /// A responder for a slash command whose initial response travels in
+    /// an HTTP body.
+    fn http_body_responder(
+        discord: &MockDiscord,
+    ) -> (Responder, oneshot::Receiver<InitialResponse>) {
+        let tracker = TaskTracker::new();
+        let runtime = TokioRuntime::new(tracker.clone());
+        let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+            .transport(discord.transport())
+            .build(
+                &runtime,
+                Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+            )
+            .unwrap();
+        let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+        let target = InteractionTarget::new(
+            InteractionId::new(7).unwrap(),
+            ApplicationId::new(3).unwrap(),
+            "tok",
+            InteractionKind::Command,
+            clock.mono(),
+        );
+        let responder = Responder::new(http, target, clock, tracker);
+        let receiver = responder.initial_in_http_body();
+        (responder, receiver)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_http_body_answer_the_endpoint_dropped_is_not_taken_as_sent() {
+        let discord = MockDiscord::new();
+        let (responder, mut receiver) = http_body_responder(&discord);
+        let replying = tokio::spawn({
+            let responder = responder.clone();
+            async move { responder.reply("hi".into()).await }
+        });
+        // The endpoint could not turn it into a body (or its request went
+        // away): Discord never gets this answer.
+        drop((&mut receiver).await.unwrap());
+        let result = replying.await.unwrap();
+        assert!(matches!(result, Err(ResponseError::Expired)), "{result:?}");
+        assert_eq!(responder.state().await, ResponseState::Expired);
+        assert!(discord.calls().is_empty(), "nothing goes over REST");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_http_body_answer_completes_once_the_endpoint_acknowledges_it() {
+        let discord = MockDiscord::new();
+        let (responder, mut receiver) = http_body_responder(&discord);
+        let replying = tokio::spawn({
+            let responder = responder.clone();
+            async move { responder.reply("hi".into()).await }
+        });
+        let initial = (&mut receiver).await.unwrap();
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        assert!(!replying.is_finished(), "completed before the body existed");
+        initial.ack.send(()).unwrap();
+        let handle = replying.await.unwrap().unwrap();
+        assert!(handle.cached_message().is_none());
+        assert_eq!(
+            responder.state().await,
+            ResponseState::Replied { ephemeral: false }
+        );
     }
 }

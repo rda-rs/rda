@@ -184,6 +184,7 @@ pub(crate) mod oneshot {
 
         /// Whether awaiting the receiver has completed, with the value or
         /// with [`Closed`]: it must not be awaited again.
+        #[cfg(test)]
         pub(crate) fn is_terminated(&self) -> bool {
             self.terminated
         }

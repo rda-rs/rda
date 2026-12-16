@@ -3293,6 +3293,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- In HTTP mode the first answer of a handler completes only once the
+  endpoint has made it the HTTP response body. An answer that cannot be
+  encoded (the endpoint replies `500`) or whose request went away now
+  fails with `ResponseError::Expired` and leaves the interaction
+  expired, where the responder used to take it as sent and route later
+  answers to a message that never existed. Answers sent after it over
+  REST now also wait until the body exists.
 - A replay store (`HttpBotBuilder::replay_store`) that hangs no longer
   makes every interaction miss Discord's three seconds: it has until
   the new `http_mode::REPLAY_STORE_TIMEOUT` (500 ms after the request
