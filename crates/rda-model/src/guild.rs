@@ -123,6 +123,27 @@ impl Emoji {
     pub fn url(&self) -> CdnUrl {
         CdnUrl::custom_emoji(self.id, self.animated)
     }
+
+    /// Whether the emoji can be used right now: the
+    /// [`available`](Self::available) flag, or `true` when Discord left it
+    /// out. An emoji turns unavailable when its guild loses the Server
+    /// Boosts that gave it the emoji slot.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::guild::Emoji;
+    ///
+    /// let emoji: Emoji =
+    ///     serde_json::from_str(r#"{"id": "41771983429993937", "name": "wave"}"#).unwrap();
+    /// assert_eq!(emoji.available, None);
+    /// assert!(emoji.is_available());
+    /// ```
+    // discord: developers/resources/emoji.mdx, "Emoji Structure"
+    // (`available?`, "may be false due to loss of Server Boosts").
+    pub fn is_available(&self) -> bool {
+        self.available.unwrap_or(true)
+    }
 }
 
 impl GuildRole {
@@ -143,6 +164,16 @@ impl GuildSticker {
             self.id,
             crate::message::sticker_image_format(self.format_type),
         )
+    }
+
+    /// Whether the sticker can be used right now: the
+    /// [`available`](Self::available) flag, or `true` when Discord left it
+    /// out. A sticker turns unavailable when its guild loses the Server
+    /// Boosts that gave it the sticker slot.
+    // discord: developers/resources/sticker.mdx, "Sticker Structure"
+    // (`available?`, "may be false due to loss of Server Boosts").
+    pub fn is_available(&self) -> bool {
+        self.available.unwrap_or(true)
     }
 }
 

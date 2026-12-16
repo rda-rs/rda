@@ -3109,6 +3109,12 @@ All crates in the workspace share one version and one changelog.
   `None` means unknown, not "no flags". Migration:
   `application.flags.unwrap_or(0)` and
   `application.flags_new.as_deref()` where needed.
+- **Breaking:** `rda_model::guild::Emoji::available` and
+  `guild::GuildSticker::available` are now `Option<bool>` (were `bool`).
+  Discord documents both as optional; a missing flag read as `false`,
+  which called a usable emoji or sticker unavailable. Migration: use the
+  new `Emoji::is_available` and `GuildSticker::is_available`, which read
+  a missing flag as usable.
 
 - **Breaking:** `rda_model::gateway::GuildMemberUpdate::deaf`, `mute`,
   `pending` (now `Option<bool>`) and `flags` (now `Option<i64>`) are

@@ -690,3 +690,30 @@ fn message_create_reads_a_partial_application_without_flags() {
     assert_eq!(application.flags, None);
     assert_eq!(application.flags_new, None);
 }
+
+#[test]
+fn emojis_and_stickers_without_availability_read_as_usable() {
+    // discord: discord-api-docs developers/resources/emoji.mdx, "Emoji
+    // Structure": `available?`; developers/resources/sticker.mdx, "Sticker
+    // Structure": `available?`. Left out, it used to read as `false`, which
+    // called a usable emoji unavailable.
+    let json = r#"{"guild_id": "41771983423143936", "emojis": [
+        {"id": "41771983429993937", "name": "LUL", "roles": [], "require_colons": true,
+            "managed": false, "animated": false},
+        {"id": "41771983429993938", "name": "boosted", "roles": [], "require_colons": true,
+            "managed": false, "animated": false, "available": false}]}"#;
+    let DispatchEvent::GuildEmojisUpdate(update) = parse("GUILD_EMOJIS_UPDATE", json) else {
+        panic!("expected an emoji update");
+    };
+    assert_eq!(update.emojis[0].available, None);
+    assert!(update.emojis[0].is_available());
+    assert_eq!(update.emojis[1].available, Some(false));
+    assert!(!update.emojis[1].is_available());
+
+    let json = r#"{"id": "749054660769218631", "name": "Wave", "tags": "wave",
+        "type": 2, "format_type": 1, "description": null,
+        "guild_id": "41771983423143936"}"#;
+    let sticker: rda_model::guild::GuildSticker = serde_json::from_str(json).unwrap();
+    assert_eq!(sticker.available, None);
+    assert!(sticker.is_available());
+}

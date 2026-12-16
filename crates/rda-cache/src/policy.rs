@@ -763,7 +763,7 @@ impl CachePolicy {
     /// use rda_cache::CachePolicy;
     ///
     /// // Keep only the emojis the bot may use.
-    /// let policy = CachePolicy::default().sweep_emojis(|emoji| !emoji.available);
+    /// let policy = CachePolicy::default().sweep_emojis(|emoji| !emoji.is_available());
     /// # let _ = policy;
     /// ```
     #[must_use]

@@ -1615,8 +1615,10 @@ pub struct Emoji {
     /// Whether the emoji is animated.
     pub animated: bool,
     /// Whether the emoji can be used right now; `false` when the guild lost the
-    /// Server Boosts that gave it the emoji slot.
-    pub available: bool,
+    /// Server Boosts that gave it the emoji slot. `None` when Discord leaves it
+    /// out, which does not mean the emoji is unavailable;
+    /// [`is_available`](Self::is_available) reads that as usable.
+    pub available: Option<bool>,
     /// The ID of the emoji.
     pub id: crate::id::Id<crate::id::marker::EmojiMarker>,
     /// Whether the emoji is managed by an integration, such as Twitch emoticons.
@@ -1646,7 +1648,9 @@ impl serde_core::Serialize for Emoji {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
         state.serialize_entry("animated", &self.animated)?;
-        state.serialize_entry("available", &self.available)?;
+        if let Some(value) = &self.available {
+            state.serialize_entry("available", value)?;
+        }
         state.serialize_entry("id", &self.id)?;
         state.serialize_entry("managed", &self.managed)?;
         state.serialize_entry("name", &self.name)?;
@@ -1706,7 +1710,7 @@ impl<'de> serde_core::Deserialize<'de> for Emoji {
                 {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        1u16 => field_1 = map.next_value::<Option<bool>>()?,
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => field_3 = Some(map.next_value()?),
                         4u16 => field_4 = Some(map.next_value()?),
@@ -1718,7 +1722,7 @@ impl<'de> serde_core::Deserialize<'de> for Emoji {
                 }
                 Ok(Emoji {
                     animated: field_0.unwrap_or_default(),
-                    available: field_1.unwrap_or_default(),
+                    available: field_1,
                     id: field_2
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     managed: field_3.unwrap_or_default(),
@@ -4678,8 +4682,10 @@ impl<'de> serde_core::Deserialize<'de> for GuildSearch {
 #[non_exhaustive]
 pub struct GuildSticker {
     /// Whether the sticker can be used right now; `false` when the guild lost
-    /// the Server Boosts that gave it the sticker slot.
-    pub available: bool,
+    /// the Server Boosts that gave it the sticker slot. `None` when Discord
+    /// leaves it out, which does not mean the sticker is unavailable;
+    /// [`is_available`](Self::is_available) reads that as usable.
+    pub available: Option<bool>,
     /// The description of the sticker; `None` when it has none.
     pub description: Option<crate::str::Str>,
     /// The file format of the sticker; `None` when Discord sends `null`.
@@ -4711,7 +4717,9 @@ impl serde_core::Serialize for GuildSticker {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        state.serialize_entry("available", &self.available)?;
+        if let Some(value) = &self.available {
+            state.serialize_entry("available", value)?;
+        }
         if let Some(value) = &self.description {
             state.serialize_entry("description", value)?;
         }
@@ -4778,7 +4786,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildSticker {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
+                        0u16 => field_0 = map.next_value::<Option<bool>>()?,
                         1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
                         2u16 => {
                             field_2 = map
@@ -4794,7 +4802,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildSticker {
                     }
                 }
                 Ok(GuildSticker {
-                    available: field_0.unwrap_or_default(),
+                    available: field_0,
                     description: field_1,
                     format_type: field_2,
                     guild_id: field_3
@@ -10438,7 +10446,7 @@ impl<'de> serde_core::Deserialize<'de> for Sticker {
                     match variant {
                         0u16 => {
                             Sticker::Guild(crate::guild::GuildSticker {
-                                available: field_0.unwrap_or_default(),
+                                available: field_0,
                                 description: field_1,
                                 format_type: field_2,
                                 guild_id: field_3

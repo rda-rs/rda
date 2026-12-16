@@ -81,7 +81,12 @@ secret = [
 # ID, name, icon, description and bot (discord: developers/resources/
 # guild.mdx, "Integration Application Structure"); `None` keeps a partial
 # application from failing its message, invite, integration or the
-# integrations list, and does not claim the application has no flags.
+# integrations list, and does not claim the application has no flags. A
+# guild emoji or sticker may leave out whether it can be used (discord:
+# developers/resources/emoji.mdx, "Emoji Structure": `available?`;
+# developers/resources/sticker.mdx, "Sticker Structure": `available?`);
+# reading that as `false` would call a usable emoji unavailable, so it is
+# `None` and the `is_available` helpers read it as usable, as discord.py does.
 nullable = [
     "ApplicationIncomingWebhookResponse.name",
     "ApplicationResponse.flags",
@@ -92,6 +97,7 @@ nullable = [
     "BasicGuildMemberResponse.joined_at",
     "BasicGuildMemberResponse.pending",
     "ChannelFollowerWebhookResponse.name",
+    "EmojiResponse.available",
     "EntitlementResponse.user_id",
     "GroupDMInviteResponse.channel",
     "GuildIncomingWebhookResponse.name",
@@ -104,6 +110,7 @@ nullable = [
     "GuildResponse.region",
     "GuildResponse.stickers",
     "GuildResponse.widget_enabled",
+    "GuildStickerResponse.available",
     "GuildWithCountsResponse.max_members",
     "GuildWithCountsResponse.max_stage_video_channel_users",
     "GuildWithCountsResponse.max_video_channel_users",
@@ -1345,7 +1352,9 @@ an application's own emoji, Discord always includes it)."""
 "EmojiResponse.animated" = "Whether the emoji is animated."
 "EmojiResponse.available" = """
 Whether the emoji can be used right now; `false` when the guild lost the
-Server Boosts that gave it the emoji slot."""
+Server Boosts that gave it the emoji slot. `None` when Discord leaves it
+out, which does not mean the emoji is unavailable;
+[`is_available`](Self::is_available) reads that as usable."""
 # discord: discord-api-docs developers/resources/sticker.mdx, "Sticker
 # Structure" and "Modify Guild Sticker".
 "GuildStickerResponse.id" = "The ID of the sticker."
@@ -1358,7 +1367,9 @@ Stickers created in the Discord client carry the name of an emoji here."""
 "GuildStickerResponse.format_type" = "The file format of the sticker; `None` when Discord sends `null`."
 "GuildStickerResponse.available" = """
 Whether the sticker can be used right now; `false` when the guild lost
-the Server Boosts that gave it the sticker slot."""
+the Server Boosts that gave it the sticker slot. `None` when Discord
+leaves it out, which does not mean the sticker is unavailable;
+[`is_available`](Self::is_available) reads that as usable."""
 "GuildStickerResponse.guild_id" = "The ID of the guild that owns the sticker."
 "GuildStickerResponse.user" = """
 The user who uploaded the sticker; `None` unless the bot has the

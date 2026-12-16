@@ -1860,7 +1860,7 @@ fn filter_sweepers_remove_what_their_filter_selects() {
     };
     let policy = CachePolicy::default()
         .bans(true)
-        .sweep_emojis(|emoji| !emoji.available)
+        .sweep_emojis(|emoji| !emoji.is_available())
         .sweep_stickers(|sticker| sticker.id.get() == 22)
         .sweep_bans(|user| user.bot == Some(true));
     let cache = Cache::with_policy(policy);
