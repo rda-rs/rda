@@ -3081,6 +3081,12 @@ All crates in the workspace share one version and one changelog.
   `embed.kind.as_deref() == Some("rich")`, read the provider name with
   `provider.name.as_deref()`, and use the new
   `MessageEmbedField::is_inline` for Discord's default of `false`.
+- **Breaking:** `rda_model::message::MessageReference::kind` is now
+  `Option<MessageReferenceType>` (was `MessageReferenceType`). Discord
+  documents the type as optional, meaning a plain reference when unset,
+  and a reference without it failed the whole message. Migration: use
+  the new `MessageReference::reference_type`, which reads a missing type
+  as `MessageReferenceType::Default`.
 
 - **Breaking:** `rda_model::gateway::GuildMemberUpdate::deaf`, `mute`,
   `pending` (now `Option<bool>`) and `flags` (now `Option<i64>`) are

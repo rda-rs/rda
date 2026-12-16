@@ -57,6 +57,28 @@ impl MessageEmbedField {
     }
 }
 
+impl MessageReference {
+    /// How the reference is used: the [`kind`](Self::kind) Discord sent, or
+    /// [`MessageReferenceType::Default`] when it left the type out, as it
+    /// did for every reference before forwards existed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::message::{MessageReference, MessageReferenceType};
+    ///
+    /// let reference: MessageReference =
+    ///     serde_json::from_str(r#"{"channel_id": "20", "message_id": "50"}"#).unwrap();
+    /// assert_eq!(reference.kind, None);
+    /// assert_eq!(reference.reference_type(), MessageReferenceType::Default);
+    /// ```
+    // discord: developers/resources/message.mdx, "Message Reference
+    // Structure" (`type?`: "If `type` is unset, `DEFAULT` can be assumed").
+    pub fn reference_type(&self) -> MessageReferenceType {
+        self.kind.unwrap_or(MessageReferenceType::Default)
+    }
+}
+
 impl Attachment {
     /// The expiry information of the attachment's signed [`url`](Self::url),
     /// or `None` if the URL carries no readable signature.

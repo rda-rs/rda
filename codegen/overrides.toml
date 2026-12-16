@@ -65,7 +65,10 @@ secret = [
 # from other bots and webhooks do (discord: developers/resources/message.mdx,
 # "Embed Structure": `type?`, "Embed Provider Structure": `name?`, "Embed
 # Field Structure": `inline?`); `None` keeps such an embed from failing its
-# message and is written back as left out.
+# message and is written back as left out. A message reference may leave out
+# its type, which then means a plain reference (discord:
+# developers/resources/message.mdx, "Message Reference Structure": `type?`,
+# and the note below it).
 nullable = [
     "ApplicationIncomingWebhookResponse.name",
     "AuditLogEntryResponse.action_type",
@@ -93,6 +96,7 @@ nullable = [
     "MessageEmbedFieldResponse.inline",
     "MessageEmbedProviderResponse.name",
     "MessageEmbedResponse.type",
+    "MessageReferenceResponse.type",
     "OnboardingPromptOptionResponse.description",
     "PollResponse.expiry",
     "PollResponse.results",
@@ -742,7 +746,9 @@ no name for the emoji of a reaction, which reads as `None`."""
 "MessageReferenceResponse.type" = """
 How the reference is used: a plain reference (replies, pins, crossposts
 and the like) or a forward, whose content is in the message's
-snapshots."""
+snapshots. `None` when Discord leaves it out, which means a plain
+reference; [`reference_type`](Self::reference_type) reads it with that
+default."""
 "MessageReferenceResponse.message_id" = "The ID of the referenced message; `None` for references to a channel only, such as a channel follow notice."
 "MessageReferenceResponse.channel_id" = "The ID of the channel of the referenced message, or the referenced channel itself."
 "MessageReferenceResponse.guild_id" = "The ID of the guild of the referenced message or channel; `None` outside guilds."

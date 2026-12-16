@@ -574,3 +574,37 @@ fn message_create_reads_link_preview_embeds_without_optional_fields() {
     assert!(written[1]["fields"][0].get("inline").is_none());
     assert_eq!(written[1]["fields"][1]["inline"], true);
 }
+
+#[test]
+fn message_create_reads_a_reference_without_a_type() {
+    // discord: discord-api-docs developers/resources/message.mdx, "Message
+    // Reference Structure": `type?`; "If `type` is unset, `DEFAULT` can be
+    // assumed".
+    let mut message: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/message.json")).unwrap();
+    message["type"] = 19.into();
+    message["message_reference"] = serde_json::json!({
+        "channel_id": "290926798999357250", "message_id": "334385199974967042",
+        "guild_id": "290926798626357250"
+    });
+    let json = serde_json::to_string(&message).unwrap();
+    let DispatchEvent::MessageCreate(message) = parse("MESSAGE_CREATE", &json) else {
+        panic!("expected a message create");
+    };
+    let reference = message.message_reference.as_ref().unwrap();
+    assert_eq!(reference.kind, None);
+    assert_eq!(
+        reference.reference_type(),
+        rda_model::message::MessageReferenceType::Default
+    );
+    let written = serde_json::to_value(reference).unwrap();
+    assert!(written.get("type").is_none());
+
+    // A forward names its type.
+    let json = r#"{"type": 1, "channel_id": "1", "message_id": "2"}"#;
+    let reference: rda_model::message::MessageReference = serde_json::from_str(json).unwrap();
+    assert_eq!(
+        reference.reference_type(),
+        rda_model::message::MessageReferenceType::Forward
+    );
+}

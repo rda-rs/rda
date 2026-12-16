@@ -4614,8 +4614,10 @@ pub struct MessageReference {
     pub message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
     /// How the reference is used: a plain reference (replies, pins, crossposts
     /// and the like) or a forward, whose content is in the message's
-    /// snapshots.
-    pub kind: crate::message::MessageReferenceType,
+    /// snapshots. `None` when Discord leaves it out, which means a plain
+    /// reference; [`reference_type`](Self::reference_type) reads it with that
+    /// default.
+    pub kind: Option<crate::message::MessageReferenceType>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -4636,7 +4638,9 @@ impl serde_core::Serialize for MessageReference {
         if let Some(value) = &self.message_id {
             state.serialize_entry("message_id", value)?;
         }
-        state.serialize_entry("type", &self.kind)?;
+        if let Some(value) = &self.kind {
+            state.serialize_entry("type", value)?;
+        }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
                 state.serialize_entry(key, value)?;
@@ -4694,7 +4698,12 @@ impl<'de> serde_core::Deserialize<'de> for MessageReference {
                                     Option<crate::id::Id<crate::id::marker::MessageMarker>>,
                                 >()?;
                         }
-                        3u16 => field_3 = Some(map.next_value()?),
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<crate::message::MessageReferenceType>,
+                                >()?;
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -4705,8 +4714,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReference {
                         ))?,
                     guild_id: field_1,
                     message_id: field_2,
-                    kind: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    kind: field_3,
                     extra: extra.finish(),
                 })
             }
