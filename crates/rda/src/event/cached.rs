@@ -104,4 +104,89 @@ cached! {
     #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::members`]: crate#feature-flags")]
     GuildBanAdd => GuildBanAdd(rda_model::gateway::GuildBanEvent),
         #[cfg(feature = "cache")] old Member(rda_cache::CachedMember);
+    /// A user removed their reaction from a message
+    /// (`MESSAGE_REACTION_REMOVE`). `old` is the message as the message
+    /// cache ([`CachePolicy::messages`], off by default) had it before the
+    /// removal, with its reaction counts then; read the removed emoji's
+    /// with [`old_reaction`]. Only there with the
+    /// `cache` feature.
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`CachePolicy::messages`]: crate::cache::CachePolicy::messages")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::messages`]: crate#feature-flags")]
+    #[cfg_attr(feature = "cache", doc = "[`old_reaction`]: Self::old_reaction")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`old_reaction`]: crate#feature-flags")]
+    ReactionRemove => MessageReactionRemove(rda_model::gateway::MessageReactionRemove),
+        #[cfg(feature = "cache")] old Message(rda_cache::CachedMessage);
+    /// All reactions were removed from a message
+    /// (`MESSAGE_REACTION_REMOVE_ALL`). `old` is the message as the message
+    /// cache ([`CachePolicy::messages`], off by default) had it before, so
+    /// [`removed`] can tell which reactions were cleared.
+    /// Only there with the `cache` feature.
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`CachePolicy::messages`]: crate::cache::CachePolicy::messages")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::messages`]: crate#feature-flags")]
+    #[cfg_attr(feature = "cache", doc = "[`removed`]: Self::removed")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`removed`]: crate#feature-flags")]
+    ReactionRemoveAll => MessageReactionRemoveAll(rda_model::gateway::MessageReactionRemoveAll),
+        #[cfg(feature = "cache")] old Message(rda_cache::CachedMessage);
+    /// All reactions with one emoji were removed from a message
+    /// (`MESSAGE_REACTION_REMOVE_EMOJI`). `old` is the message as the
+    /// message cache ([`CachePolicy::messages`], off by default) had it
+    /// before; [`removed`] gives the emoji's reactions then.
+    /// Only there with the `cache` feature.
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`CachePolicy::messages`]: crate::cache::CachePolicy::messages")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::messages`]: crate#feature-flags")]
+    #[cfg_attr(feature = "cache", doc = "[`removed`]: Self::removed")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`removed`]: crate#feature-flags")]
+    ReactionRemoveEmoji => MessageReactionRemoveEmoji(rda_model::gateway::MessageReactionRemoveEmoji),
+        #[cfg(feature = "cache")] old Message(rda_cache::CachedMessage);
+}
+
+#[cfg(feature = "cache")]
+impl ReactionRemove {
+    /// The reactions with the removed emoji as the cached message had
+    /// them before the removal (its count includes the removed one).
+    /// `None` when there is no old message, or it had no such reaction
+    /// (for example one added before the message was cached).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::cache::{CachePolicy, Lru};
+    /// use rda::prelude::*;
+    ///
+    /// # fn build(builder: ClientBuilder) -> ClientBuilder {
+    /// builder
+    ///     .cache(CachePolicy::default().messages(Lru(1000)))
+    ///     .on(async |remove: ReactionRemove| {
+    ///         if let Some(before) = remove.old_reaction() {
+    ///             println!("{} reactions left", before.count.saturating_sub(1));
+    ///         }
+    ///         Ok(())
+    ///     })
+    /// # }
+    /// ```
+    pub fn old_reaction(&self) -> Option<&rda_cache::CachedReaction> {
+        self.old.as_ref()?.reaction(&self.payload.emoji)
+    }
+}
+
+#[cfg(feature = "cache")]
+impl ReactionRemoveAll {
+    /// The reactions the message had before they were all removed, one
+    /// entry per emoji. Empty when there is no old message.
+    pub fn removed(&self) -> &[rda_cache::CachedReaction] {
+        self.old.as_ref().map_or(&[], |old| &old.reactions)
+    }
+}
+
+#[cfg(feature = "cache")]
+impl ReactionRemoveEmoji {
+    /// The reactions with the removed emoji as the cached message had them
+    /// before. `None` when there is no old message, or it had no such
+    /// reaction.
+    pub fn removed(&self) -> Option<&rda_cache::CachedReaction> {
+        self.old.as_ref()?.reaction(&self.payload.emoji)
+    }
 }

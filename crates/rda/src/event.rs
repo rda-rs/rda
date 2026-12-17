@@ -37,7 +37,7 @@ mod delete;
 mod expressions;
 mod poll;
 
-pub use self::cached::GuildBanAdd;
+pub use self::cached::{GuildBanAdd, ReactionRemove, ReactionRemoveAll, ReactionRemoveEmoji};
 pub use self::delete::{
     AutoModerationRuleDelete, ChannelDelete, EntitlementDelete, GuildDelete, GuildMemberRemove,
     GuildRoleDelete, GuildScheduledEventDelete, GuildSoundboardSoundDelete, IntegrationDelete,
@@ -1039,8 +1039,6 @@ events! {
     Ready => Ready(rda_model::gateway::Ready);
     /// A reaction was added to a message (`MESSAGE_REACTION_ADD`).
     ReactionAdd => MessageReactionAdd(rda_model::gateway::MessageReactionAdd);
-    /// A reaction was removed from a message (`MESSAGE_REACTION_REMOVE`).
-    ReactionRemove => MessageReactionRemove(rda_model::gateway::MessageReactionRemove);
     /// A guild became available, or the bot joined one (`GUILD_CREATE`).
     GuildCreate => GuildCreate(rda_model::gateway::GuildCreate);
     /// A user joined a guild (`GUILD_MEMBER_ADD`; privileged intent
@@ -1094,10 +1092,6 @@ events! {
     MessagePollVoteAdd => MessagePollVoteAdd(rda_model::gateway::MessagePollVote);
     /// A user removed a poll vote (`MESSAGE_POLL_VOTE_REMOVE`).
     MessagePollVoteRemove => MessagePollVoteRemove(rda_model::gateway::MessagePollVote);
-    /// All reactions were removed from a message (`MESSAGE_REACTION_REMOVE_ALL`).
-    ReactionRemoveAll => MessageReactionRemoveAll(rda_model::gateway::MessageReactionRemoveAll);
-    /// All reactions with one emoji were removed from a message (`MESSAGE_REACTION_REMOVE_EMOJI`).
-    ReactionRemoveEmoji => MessageReactionRemoveEmoji(rda_model::gateway::MessageReactionRemoveEmoji);
     /// A gateway request of the bot was rate limited (`RATE_LIMITED`).
     RateLimited => RateLimited(rda_model::gateway::RateLimited);
     /// The answer to a request for a guild's soundboard sounds (`SOUNDBOARD_SOUNDS`).

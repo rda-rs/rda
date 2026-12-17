@@ -510,6 +510,16 @@ impl Cache {
                     .collect();
                 return (!old.is_empty()).then(|| OldValue::Messages(Arc::new(old)));
             }
+            // The message with its reactions before the removal.
+            DispatchEvent::MessageReactionRemove(reaction) => {
+                return self.old_message(reaction.message_id).map(OldValue::Message);
+            }
+            DispatchEvent::MessageReactionRemoveAll(reaction) => {
+                return self.old_message(reaction.message_id).map(OldValue::Message);
+            }
+            DispatchEvent::MessageReactionRemoveEmoji(reaction) => {
+                return self.old_message(reaction.message_id).map(OldValue::Message);
+            }
             DispatchEvent::EntitlementUpdate(entitlement)
             | DispatchEvent::EntitlementDelete(entitlement) => {
                 return self.entitlement(entitlement.id).map(OldValue::Entitlement);

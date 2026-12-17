@@ -107,8 +107,11 @@ pub enum OldValue {
     /// The scheduled event before a `GUILD_SCHEDULED_EVENT_UPDATE`, or the
     /// one a `GUILD_SCHEDULED_EVENT_DELETE` removes.
     ScheduledEvent(Arc<rda_model::scheduled_event::AnyScheduledEvent>),
-    /// The message before a `MESSAGE_UPDATE`, or the message a
-    /// `MESSAGE_DELETE` removes, if the message cache had it (see
+    /// The message before a `MESSAGE_UPDATE`, the message a
+    /// `MESSAGE_DELETE` removes, or the message before a
+    /// `MESSAGE_REACTION_REMOVE`, `MESSAGE_REACTION_REMOVE_ALL` or
+    /// `MESSAGE_REACTION_REMOVE_EMOJI` (with its reactions before the
+    /// removal), if the message cache had it (see
     /// [`CachePolicy::messages`](crate::CachePolicy::messages)).
     Message(Arc<crate::CachedMessage>),
     /// The messages a `MESSAGE_DELETE_BULK` removes that the message cache

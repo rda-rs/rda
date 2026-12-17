@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ReactionRemove`, `ReactionRemoveAll` and `ReactionRemoveEmoji` carry
+  the message as the message cache had it before the removal in `old`
+  (with the `cache` feature and `CachePolicy::messages`), with its
+  reaction counts then: `ReactionRemove::old_reaction()` gives the
+  removed emoji's reactions, `ReactionRemoveAll::removed()` every
+  reaction that was cleared, and `ReactionRemoveEmoji::removed()` the
+  cleared emoji's. The cache gives `OldValue::Message` for the three
+  events, and `CachedMessage::reaction(emoji)` finds a message's
+  reactions with one emoji. A startup warning names handlers of these
+  events when the message cache is off.
 - `GuildEmojisUpdate` and `GuildStickersUpdate` carry the guild's list
   as the cache had it before the change in `old` (sorted by ID), next to
   the new list in `new`, and name what changed with `added()`,

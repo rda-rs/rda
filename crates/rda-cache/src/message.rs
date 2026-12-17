@@ -283,6 +283,15 @@ impl CachedMessage {
         self.author.user().id
     }
 
+    /// The reactions with `emoji` on the message, if it has any. Custom
+    /// emojis are matched by ID, so a renamed emoji still matches; Unicode
+    /// emojis by their text.
+    pub fn reaction(&self, emoji: &MessageReactionEmoji) -> Option<&CachedReaction> {
+        self.reactions
+            .iter()
+            .find(|reaction| same_emoji(&reaction.emoji, emoji))
+    }
+
     /// The message's embeds.
     pub fn embeds(&self) -> &[MessageEmbed] {
         self.cold.as_ref().map_or(&[], |cold| &cold.embeds)
