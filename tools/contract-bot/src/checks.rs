@@ -29,6 +29,7 @@ use crate::drift::{Drift, scan};
 use crate::gateway::{EVENT_WAIT, Session};
 use crate::recorder::{BucketSnapshot, Exchange, Records, add_to_snapshot};
 use crate::report::{CheckResult, Outcome, WalkReport, format_wall};
+use crate::resume::{self, ResumeCheck};
 use crate::unknown::{UnknownField, scan_response};
 
 /// The name of the guild command the command checks overwrite.
@@ -53,6 +54,9 @@ pub struct Walker {
     identity: Option<(u64, u64)>,
     /// How long gateway checks wait for an event.
     pub event_wait: Duration,
+    /// The resume check, run by the next walk and then cleared: it starts
+    /// two extra sessions, so a run does it once.
+    pub resume: Option<ResumeCheck>,
 }
 
 impl std::fmt::Debug for Walker {
@@ -179,6 +183,7 @@ impl Walker {
             walks: 0,
             identity: None,
             event_wait: EVENT_WAIT,
+            resume: None,
         }
     }
 
@@ -427,6 +432,16 @@ impl Walker {
         if let Some(session) = session {
             walk.check("gateway.events", async { Ok(((), session.drain())) })
                 .await;
+        }
+
+        // Gateway: a restarted client resumes its saved session.
+        if let Some(check) = self.resume.take() {
+            let clock = Arc::clone(&self.clock);
+            walk.check(
+                resume::CHECK_NAME,
+                resume::run(&check, &http, &*clock, target, wait),
+            )
+            .await;
         }
 
         let duration_ms = self

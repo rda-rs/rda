@@ -16,6 +16,7 @@ pub mod gateway;
 pub mod known;
 pub mod recorder;
 pub mod report;
+pub mod resume;
 pub mod unknown;
 
 use std::path::Path;
@@ -32,6 +33,7 @@ use crate::config::{Args, Mode, Setup};
 use crate::gateway::Session;
 use crate::recorder::Recorder;
 use crate::report::{Redactor, Report, WalkReport};
+use crate::resume::ResumeCheck;
 
 /// What a run ended with.
 #[derive(Debug)]
@@ -50,6 +52,9 @@ pub struct RunOptions {
     pub base_url: Option<String>,
     /// How long gateway checks wait for an event.
     pub event_wait: Duration,
+    /// Whether the first walk runs the resume check ([`resume`]); on by
+    /// default.
+    pub resume_check: bool,
 }
 
 impl Default for RunOptions {
@@ -57,6 +62,7 @@ impl Default for RunOptions {
         Self {
             base_url: None,
             event_wait: gateway::EVENT_WAIT,
+            resume_check: true,
         }
     }
 }
@@ -107,6 +113,12 @@ pub async fn run(
     };
     let mut walker = Walker::new(http.clone(), records, Arc::clone(&clock), target);
     walker.event_wait = options.event_wait;
+    if options.resume_check {
+        walker.resume = Some(ResumeCheck {
+            token: setup.token.clone(),
+            dir: args.out.join("resume-store"),
+        });
+    }
     let mut session = Session::start(setup.token, http, Arc::clone(&clock))?;
     let mut report = Report::new(args.mode.name(), clock.wall());
 

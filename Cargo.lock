@@ -2935,6 +2935,7 @@ dependencies = [
  "rda-http",
  "rda-model",
  "rda-rt",
+ "rda-store",
  "rda-test",
  "serde",
  "serde_ignored",
