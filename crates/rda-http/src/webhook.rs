@@ -4,7 +4,7 @@
 //! to send, edit, read and delete the webhook's messages. That makes
 //! webhooks the simplest way to post from a script, a CI job or a server
 //! that has no bot: create the webhook in the channel's settings in
-//! Discord, copy its URL, and give it to [`WebhookHttp::from_url`].
+//! Discord, copy its URL, and give it to [`WebhookHttp::new`].
 //!
 //! The token is a permanent secret: anyone who has it can post in the
 //! channel. It is never sent as an `Authorization` header, never shown by
@@ -261,13 +261,51 @@ impl WebhookHttpBuilder {
         let (http, task) = self.http.build(runtime, clock)?;
         Ok((WebhookHttp::with_http(&http, self.credentials), task))
     }
+
+    /// Creates the client on the default runtime and clock, as
+    /// [`HttpBuilder::build_default`] does for [`Http`]: the rate limiter
+    /// runs as a background task on the current tokio runtime (on
+    /// `wasm32`, the JavaScript event loop) until the client and all of
+    /// its clones are dropped.
+    ///
+    /// # Errors
+    ///
+    /// As for [`build`](Self::build): the default transport cannot be
+    /// created (TLS initialization) or the user agent suffix is not a
+    /// valid header value.
+    ///
+    /// # Panics
+    ///
+    /// On native targets, when called outside a tokio runtime: the rate
+    /// limiter task is spawned on the current one.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::webhook::WebhookHttp;
+    ///
+    /// let webhook = WebhookHttp::from_url(&std::env::var("WEBHOOK_URL")?)?
+    ///     .user_agent_suffix("deploy-script/1.0")
+    ///     .build_default()?;
+    /// webhook.send("Deploy finished").await?;
+    /// # Ok(()) }
+    /// ```
+    #[cfg(any(not(target_arch = "wasm32"), feature = "fetch"))]
+    #[cfg_attr(docsrs, doc(cfg(any(not(target_arch = "wasm32"), feature = "fetch"))))]
+    pub fn build_default(self) -> Result<WebhookHttp, TransportError> {
+        let http = self.http.build_default()?;
+        Ok(WebhookHttp::with_http(&http, self.credentials))
+    }
 }
 
 /// A client for one webhook: sends, edits, reads and deletes its messages
 /// with the webhook's token, without a bot token.
 ///
-/// Create one from the webhook's URL with [`from_url`](Self::from_url), or
-/// from its ID and token with [`builder`](Self::builder). A bot that already
+/// Create one from the webhook's URL with [`new`](Self::new) (default
+/// settings, on the current tokio runtime) or [`from_url`](Self::from_url)
+/// (to change a setting first), or from its ID and token with
+/// [`builder`](Self::builder). A bot that already
 /// has an [`Http`] client can share its connection pool and rate limiter
 /// with [`with_http`](Self::with_http) instead; the bot token is still not
 /// sent with webhook requests.
@@ -288,15 +326,11 @@ impl WebhookHttpBuilder {
 /// # Examples
 ///
 /// ```no_run
-/// # async fn run(
-/// #     runtime: &dyn rda_base::rt::Runtime,
-/// #     clock: std::sync::Arc<dyn rda_base::time::Clock>,
-/// # ) -> Result<(), Box<dyn std::error::Error>> {
+/// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
 /// use rda_http::builders::Reply;
 /// use rda_http::webhook::WebhookHttp;
 ///
-/// let url = std::env::var("WEBHOOK_URL")?;
-/// let (webhook, _task) = WebhookHttp::from_url(&url)?.build(runtime, clock)?;
+/// let webhook = WebhookHttp::new(&std::env::var("WEBHOOK_URL")?)?;
 ///
 /// // Fire and forget: Discord answers without the message.
 /// webhook.send("Build #42 passed").username("CI").await?;
@@ -315,6 +349,54 @@ pub struct WebhookHttp {
 }
 
 impl WebhookHttp {
+    /// A client for the webhook whose URL is `url`, with the default
+    /// settings, on the default runtime and clock: the one-line way to post
+    /// through a webhook from a script, a CI job or a server, as
+    /// [`Http::new`] is for a bot token. See
+    /// [`WebhookCredentials::from_url`] for the accepted URL forms.
+    ///
+    /// The client's rate limiter runs as a background task on the current
+    /// tokio runtime (on `wasm32`, the JavaScript event loop) until the
+    /// client and all of its clones are dropped. Use
+    /// [`from_url`](Self::from_url) to change a setting (base URL,
+    /// transport, user agent) or to run the rate limiter on a runtime of
+    /// your own; [`WebhookHttpBuilder::build_default`] returns the
+    /// transport error instead of panicking.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidWebhookUrl`] when `url` is not a webhook URL. The error
+    /// never contains the URL, so it is safe to log.
+    ///
+    /// # Panics
+    ///
+    /// On native targets, when called outside a tokio runtime. Also when
+    /// the HTTP transport cannot be created, which only happens when the
+    /// TLS backend fails to initialize (for example no usable root
+    /// certificates).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::webhook::WebhookHttp;
+    ///
+    /// let webhook = WebhookHttp::new(&std::env::var("WEBHOOK_URL")?)?;
+    /// webhook.send("Build #42 passed").username("CI").await?;
+    /// # Ok(()) }
+    /// ```
+    #[cfg(any(not(target_arch = "wasm32"), feature = "fetch"))]
+    #[cfg_attr(docsrs, doc(cfg(any(not(target_arch = "wasm32"), feature = "fetch"))))]
+    pub fn new(url: &str) -> Result<Self, InvalidWebhookUrl> {
+        match Self::from_url(url)?.build_default() {
+            Ok(webhook) => Ok(webhook),
+            Err(error) => panic!(
+                "the webhook client could not be created ({error}); use \
+                 `WebhookHttp::from_url(url)?.build_default()` to handle the error"
+            ),
+        }
+    }
+
     /// Starts building a client with its own connection pool and rate
     /// limiter for the webhook `credentials`.
     pub fn builder(credentials: WebhookCredentials) -> WebhookHttpBuilder {

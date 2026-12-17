@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `WebhookHttp::new(url)` creates a webhook client with the default
+  settings on the current tokio runtime, as `Http::new` does for a bot
+  token, and `WebhookHttpBuilder::build_default` does the same after
+  changing a setting.
 - `Store::in_memory()` builds a memory store on the system clock, without
   a clock argument, and `Store::local(path)` (new feature `local-store`)
   opens a store file on disk in one call; neither needs `rda-rt` or
