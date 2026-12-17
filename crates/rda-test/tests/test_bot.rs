@@ -65,15 +65,12 @@ async fn commands_and_clicks_report_what_was_sent() {
     assert!(!reply.ephemeral());
 
     let out = bot.slash("ban").guild(5).send().await;
-    assert_eq!(
-        out.reply().unwrap().content(),
-        Some("❌ You can't ban yourself.")
-    );
-    assert!(out.reply().unwrap().ephemeral());
+    let refusal = out.assert_replied_with("❌ You can't ban yourself.");
+    assert!(refusal.ephemeral());
 
     let out = bot.slash("slow").send().await;
     assert!(out.deferred(), "the automatic defer ran");
-    assert_eq!(out.replies().last().unwrap().content(), Some("done"));
+    assert_eq!(out.last_reply().unwrap().content(), Some("done"));
 
     let out = bot.click("vote:yes", 77).send().await;
     assert!(out.reply().unwrap().ephemeral());
@@ -132,4 +129,46 @@ async fn view_clicks_complete_without_reaching_the_handler() {
     .expect("a View click completes");
     let reply = out.reply().expect("the View store answered");
     assert!(reply.ephemeral());
+}
+
+async fn poll(interaction: IncomingInteraction) -> Result {
+    use rda_http::builders::Embed;
+    use rda_http::builders::component::{Button, Component};
+
+    let buttons = Component::row([
+        Button::primary("Yes", "poll:yes"),
+        Button::danger("No", "poll:no"),
+    ]);
+    interaction
+        .responder
+        .reply(
+            Reply::new()
+                .embed(Embed::new().title("Lunch?"))
+                .component(buttons),
+        )
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn replies_read_as_typed_messages() {
+    let bot = TestBot::new(|router| router.command("poll", poll));
+    let out = bot.slash("poll").send().await;
+    let sent = out.last_reply().unwrap().sent().unwrap();
+    assert_eq!(sent.embeds[0].title.as_deref(), Some("Lunch?"));
+    assert_eq!(sent.button_labels(), ["Yes", "No"]);
+    assert_eq!(sent.custom_ids(), ["poll:yes", "poll:no"]);
+    assert!(sent.content.is_none() && !sent.ephemeral());
+
+    let failed = std::panic::catch_unwind(|| {
+        out.assert_replied_with("Dinner?");
+    })
+    .unwrap_err();
+    let message = failed.downcast_ref::<String>().unwrap();
+    assert!(
+        message.starts_with(
+            "expected a reply with the text \"Dinner?\", but the bot sent these 1 responses:"
+        ),
+        "{message}"
+    );
 }

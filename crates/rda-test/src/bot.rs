@@ -45,6 +45,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::mock::{MockCall, MockDiscord, MockResponse};
+use crate::sent::{SentMessage, read_body};
 
 const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
 const FOLLOWUP: &str = "/webhooks/{webhook_id}/{webhook_token}";
@@ -645,6 +646,65 @@ impl TestOutcome {
         self.replies().next()
     }
 
+    /// The last response that carries a message: what the user ends up
+    /// seeing when a handler answered, then edited or followed up (for a
+    /// deferred command, the edit that fills in the placeholder).
+    pub fn last_reply(&self) -> Option<&Response> {
+        self.replies().last()
+    }
+
+    /// Checks that a response carries a message with exactly `content`
+    /// as its text, and returns that message for further checks. Framework
+    /// answers count too: a user error reads `"❌ "` and its text.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(bot: rda_test::bot::TestBot) {
+    /// let out = bot.slash("ping").send().await;
+    /// let reply = out.assert_replied_with("Pong!");
+    /// assert!(!reply.ephemeral());
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When no response carries that text, with a message listing what
+    /// was sent instead.
+    #[track_caller]
+    pub fn assert_replied_with(&self, content: &str) -> SentMessage {
+        if let Some(reply) = self
+            .replies()
+            .find(|reply| reply.content() == Some(content))
+            .and_then(Response::sent)
+        {
+            return reply;
+        }
+        let sent: Vec<String> = self
+            .responses
+            .iter()
+            .map(
+                |response| match (response.content(), response.callback_type()) {
+                    (Some(text), _) => {
+                        format!("{} {}: {text:?}", response.method, response.template)
+                    }
+                    (None, Some(kind)) => format!("callback of type {kind} without text"),
+                    (None, None) => {
+                        format!("{} {} without text", response.method, response.template)
+                    }
+                },
+            )
+            .collect();
+        panic!(
+            "expected a reply with the text {content:?}, but the bot sent {}",
+            if sent.is_empty() {
+                "nothing".to_owned()
+            } else {
+                format!("these {} responses:\n  {}", sent.len(), sent.join("\n  "))
+            }
+        );
+    }
+
     /// Every response that carries a message.
     pub fn replies(&self) -> impl Iterator<Item = &Response> {
         self.responses
@@ -729,19 +789,7 @@ impl Response {
         let template = call
             .template
             .filter(|t| [CALLBACK, FOLLOWUP, ORIGINAL, WEBHOOK_MESSAGE].contains(t))?;
-        let boundary = call
-            .headers
-            .get(http::header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.strip_prefix("multipart/form-data; boundary="))
-            .map(str::to_owned);
-        let (body, files) = match boundary {
-            Some(boundary) => read_multipart(&call.body, &boundary),
-            None => (
-                serde_json::from_slice(&call.body).unwrap_or(Value::Null),
-                Vec::new(),
-            ),
-        };
+        let (body, files) = read_body(&call.headers, &call.body);
         Some(Self {
             method: call.method,
             template,
@@ -781,48 +829,24 @@ impl Response {
             .and_then(|message| message.get("flags")?.as_u64());
         flags.unwrap_or(0) & 64 != 0
     }
-}
 
-/// The `payload_json` and the files of a `multipart/form-data` body.
-fn read_multipart(body: &[u8], boundary: &str) -> (Value, Vec<(String, Bytes)>) {
-    let delimiter = format!("--{boundary}");
-    let mut payload = Value::Null;
-    let mut files = Vec::new();
-    for part in split(body, delimiter.as_bytes()) {
-        let Some(end) = find(part, b"\r\n\r\n") else {
-            continue;
-        };
-        let head = String::from_utf8_lossy(&part[..end]);
-        // Each part ends with the line break before the next delimiter.
-        let data = part[end + 4..]
-            .strip_suffix(b"\r\n")
-            .unwrap_or(&part[end + 4..]);
-        if head.contains(r#"name="payload_json""#) {
-            payload = serde_json::from_slice(data).unwrap_or(Value::Null);
-        } else if let Some(name) = head
-            .split("filename=\"")
-            .nth(1)
-            .and_then(|rest| rest.split('"').next())
-        {
-            files.push((name.to_owned(), Bytes::copy_from_slice(data)));
-        }
+    /// The message this response sends, read into typed fields (text,
+    /// embeds, components, files); `None` when it sends none (a defer, a
+    /// deletion, autocomplete suggestions, a modal).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(bot: rda_test::bot::TestBot) {
+    /// let out = bot.slash("poll").send().await;
+    /// let poll = out.reply().unwrap().sent().unwrap();
+    /// assert_eq!(poll.embeds[0].title.as_deref(), Some("Lunch?"));
+    /// assert_eq!(poll.button_labels(), ["Yes", "No"]);
+    /// # }
+    /// ```
+    pub fn sent(&self) -> Option<SentMessage> {
+        let mut message = SentMessage::from_json(self.message()?.clone());
+        message.files.clone_from(&self.files);
+        Some(message)
     }
-    (payload, files)
-}
-
-/// The pieces of `haystack` between occurrences of `delimiter`.
-fn split<'a>(mut haystack: &'a [u8], delimiter: &[u8]) -> Vec<&'a [u8]> {
-    let mut pieces = Vec::new();
-    while let Some(index) = find(haystack, delimiter) {
-        pieces.push(&haystack[..index]);
-        haystack = &haystack[index + delimiter.len()..];
-    }
-    pieces.push(haystack);
-    pieces
-}
-
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
 }

@@ -12,7 +12,7 @@ use rda::interaction::ctx::Ctx;
 use rda_base::time::{Clock, Wall};
 use rda_http::client::Http;
 use rda_http::route::Method;
-use rda_model::id::GuildId;
+use rda_model::id::{ChannelId, GuildId};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
@@ -562,14 +562,16 @@ async fn messages_reply_in_their_channel_without_pinging() {
         .await
         .unwrap();
     assert_eq!(timeout(LIMIT, replied.recv()).await.unwrap(), Some(900));
-    let calls = discord.calls_to(Method::Post, "/channels/{channel_id}/messages");
-    assert_eq!(calls.len(), 1);
-    assert!(calls[0].path_and_query.ends_with("/channels/20/messages"));
-    let body: serde_json::Value = serde_json::from_slice(&calls[0].body).unwrap();
-    assert_eq!(body["content"], "Pong!");
-    assert_eq!(body["components"][0]["components"][0]["custom_id"], "again");
-    assert_eq!(body["message_reference"]["message_id"], "100");
-    assert_eq!(body["allowed_mentions"], serde_json::json!({"parse": []}));
+    let sent = discord.sent_messages();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].channel_id, Some(ChannelId::new(20).unwrap()));
+    assert_eq!(sent[0].content.as_deref(), Some("Pong!"));
+    assert_eq!(sent[0].custom_ids(), ["again"]);
+    assert_eq!(sent[0].body["message_reference"]["message_id"], "100");
+    assert_eq!(
+        sent[0].body["allowed_mentions"],
+        serde_json::json!({"parse": []})
+    );
     stop.send(()).unwrap();
     let result = timeout(LIMIT, running).await.unwrap().unwrap();
     assert!(

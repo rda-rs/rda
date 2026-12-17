@@ -24,7 +24,6 @@ gateway = [
     "tokio/time",
     "dep:tokio-websockets",
     "dep:tracing",
-    "dep:serde_json",
 ]
 # Replay recordings of production bots (`rda_test::replay`). It drives the
 # client through the unstable event source internally, but no type of that
@@ -46,7 +45,7 @@ rda-gateway = { workspace = true, optional = true }
 rda-http = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
-serde_json = { workspace = true, optional = true }
+serde_json = { workspace = true }
 fastrand = { workspace = true }
 flate2 = { workspace = true, optional = true }
 futures-core = { workspace = true, optional = true }

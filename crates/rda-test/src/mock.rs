@@ -10,6 +10,13 @@ use bytes::Bytes;
 use rda_base::rt::BoxFuture;
 use rda_http::route::{Method, Route};
 use rda_http::transport::{Transport, TransportError, TransportErrorKind};
+use rda_model::id::ChannelId;
+use serde_json::Value;
+
+use crate::sent::{SentMessage, read_body};
+
+/// The route of a message sent to a channel.
+const CREATE_MESSAGE: &str = "/channels/{channel_id}/messages";
 
 /// A fake Discord REST API for tests.
 ///
@@ -24,7 +31,10 @@ use rda_http::transport::{Transport, TransportError, TransportErrorKind};
 /// - A request with no response answers `404` with Discord's error shape
 ///   (code `0`), and a path no operation matches as well, so a missing setup
 ///   shows up as an error in the test instead of a hang.
-/// - [`calls`](Self::calls) lists what was sent, for assertions.
+/// - [`calls`](Self::calls) lists what was sent, for assertions;
+///   [`routes`](Self::routes) lists it as `"POST /channels/{channel_id}/messages"`
+///   lines, and [`sent_messages`](Self::sent_messages) reads the messages
+///   sent to channels as typed [`SentMessage`]s.
 ///
 /// The client's base URL may be anything: a leading `/api` and `/v<N>` are
 /// stripped before matching.
@@ -104,6 +114,54 @@ impl MockDiscord {
             }
             called.await;
         }
+    }
+
+    /// Every request received so far as `"METHOD template"` lines, in
+    /// order, such as `"POST /channels/{channel_id}/messages"` (see
+    /// [`MockCall::route`]): a quick way to assert which requests a bot
+    /// made, and in which order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_test::mock::MockDiscord;
+    ///
+    /// let discord = MockDiscord::new();
+    /// // ... run the code under test with `discord.transport()` ...
+    /// assert_eq!(discord.routes(), Vec::<String>::new());
+    /// // For a bot that posted a message and then reacted to it:
+    /// // assert_eq!(discord.routes(), [
+    /// //     "POST /channels/{channel_id}/messages",
+    /// //     "PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me",
+    /// // ]);
+    /// ```
+    pub fn routes(&self) -> Vec<String> {
+        self.lock().calls.iter().map(MockCall::route).collect()
+    }
+
+    /// The messages sent to channels so far
+    /// (`POST /channels/{channel_id}/messages`, such as `ChannelId::send`
+    /// or `Api::create_message`), in order, with their channel and their
+    /// text, embeds and components read into a [`SentMessage`].
+    /// Interaction answers are not channel messages; the test bot's
+    /// outcome lists those.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_test::mock::MockDiscord;
+    ///
+    /// let discord = MockDiscord::new();
+    /// // ... run the code under test with `discord.transport()` ...
+    /// if let Some(message) = discord.sent_messages().last() {
+    ///     assert_eq!(message.content.as_deref(), Some("Welcome!"));
+    /// }
+    /// ```
+    pub fn sent_messages(&self) -> Vec<SentMessage> {
+        self.calls_to(Method::Post, CREATE_MESSAGE)
+            .iter()
+            .map(MockCall::message)
+            .collect()
     }
 
     /// The requests received so far for `method template`.
@@ -214,6 +272,49 @@ pub struct MockCall {
     pub headers: http::HeaderMap,
     /// The request body.
     pub body: Bytes,
+}
+
+impl MockCall {
+    /// The request as `"METHOD template"`, such as
+    /// `"POST /channels/{channel_id}/messages"`; a path that matched no
+    /// operation shows as sent, without the query (`"GET /unknown/path"`).
+    pub fn route(&self) -> String {
+        let method = self.method.as_str();
+        let path = match self.template {
+            Some(template) => template.to_owned(),
+            None => api_path(self.path_and_query.split('?').next().unwrap_or_default()),
+        };
+        format!("{method} {path}")
+    }
+
+    /// The JSON body: the body itself, or the `payload_json` part of a
+    /// request with files. `null` for an empty or non-JSON body.
+    pub fn json(&self) -> Value {
+        read_body(&self.headers, &self.body).0
+    }
+
+    /// The body read as a message (text, embeds, components, files), with
+    /// the channel filled in for `POST /channels/{channel_id}/messages`.
+    /// Meaningful for requests that send or edit a message.
+    pub fn message(&self) -> SentMessage {
+        let (body, files) = read_body(&self.headers, &self.body);
+        let mut message = SentMessage::from_json(body);
+        message.files = files;
+        if self.template == Some(CREATE_MESSAGE) {
+            message.channel_id = api_path(&self.path_and_query)
+                .strip_prefix("/channels/")
+                .and_then(|rest| rest.split('/').next())
+                .and_then(|id| id.parse::<ChannelId>().ok());
+        }
+        message
+    }
+}
+
+impl fmt::Display for MockCall {
+    /// The [`route`](Self::route).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.route())
+    }
 }
 
 /// A response for [`MockDiscord`] to send.

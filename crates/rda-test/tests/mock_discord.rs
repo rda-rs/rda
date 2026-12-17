@@ -149,3 +149,44 @@ async fn with_headers_returns_the_typed_body_with_status_and_headers() {
     assert_eq!(headers["x-custom"], "second");
     assert_eq!(messages.len(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn requests_read_as_routes_and_typed_messages() {
+    use rda::ext::ChannelIdExt as _;
+    use rda_http::builders::upload::Upload;
+    use rda_http::builders::{Embed, Reply};
+
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Post,
+        "/channels/{channel_id}/messages",
+        MockResponse::json(200, MESSAGE),
+    );
+    let http = client(&discord);
+    let reply = Reply::new()
+        .content("Report")
+        .embed(Embed::new().title("Stats").inline_field("Members", "42"))
+        .file(Upload::bytes("report.txt", b"all good".to_vec()));
+    channel().send(&http, reply).await.unwrap();
+    let _ = http.api().get_channel(channel()).await;
+
+    assert_eq!(
+        discord.routes(),
+        [
+            "POST /channels/{channel_id}/messages",
+            "GET /channels/{channel_id}"
+        ]
+    );
+    assert_eq!(discord.calls()[1].to_string(), "GET /channels/{channel_id}");
+    let sent = discord.sent_messages();
+    assert_eq!(sent.len(), 1);
+    let message = &sent[0];
+    assert_eq!(message.channel_id, Some(channel()));
+    assert_eq!(message.content.as_deref(), Some("Report"));
+    assert_eq!(message.embeds[0].title.as_deref(), Some("Stats"));
+    let field = &message.embeds[0].fields.as_ref().unwrap()[0];
+    assert_eq!((&*field.name, &*field.value), ("Members", "42"));
+    assert_eq!(message.files[0].0, "report.txt");
+    assert_eq!(&message.files[0].1[..], b"all good");
+    assert_eq!(discord.calls()[0].json()["content"], "Report");
+}

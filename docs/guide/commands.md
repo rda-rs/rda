@@ -1100,13 +1100,42 @@ use rda_test::bot::TestBot;
 async fn ping_answers() -> rda::Result {
     let bot = TestBot::new(|router| router.register(ping));
     let out = bot.slash("ping").locale("de").send().await;
-    assert_eq!(out.reply().unwrap().content(), Some("Pong!"));
+    out.assert_replied_with("Pong!");
     Ok(())
 }
 ```
 
 `#[rda::test]` needs the `test-util` feature of `rda`, which `rda-test`
 turns on; do not enable it in the bot itself.
+
+What the bot sent reads as typed values, so a test does not dig through
+JSON:
+
+| Call | What it gives |
+|---|---|
+| `out.assert_replied_with(text)` | Panics with everything that was sent unless a reply has exactly this text (user errors read `"❌ ..."`); returns that reply |
+| `out.reply()`, `out.last_reply()` | The first and the last response that carries a message (after a defer, the last is the real answer) |
+| `response.sent()` | That message as a `SentMessage`: `content`, `embeds` (Discord's embed model), `components`, `files`, `ephemeral()`, `button("Yes")`, `button_labels()`, `custom_ids()`, `texts()` |
+| `out.deferred()`, `out.edits()`, `out.suggestions()`, `out.modal()` | Defers, edits, autocomplete suggestions and modals |
+| `bot.discord().sent_messages()` | The messages sent to channels (`POST /channels/{channel_id}/messages`), each a `SentMessage` with its `channel_id` |
+| `bot.discord().routes()` | Every request as `"METHOD /template"` lines, in order |
+| `bot.discord().calls()` | Every request with its path, headers and body; `call.json()` and `call.message()` read the body |
+
+```rust
+#[rda::test]
+async fn the_poll_offers_two_buttons() -> rda::Result {
+    let bot = TestBot::new(|router| router.register(poll));
+    let out = bot.slash("poll").send().await;
+    let poll = out.last_reply().unwrap().sent().unwrap();
+    assert_eq!(poll.embeds[0].title.as_deref(), Some("Lunch?"));
+    assert_eq!(poll.button_labels(), ["Yes", "No"]);
+    assert_eq!(
+        bot.discord().routes(),
+        ["POST /interactions/{interaction_id}/{interaction_token}/callback"]
+    );
+    Ok(())
+}
+```
 
 ### Deterministic simulation
 

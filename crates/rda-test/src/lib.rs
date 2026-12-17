@@ -4,6 +4,8 @@
 //!   uses `rda_http::client::Http`.
 //! - `bot::TestBot` (`gateway` feature): runs a router against the mock
 //!   and uses commands and components as a user would.
+//! - [`sent::SentMessage`]: what a bot sent, read into typed fields
+//!   (text, embeds, buttons) for assertions.
 //! - [`commands`]: a test that keeps the command lock file current.
 //! - `gateway::FakeGateway` (`gateway` feature): a local fake of the
 //!   Discord gateway.
@@ -26,4 +28,5 @@ pub mod gateway;
 pub mod mock;
 #[cfg(feature = "replay")]
 pub mod replay;
+pub mod sent;
 pub mod sim;

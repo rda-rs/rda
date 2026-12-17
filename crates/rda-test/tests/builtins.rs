@@ -99,7 +99,7 @@ async fn help_pages_long_lists_and_speaks_german() {
 async fn ping_answers_then_shows_the_round_trip() {
     let bot = TestBot::new(|router| router.register(builtins::ping()));
     let out = bot.slash("ping").send().await;
-    assert_eq!(out.reply().unwrap().content(), Some("Pong!"));
+    out.assert_replied_with("Pong!");
     let edit = out.edits().last().expect("the answer is edited");
     let content = edit.content().unwrap();
     assert!(content.starts_with("Pong!\nREST round trip: "), "{content}");

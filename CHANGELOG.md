@@ -10,6 +10,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Typed test assertions in `rda-test`: `rda_test::sent::SentMessage`
+  reads a sent message's text, embeds (as `MessageEmbed`), components
+  (flattened to `SentComponent`s with custom ID, label, URL, text and
+  disabled state), flags and files, with `ephemeral()`, `button(label)`,
+  `button_labels()`, `custom_ids()` and `texts()`.
+  `MockDiscord::sent_messages()` lists the messages sent to channels
+  with their channel, `MockDiscord::routes()` every request as a
+  `"METHOD /template"` line, and `MockCall` gains `route()`, `json()`,
+  `message()` and `Display`. On the test bot, `Response::sent()` reads
+  an answer, `TestOutcome::last_reply()` gives the last answer, and
+  `TestOutcome::assert_replied_with(text)` checks one with a panic
+  message that lists what was sent instead.
 - Lavalink players have a built-in queue: `Player::enqueue` (and
   `enqueue_all` for playlists) plays a track when nothing plays and
   queues it otherwise, returning `Enqueued::Playing` or
