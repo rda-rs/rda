@@ -166,16 +166,110 @@ impl BotPresence {
         }
     }
 
-    /// Online, with no activities.
+    /// Online (the green dot), with no activities.
     pub fn online() -> Self {
         Self::new(PresenceStatus::Online)
     }
 
+    /// Idle (away; the yellow moon), with no activities.
+    ///
+    /// This only changes the dot users see; to tell Discord since when
+    /// the bot is idle, add [`since`](Self::since).
+    pub fn idle() -> Self {
+        Self::new(PresenceStatus::Idle)
+    }
+
+    /// Do not disturb (the red dot), with no activities.
+    pub fn dnd() -> Self {
+        Self::new(PresenceStatus::Dnd)
+    }
+
+    /// Invisible: the bot is shown as offline while it stays connected and
+    /// keeps working.
+    // discord: discord-api-docs developers/events/gateway-events.mdx,
+    // "Status Types": invisible is shown as offline.
+    pub fn invisible() -> Self {
+        Self::new(PresenceStatus::Invisible)
+    }
+
     /// Adds an activity. Discord shows the first one in the member list.
+    ///
+    /// The shortcuts [`playing`](Self::playing),
+    /// [`watching`](Self::watching), [`listening`](Self::listening),
+    /// [`competing`](Self::competing), [`streaming`](Self::streaming)
+    /// and [`custom_status`](Self::custom_status) add the matching
+    /// [`BotActivity`].
     #[must_use]
     pub fn activity(mut self, activity: BotActivity) -> Self {
         self.activities.push(activity);
         self
+    }
+
+    /// Adds the activity "Playing `name`"; see [`BotActivity::playing`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_gateway::shard::command::{BotActivity, BotPresence};
+    ///
+    /// let presence = BotPresence::online().playing("chess");
+    /// assert_eq!(presence.activities(), [BotActivity::playing("chess")]);
+    /// ```
+    #[must_use]
+    pub fn playing(self, name: impl Into<String>) -> Self {
+        self.activity(BotActivity::playing(name))
+    }
+
+    /// Adds the activity "Watching `name`"; see [`BotActivity::watching`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_gateway::shard::command::BotPresence;
+    ///
+    /// let presence = BotPresence::dnd().watching("the logs");
+    /// assert_eq!(presence.activities()[0].name(), "the logs");
+    /// ```
+    #[must_use]
+    pub fn watching(self, name: impl Into<String>) -> Self {
+        self.activity(BotActivity::watching(name))
+    }
+
+    /// Adds the activity "Listening to `name`"; see
+    /// [`BotActivity::listening`].
+    #[must_use]
+    pub fn listening(self, name: impl Into<String>) -> Self {
+        self.activity(BotActivity::listening(name))
+    }
+
+    /// Adds the activity "Competing in `name`"; see
+    /// [`BotActivity::competing`].
+    #[must_use]
+    pub fn competing(self, name: impl Into<String>) -> Self {
+        self.activity(BotActivity::competing(name))
+    }
+
+    /// Adds the activity "Streaming `name`" linking to `url`; see
+    /// [`BotActivity::streaming`] for the URLs Discord accepts.
+    #[must_use]
+    pub fn streaming(self, name: impl Into<String>, url: impl Into<String>) -> Self {
+        self.activity(BotActivity::streaming(name, url))
+    }
+
+    /// Adds a custom status: `text` shown on its own, without a verb; see
+    /// [`BotActivity::custom`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_gateway::shard::command::BotPresence;
+    ///
+    /// let presence = BotPresence::idle().custom_status("Back in five minutes");
+    /// assert_eq!(presence.activities().len(), 1);
+    /// ```
+    #[must_use]
+    pub fn custom_status(self, text: impl Into<String>) -> Self {
+        self.activity(BotActivity::custom(text))
     }
 
     /// Marks the bot as away from keyboard. Default `false`.

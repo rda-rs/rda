@@ -210,6 +210,7 @@ pub(super) async fn run(
                         common.http.clone(),
                         common.states.clone(),
                         Some(Arc::clone(&held)),
+                        Arc::clone(&common.clock),
                     )
                 };
                 tokio::select! {

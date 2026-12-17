@@ -99,7 +99,16 @@ impl JobHandler for TaskOccurrences {
                 missed,
             };
             let http = ctx.http().ok().cloned();
-            let task_ctx = TaskCtx::new(Arc::clone(&entry.name), run, stop, http, states, None);
+            let clock = Arc::clone(ctx.jobs().store().clock());
+            let task_ctx = TaskCtx::new(
+                Arc::clone(&entry.name),
+                run,
+                stop,
+                http,
+                states,
+                None,
+                clock,
+            );
             entry.handler.run(task_ctx).await
         })
     }

@@ -199,17 +199,15 @@ instead: Discord replays every event it missed, and the cache is back at
 once.
 
 ```toml
-rda = { version = "0.1", features = ["persist"] }
-rda-store = { version = "0.1", features = ["local"] }
+rda = { version = "0.1", features = ["persist", "local-store"] }
 ```
 
 ```rust
 use rda::persist::Persistence;
 use rda::store::Store;
 
-let backend = rda_store::LocalStore::open("data/bot.redb", clock.clone(), runtime)?;
 let client = Client::from_env()?
-    .store(Store::new(backend, clock))
+    .store(Store::local("data/bot.redb")?)
     .persist_sessions(Persistence::new())
     // ...
     .build()?;
@@ -306,8 +304,8 @@ the bot runs and what you already operate:
 
 | Store | Processes | Survives a restart | Use it when |
 |---|---|---|---|
-| `Store::memory` | one | no | tests, and bots whose jobs and settings may be lost |
-| `rda_store::LocalStore` (feature `local` of `rda-store`) | one, on one machine | yes | a single process with a disk; no server to run |
+| `Store::in_memory` (`Store::memory(clock)` in tests) | one | no | tests, and bots whose jobs and settings may be lost |
+| `Store::local` (feature `local-store`) | one, on one machine | yes | a single process with a disk; no server to run |
 | `Store::redis` (feature `redis`) | several | as durable as the Redis server | you run Redis already |
 | `Store::postgres` (feature `postgres`) | several | yes | you run PostgreSQL already, or want jobs added in the same transaction as your own data |
 

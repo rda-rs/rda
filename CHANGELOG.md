@@ -59,6 +59,42 @@ All crates in the workspace share one version and one changelog.
   `MISSING_PERMISSIONS`, ...), and `Error::discord_code` and
   `Error::is_not_found` read them from a handler's error, so a closed DM
   or an already deleted message can be told apart from a real failure.
+- `Ctx::t_guild` translates a message into the guild's preferred language
+  (`guild_locale`), for text the whole server sees, where `Ctx::t` uses
+  the language of the user who ran the command. In rda-test,
+  `Invocation::guild_locale` sets that language.
+- `TaskCtx` and `JobCtx` implement `AsHttp`, so tasks and jobs send with
+  the message helpers like handlers do (`channel.send(&ctx, ..)`), with
+  the permission preflight when it is on.
+- The prelude also exports `BotPresence`, `BotActivity`, `Store`,
+  `WebhookHttp`, `GuildMember`, `GuildRole`, `ResolvedChannel`,
+  `Mentionable`, `AllowedMentions`, `Mention`, `ChannelType`, `EmojiId`
+  and `Locale`.
+- A `CdnUrl` converts into `Str`, so `.thumbnail(user.display_avatar_url())`
+  and other URL setters take it without `.to_string()`, and `&User`
+  converts into an `EmbedAuthor` with the user's display name and avatar
+  (`Embed::new().author(&user)`).
+- `WebhookHttp::new(url)` creates a webhook client with the default
+  settings on the current tokio runtime, as `Http::new` does for a bot
+  token, and `WebhookHttpBuilder::build_default` does the same after
+  changing a setting.
+- `Store::in_memory()` builds a memory store on the system clock, without
+  a clock argument, and `Store::local(path)` (new feature `local-store`)
+  opens a store file on disk in one call; neither needs `rda-rt` or
+  `rda-store` as direct dependencies. `Store::memory(clock)` stays for
+  tests on a test clock.
+- `now()` on `Ctx`, `EventCtx`, `TaskCtx` and `JobCtx`: the current time
+  as a `Timestamp`, from the client's clock (so tests on a test clock see
+  their own time), for embed timestamps and `<t:..>` mentions.
+- `set_presence` on `Ctx` (and so `ComponentCtx` and `ModalCtx`),
+  `EventCtx`, `TaskCtx` and `JobCtx` changes the bot's presence on every
+  shard of the process, as `Client::set_presence` does, so a command, an
+  event handler or a recurring task can update the status. Tasks now
+  start once the shards are set up, so a task's first run can already set
+  it. `BotPresence::idle()`, `dnd()` and `invisible()` join `online()`,
+  and `playing`, `watching`, `listening`, `competing`, `streaming` and
+  `custom_status` add an activity in one call
+  (`BotPresence::online().watching("the logs")`).
 - `Deliveries::reserve` (unstable event source API) waits for room for
   one delivery in a way that can be abandoned without dropping (and so
   acknowledging) a delivery, for sources that must stop handing out
@@ -3104,6 +3140,10 @@ All crates in the workspace share one version and one changelog.
   globally whatever the variable holds. Use `Client::from_env()`, which
   reads and validates the variable, `.dev_guild(..)`, or a `Config`
   (`dev_guild` in `rda.toml`, `RDA_DEV_GUILD`, `--dev-guild`).
+- `rda new` (the standard template) opens its store with
+  `Store::local("data/bot.redb")?` and depends on `rda` with the
+  `persist` and `local-store` features only, instead of `rda-rt` and
+  `rda-store` as well.
 - The `minimal` and `standard` templates of `rda new` start the bot with
   `#[rda::main]` and `Client::from_env()`, so an invalid
   `RDA_DEV_GUILD` is reported at start-up, and the generated projects

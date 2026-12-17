@@ -17,7 +17,8 @@ use rda::prelude::*;
 #[task(every = mins(5))]
 async fn refresh_status(ctx: TaskCtx, db: State<Db>) -> Result {
     let count = db.active_users().await?;
-    update_stats_channel(ctx.http()?, count).await?;
+    ctx.set_presence(BotPresence::online().watching(format!("{count} active users")))
+        .await?;
     Ok(())
 }
 
@@ -27,7 +28,16 @@ let client = Client::from_env()?
     .build()?;
 ```
 
-The tasks start with the client and stop at shutdown. Plugins add theirs
+`ctx.set_presence` changes the bot's status on every shard of the
+process, as `Client::set_presence` does; command, event and job contexts
+have it too. Besides `BotPresence::online()` there are `idle()`, `dnd()`
+and `invisible()`, and the activity shortcuts `playing`, `watching`,
+`listening`, `competing`, `streaming` and `custom_status`. A shard sends
+at most one presence per 15 seconds on average and keeps only the newest,
+so a task may set it as often as it likes.
+
+The tasks start with the client, once its shards are set up, and stop at
+shutdown. Plugins add theirs
 with `app.tasks(..)`. A closure works too, through a `Tasks` registry:
 `.tasks(Tasks::new().add("status", TaskOptions::every(mins(5)), async |ctx| { ... }))`.
 

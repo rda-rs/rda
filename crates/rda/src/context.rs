@@ -96,6 +96,7 @@ use rda_base::rt::{MaybeSend, MaybeSync, TaskHandle};
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::id::{ChannelId, GuildId, UserId};
+use rda_model::timestamp::Timestamp;
 use rda_model::user::Locale;
 
 use crate::error::Result;
@@ -628,6 +629,62 @@ translations!(
     |ctx| crate::messages::Translator::new(&ctx.interaction().states, &ctx.interaction().payload)
 );
 
+/// The current time of `clock` as a [`Timestamp`]. A clock outside the
+/// years 0000 to 9999, which no real clock is, reads as the Unix epoch.
+fn timestamp_now(clock: &dyn rda_base::time::Clock) -> Timestamp {
+    const EPOCH: Timestamp = match Timestamp::from_unix_millis(0) {
+        Some(epoch) => epoch,
+        None => panic!("the Unix epoch is a valid timestamp"),
+    };
+    Timestamp::from_wall(clock.wall()).unwrap_or(EPOCH)
+}
+
+/// Adds the inherent `now` to a context type whose clock `$clock`
+/// computes from `$ctx`.
+macro_rules! now {
+    ($type:ty, $path:literal, |$ctx:ident| $clock:expr) => {
+        impl $type {
+            /// The current time, from the client's clock: for an embed's
+            /// timestamp, a `<t:..>` mention or a time to compare against.
+            ///
+            /// Unlike reading the system clock directly, it follows the
+            /// clock the client was built with, so a test with a test
+            /// clock sees the time it set.
+            ///
+            /// # Examples
+            ///
+            /// ```no_run
+            /// use rda::prelude::*;
+            ///
+            #[doc = concat!("# fn run(ctx: ", $path, ") {")]
+            /// let embed = Embed::new().title("Status").timestamp(ctx.now());
+            /// # let _ = embed; }
+            /// ```
+            pub fn now(&self) -> Timestamp {
+                let $ctx = self;
+                timestamp_now(&**$clock)
+            }
+        }
+    };
+}
+
+now!(Ctx, "rda::interaction::ctx::Ctx", |ctx| ctx.http().clock());
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+now!(crate::event::EventCtx, "rda::event::EventCtx", |ctx| ctx
+    .http()
+    .clock());
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+now!(crate::tasks::TaskCtx, "rda::tasks::TaskCtx", |ctx| ctx
+    .clock());
+#[cfg(any(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    all(feature = "worker-09", target_arch = "wasm32")
+))]
+now!(crate::jobs::JobCtx, "rda::jobs::JobCtx", |ctx| ctx
+    .jobs()
+    .store()
+    .clock());
+
 context!(Ctx, infallible);
 context!(ComponentCtx, infallible);
 context!(ModalCtx, infallible);
@@ -733,6 +790,22 @@ mod tests {
             is_context::<crate::event::EventCtx>();
             is_context::<crate::tasks::TaskCtx>();
             is_context::<crate::jobs::JobCtx>();
+        }
+    }
+
+    fn reaches_discord<C: crate::ext::AsHttp>() {}
+
+    #[test]
+    fn every_context_reaches_discord() {
+        reaches_discord::<Ctx>();
+        reaches_discord::<ComponentCtx>();
+        reaches_discord::<ModalCtx>();
+        reaches_discord::<AutocompleteCtx>();
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        {
+            reaches_discord::<crate::event::EventCtx>();
+            reaches_discord::<crate::tasks::TaskCtx>();
+            reaches_discord::<crate::jobs::JobCtx>();
         }
     }
 }

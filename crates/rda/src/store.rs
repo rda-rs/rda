@@ -1,25 +1,24 @@
 //! The bot's durable store: one backend for key-value data, leases and
 //! queues, shared by the features that keep state across restarts.
 //!
-//! A [`Store`] wraps a backend from [`rda_store`]: [`Memory`] for tests
-//! and single-process bots that can lose their state on restart,
-//! `rda_store::LocalStore` (feature `local` of `rda-store`)
-//! for a file on disk, or Redis (`Store::redis`, feature `redis`) or
-//! Postgres (`Store::postgres`, feature `postgres`) for a bot whose
-//! processes share their state. Give it to the client with
-//! [`ClientBuilder::store`]; the
-//! features that need one (such as [`GuildConfig`])
-//! find it there.
+//! A [`Store`] wraps a backend from [`rda_store`]: [`Memory`]
+//! (`Store::in_memory`) for tests and single-process bots that can lose
+//! their state on restart, `rda_store::LocalStore` (`Store::local`,
+//! feature `local-store`) for a file on disk, or Redis (`Store::redis`,
+//! feature `redis`) or Postgres (`Store::postgres`, feature `postgres`)
+//! for a bot whose processes share their state. Give it to the client
+//! with [`ClientBuilder::store`]; the features that need one (such as
+//! [`GuildConfig`]) find it there.
 //!
 //! ```
-//! use std::sync::Arc;
 //! use rda::store::Store;
-//! use rda_base::time::Clock;
 //!
-//! fn store(clock: Arc<dyn Clock>) -> Store {
-//!     Store::memory(clock)
-//! }
+//! # #[cfg(not(target_arch = "wasm32"))]
+//! let store = Store::in_memory();
 //! ```
+//!
+//! A test that runs the client on a test clock gives the store the same
+//! clock with `Store::memory(clock)`.
 //!
 #![cfg_attr(
     feature = "gateway",
@@ -152,10 +151,89 @@ impl Store {
         }
     }
 
-    /// A store in memory ([`Memory`]): fast and gone when the process
-    /// ends. For tests and for bots whose state may be lost.
+    /// A store in memory ([`Memory`]) timed by `clock`: fast and gone when
+    /// the process ends. For tests, with the test clock the client is
+    /// built with, so expiry and the cache follow the test's time; a bot
+    /// uses [`in_memory`](Self::in_memory), which needs no clock.
     pub fn memory(clock: Arc<dyn Clock>) -> Self {
         Self::new(Memory::new(Arc::clone(&clock)), clock)
+    }
+
+    /// A store in memory ([`Memory`]) on the system clock: fast and gone
+    /// when the process ends. For bots whose state may be lost on a
+    /// restart, and for trying a feature that needs a store; use
+    /// `Store::local` (feature `local-store`) to keep the state in
+    /// a file instead.
+    ///
+    /// The store reads the real time, like the client's default clock. A
+    /// test that runs the client on a test clock uses
+    /// [`memory`](Self::memory) with that clock instead, so values expire
+    /// in the test's time.
+    ///
+    /// Not on wasm32, which has no system clock of this kind; use
+    /// [`memory`](Self::memory) with the runtime's clock there.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    /// use rda::store::Store;
+    ///
+    /// # async fn run() -> rda::Result {
+    /// Client::from_env()?.store(Store::in_memory()).run().await
+    /// # }
+    /// ```
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn in_memory() -> Self {
+        Self::memory(Arc::new(rda_rt::tokio::RealClock::new()))
+    }
+
+    /// Opens the store file at `path` (feature `local-store`), creating it
+    /// and missing parent directories when it does not exist: state that
+    /// survives a restart, for a bot that runs in one process. See
+    /// [`LocalStore`](rda_store::LocalStore) for what it guarantees (every
+    /// write is on disk before it completes) and costs (hundreds to low
+    /// thousands of writes per second).
+    ///
+    /// Only one process can have the file open at a time; a bot that runs
+    /// in several processes shares a networked store
+    /// (`Store::redis`, `Store::postgres`) instead.
+    /// Times (expiry, leases) are read from the system clock, and the file
+    /// is read and written on tokio's blocking thread pool.
+    ///
+    /// It blocks while the file is opened (and, after a crash, recovered),
+    /// so call it at startup, before the client runs.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`](rda_store::StoreError) with `Unavailable` when the
+    /// file is already open, in this or another process, or cannot be
+    /// created or read, and with `Corrupt` when it is not a store file,
+    /// is damaged, or was written by an incompatible version of RDA.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    /// use rda::store::Store;
+    ///
+    /// # async fn run() -> rda::Result {
+    /// Client::from_env()?
+    ///     .store(Store::local("data/bot.redb")?)
+    ///     .run()
+    ///     .await
+    /// # }
+    /// ```
+    #[cfg(all(feature = "local-store", not(target_arch = "wasm32")))]
+    pub fn local(path: impl AsRef<std::path::Path>) -> Result<Self, rda_store::StoreError> {
+        let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+        // The store's file I/O runs on tokio's blocking pool; the tracker
+        // only tracks that work, which the store finishes on its own.
+        let runtime = Arc::new(rda_rt::tokio::TokioRuntime::new(
+            rda_rt::tokio::TaskTracker::new(),
+        ));
+        let backend = rda_store::LocalStore::open(path, Arc::clone(&clock), runtime)?;
+        Ok(Self::new(backend, clock))
     }
 
     /// Connects to the Redis server at `url` and uses it as the store

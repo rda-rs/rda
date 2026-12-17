@@ -303,6 +303,37 @@ impl JobCtx {
     }
 }
 
+/// Lets a job reach Discord through the message helpers
+/// (`channel.send(&ctx, ..)`, see [`ext`](crate::ext)), as handler contexts
+/// do. They run the client's permission preflight when it is on; a job
+/// has no outgoing middleware to run.
+///
+/// # Panics
+///
+/// When the job has no REST client: only for a job worker started by hand
+/// without one ([`JobCtx::http`] says so as an error instead). A job the
+/// client runs always has one.
+impl crate::ext::AsHttp for JobCtx {
+    fn as_http(&self) -> &Http {
+        match &self.inner.http {
+            Some(http) => http,
+            None => panic!(
+                "this job worker has no REST client, so `JobCtx` cannot reach Discord; give it \
+                 one with `Worker::http` or let the client run it"
+            ),
+        }
+    }
+
+    #[cfg(feature = "cache")]
+    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
+        self.inner
+            .states
+            .get::<crate::helpers::preflight::Preflighter>()
+            .ok()
+            .map(|state| crate::helpers::preflight::Preflighter::clone(&state.0))
+    }
+}
+
 impl fmt::Debug for JobCtx {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("JobCtx")

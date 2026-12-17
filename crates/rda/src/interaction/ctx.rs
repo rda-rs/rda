@@ -802,6 +802,33 @@ impl Ctx {
         }
     }
 
+    /// The typed `message` from the client's translations in the guild's
+    /// preferred language ([`guild_locale`](Self::guild_locale)): for
+    /// text the whole server sees, such as a public announcement, where
+    /// [`t`](Self::t) would pick the language of the user who ran the
+    /// command.
+    ///
+    /// Falls back to the default locale outside a guild, for a prefix
+    /// command (which has no guild locale) and when the guild's language
+    /// has no translation; returns the key itself when no translation has
+    /// it or the client has no translations.
+    ///
+    /// # Examples
+    ///
+    /// ```ignore
+    /// rda::i18n!("locales"); // event-starts = The event starts in { $minutes } minutes.
+    ///
+    /// let text = ctx.t_guild(msg::EventStarts { minutes: 10 });
+    /// channel.send(&ctx, text).await?;
+    /// ```
+    #[cfg(feature = "i18n")]
+    pub fn t_guild<M: crate::i18n::Message>(&self, message: M) -> String {
+        match self.state::<crate::i18n::Locales>() {
+            Ok(locales) => locales.translate(self.guild_locale().map(Locale::value), &message),
+            Err(_) => M::KEY.to_owned(),
+        }
+    }
+
     /// For a context-menu command, the ID of the user or message the menu
     /// was opened on; `None` for other commands. Take a [`Target`]
     /// parameter for the user or message itself.

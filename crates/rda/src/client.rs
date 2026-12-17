@@ -29,6 +29,7 @@ mod gateway_rest;
 mod jobs_tool;
 mod leader;
 mod metrics;
+mod presence;
 #[cfg(feature = "cache")]
 mod refresh;
 mod reshard;
@@ -1366,6 +1367,7 @@ impl ClientBuilder {
             .state(crate::event::EventWaiters::new(Arc::clone(&self.clock)))
             .state(command_ids.clone())
             .state(crate::builtins::Shards(Arc::clone(&shard_handles)))
+            .state(presence::Presences::new(Arc::clone(&shard_handles), shards))
             .state(self.owners.clone());
         let config = self.config.take().map(crate::config::LiveConfig::new);
         let router = match &config {
@@ -2081,29 +2083,19 @@ impl Client {
     /// sends it. Shards also identify with it from now on, so it survives
     /// reconnects.
     ///
+    /// Handlers, tasks and jobs do the same with their context's
+    /// `set_presence`, such as
+    /// [`TaskCtx::set_presence`](crate::tasks::TaskCtx::set_presence).
+    ///
     /// # Errors
     ///
     /// [`GatewayCommandError::PayloadTooLarge`] for a presence over Discord's
     /// 4096-byte limit, and [`GatewayCommandError::ShardStopped`] when the client
     /// is not running.
     pub async fn set_presence(&self, presence: BotPresence) -> Result {
-        let shards = self.shard_handles();
-        if shards.is_empty() {
-            return Err(GatewayCommandError::ShardStopped.into());
-        }
-        // Only the shards this process runs; the others belong to other
-        // processes.
-        let owned = |number: usize| {
-            self.inner.shard_range.is_none_or(|range| {
-                u32::try_from(number).is_ok_and(|number| range.contains(number))
-            })
-        };
-        for (number, shard) in shards.into_iter().enumerate() {
-            if owned(number) {
-                shard.set_presence(presence.clone()).await?;
-            }
-        }
-        Ok(())
+        presence::Presences::new(Arc::clone(&self.inner.shards), self.inner.shard_range)
+            .set(presence)
+            .await
     }
 
     /// Changes the bot's presence on shard number `shard` only (the
@@ -2713,21 +2705,25 @@ impl Client {
                 let _ = tracker.spawn(async move { worker.run(stop.cancelled()).await });
             }
         }
-        if let Ok(tasks) = inner.router.states().get::<crate::tasks::Tasks>() {
-            let mut runner = tasks
-                .runner(Arc::clone(&inner.clock))
-                .http(http.clone())
-                .states(inner.router.states());
-            if let Ok(store) = inner.router.states().get::<crate::store::Store>() {
-                runner = runner.store(crate::store::Store::clone(&store));
-            }
-            if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
-                runner = runner.jobs(crate::jobs::Jobs::clone(&jobs));
-            }
-            let stop = cancel.clone();
-            // Tracked: shutdown waits for the running tasks.
-            let _ = tracker.spawn(async move { runner.run(stop.cancelled()).await });
-        }
+        // Started once the shards are installed, further down.
+        let task_runner = inner
+            .router
+            .states()
+            .get::<crate::tasks::Tasks>()
+            .ok()
+            .map(|tasks| {
+                let mut runner = tasks
+                    .runner(Arc::clone(&inner.clock))
+                    .http(http.clone())
+                    .states(inner.router.states());
+                if let Ok(store) = inner.router.states().get::<crate::store::Store>() {
+                    runner = runner.store(crate::store::Store::clone(&store));
+                }
+                if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
+                    runner = runner.jobs(crate::jobs::Jobs::clone(&jobs));
+                }
+                runner
+            });
         // Runs the handlers of the client's own signals, answering with
         // this run's REST client.
         let signals = inner.events.with_http(http.clone());
@@ -2961,6 +2957,13 @@ impl Client {
                 .shards
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = handles;
+        }
+        // After the shards are installed, so a task's first run can
+        // already reach them (to set the presence, for example).
+        if let Some(runner) = task_runner {
+            let stop = cancel.clone();
+            // Tracked: shutdown waits for the running tasks.
+            let _ = tracker.spawn(async move { runner.run(stop.cancelled()).await });
         }
 
         // Subscribed now: reloads asked for before this run are not seen.

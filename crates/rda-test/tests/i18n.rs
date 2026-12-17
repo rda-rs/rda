@@ -91,6 +91,37 @@ async fn run_time_keys_and_unit_messages_work_too() {
     assert_eq!(outcome.reply().unwrap().content(), Some("Hello!"));
 }
 
+#[tokio::test(start_paused = true)]
+async fn guild_texts_follow_the_guild_language() {
+    /// Announces
+    #[rda::command]
+    async fn announce(ctx: Ctx) -> rda::Result {
+        let user = ctx.t(msg::Hello);
+        let guild = ctx.t_guild(msg::Rolled {
+            user: "Ana",
+            number: 3,
+        });
+        ctx.reply(format!("{user} / {guild}")).await?;
+        Ok(())
+    }
+    let bot = TestBot::new(|router| router.state(locales()).register(announce));
+    let outcome = bot
+        .slash("announce")
+        .guild(41)
+        .locale("ja")
+        .guild_locale("de")
+        .send()
+        .await;
+    let shown = |outcome: &rda_test::bot::TestOutcome| {
+        let content = outcome.reply().unwrap().content().unwrap();
+        content.replace(['\u{2068}', '\u{2069}'], "")
+    };
+    assert_eq!(shown(&outcome), "Hello! / Ana hat 3 geworfen.");
+    // Without a guild locale: the client's default locale.
+    let outcome = bot.slash("announce").locale("de").send().await;
+    assert_eq!(shown(&outcome), "Hello! / Ana rolled 3.");
+}
+
 /// Adds a song
 #[rda::command]
 async fn enqueue(_ctx: Ctx) -> rda::Result {

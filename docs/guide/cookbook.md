@@ -617,14 +617,12 @@ is sent even if the bot restarts in between.
 
 **Needs:** no intents. In the channel, the bot needs Send Messages. The
 store is one file (`data/reminders.redb`), opened by one process at a
-time; it needs the `rda-store` crate with its `local` feature and
-`rda-rt`, and `serde` for the job's payload:
+time; it needs the `local-store` feature of `rda`, and `serde` for the
+job's payload:
 
 ```toml
 [dependencies]
-rda = "0.1"
-rda-rt = "0.1"
-rda-store = { version = "0.1", features = ["local"] }
+rda = { version = "0.1", features = ["local-store"] }
 serde = { version = "1", features = ["derive"] }
 ```
 
@@ -638,13 +636,8 @@ serde = { version = "1", features = ["derive"] }
 //! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_reminders
 //! ```
 
-use std::sync::Arc;
-
 use rda::jobs::Jobs;
 use rda::prelude::*;
-use rda::store::Store;
-use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
-use rda_store::LocalStore;
 
 /// What a reminder job needs. It is saved in the store, so keep its form
 /// compatible: give fields added later `#[serde(default)]`.
@@ -662,7 +655,7 @@ async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
     reminder
         .channel
         .send(
-            ctx.http()?,
+            &ctx,
             // Messages ping nobody by default; this one may ping the user.
             Reply::new()
                 .content(format!(
@@ -700,12 +693,9 @@ async fn remind_me(
 
 #[rda::main]
 async fn main() -> Result {
-    // The store: one file on disk, opened by one process at a time.
-    let clock = Arc::new(RealClock::new());
-    let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
-    let backend = LocalStore::open("data/reminders.redb", clock.clone(), runtime)?;
     Client::from_env()?
-        .store(Store::new(backend, clock))
+        // The store: one file on disk, opened by one process at a time.
+        .store(Store::local("data/reminders.redb")?)
         // The client runs the jobs in the store, including those saved
         // before a restart.
         .jobs(remind)

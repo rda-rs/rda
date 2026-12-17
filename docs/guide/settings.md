@@ -10,28 +10,30 @@ A store is where the bot keeps data that must outlive a command. Give
 the client one:
 
 ```rust
-use std::sync::Arc;
 use rda::prelude::*;
 use rda::store::Store;
 
-let clock: Arc<dyn rda_base::time::Clock> = /* the client's clock */;
 let client = Client::from_env()?
-    .store(Store::memory(clock))
+    .store(Store::in_memory())
     // ...
     .build()?;
 ```
 
-`Store::memory` keeps everything in memory: fine for tests, but the
-settings are gone when the bot restarts. For settings that survive a
-restart, build the store on `rda_store::LocalStore` (feature `local` of
-`rda-store`), which keeps them in one file:
+`Store::in_memory` keeps everything in memory: fine for trying things
+out, but the settings are gone when the bot restarts. For settings that
+survive a restart, use `Store::local` (feature `local-store` of `rda`),
+which keeps them in one file:
 
-```rust
-let backend = rda_store::LocalStore::open("data/bot.redb", clock.clone(), runtime)?;
-let store = Store::new(backend, clock);
+```toml
+rda = { version = "0.1", features = ["local-store"] }
 ```
 
-Only one process can open a `LocalStore` file at a time.
+```rust
+let store = Store::local("data/bot.redb")?;
+```
+
+Only one process can open the file at a time. A test that runs the bot
+on a test clock gives the store that clock: `Store::memory(clock)`.
 
 ## A settings type
 

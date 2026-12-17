@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda_base::time::Wall;
+use rda_base::time::{Clock, Wall};
 use rda_http::client::Http;
 use rda_rt::tokio::Cancellation;
 
@@ -30,6 +30,7 @@ struct Inner {
     http: Option<Http>,
     states: States,
     lease: Option<Arc<Held>>,
+    clock: Arc<dyn Clock>,
 }
 
 /// Where a run of a task comes from, for [`TaskCtx::new`].
@@ -47,6 +48,7 @@ impl TaskCtx {
         http: Option<Http>,
         states: States,
         lease: Option<Arc<Held>>,
+        clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -58,6 +60,7 @@ impl TaskCtx {
                 http,
                 states,
                 lease,
+                clock,
             }),
         }
     }
@@ -178,6 +181,11 @@ impl TaskCtx {
         self.inner.states.get()
     }
 
+    /// The clock of the runner: what [`now`](Self::now) reads.
+    pub(crate) fn clock(&self) -> &Arc<dyn Clock> {
+        &self.inner.clock
+    }
+
     /// The shared values the run was given.
     pub(crate) fn states(&self) -> &States {
         &self.inner.states
@@ -186,6 +194,37 @@ impl TaskCtx {
     /// The signal that stops the run.
     pub(crate) fn stop(&self) -> &Cancellation {
         &self.inner.stop
+    }
+}
+
+/// Lets a task reach Discord through the message helpers
+/// (`channel.send(&ctx, ..)`, see [`ext`](crate::ext)), as handler contexts
+/// do. They run the client's permission preflight when it is on; a task
+/// has no outgoing middleware to run.
+///
+/// # Panics
+///
+/// When the task has no REST client: only for a task runner started by hand
+/// without one ([`TaskCtx::http`] says so as an error instead). A task the
+/// client runs always has one.
+impl crate::ext::AsHttp for TaskCtx {
+    fn as_http(&self) -> &Http {
+        match &self.inner.http {
+            Some(http) => http,
+            None => panic!(
+                "this task runner has no REST client, so `TaskCtx` cannot reach Discord; give it \
+                 one with `Runner::http` or let the client run it"
+            ),
+        }
+    }
+
+    #[cfg(feature = "cache")]
+    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
+        self.inner
+            .states
+            .get::<crate::helpers::preflight::Preflighter>()
+            .ok()
+            .map(|state| crate::helpers::preflight::Preflighter::clone(&state.0))
     }
 }
 

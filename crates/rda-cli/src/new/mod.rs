@@ -43,7 +43,7 @@ Options:
 pub(crate) enum Template {
     /// One `main.rs` with the `ping` command.
     Minimal,
-    /// Commands in a module, a `LocalStore` and session persistence.
+    /// Commands in a module, a store on disk and session persistence.
     Standard,
     /// Moderation commands in a module, with the permission preflight.
     Moderation,
@@ -421,11 +421,7 @@ fn dependencies(template: Template, source: &Source) -> Result<String, String> {
     // dependency of its own.
     Ok(match template {
         Template::Minimal | Template::Moderation => dependency("rda", true, &[])?,
-        Template::Standard => {
-            dependency("rda", true, &["persist"])?
-                + &dependency("rda-rt", true, &[])?
-                + &dependency("rda-store", true, &["local"])?
-        }
+        Template::Standard => dependency("rda", true, &["persist", "local-store"])?,
         // No gateway, no runtime: the Worker runs on the JavaScript event
         // loop.
         Template::HttpWorker => {

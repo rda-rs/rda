@@ -80,12 +80,8 @@ sessions, enable session persistence in the bot. The `standard` template
 does this:
 
 ```rust
-let clock = Arc::new(RealClock::new());
-let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
-let backend = LocalStore::open("data/bot.redb", clock.clone(), runtime)?;
-
 Client::from_env()?
-    .store(Store::new(backend, clock))
+    .store(Store::local("data/bot.redb")?)
     .persist_sessions(Persistence::new())
     // ...
 ```
