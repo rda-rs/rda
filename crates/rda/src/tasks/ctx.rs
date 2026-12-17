@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda_base::time::Wall;
+use rda_base::time::{Clock, Wall};
 use rda_http::client::Http;
 use rda_rt::tokio::Cancellation;
 
@@ -30,6 +30,7 @@ struct Inner {
     http: Option<Http>,
     states: States,
     lease: Option<Arc<Held>>,
+    clock: Arc<dyn Clock>,
 }
 
 /// Where a run of a task comes from, for [`TaskCtx::new`].
@@ -47,6 +48,7 @@ impl TaskCtx {
         http: Option<Http>,
         states: States,
         lease: Option<Arc<Held>>,
+        clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -58,6 +60,7 @@ impl TaskCtx {
                 http,
                 states,
                 lease,
+                clock,
             }),
         }
     }
@@ -176,6 +179,11 @@ impl TaskCtx {
         &self,
     ) -> Result<State<T>> {
         self.inner.states.get()
+    }
+
+    /// The clock of the runner: what [`now`](Self::now) reads.
+    pub(crate) fn clock(&self) -> &Arc<dyn Clock> {
+        &self.inner.clock
     }
 
     /// The shared values the run was given.

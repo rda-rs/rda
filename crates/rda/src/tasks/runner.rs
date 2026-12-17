@@ -188,6 +188,7 @@ fn plain_ctx(entry: &Entry, common: &Common, run: Run, stop: Cancellation) -> Ta
         common.http.clone(),
         common.states.clone(),
         None,
+        Arc::clone(&common.clock),
     )
 }
 

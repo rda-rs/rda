@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `now()` on `Ctx`, `EventCtx`, `TaskCtx` and `JobCtx`: the current time
+  as a `Timestamp`, from the client's clock (so tests on a test clock see
+  their own time), for embed timestamps and `<t:..>` mentions.
 - `set_presence` on `Ctx` (and so `ComponentCtx` and `ModalCtx`),
   `EventCtx`, `TaskCtx` and `JobCtx` changes the bot's presence on every
   shard of the process, as `Client::set_presence` does, so a command, an

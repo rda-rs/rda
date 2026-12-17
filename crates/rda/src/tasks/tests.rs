@@ -204,6 +204,26 @@ async fn guard_fails_once_the_runner_stops() {
     assert!(message.contains("stopping"), "{message}");
 }
 
+#[tokio::test(start_paused = true)]
+async fn now_reads_the_runner_clock() {
+    let clock = clock();
+    let seen = Arc::new(Mutex::new(None));
+    let record = Arc::clone(&seen);
+    let tasks = Tasks::new().add("time", TaskOptions::every(secs(60)), move |ctx: TaskCtx| {
+        let record = Arc::clone(&record);
+        async move {
+            *record.lock().unwrap() = Some(ctx.now());
+            Ok(())
+        }
+    });
+    let (stop, runner) = spawn(tasks.runner(Arc::new(clock.clone())));
+    clock.sleep(secs(1)).await;
+    stop.send(()).unwrap();
+    runner.await.unwrap();
+    let now = seen.lock().unwrap().unwrap();
+    assert_eq!(now.as_unix_millis(), START);
+}
+
 #[test]
 #[should_panic(expected = "two tasks are named `twice`")]
 fn task_names_are_unique() {
