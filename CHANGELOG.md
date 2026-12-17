@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `wait_for` and `collect` (on `EventCtx` and the other contexts) for an
+  event the client's intents never deliver fail at the `.await` with an
+  error naming the missing intent, instead of waiting until the timeout:
+  for example a wait for `GuildMemberAdd` without `GUILD_MEMBERS`. An
+  event listed under several intents (`MessageCreate`) needs only one.
 - Building a client warns once (`tracing::warn!`) for each handler whose
   event's `old` value the cache policy never keeps, so it would always
   be `None`: `MessageUpdate`, `MessageDelete` and `MessageDeleteBulk`

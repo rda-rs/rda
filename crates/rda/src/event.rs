@@ -336,6 +336,35 @@ pub fn intents_of<E: Event>() -> Intents {
         .fold(Intents::empty(), |intents, kind| intents | kind.intents())
 }
 
+/// The intents that would deliver `E` when `intents` deliver none of the
+/// dispatches it is made from; `None` when at least one can arrive, or
+/// when `E` needs no intent.
+// discord: developers/events/gateway.mdx, "List of Intents": an event
+// listed under several intents arrives with any one of them.
+pub(crate) fn undelivered<E: Event>(intents: Intents) -> Option<Intents> {
+    let delivered =
+        |kind: &EventKind| kind.intents().is_empty() || kind.intents().intersects(intents);
+    if E::KINDS.is_empty() || E::KINDS.iter().any(delivered) {
+        return None;
+    }
+    Some(intents_of::<E>())
+}
+
+/// The name of event type `E` without its module path, as written in code.
+fn event_name<E>() -> &'static str {
+    let name = std::any::type_name::<E>();
+    name.rsplit("::").next().unwrap_or(name)
+}
+
+/// `intents` as their names joined with "or" (any one of them is enough).
+fn intent_names(intents: Intents) -> String {
+    intents
+        .iter_names()
+        .map(|(name, _)| name)
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
 /// Defines event types that deref to their payload.
 macro_rules! events {
     ($($(#[$doc:meta])* $name:ident => $variant:ident($payload:ty);)*) => {$(
@@ -1362,6 +1391,13 @@ impl EventCtx {
     /// The wait starts when `wait_for` is called, not at `.await`: events
     /// that arrived before the call are not seen, so call it before asking
     /// the user for an answer.
+    ///
+    /// # Errors
+    ///
+    /// At the `.await`: an error naming the missing intent when the
+    /// client's intents deliver no `E` at all (for example a wait for
+    /// [`GuildMemberAdd`] without `GUILD_MEMBERS`), which would otherwise
+    /// only time out; and a capacity error when too many waits are open.
     pub fn wait_for<E, F>(&self, filter: F) -> WaitFor<E>
     where
         E: Event,
@@ -1383,6 +1419,12 @@ impl EventCtx {
     ///     .timeout(mins(1))
     ///     .await?;
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// At the `.await` (or [`stream`](Collect::stream)), as for
+    /// [`wait_for`](Self::wait_for): the client's intents deliver no `E`,
+    /// or too many waits are open.
     pub fn collect<E, F>(&self, filter: F) -> Collect<E>
     where
         E: Event,
@@ -2007,8 +2049,8 @@ pub(crate) struct EventWaiters {
     clock: Arc<dyn Clock>,
     /// Audit log entries kept for [`EventCtx::audit_for`].
     recent_audit: audit::RecentEntries,
-    /// Whether the client's intents include audit log events.
-    audit_log: std::sync::atomic::AtomicBool,
+    /// The client's intents, once it is built: which events can arrive.
+    intents: std::sync::OnceLock<Intents>,
 }
 
 impl EventWaiters {
@@ -2018,19 +2060,42 @@ impl EventWaiters {
             handed_back: std::sync::Mutex::default(),
             clock,
             recent_audit: audit::RecentEntries::default(),
-            audit_log: std::sync::atomic::AtomicBool::new(false),
+            intents: std::sync::OnceLock::new(),
         }
     }
 
-    /// Records whether the client receives audit log events (its intents
-    /// include `GUILD_MODERATION`).
-    pub(crate) fn set_receives_audit_log(&self, receives: bool) {
-        self.audit_log.store(receives, Ordering::Relaxed);
+    /// Records the client's intents, which decide the events that can
+    /// arrive. Only the first call counts: a client's intents are fixed
+    /// when it is built.
+    pub(crate) fn set_intents(&self, intents: Intents) {
+        let _ = self.intents.set(intents);
     }
 
-    /// Whether the client receives audit log events.
+    /// Whether the client receives audit log events (its intents include
+    /// `GUILD_MODERATION`).
     fn receives_audit_log(&self) -> bool {
-        self.audit_log.load(Ordering::Relaxed)
+        self.intents
+            .get()
+            .is_some_and(|intents| intents.contains(Intents::GUILD_MODERATION))
+    }
+
+    /// An error when the client's intents deliver no dispatch `E` is made
+    /// from, so a wait for it could only time out. Fine before the intents
+    /// are known (a client still being built, or a test).
+    fn check_delivered<E: Event>(&self, what: &str) -> Result<()> {
+        let Some(&intents) = self.intents.get() else {
+            return Ok(());
+        };
+        match undelivered::<E>(intents) {
+            None => Ok(()),
+            Some(needed) => Err(Error::internal(format!(
+                "`{what}` for `{event}` events can never finish: they need the intent {names}, \
+                 which the client does not ask for; add it with `ClientBuilder::intents(..)` or \
+                 `ClientBuilder::listen::<{event}>()`",
+                event = event_name::<E>(),
+                names = intent_names(needed),
+            ))),
+        }
     }
 
     /// Offers `payload` to every wait; a wait that takes it, or whose
@@ -2240,6 +2305,7 @@ where
     F: Fn(&E) -> bool + Send + 'static,
 {
     let registered = states.get::<EventWaiters>().and_then(|waiters| {
+        waiters.check_delivered::<E>("collect")?;
         let overflowed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let receiver = waiters.register_bounded(filter, Arc::clone(&overflowed))?;
         Ok(Registered {
@@ -2441,9 +2507,10 @@ where
     E: Event,
     F: Fn(&E) -> bool + Send + 'static,
 {
-    let registered = states
-        .get::<EventWaiters>()
-        .and_then(|waiters| Ok((waiters.register(filter)?, Arc::clone(&waiters.clock))));
+    let registered = states.get::<EventWaiters>().and_then(|waiters| {
+        waiters.check_delivered::<E>("wait_for")?;
+        Ok((waiters.register(filter)?, Arc::clone(&waiters.clock)))
+    });
     WaitFor {
         registered,
         timeout: DEFAULT_WAIT,
@@ -2723,6 +2790,56 @@ mod tests {
         let mut states = States::default();
         states.insert(EventWaiters::new(Arc::new(clock.clone())));
         (states, clock)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_for_events_the_intents_never_deliver_fail_at_once() {
+        let (states, _clock) = waiting_states();
+        let waiters = states.get::<EventWaiters>().unwrap();
+        // Before the client's intents are known, nothing is refused.
+        assert_eq!(
+            undelivered::<MessageCreate>(Intents::GUILDS),
+            Some(intents_of::<MessageCreate>())
+        );
+        let early = wait_for(&states, |_: &MessageCreate| true);
+        assert!(early.registered.is_ok());
+        drop(early);
+        let open = open_waits(&states);
+
+        waiters.set_intents(Intents::GUILDS | Intents::DIRECT_MESSAGES);
+        let error = wait_for(&states, |_: &GuildMemberAdd| true)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("`wait_for` for `GuildMemberAdd`"), "{error}");
+        assert!(error.contains("GUILD_MEMBERS"), "{error}");
+        let error = collect(&states, |_: &ReactionAdd| true)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("GUILD_MESSAGE_REACTIONS or DIRECT_MESSAGE_REACTIONS"),
+            "{error}"
+        );
+        assert_eq!(open_waits(&states), open, "nothing was registered");
+
+        // One of several intents is enough, and some events need none.
+        assert!(
+            wait_for(&states, |_: &MessageCreate| true)
+                .registered
+                .is_ok()
+        );
+        assert!(
+            wait_for(&states, |_: &ChannelCreate| true)
+                .registered
+                .is_ok()
+        );
+        assert!(wait_for(&states, |_: &AnyEvent| true).registered.is_ok());
+        assert!(
+            wait_for(&states, |_: &EntitlementCreate| true)
+                .registered
+                .is_ok()
+        );
     }
 
     fn open_waits(states: &States) -> usize {

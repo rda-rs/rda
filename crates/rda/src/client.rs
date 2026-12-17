@@ -1419,7 +1419,7 @@ impl ClientBuilder {
         )?;
         let intents = self.intents | self.listened | self.events.intents() | cache_intents;
         if let Ok(waiters) = router.states().get::<crate::event::EventWaiters>() {
-            waiters.set_receives_audit_log(intents.contains(Intents::GUILD_MODERATION));
+            waiters.set_intents(intents);
         }
         let health = Arc::new(HealthMonitor::new(Arc::clone(&self.clock)));
         let clock_skew = ClockSkewTracker::new(Arc::clone(&self.clock));
