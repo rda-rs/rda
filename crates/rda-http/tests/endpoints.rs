@@ -114,6 +114,19 @@ async fn unexpected_bodies_are_json_errors_with_the_raw_body() {
     assert_eq!(body.as_ref(), br#"{"not": "a channel"}"#);
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_empty_204_reads_as_an_empty_object() {
+    // Discord answers the typing indicator with 204, its schema with a
+    // 200 and an empty object.
+    let (http, _transport) = client(204, "");
+    let channel = ChannelId::new(1).unwrap();
+    http.api().trigger_typing_indicator(channel).await.unwrap();
+
+    // A type with required fields still fails on an empty 204.
+    let error = http.api().get_channel(channel).await.unwrap_err();
+    assert!(matches!(error, HttpError::Json { .. }), "{error}");
+}
+
 const MESSAGE: &str = r#"{"id": "1", "channel_id": "10", "author": {"id": "2", "username": "a",
     "discriminator": "0"}, "content": "hi", "timestamp": "2026-01-01T00:00:00Z", "edited_timestamp": null,
     "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],

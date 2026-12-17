@@ -3737,6 +3737,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `Api::trigger_typing_indicator` failed with a JSON error on Discord's
+  usual answer, a 204 without a body. An empty 204 now reads as an
+  empty object, so models whose fields are all optional parse from it.
 - `ctx.guild()`, `CurrentGuild` and `Resolver::guild` returned a cached
   guild with empty `roles` and `emojis` and no `stickers`, while the same
   guild fetched over REST had them. The cached guild now has them filled
