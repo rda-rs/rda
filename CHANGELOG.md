@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Role hierarchy helpers on the cache's `GuildStructure`:
+  `highest_role` (Discord's order: position, then the lower ID among
+  equal positions, with `@everyone` counted), `outranks`,
+  `member_outranks` (the owner outranks everyone), `role_named` and
+  `everyone_role`; `GuildId::everyone_role` and `GuildRole::is_everyone`
+  in `rda-model`. The moderation cookbook recipe and
+  `rda new --template moderation` use them instead of comparing
+  positions by hand, which treated roles of equal position as equal.
 - `rda::http::error::codes` names Discord's commonly needed JSON error
   codes (`UNKNOWN_MESSAGE`, `UNKNOWN_MEMBER`, `CANNOT_SEND_TO_USER`,
   `MISSING_PERMISSIONS`, ...), and `Error::discord_code` and

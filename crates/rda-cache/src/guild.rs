@@ -344,6 +344,161 @@ impl GuildStructure {
         self.roles.values()
     }
 
+    /// The guild's `@everyone` role, once the guild's data arrived. Every
+    /// member has it without it being listed in their roles.
+    pub fn everyone_role(&self) -> Option<&Arc<GuildRole>> {
+        self.roles.get(&self.id.everyone_role())
+    }
+
+    /// The first role named exactly `name` (case-sensitive), if the guild
+    /// has one. Role names are not unique; when several roles share the
+    /// name, the highest of them is returned (see
+    /// [`highest_role`](Self::highest_role) for the order).
+    ///
+    /// Prefer role IDs in configuration: an admin can rename a role at any
+    /// time. A name lookup suits setup commands and messages that show a
+    /// role by name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::GuildStructure;
+    ///
+    /// fn muted_role(guild: &GuildStructure) -> Option<rda_model::id::RoleId> {
+    ///     guild.role_named("Muted").map(|role| role.id)
+    /// }
+    /// # let _ = muted_role;
+    /// ```
+    pub fn role_named(&self, name: &str) -> Option<&Arc<GuildRole>> {
+        self.roles
+            .values()
+            .filter(|role| role.name.as_ref() == name)
+            .max_by_key(|role| self.rank(role))
+    }
+
+    /// The highest of a member's `roles`, as Discord orders roles for the
+    /// role hierarchy: by position, the greatest first; among roles with
+    /// the same position, the one with the lower ID ranks higher. The
+    /// `@everyone` role, which every member has, counts too, so a member
+    /// without roles gets `@everyone`.
+    ///
+    /// IDs the cache does not know (usually roles deleted since the member
+    /// was cached) are skipped. `None` only when none of the roles, and not
+    /// `@everyone` either, is cached: before the guild's data arrived.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::GuildStructure;
+    /// use rda_model::id::RoleId;
+    ///
+    /// /// The name of the role Discord shows a member under.
+    /// fn top_role_name<'g>(guild: &'g GuildStructure, roles: &[RoleId]) -> &'g str {
+    ///     guild.highest_role(roles).map_or("", |role| role.name.as_ref())
+    /// }
+    /// # let _ = top_role_name;
+    /// ```
+    // discord: developers/topics/permissions.mdx, "Permission Hierarchy" (the
+    // highest role has the greatest position, @everyone starts at 0) and
+    // "Role Object" (roles with the same position are sorted by ID; the
+    // lower ID ranks higher, as the clients order them).
+    pub fn highest_role(&self, roles: &[RoleId]) -> Option<&Arc<GuildRole>> {
+        roles
+            .iter()
+            .filter_map(|id| self.roles.get(id))
+            .chain(self.everyone_role())
+            .max_by_key(|role| self.rank(role))
+    }
+
+    /// Whether a member with `roles` outranks a member with `other_roles`:
+    /// their highest role (see [`highest_role`](Self::highest_role)) is
+    /// strictly above the other's. Members whose highest roles are the
+    /// same do not outrank each other.
+    ///
+    /// This compares roles only; the guild owner outranks everyone
+    /// whatever their roles, which
+    /// [`member_outranks`](Self::member_outranks) takes into account. Role
+    /// IDs the cache does not know are skipped, so an empty or unknown
+    /// list ranks as `@everyone`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::GuildStructure;
+    /// use rda_model::id::RoleId;
+    ///
+    /// fn may_manage(guild: &GuildStructure, moderator: &[RoleId], target: &[RoleId]) -> bool {
+    ///     guild.outranks(moderator, target)
+    /// }
+    /// # let _ = may_manage;
+    /// ```
+    pub fn outranks(&self, roles: &[RoleId], other_roles: &[RoleId]) -> bool {
+        self.top_rank(roles) > self.top_rank(other_roles)
+    }
+
+    /// Whether member `user` with `roles` outranks member `other` with
+    /// `other_roles`, as Discord's role hierarchy decides moderation: the
+    /// guild owner outranks everyone and is outranked by nobody; for
+    /// everyone else, the highest role decides (see
+    /// [`outranks`](Self::outranks)). Nobody outranks themselves.
+    ///
+    /// The owner is known once the guild's data arrived; before that,
+    /// roles alone decide.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::GuildStructure;
+    /// use rda_model::id::{RoleId, UserId};
+    ///
+    /// /// Whether `moderator` may kick `target`, by the role hierarchy.
+    /// fn may_kick(
+    ///     guild: &GuildStructure,
+    ///     moderator: (UserId, &[RoleId]),
+    ///     target: (UserId, &[RoleId]),
+    /// ) -> bool {
+    ///     guild.member_outranks(moderator.0, moderator.1, target.0, target.1)
+    /// }
+    /// # let _ = may_kick;
+    /// ```
+    // discord: developers/topics/permissions.mdx, "Permission Hierarchy";
+    // developers/resources/guild.mdx, "Guild Object" (`owner_id`).
+    pub fn member_outranks(
+        &self,
+        user: UserId,
+        roles: &[RoleId],
+        other: UserId,
+        other_roles: &[RoleId],
+    ) -> bool {
+        if user == other {
+            return false;
+        }
+        match self.owner_id() {
+            Some(owner) if owner == other => false,
+            Some(owner) if owner == user => true,
+            _ => self.outranks(roles, other_roles),
+        }
+    }
+
+    /// The hierarchy rank of `role`: any role above `@everyone`, then the
+    /// greater position, then the lower ID.
+    fn rank(&self, role: &GuildRole) -> (bool, i64, std::cmp::Reverse<RoleId>) {
+        (
+            !role.is_everyone(self.id),
+            role.position,
+            std::cmp::Reverse(role.id),
+        )
+    }
+
+    /// The rank of the highest of `roles` and `@everyone`; `@everyone` at
+    /// position 0 when not even it is cached.
+    fn top_rank(&self, roles: &[RoleId]) -> (bool, i64, std::cmp::Reverse<RoleId>) {
+        self.highest_role(roles).map_or(
+            (false, 0, std::cmp::Reverse(self.id.everyone_role())),
+            |role| self.rank(role),
+        )
+    }
+
     /// Channel `id` (visible or obfuscated), if the guild has it. Threads are
     /// not channels here.
     pub fn channel(&self, id: ChannelId) -> Option<&CachedChannel> {

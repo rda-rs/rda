@@ -219,6 +219,27 @@ impl Id<GuildMarker> {
         // The remainder is smaller than `shard_count`, so it fits in a u32.
         ((self.value.get() >> TIMESTAMP_SHIFT) % shard_count.get() as u64) as u32
     }
+
+    /// The ID of the guild's `@everyone` role, which every member has
+    /// without it being listed in their roles. It is the guild's own ID.
+    ///
+    /// Use it to recognise `@everyone` in a role list or a role option
+    /// (it cannot be given to or taken from anyone), and as the target of
+    /// a channel's permission overwrite for everyone.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::id::{GuildId, RoleId};
+    ///
+    /// let guild = GuildId::new(41771983423143937).unwrap();
+    /// assert_eq!(guild.everyone_role(), RoleId::new(41771983423143937).unwrap());
+    /// ```
+    // discord: developers/topics/permissions.mdx, "Role Object" (the
+    // @everyone role has the same ID as the guild).
+    pub const fn everyone_role(self) -> Id<RoleMarker> {
+        self.cast()
+    }
 }
 
 // The traits below are implemented by hand: deriving them would require the

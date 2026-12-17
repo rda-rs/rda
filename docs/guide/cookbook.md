@@ -433,19 +433,7 @@ target's highest role.
 
 use std::sync::Arc;
 
-use rda::cache::GuildStructure;
 use rda::prelude::*;
-
-/// The position of a member's highest role; 0 (`@everyone`) without
-/// roles.
-fn top_role(guild: &GuildStructure, roles: &[RoleId]) -> i64 {
-    roles
-        .iter()
-        .filter_map(|id| guild.role(*id))
-        .map(|role| role.position)
-        .max()
-        .unwrap_or(0)
-}
 
 /// Fails with a message for the moderator unless they may act on
 /// `target`: not themselves, not the owner, and only below their own
@@ -460,15 +448,19 @@ fn check_target(ctx: &Ctx, cache: &Cache, target: &Member) -> Result {
         .guild(ctx.guild_id()?)
         .or_user("The server is not loaded yet; try again in a moment.")?
         .structure();
-    let owner = guild.owner_id();
     rda::ensure!(
-        Some(target.id()) != owner,
+        Some(target.id()) != guild.owner_id(),
         "Nobody can do that to the server owner."
     );
     let moderator = ctx.member().or_user("This only works in a server.")?;
+    // The owner outranks everyone; otherwise the highest roles decide.
     rda::ensure!(
-        Some(ctx.user_id()) == owner
-            || top_role(&guild, &moderator.member.roles) > top_role(&guild, &target.member.roles),
+        guild.member_outranks(
+            moderator.id(),
+            &moderator.member.roles,
+            target.id(),
+            &target.member.roles,
+        ),
         "{} has a role as high as or higher than yours.",
         target.display_name()
     );
@@ -604,7 +596,9 @@ Notes:
   answer with a message that names the roles instead of sending a request
   that fails. For the **moderator**, Discord checks nothing (the bot does
   the work), so `check_target` compares the moderator's highest role with
-  the target's. Roles of the same position count as equal here.
+  the target's with `GuildStructure::member_outranks`, which orders roles
+  as Discord does (by position, then the lower ID first among equal
+  positions) and lets the owner outrank everyone.
 - Nobody can time out a member with the Administrator permission or the
   server owner; Discord refuses. A timeout lasts at most 28 days.
 - `ctx.confirm` answers "no" when nobody clicks within a minute. Its
