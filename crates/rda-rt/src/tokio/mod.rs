@@ -10,6 +10,7 @@
 //!
 //! Available on every target except `wasm32`.
 
+mod boot;
 pub(crate) mod clock;
 mod supervise;
 mod task;

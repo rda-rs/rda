@@ -10,5 +10,6 @@ disallowed-methods = [
     { path = "std::thread::sleep", reason = "wait through the `Clock` abstraction; never block a thread" },
     { path = "tokio::time::Instant::now", reason = "read monotonic time through the `Clock` abstraction", allow-invalid = true },
     { path = "tokio::time::sleep", reason = "wait through the `Clock` abstraction", allow-invalid = true },
+    { path = "rustix::time::clock_gettime", reason = "read time through the `Clock` abstraction", allow-invalid = true },
     { path = "tokio::time::sleep_until", reason = "wait through the `Clock` abstraction", allow-invalid = true },
 ]

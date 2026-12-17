@@ -128,8 +128,8 @@ monotonic_instant! {
     ///
     /// A `Mono` is meaningful only together with the clock that produced it: never
     /// compare values from different clocks or processes, and never store one. Use
-    /// [`Wall`] for that. On Linux and macOS it does not advance while the system is
-    /// suspended; see [`Boot`].
+    /// [`Wall`] for that. On Linux and Apple platforms it does not advance while
+    /// the system is suspended (on Windows it does); see [`Boot`].
     ///
     /// # Examples
     ///
@@ -148,10 +148,21 @@ monotonic_instant! {
 monotonic_instant! {
     /// A monotonic instant that keeps counting while the system is suspended.
     ///
-    /// On Linux this is backed by `CLOCK_BOOTTIME` where available; elsewhere it
-    /// equals [`Mono`]. Lease code uses it to measure how long a lease has really
-    /// been held, so that a process resuming from suspend does not believe an
-    /// expired lease is still valid. Get the current value from [`Clock::boot`].
+    /// Lease code uses it to measure how long a lease has really been held, so
+    /// that a process resuming from suspend does not believe an expired lease is
+    /// still valid. Get the current value from [`Clock::boot`].
+    ///
+    /// Whether suspend is counted depends on the [`Clock`] and the platform. The
+    /// real clock of `rda-rt` reads:
+    ///
+    /// - Linux and Android: `CLOCK_BOOTTIME`.
+    /// - macOS, iOS and the other Apple platforms: `CLOCK_MONOTONIC`, which keeps
+    ///   counting while the system sleeps there.
+    /// - Windows: `QueryPerformanceCounter`, which counts standby and hibernation.
+    ///
+    /// On every other target (wasm32 included) it has no such clock and `Boot`
+    /// advances exactly like [`Mono`]. On every platform it never goes backwards
+    /// and is never behind [`Mono`] of the same clock.
     ///
     /// Like [`Mono`], it is process-local and never stored.
     Boot

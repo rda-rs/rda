@@ -3975,6 +3975,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `RealClock::boot` now counts the time the system spent suspended, as
+  `Boot` promises: `CLOCK_BOOTTIME` on Linux and Android,
+  `CLOCK_MONOTONIC` on Apple platforms and `QueryPerformanceCounter` on
+  Windows. Before, it equalled `mono`, which stops during suspend on
+  Linux and Apple platforms, so a process waking from suspend could take
+  an expired lease for a valid one. `boot` never goes backwards and is
+  never behind `mono`; on other targets (wasm32 included) it still
+  equals `mono`.
 - With persisted sessions, a shard whose session lease was lost (the
   store reports it taken over, or no renewal succeeded for three fifths
   of `Persistence::lease_ttl`) kept running, so another process could
