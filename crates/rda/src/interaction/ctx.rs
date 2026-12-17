@@ -449,7 +449,10 @@ impl Ctx {
     ///
     /// This is the same [`Member`](super::resolved::Member) type a USER
     /// option reads as. For the cached member or a member of someone else,
-    /// use [`resolve`](Self::resolve)`().member(..)`.
+    /// use [`resolve`]`().member(..)`.
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`resolve`]: Self::resolve")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`resolve`]: crate#feature-flags")]
     ///
     /// # Examples
     ///
