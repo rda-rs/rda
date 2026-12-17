@@ -84,7 +84,9 @@ mod overwrites;
 mod positions;
 
 pub use audit_log::AuditLog;
-pub use channels::{CreateChannel, CreateThread, DeleteChannel, EditChannel, EditThread, Purge};
+pub use channels::{
+    CreateChannel, CreatePost, CreateThread, DeleteChannel, EditChannel, EditThread, Purge,
+};
 pub use members::{Prune, PruneDryRun, SearchMembers};
 pub use message_ref::{AsMessage, MessageRef, PollState};
 pub use overwrites::EditOverwrite;
@@ -699,9 +701,8 @@ pub trait ChannelIdExt {
     /// Threads for a private thread).
     ///
     /// To start a thread from a message, use
-    /// [`MessageExt::start_thread`]; for a post in a forum channel, use
-    /// [`Api::create_thread`](rda_http::client::Api::create_thread) with a
-    /// forum body.
+    /// [`MessageExt::start_thread`]; for a post in a forum or media
+    /// channel, use [`create_post`](Self::create_post).
     ///
     /// # Examples
     ///
@@ -723,6 +724,39 @@ pub trait ChannelIdExt {
     // discord: developers/resources/channel.mdx, "Start Thread without
     // Message".
     fn create_thread(self, via: &impl AsHttp, name: impl Into<String>) -> CreateThread;
+
+    /// Creates a post named `name` (1 to 100 characters) in the forum or
+    /// media channel: a public thread with a first message. Set the
+    /// message ([`content`](CreatePost::content),
+    /// [`embed`](CreatePost::embed), [`file`](CreatePost::file), or a
+    /// whole [`message`](CreatePost::message)), the forum
+    /// [`tags`](CreatePost::tag) and an audit log reason on the returned
+    /// [`CreatePost`], then await it for the post's thread. The message
+    /// is required. Needs the Send Messages permission in the channel.
+    ///
+    /// To change the tags of an existing post, use
+    /// [`edit_thread`](Self::edit_thread) and
+    /// [`EditThread::tags`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, forum: rda::model::id::ChannelId, question: rda::model::id::TagId) -> rda::Result {
+    /// use rda::model::channel::ThreadAutoArchiveDuration;
+    /// use rda::prelude::*;
+    ///
+    /// let post = forum
+    ///     .create_post(&ctx, "Bot does not answer")
+    ///     .content("Since the update the bot ignores slash commands.")
+    ///     .tag(question)
+    ///     .auto_archive(ThreadAutoArchiveDuration::SevenDay)
+    ///     .await?;
+    /// ctx.reply(format!("Posted: <#{}>", post.id)).ephemeral().await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "Start Thread in Forum or
+    // Media Channel".
+    fn create_post(self, via: &impl AsHttp, name: impl Into<String>) -> CreatePost;
 
     /// Archives the thread: it leaves the channel list and takes no edits
     /// until it is unarchived; a member's new message unarchives it unless
@@ -758,7 +792,8 @@ pub trait ChannelIdExt {
     fn unarchive(self, via: &impl AsHttp) -> EditThread;
 
     /// Changes the thread: chain what to change (name, slowmode,
-    /// auto-archive, archived, locked) on the returned [`EditThread`],
+    /// auto-archive, archived, locked, a forum post's tags) on the
+    /// returned [`EditThread`],
     /// then await it. For a channel that is not a thread, use
     /// [`edit`](Self::edit).
     fn edit_thread(self, via: &impl AsHttp) -> EditThread;
@@ -942,6 +977,10 @@ impl ChannelIdExt for ChannelId {
 
     fn create_thread(self, via: &impl AsHttp, name: impl Into<String>) -> CreateThread {
         CreateThread::new(via.as_http().clone(), Gate::of(via), self, name.into())
+    }
+
+    fn create_post(self, via: &impl AsHttp, name: impl Into<String>) -> CreatePost {
+        CreatePost::new(via.as_http().clone(), Gate::of(via), self, name.into())
     }
 
     fn archive(self, via: &impl AsHttp) -> EditThread {

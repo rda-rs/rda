@@ -71,6 +71,12 @@ pub struct Overrides {
     /// instead of failing the object (frequently received types).
     #[serde(default)]
     pub tolerant: Vec<String>,
+    /// Request schemas that are edit (`PATCH`) bodies although no `PATCH`
+    /// operation refers to them directly, such as the variants of a union
+    /// body. Like a direct `PATCH` body, their nullable optional fields
+    /// become `rda_model::patch::Patch<T>` with a `clear_` method.
+    #[serde(default)]
+    pub patch_body: Vec<String>,
     /// Special types for string fields, by field name.
     #[serde(default)]
     pub field_type: BTreeMap<String, FieldType>,

@@ -155,7 +155,7 @@ pub fn collect(
                     description: None,
                     properties: properties.clone(),
                     required: required.clone(),
-                    patch: patch_schemas.contains(&name),
+                    patch: patch_schemas.contains(&name) || overrides.patch_body.contains(&name),
                 },
                 &mut defs,
                 &mut names,

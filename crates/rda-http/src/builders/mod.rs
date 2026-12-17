@@ -240,6 +240,30 @@ impl Reply {
         self.poll.is_some()
     }
 
+    /// Whether the message has nothing to show: no text (or only empty
+    /// text), no embeds, no components, no files and no poll. Discord
+    /// refuses to send such a message, so builders that need a message,
+    /// such as a forum post's first message, check this before sending.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    ///
+    /// assert!(Reply::new().is_empty());
+    /// assert!(Reply::new().content("").is_empty());
+    /// assert!(!Reply::new().content("Hello").is_empty());
+    /// ```
+    pub fn is_empty(&self) -> bool {
+        self.content
+            .as_ref()
+            .is_none_or(|content| content.is_empty())
+            && self.embeds.is_empty()
+            && self.components.is_empty()
+            && self.files.is_empty()
+            && self.poll.is_none()
+    }
+
     /// Adds an embed: an [`Embed`] built part by part, or a
     /// [`RichEmbed`] request body. A message holds up to [`MAX_EMBEDS`];
     /// see [`embed`] for the limits on their texts.
@@ -890,6 +914,26 @@ impl Reply {
     }
 }
 
+impl From<Reply> for crate::api::BaseCreateMessageCreateRequest {
+    /// The first message of a post in a forum or media channel. Only the
+    /// flags Discord accepts there are kept (suppress embeds, suppress
+    /// notifications, Components V2); text-to-speech and a poll are not
+    /// part of this body and are left out.
+    // discord: developers/resources/channel.mdx, "Start Thread in Forum or
+    // Media Channel", "Forum and Media Thread Message Params Object".
+    fn from(reply: Reply) -> Self {
+        let allowed = MessageFlags::SUPPRESS_EMBEDS
+            | MessageFlags::SUPPRESS_NOTIFICATIONS
+            | MessageFlags::IS_COMPONENTS_V2;
+        let flags = reply.effective_flags().intersection(allowed);
+        let mut body = fill!(Self::new(), reply);
+        if !flags.is_empty() {
+            body = body.flags(flags);
+        }
+        body
+    }
+}
+
 impl From<Reply> for IncomingWebhookUpdateRequestPartial {
     /// An edit of an earlier response: visibility and text-to-speech cannot
     /// change, so the ephemeral flag and `tts` are left out. An edit to
@@ -953,6 +997,22 @@ impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_forum_post_message_keeps_only_the_flags_discord_takes_there() {
+        let reply = Reply::new()
+            .content("First post")
+            .flags(MessageFlags::SUPPRESS_EMBEDS | MessageFlags::SUPPRESS_NOTIFICATIONS)
+            .ephemeral()
+            .tts();
+        let body = crate::api::BaseCreateMessageCreateRequest::from(reply);
+        let json = serde_json::to_value(&body).unwrap();
+        let expected =
+            (MessageFlags::SUPPRESS_EMBEDS | MessageFlags::SUPPRESS_NOTIFICATIONS).bits();
+        assert_eq!(json["content"], "First post");
+        assert_eq!(json["flags"], expected);
+        assert!(json.get("tts").is_none());
+    }
 
     #[test]
     fn embed_images_and_thumbnails_without_alt_text_are_reported() {

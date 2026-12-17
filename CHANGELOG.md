@@ -10,6 +10,25 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ChannelIdExt::create_post(name)` creates a post in a forum or media
+  channel: a `CreatePost` with `.content()`, `.embed()`, `.file()` or a
+  whole `.message(reply)` for the required first message, `.tag()` /
+  `.tags()` (at most 5), `.auto_archive()`, `.slowmode()` and
+  `.reason()`, awaited for the post's thread. A post without a message,
+  with a poll or with too many tags is refused as a user error before
+  anything is sent; files go into the first message.
+  `EditThread::tags()` replaces (or, with an empty list, removes) the
+  tags of an existing post.
+- In `rda-http`, `Reply` converts into the first message of a forum or
+  media post (`BaseCreateMessageCreateRequest`), keeping only the flags
+  Discord takes there; `Reply::is_empty()` tells a message with nothing
+  to show; and `Request::post_files()` sends files with a post's first
+  message (the `attachments` list goes into its `message` object).
+- `EditChannel::clear_parent()` takes a channel out of its category
+  (sends `parent_id: null`). The generated
+  `UpdateGuildChannelRequestPartial` body now treats its nullable fields
+  as edit fields, with a `clear_` method each (`clear_parent_id`,
+  `clear_topic`, `clear_rtc_region`, ...) that sends `null`.
 - The resolver chain remembers guilds, channels and threads it had to
   fetch over REST in a short-lived `RestMemo` (10 seconds and 1000 of
   each kind by default), so lookups and `permissions_in` checks in a
