@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Embed images and thumbnails can carry alt text: `Embed::image` and
+  `Embed::thumbnail` take a plain URL as before or an `EmbedImage`
+  (`EmbedImage::new(url).alt(text)`), sent as the image's
+  `description`. `Embed::validate` and the send paths refuse alt text
+  over `MAX_IMAGE_ALT_CHARS` (4096) characters; it does not count
+  towards the embed total.
 - `mention()` on full objects, not only on IDs: `User`, `GuildMember`,
   `GuildRole`, `GuildChannel`, `Thread`, `ResolvedChannel` (and so the
   `TextChannel`, `VoiceChannel`, `Thread` and `ForumChannel` options),

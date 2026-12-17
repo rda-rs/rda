@@ -35,7 +35,9 @@
 //! value over [`MAX_FIELD_VALUE_CHARS`], a footer over
 //! [`MAX_FOOTER_CHARS`] or an author name over [`MAX_AUTHOR_CHARS`]; and
 //! a message whose embeds hold more than [`MAX_TOTAL_CHARS`] characters
-//! of those texts together. Discord trims leading and trailing
+//! of those texts together. An image's or thumbnail's alt text may hold
+//! up to [`MAX_IMAGE_ALT_CHARS`] characters; it does not count towards
+//! the total. Discord trims leading and trailing
 //! whitespace before counting, and so does RDA. [`Embed::validate`]
 //! checks one embed; [`Reply::validate`](super::Reply::validate) checks
 //! every embed of a message and their total, and RDA's send paths call
@@ -65,6 +67,12 @@ pub const MAX_FIELD_VALUE_CHARS: usize = 1024;
 pub const MAX_FOOTER_CHARS: usize = 2048;
 /// The longest author name, in characters.
 pub const MAX_AUTHOR_CHARS: usize = 256;
+// discord: discord-api-spec openapi.json, `RichEmbedImage` and
+// `RichEmbedThumbnail`: `description` has `maxLength: 4096`; message.mdx,
+// "Embed Image Structure": `description` is the image's alt text.
+/// The longest alt text (description) of an embed image or thumbnail, in
+/// characters.
+pub const MAX_IMAGE_ALT_CHARS: usize = 4096;
 /// The most characters of titles, descriptions, field names and values,
 /// footer texts and author names across all embeds of one message.
 pub const MAX_TOTAL_CHARS: usize = 6000;
@@ -115,8 +123,8 @@ pub struct Embed {
     fields: Vec<EmbedField>,
     footer: Option<EmbedFooter>,
     author: Option<EmbedAuthor>,
-    image: Option<Str>,
-    thumbnail: Option<Str>,
+    image: Option<EmbedImage>,
+    thumbnail: Option<EmbedImage>,
 }
 
 impl Embed {
@@ -230,18 +238,32 @@ impl Embed {
         self
     }
 
-    /// Sets the large image under the fields. `url` is an `http` or
-    /// `https` address, or `attachment://<name>` for a file sent with the
-    /// message (see [`Upload::name`](super::upload::Upload::name)).
-    pub fn image(mut self, url: impl Into<Str>) -> Self {
-        self.image = Some(url.into());
+    /// Sets the large image under the fields: a plain URL, or an
+    /// [`EmbedImage`] with alt text. The URL is an `http` or `https`
+    /// address, or `attachment://<name>` for a file sent with the message
+    /// (see [`Upload::name`](super::upload::Upload::name)).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Embed;
+    /// use rda_http::builders::embed::EmbedImage;
+    ///
+    /// let plain = Embed::new().image("https://example.com/chart.png");
+    /// let described = Embed::new().image(
+    ///     EmbedImage::new("attachment://chart.png").alt("Members per day, rising from 10 to 42"),
+    /// );
+    /// # let _ = (plain, described);
+    /// ```
+    pub fn image(mut self, image: impl Into<EmbedImage>) -> Self {
+        self.image = Some(image.into());
         self
     }
 
-    /// Sets the small image in the top right corner; `url` as for
-    /// [`image`](Self::image).
-    pub fn thumbnail(mut self, url: impl Into<Str>) -> Self {
-        self.thumbnail = Some(url.into());
+    /// Sets the small image in the top right corner: a plain URL or an
+    /// [`EmbedImage`] with alt text, as for [`image`](Self::image).
+    pub fn thumbnail(mut self, thumbnail: impl Into<EmbedImage>) -> Self {
+        self.thumbnail = Some(thumbnail.into());
         self
     }
 
@@ -260,8 +282,9 @@ impl Embed {
     /// # Errors
     ///
     /// The first limit broken, as a [`ValidationError`] whose path names
-    /// the part, such as `title` or `fields[3].value`: a text over its
-    /// limit (see the [module docs](self#limits)), more than
+    /// the part, such as `title`, `fields[3].value` or
+    /// `image.description`: a text over its limit (see the
+    /// [module docs](self#limits)), more than
     /// [`MAX_FIELDS`] fields, or more than [`MAX_TOTAL_CHARS`] characters
     /// in all.
     ///
@@ -299,6 +322,11 @@ impl Embed {
                 .collect(),
             footer: self.footer.as_ref().map(|footer| &*footer.text),
             author: self.author.as_ref().map(|author| &*author.name),
+            image_alt: self.image.as_ref().and_then(|image| image.alt.as_deref()),
+            thumbnail_alt: self
+                .thumbnail
+                .as_ref()
+                .and_then(|thumbnail| thumbnail.alt.as_deref()),
         }
     }
 }
@@ -331,10 +359,10 @@ impl From<Embed> for RichEmbed {
             rich = rich.author(author.into());
         }
         if let Some(image) = embed.image {
-            rich = rich.image(RichEmbedImage::new().url(image));
+            rich = rich.image(image.into());
         }
         if let Some(thumbnail) = embed.thumbnail {
-            rich = rich.thumbnail(RichEmbedThumbnail::new().url(thumbnail));
+            rich = rich.thumbnail(thumbnail.into());
         }
         rich
     }
@@ -535,6 +563,92 @@ impl From<EmbedAuthor> for RichEmbedAuthor {
     }
 }
 
+/// An image or thumbnail of an [`Embed`]: its URL and an optional alt
+/// text. A plain URL converts into one, so [`Embed::image`] and
+/// [`Embed::thumbnail`] take either.
+///
+/// Screen readers read the alt text aloud; without it they announce just
+/// "image". Describe what the image shows, not that it is an image.
+///
+/// # Examples
+///
+/// ```
+/// use rda_http::api::RichEmbed;
+/// use rda_http::builders::Embed;
+/// use rda_http::builders::embed::EmbedImage;
+///
+/// let embed = Embed::new()
+///     .image(EmbedImage::new("https://example.com/map.png").alt("A map of the event area"))
+///     .thumbnail("https://example.com/logo.png");
+/// let json = serde_json::to_value(RichEmbed::from(embed)).unwrap();
+/// assert_eq!(json["image"]["description"], "A map of the event area");
+/// assert_eq!(json["thumbnail"]["url"], "https://example.com/logo.png");
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[must_use]
+pub struct EmbedImage {
+    url: Str,
+    alt: Option<Str>,
+}
+
+impl EmbedImage {
+    /// An image at `url` without alt text. The URL is an `http` or
+    /// `https` address, or `attachment://<name>` for a file sent with the
+    /// message.
+    pub fn new(url: impl Into<Str>) -> Self {
+        Self {
+            url: url.into(),
+            alt: None,
+        }
+    }
+
+    /// Sets the alt text (Discord's `description`), up to
+    /// [`MAX_IMAGE_ALT_CHARS`] characters; [`Embed::validate`] and the
+    /// send paths check the length.
+    pub fn alt(mut self, text: impl Into<Str>) -> Self {
+        self.alt = Some(text.into());
+        self
+    }
+}
+
+impl From<&str> for EmbedImage {
+    fn from(url: &str) -> Self {
+        Self::new(url)
+    }
+}
+
+impl From<String> for EmbedImage {
+    fn from(url: String) -> Self {
+        Self::new(url)
+    }
+}
+
+impl From<Str> for EmbedImage {
+    fn from(url: Str) -> Self {
+        Self::new(url)
+    }
+}
+
+impl From<EmbedImage> for RichEmbedImage {
+    fn from(image: EmbedImage) -> Self {
+        let rich = RichEmbedImage::new().url(image.url);
+        match image.alt {
+            Some(alt) => rich.description(alt),
+            None => rich,
+        }
+    }
+}
+
+impl From<EmbedImage> for RichEmbedThumbnail {
+    fn from(image: EmbedImage) -> Self {
+        let rich = RichEmbedThumbnail::new().url(image.url);
+        match image.alt {
+            Some(alt) => rich.description(alt),
+            None => rich,
+        }
+    }
+}
+
 /// The texts of one embed that Discord limits.
 struct Texts<'a> {
     title: Option<&'a str>,
@@ -542,6 +656,9 @@ struct Texts<'a> {
     fields: Vec<(&'a str, &'a str)>,
     footer: Option<&'a str>,
     author: Option<&'a str>,
+    /// Limited on their own, not counted in the total.
+    image_alt: Option<&'a str>,
+    thumbnail_alt: Option<&'a str>,
 }
 
 /// The characters Discord counts in `text`: leading and trailing
@@ -580,6 +697,14 @@ impl<'a> Texts<'a> {
             author: embed
                 .get("author")
                 .and_then(|author| author.get("name"))
+                .and_then(text),
+            image_alt: embed
+                .get("image")
+                .and_then(|image| image.get("description"))
+                .and_then(text),
+            thumbnail_alt: embed
+                .get("thumbnail")
+                .and_then(|thumbnail| thumbnail.get("description"))
                 .and_then(text),
         }
     }
@@ -634,6 +759,22 @@ impl<'a> Texts<'a> {
         }
         limit("footer.text", self.footer, MAX_FOOTER_CHARS)?;
         limit("author.name", self.author, MAX_AUTHOR_CHARS)?;
+        // The schema's `maxLength` gives no trimming rule, so whitespace
+        // counts here.
+        for (path, alt) in [
+            ("image.description", self.image_alt),
+            ("thumbnail.description", self.thumbnail_alt),
+        ] {
+            let count = alt.map_or(0, |alt| alt.chars().count());
+            if count > MAX_IMAGE_ALT_CHARS {
+                return Err(ValidationError::new(
+                    format!("{prefix}{path}"),
+                    "characters",
+                    MAX_IMAGE_ALT_CHARS,
+                    count,
+                ));
+            }
+        }
         Ok(self.total())
     }
 }
@@ -710,6 +851,56 @@ mod tests {
                 "thumbnail": {"url": "https://example.com/t.png"},
             })
         );
+    }
+
+    #[test]
+    fn images_carry_their_alt_text_as_description() {
+        let embed = Embed::new()
+            .image(EmbedImage::new("attachment://chart.png").alt("Votes per option"))
+            .thumbnail(EmbedImage::new(String::from("https://example.com/t.png")).alt("Logo"));
+        assert_eq!(
+            json(embed),
+            serde_json::json!({
+                "image": {"url": "attachment://chart.png", "description": "Votes per option"},
+                "thumbnail": {"url": "https://example.com/t.png", "description": "Logo"},
+            })
+        );
+        let plain = Embed::new()
+            .image(Str::from("https://example.com/i.png"))
+            .thumbnail(EmbedImage::new("https://example.com/t.png"));
+        assert_eq!(
+            json(plain),
+            serde_json::json!({
+                "image": {"url": "https://example.com/i.png"},
+                "thumbnail": {"url": "https://example.com/t.png"},
+            })
+        );
+    }
+
+    #[test]
+    fn alt_text_is_limited_on_its_own() {
+        let alt = "x".repeat(MAX_IMAGE_ALT_CHARS);
+        let embed = Embed::new()
+            .image(EmbedImage::new("https://example.com/i.png").alt(alt.clone()))
+            .thumbnail(EmbedImage::new("https://example.com/t.png").alt(alt.clone()));
+        embed.validate().unwrap();
+        assert_eq!(embed.total_chars(), 0, "alt text is not in the total");
+
+        let over = format!("{alt} ");
+        let error = Embed::new()
+            .thumbnail(EmbedImage::new("https://example.com/t.png").alt(over.clone()))
+            .validate()
+            .unwrap_err();
+        assert_eq!(error.path, "thumbnail.description");
+        assert_eq!(
+            (error.limit, error.actual),
+            (MAX_IMAGE_ALT_CHARS, MAX_IMAGE_ALT_CHARS + 1)
+        );
+
+        let reply =
+            Reply::from(Embed::new().image(EmbedImage::new("https://example.com/i.png").alt(over)));
+        let error = reply.validate().unwrap_err();
+        assert_eq!(error.path, "embeds[0].image.description");
     }
 
     #[test]
