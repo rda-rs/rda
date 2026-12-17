@@ -3325,6 +3325,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `RedisStore` records the format version of the data under its prefix
+  in the hash `<prefix>format` (with the rda-redis release that wrote
+  it) and checks it on connect. A new prefix, or one with data written
+  before the record existed, gets the current version 1; data in a
+  newer format makes `connect` fail with a `Corrupt` error that names
+  the release that wrote it and says to upgrade or use another prefix,
+  instead of misreading it. An ACL user for the store also needs
+  `TYPE`.
 - At the invalid-request brake's `Warning` level (80 % of the limit),
   `Http` now also paces `Background` requests to half the global limit
   (25 per second by default) besides refusing `Bulk` ones. Each
