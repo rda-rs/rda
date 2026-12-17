@@ -52,7 +52,7 @@ impl IgnoreBots {
         };
         match event {
             DispatchEvent::MessageCreate(message) | DispatchEvent::MessageUpdate(message) => {
-                message.author.bot.unwrap_or(false)
+                message.author.is_bot()
             }
             DispatchEvent::MessageReactionAdd(reaction) => member_is_bot(reaction.member.as_ref()),
             DispatchEvent::TypingStart(typing) => member_is_bot(typing.member.as_ref()),

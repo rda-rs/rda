@@ -722,7 +722,7 @@ fn from_fn<I, F>(f: F) -> FromFn<I, F> {
 /// let ignore_bots = middleware::event(
 ///     async |event: AnyEvent, ctx: EventCtx, next: Next<point::Event>| {
 ///         if let DispatchEvent::MessageCreate(message) = &*event
-///             && message.author.bot == Some(true)
+///             && message.author.is_bot()
 ///         {
 ///             return Ok(());
 ///         }

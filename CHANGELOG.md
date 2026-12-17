@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Member helpers on `rda::interaction::resolved::Member` (`ctx.member()`
+  and `Member` options): `roles`, `has_role`, `has_permission`
+  (Administrator counts as all; `false` when Discord sent no
+  permissions), `is_timed_out(now)`, `avatar_url(guild)` and
+  `display_avatar_url(guild)`. `Ctx::user_permissions` is the user's
+  counterpart of `app_permissions`. `User::is_bot` and
+  `User::display_name` (display name, else username) in `rda-model`.
 - Role hierarchy helpers on the cache's `GuildStructure`:
   `highest_role` (Discord's order: position, then the lower ID among
   equal positions, with `@everyone` counted), `outranks`,

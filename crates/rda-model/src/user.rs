@@ -7,6 +7,50 @@ pub use crate::generated::user::*;
 use crate::cdn::{CdnUrl, default_avatar_index};
 
 impl User {
+    /// Whether the user is a bot (an application's bot user). Discord
+    /// leaves the `bot` flag out for people, so `false` also stands for
+    /// "not sent".
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::user::User;
+    ///
+    /// let user: User = serde_json::from_str(
+    ///     r#"{"id": "80351110224678912", "username": "nelly", "discriminator": "0",
+    ///         "global_name": null, "avatar": null, "bot": true}"#,
+    /// )
+    /// .unwrap();
+    /// assert!(user.is_bot());
+    /// ```
+    // discord: developers/resources/user.mdx, "User Structure" (`bot?`).
+    pub fn is_bot(&self) -> bool {
+        self.bot == Some(true)
+    }
+
+    /// The name Discord shows for the user outside a server: their
+    /// display name (`global_name`) if they set one, otherwise their
+    /// username. In a server, a member's nickname comes first (the
+    /// members of `rda` have a `display_name` that takes it into account).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::user::User;
+    ///
+    /// let user: User = serde_json::from_str(
+    ///     r#"{"id": "80351110224678912", "username": "nelly", "discriminator": "0",
+    ///         "global_name": "Nelly", "avatar": null}"#,
+    /// )
+    /// .unwrap();
+    /// assert_eq!(user.display_name(), "Nelly");
+    /// ```
+    // discord: developers/resources/user.mdx, "User Structure"
+    // (`global_name`: the user's display name, if it is set).
+    pub fn display_name(&self) -> &str {
+        self.global_name.as_deref().unwrap_or(&self.username)
+    }
+
     /// The URL of the user's avatar, or `None` if they have not set one (see
     /// [`display_avatar_url`](Self::display_avatar_url) for a URL that always
     /// exists).
