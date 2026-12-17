@@ -870,3 +870,73 @@ async fn a_sublimit_on_another_route_holds_the_whole_route() {
     assert_eq!(clock.mono() - start, secs(30), "waited for the reset first");
     assert_eq!(script.seen.lock().unwrap().len(), 2);
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_warning_level_halves_background_requests_and_stops_bulk_ones() {
+    use rda_http::client::Priority;
+    use rda_http::ratelimit::BrakeLevel;
+
+    let forbidden = || response(403, &[], r#"{"message": "Missing Access", "code": 50001}"#);
+    let ok = || response(200, &[], "{}");
+    let script = Script::new((0..16).map(|_| forbidden()).chain((0..20).map(|_| ok())));
+    let clock = TestClock::new(Wall::from_unix_millis(0));
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(script.clone())
+        .invalid_request_limit(20)
+        .build(&runtime, Arc::new(clock.clone()))
+        .unwrap();
+    let send = |priority: Priority| {
+        http.raw(Method::Get, "/channels/1/messages")
+            .priority(priority)
+    };
+    for _ in 0..16 {
+        let error = send(Priority::Realtime).await.unwrap_err();
+        assert_eq!(error.code(), Some(50001));
+    }
+    assert_eq!(http.brake_level(), BrakeLevel::Warning);
+
+    // Background requests go one per 40 ms: half of the 50 per second
+    // global limit.
+    let started = clock.mono();
+    for _ in 0..5 {
+        send(Priority::Background).await.unwrap();
+    }
+    assert_eq!(clock.mono() - started, Duration::from_millis(160));
+
+    // A background request that cannot wait for its turn fails at once.
+    let impatient = send(Priority::Background)
+        .reject_on_ratelimit()
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(impatient, HttpError::RateLimited { retry_after, .. }
+            if retry_after == Duration::from_millis(40)),
+        "{impatient}"
+    );
+
+    // Realtime requests are not held back.
+    let started = clock.mono();
+    for _ in 0..5 {
+        send(Priority::Realtime).await.unwrap();
+    }
+    assert_eq!(clock.mono(), started);
+
+    let bulk = send(Priority::Bulk).await.unwrap_err();
+    assert!(
+        matches!(bulk, HttpError::InvalidRequestBrake { count: 16 }),
+        "{bulk}"
+    );
+    assert_eq!(script.seen.lock().unwrap().len(), 26);
+
+    // Once the invalid requests leave the window, background work goes at
+    // full speed again.
+    clock.advance(Duration::from_secs(600)).await;
+    assert_eq!(http.brake_level(), BrakeLevel::Normal);
+    let started = clock.mono();
+    for _ in 0..5 {
+        send(Priority::Background).await.unwrap();
+    }
+    assert_eq!(clock.mono(), started);
+    assert_eq!(script.seen.lock().unwrap().len(), 31);
+}

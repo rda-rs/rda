@@ -77,6 +77,9 @@ struct Guard {
     /// Until when Cloudflare blocks this IP: only interaction responses are
     /// sent before then.
     banned_until: Mono,
+    /// The earliest moment the next `Background` request may go while the
+    /// brake is at [`BrakeLevel::Warning`]; see [`Inner::pace_background`].
+    background_next: Mono,
     /// When the sublimits that answered 429 reset, per request shape.
     sublimits: Sublimits,
 }
@@ -100,7 +103,9 @@ pub struct Body {
 /// [`Realtime`](Self::Realtime) 60, [`Background`](Self::Background) 30,
 /// [`Bulk`](Self::Bulk) 10, so bulk work cannot starve replies to users and
 /// still makes progress. The invalid-request brake also uses it: near the
-/// limit, `Bulk` requests are refused first.
+/// limit (at [`BrakeLevel::Warning`]), `Bulk` requests are refused and
+/// `Background` requests are paced to half the global limit, while
+/// `Interaction` and `Realtime` requests are not held back.
 ///
 /// Requests on interaction-token routes default to `Interaction`, all others
 /// to `Realtime`; set another with
@@ -590,6 +595,7 @@ impl HttpBuilder {
         let (limiter, task) =
             RateLimiter::spawn(runtime, Arc::clone(&clock), self.global_per_second);
         let inner = Inner {
+            background_spacing: background_spacing(self.global_per_second),
             proxy,
             base_url: self.base_url,
             authorization,
@@ -610,6 +616,7 @@ impl HttpBuilder {
                 forbidden: self.circuit_breakers.then(ForbiddenGuilds::default),
                 budget: RetryBudget::default(),
                 banned_until: Mono::ZERO,
+                background_next: Mono::ZERO,
                 sublimits: Sublimits::default(),
             }),
         };
@@ -734,7 +741,16 @@ struct Inner {
     strict_accessibility: bool,
     /// The deprecated items this client has warned about.
     deprecations: crate::deprecation::Warned,
+    /// The gap between two `Background` requests while the brake is at
+    /// [`BrakeLevel::Warning`]: half the global limit's rate.
+    background_spacing: Duration,
     guard: Mutex<Guard>,
+}
+
+/// The gap between two `Background` requests at [`BrakeLevel::Warning`]:
+/// two global slots each, so they go at most at half of `per_second`.
+fn background_spacing(per_second: u32) -> Duration {
+    Duration::from_secs(2) / per_second.max(1)
 }
 
 /// The bot's REST client: authorization, rate limits and retries for every
@@ -805,7 +821,11 @@ struct Inner {
 /// - 401, 403 and 429 responses (except shared 429s) are counted over ten
 ///   minutes. At 95 % of Discord's limit of 10,000 only interaction routes are
 ///   sent ([`HttpError::InvalidRequestBrake`]), so the bot never gets its IP
-///   banned by Cloudflare.
+///   banned by Cloudflare. From 80 % ([`BrakeLevel::Warning`]) `Bulk`
+///   requests are refused the same way and `Background` requests go at
+///   most at half the global limit (25 per second by default), each
+///   waiting for its turn within its `max_wait`; `Interaction` and
+///   `Realtime` requests are not slowed.
 /// - A 401 on a bot-token route does not stop the bot at once: requests are
 ///   held up to two seconds while `GET /users/@me` checks the token. If that
 ///   fails too, the token is invalid and every later request fails with
@@ -1311,6 +1331,9 @@ impl Http {
                 .wait_sublimit(route, &sublimit, max_wait, stats)
                 .await?;
             let ticket = inner.pass_breakers(route)?;
+            inner
+                .pace_background(route, priority, max_wait, stats)
+                .await?;
             inner.admit(route, priority).await?;
             // Behind a proxy, the proxy rate limits the request.
             let permit = if inner.proxied(route) {
@@ -1732,6 +1755,62 @@ impl Inner {
         classes
             .into_iter()
             .all(|class| breakers.get(class).state(now) == CircuitState::Closed)
+    }
+
+    /// Near the invalid request limit, holds a `Background` request until
+    /// its turn, so background work goes at half the global limit's rate.
+    ///
+    /// Only at [`BrakeLevel::Warning`] and only for `Background` requests
+    /// counted against the global limit: every other priority and level
+    /// passes at once, so replies to users are never held here. Each
+    /// request reserves the next free turn, one
+    /// [`background_spacing`](Inner::background_spacing) after the previous
+    /// one, and sleeps on the clock until then; a request dropped while it
+    /// waits leaves its turn unused. [`admit`](Self::admit) runs after the
+    /// wait, so a brake reached meanwhile still stops the request.
+    ///
+    /// # Errors
+    ///
+    /// [`HttpError::RateLimited`] when the turn comes later than `max_wait`
+    /// from now; no turn is reserved then.
+    async fn pace_background(
+        &self,
+        route: &Route,
+        priority: Priority,
+        max_wait: Duration,
+        stats: &mut RateLimitStats,
+    ) -> Result<(), HttpError> {
+        if priority != Priority::Background || route.kind() != RouteKind::Standard {
+            return Ok(());
+        }
+        let now = self.clock.mono();
+        let turn = {
+            let mut guard = self.lock();
+            if guard.invalid.level(now) != BrakeLevel::Warning {
+                return Ok(());
+            }
+            let turn = guard.background_next.max(now);
+            let wait = turn.saturating_duration_since(now);
+            if wait > max_wait {
+                return Err(HttpError::RateLimited {
+                    route: route.to_string(),
+                    retry_after: wait,
+                });
+            }
+            guard.background_next = turn + self.background_spacing;
+            turn
+        };
+        if turn > now {
+            tracing::debug!(
+                wait = ?turn.saturating_duration_since(now),
+                "pacing a background request near the invalid request limit"
+            );
+            self.clock.sleep_until(turn).await;
+            stats.waited = stats
+                .waited
+                .saturating_add(turn.saturating_duration_since(now));
+        }
+        Ok(())
     }
 
     /// Fails requests that must not be sent: all of them once the token is
