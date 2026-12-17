@@ -706,7 +706,7 @@ impl Reply {
         let users: Vec<_> = self
             .pings
             .iter()
-            .filter_map(|ping| ping.user().map(|id| Some(id.cast())))
+            .filter_map(|ping| ping.user().map(Some))
             .collect();
         let roles: Vec<_> = self
             .pings

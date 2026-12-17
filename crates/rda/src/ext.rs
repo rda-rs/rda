@@ -655,7 +655,7 @@ impl ChannelIdExt for ChannelId {
                 match batch {
                     [single] => http.api().delete_message(self, *single).await?,
                     _ => {
-                        let body = BulkDeleteMessagesRequest::new(batch.iter().map(|id| id.cast()));
+                        let body = BulkDeleteMessagesRequest::new(batch.iter().copied());
                         http.api().bulk_delete_messages(self, body).await?;
                     }
                 }
@@ -808,7 +808,7 @@ impl IntoFuture for SendMessage {
                     channel
                 }
                 To::User(user) => {
-                    let body = CreatePrivateChannelRequest::new().recipient_id(user.cast());
+                    let body = CreatePrivateChannelRequest::new().recipient_id(user);
                     match self.http.api().create_dm(body).await? {
                         DmChannel::Dm(dm) => dm.id,
                         _ => {
@@ -2112,7 +2112,7 @@ impl IntoFuture for BulkBan {
             let seconds = i64::try_from(self.delete_messages.as_secs()).unwrap_or(i64::MAX);
             let mut outcome = BulkOutcome::default();
             for batch in self.users.chunks(BULK_BAN_MAX) {
-                let mut body = BulkBanUsersRequest::new(batch.iter().map(|id| id.cast()));
+                let mut body = BulkBanUsersRequest::new(batch.iter().copied());
                 if seconds > 0 {
                     body = body.delete_message_seconds(seconds);
                 }

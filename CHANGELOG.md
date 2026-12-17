@@ -3097,6 +3097,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** request bodies take typed IDs where Discord's schema leaves them
+  generic: `CreateGuildChannelRequest::parent_id` and
+  `UpdateGuildChannelRequestPartial::parent_id` take a `ChannelId`,
+  `CreatePrivateChannelRequest::recipient_id` and
+  `CreateGuildInviteRequest::target_user_id` a `UserId`,
+  `CreateGuildInviteRequest::target_application_id` an `ApplicationId`,
+  `BulkBanUsersRequest` user IDs, `MessageAllowedMentionsRequest::users`
+  `UserId`s, `BulkDeleteMessagesRequest` `MessageId`s,
+  `FollowChannelRequest::webhook_channel_id` a `ChannelId`, and the
+  message bodies' `sticker_ids` `StickerId`s. Pass the ID directly
+  instead of `.cast()`ing it; code that passed a `GenericId` needs a
+  `.cast()` now.
 - **Breaking:** `ClientBuilder::build` no longer reads `RDA_DEV_GUILD`
   itself. Before, a debug build without a dev guild fell back to the
   variable and silently ignored a value that was not a guild ID; now a

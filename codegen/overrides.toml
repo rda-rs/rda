@@ -4170,6 +4170,22 @@ WebhookSourceGuildResponse = "Guild"
 "GuildChannelResponse.parent_id" = "Channel"
 "GuildTemplateChannelResponse.parent_id" = "Channel"
 "ThreadResponse.parent_id" = "Channel"
+# Request bodies: typed so callers pass a `ChannelId`, `UserId`, ... without
+# casting.
+"BaseCreateMessageCreateRequest.sticker_ids" = "Sticker"
+"BulkBanUsersRequest.user_ids" = "User"
+"CreateGuildChannelRequest.parent_id" = "Channel"
+"CreateGuildInviteRequest.target_application_id" = "Application"
+"CreateGuildInviteRequest.target_user_id" = "User"
+"CreateGuildInviteRequest.target_user_ids" = "User"
+"CreatePrivateChannelRequest.recipient_id" = "User"
+"MessageAllowedMentionsRequest.users" = "User"
+"MessageCreateRequest.sticker_ids" = "Sticker"
+"MessageEditRequestPartial.sticker_ids" = "Sticker"
+"SDKMessageRequest.sticker_ids" = "Sticker"
+"UpdateGuildChannelRequestPartial.parent_id" = "Channel"
+"bulk_delete_messages.messages" = "Message"
+"follow_channel.webhook_channel_id" = "Channel"
 
 [id_marker.field]
 alert_system_message_id = "Message"
