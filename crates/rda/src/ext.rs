@@ -8,7 +8,8 @@
 //!
 //! # Outgoing middleware
 //!
-//! Messages sent or edited through a handler context pass the client's
+//! Messages sent or edited through a handler context, or the context of a
+//! task or job the client runs, pass the client's
 //! [outgoing middleware](crate::middleware::point::Outgoing) first, like
 //! interaction replies: a middleware can change them or stop them, and
 //! the helper then fails with the middleware's error. Through the [`Http`]
@@ -184,7 +185,8 @@ pub trait AsHttp {
     /// which messages sent or edited through this value pass before they
     /// are sent; `None` when there are none to run.
     ///
-    /// The handler contexts return their client's. The default, which
+    /// The handler contexts, and the task and job contexts of a client,
+    /// return their client's. The default, which
     /// [`Http`] keeps, is `None`: the REST client belongs to the transport
     /// layer and knows no client's middleware (see the
     /// [module docs](self)).

@@ -3335,6 +3335,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Messages that tasks and jobs send or edit through their context
+  (`channel.send(&ctx, ..)`, `message.edit(&ctx, ..)` with a `TaskCtx`
+  or `JobCtx`) now pass the client's outgoing middleware, as they do
+  from handler contexts. Runners, workers and drains started by hand
+  without a client still have none.
 - At the invalid-request brake's `Warning` level (80 % of the limit),
   `Http` now also paces `Background` requests to half the global limit
   (25 per second by default) besides refusing `Bulk` ones. Each
