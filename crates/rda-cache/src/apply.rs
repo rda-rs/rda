@@ -510,6 +510,16 @@ impl Cache {
                     .collect();
                 return (!old.is_empty()).then(|| OldValue::Messages(Arc::new(old)));
             }
+            // The message with its reactions before the removal.
+            DispatchEvent::MessageReactionRemove(reaction) => {
+                return self.old_message(reaction.message_id).map(OldValue::Message);
+            }
+            DispatchEvent::MessageReactionRemoveAll(reaction) => {
+                return self.old_message(reaction.message_id).map(OldValue::Message);
+            }
+            DispatchEvent::MessageReactionRemoveEmoji(reaction) => {
+                return self.old_message(reaction.message_id).map(OldValue::Message);
+            }
             DispatchEvent::EntitlementUpdate(entitlement)
             | DispatchEvent::EntitlementDelete(entitlement) => {
                 return self.entitlement(entitlement.id).map(OldValue::Entitlement);
@@ -530,16 +540,25 @@ impl Cache {
             DispatchEvent::GuildUpdate(_) | DispatchEvent::GuildDelete(_) => {
                 structure.guild().cloned().map(OldValue::Guild)
             }
-            DispatchEvent::ChannelUpdate(channel) | DispatchEvent::ChannelDelete(channel) => {
-                match &**channel {
-                    Channel::Guild(channel) => structure
-                        .channel(channel.id)
-                        .and_then(CachedChannel::visible)
-                        .cloned()
-                        .map(OldValue::Channel),
-                    _ => None,
-                }
-            }
+            DispatchEvent::ChannelUpdate(channel) => match &**channel {
+                Channel::Guild(channel) => structure
+                    .channel(channel.id)
+                    .and_then(CachedChannel::visible)
+                    .cloned()
+                    .map(OldValue::Channel),
+                _ => None,
+            },
+            // A channel the bot could not see is deleted too; its last
+            // known state is then the few fields the cache kept.
+            DispatchEvent::ChannelDelete(channel) => match &**channel {
+                Channel::Guild(channel) => match structure.channel(channel.id)? {
+                    CachedChannel::Visible(visible) => Some(OldValue::Channel(Arc::clone(visible))),
+                    CachedChannel::Obfuscated(hidden) => {
+                        Some(OldValue::ObfuscatedChannel(Arc::new(*hidden)))
+                    }
+                },
+                _ => None,
+            },
             DispatchEvent::ThreadUpdate(thread) => guild.thread(thread.id).map(OldValue::Thread),
             DispatchEvent::ThreadDelete(thread) => guild.thread(thread.id).map(OldValue::Thread),
             DispatchEvent::GuildRoleUpdate(role) => {
@@ -554,9 +573,23 @@ impl Cache {
             DispatchEvent::GuildMemberRemove(member) => {
                 guild.member(member.user.id).map(OldValue::Member)
             }
+            // The ban removes the member: this is its last known state.
+            DispatchEvent::GuildBanAdd(ban) => guild.member(ban.user.id).map(OldValue::Member),
             DispatchEvent::VoiceStateUpdate(state) => {
                 guild.voice_state(state.user_id).map(OldValue::VoiceState)
             }
+            // Without the guild's data (still loading, or unavailable) the
+            // lists are empty rather than known, so there is no old list.
+            DispatchEvent::GuildEmojisUpdate(_) => structure.guild().map(|_| {
+                let mut emojis: Vec<_> = structure.emojis().cloned().collect();
+                emojis.sort_unstable_by_key(|emoji| emoji.id);
+                OldValue::Emojis(Arc::new(emojis))
+            }),
+            DispatchEvent::GuildStickersUpdate(_) => structure.guild().map(|_| {
+                let mut stickers: Vec<_> = structure.stickers().cloned().collect();
+                stickers.sort_unstable_by_key(|sticker| sticker.id);
+                OldValue::Stickers(Arc::new(stickers))
+            }),
             DispatchEvent::StageInstanceUpdate(stage)
             | DispatchEvent::StageInstanceDelete(stage) => structure
                 .stage_instance(stage.id)

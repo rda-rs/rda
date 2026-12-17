@@ -71,6 +71,11 @@ pub enum OldValue {
     /// `CHANNEL_DELETE` removes, if the bot could see it. DM channels have
     /// none.
     Channel(Arc<GuildChannel>),
+    /// The channel a `CHANNEL_DELETE` removes, if the bot could not see
+    /// it: the cache kept only its reliable fields (see
+    /// [`CachedChannel::Obfuscated`](crate::CachedChannel::Obfuscated)).
+    /// Behind an `Arc` so the value stays as small as the others.
+    ObfuscatedChannel(Arc<crate::ObfuscatedChannel>),
     /// The thread before a `THREAD_UPDATE`, or the thread a
     /// `THREAD_DELETE` removes.
     Thread(Arc<rda_model::channel::Thread>),
@@ -79,7 +84,8 @@ pub enum OldValue {
     /// so every role of a cached guild has one.
     Role(Arc<rda_model::guild::GuildRole>),
     /// The member before a `GUILD_MEMBER_UPDATE`, or the member a
-    /// `GUILD_MEMBER_REMOVE` removes, if the member policy kept them (see
+    /// `GUILD_MEMBER_REMOVE` or `GUILD_BAN_ADD` removes, if the member
+    /// policy kept them (see
     /// [`CachePolicy::members`](crate::CachePolicy::members); by default
     /// only the bot's own membership is kept).
     Member(Arc<crate::CachedMember>),
@@ -88,14 +94,29 @@ pub enum OldValue {
     /// kept). Only users in a voice channel have one, so with voice states
     /// kept, no old value means the user was not in voice.
     VoiceState(Arc<rda_model::voice::VoiceState>),
+    /// The guild's custom emojis before a `GUILD_EMOJIS_UPDATE`, sorted by
+    /// ID. Emojis are always kept, so a guild whose data the cache has
+    /// always gives one, empty if the guild had no emojis; a guild still
+    /// loading or unavailable gives none. Emojis an
+    /// [emoji sweep](crate::CachePolicy::sweep_emojis) removed are missing
+    /// from it. Shared behind one `Arc` so the value stays as small as the
+    /// others.
+    Emojis(Arc<Vec<Arc<rda_model::guild::Emoji>>>),
+    /// The guild's stickers before a `GUILD_STICKERS_UPDATE`, sorted by
+    /// ID; like [`Emojis`](Self::Emojis), with
+    /// [sticker sweeps](crate::CachePolicy::sweep_stickers).
+    Stickers(Arc<Vec<Arc<rda_model::guild::GuildSticker>>>),
     /// The stage instance before a `STAGE_INSTANCE_UPDATE`, or the one a
     /// `STAGE_INSTANCE_DELETE` removes.
     StageInstance(Arc<rda_model::channel::StageInstance>),
     /// The scheduled event before a `GUILD_SCHEDULED_EVENT_UPDATE`, or the
     /// one a `GUILD_SCHEDULED_EVENT_DELETE` removes.
     ScheduledEvent(Arc<rda_model::scheduled_event::AnyScheduledEvent>),
-    /// The message before a `MESSAGE_UPDATE`, or the message a
-    /// `MESSAGE_DELETE` removes, if the message cache had it (see
+    /// The message before a `MESSAGE_UPDATE`, the message a
+    /// `MESSAGE_DELETE` removes, or the message before a
+    /// `MESSAGE_REACTION_REMOVE`, `MESSAGE_REACTION_REMOVE_ALL` or
+    /// `MESSAGE_REACTION_REMOVE_EMOJI` (with its reactions before the
+    /// removal), if the message cache had it (see
     /// [`CachePolicy::messages`](crate::CachePolicy::messages)).
     Message(Arc<crate::CachedMessage>),
     /// The messages a `MESSAGE_DELETE_BULK` removes that the message cache

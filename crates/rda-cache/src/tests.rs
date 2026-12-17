@@ -2639,6 +2639,7 @@ fn old_values_stay_two_words() {
 }
 
 mod models;
+mod old_values;
 
 #[test]
 fn member_role_and_voice_updates_have_the_value_they_replace() {

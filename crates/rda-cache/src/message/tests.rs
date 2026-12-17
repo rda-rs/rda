@@ -559,3 +559,69 @@ fn old_value_gives_the_cached_messages_of_a_bulk_delete() {
     cache.apply(&bulk(r#""3","2","1""#));
     assert!(cache.old_value(&bulk(r#""3","1""#), None).is_none());
 }
+
+#[test]
+fn reaction_removals_give_the_message_with_its_reactions_before() {
+    let cache = messages(Lru(10));
+    ready(&cache);
+    create(&cache, 1, TEXT);
+    let star = r#"{"id":null,"name":"star"}"#;
+    let custom = r#"{"id":"77","name":"blob","animated":false}"#;
+    for user in [5, 6] {
+        cache.apply(&reaction(
+            EventKind::MessageReactionAdd,
+            1,
+            user,
+            star,
+            false,
+        ));
+    }
+    cache.apply(&reaction(
+        EventKind::MessageReactionAdd,
+        1,
+        5,
+        custom,
+        false,
+    ));
+    let emoji = |json: &str| match reaction(EventKind::MessageReactionAdd, 1, 9, json, false) {
+        DispatchEvent::MessageReactionAdd(reaction) => reaction.emoji.clone(),
+        _ => unreachable!(),
+    };
+    let star_emoji = emoji(star);
+    let renamed = emoji(r#"{"id":"77","name":"renamed"}"#);
+
+    let remove = reaction(EventKind::MessageReactionRemove, 1, 5, star, false);
+    let Some(crate::OldValue::Message(old)) = cache.old_value(&remove, None) else {
+        panic!("no old message");
+    };
+    assert_eq!(old.reaction(&star_emoji).unwrap().count, 2);
+    assert_eq!(old.reaction(&renamed).unwrap().count, 1, "matched by ID");
+    cache.apply(&remove);
+
+    let remove_emoji = event(
+        EventKind::MessageReactionRemoveEmoji,
+        &format!(
+            r#"{{"channel_id":"{TEXT}","message_id":"1","guild_id":"{GUILD}","emoji":{star}}}"#
+        ),
+    );
+    let Some(crate::OldValue::Message(old)) = cache.old_value(&remove_emoji, None) else {
+        panic!("no old message");
+    };
+    assert_eq!(old.reaction(&star_emoji).unwrap().count, 1);
+    cache.apply(&remove_emoji);
+
+    let remove_all = |message: u64| {
+        event(
+            EventKind::MessageReactionRemoveAll,
+            &format!(r#"{{"channel_id":"{TEXT}","message_id":"{message}","guild_id":"{GUILD}"}}"#),
+        )
+    };
+    let Some(crate::OldValue::Message(old)) = cache.old_value(&remove_all(1), None) else {
+        panic!("no old message");
+    };
+    assert_eq!(old.reactions.len(), 1, "only the custom emoji is left");
+    assert!(
+        cache.old_value(&remove_all(2), None).is_none(),
+        "not cached"
+    );
+}

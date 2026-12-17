@@ -10,6 +10,33 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ChannelDelete` of a channel the bot could not see carries the
+  channel's obfuscated record as the cache kept it (ID, type, position
+  and parent) in the new `old_obfuscated` field (with the `cache`
+  feature); `old` stays for visible channels. The cache gives the new
+  `OldValue::ObfuscatedChannel` for such a `CHANNEL_DELETE`.
+- `ReactionRemove`, `ReactionRemoveAll` and `ReactionRemoveEmoji` carry
+  the message as the message cache had it before the removal in `old`
+  (with the `cache` feature and `CachePolicy::messages`), with its
+  reaction counts then: `ReactionRemove::old_reaction()` gives the
+  removed emoji's reactions, `ReactionRemoveAll::removed()` every
+  reaction that was cleared, and `ReactionRemoveEmoji::removed()` the
+  cleared emoji's. The cache gives `OldValue::Message` for the three
+  events, and `CachedMessage::reaction(emoji)` finds a message's
+  reactions with one emoji. A startup warning names handlers of these
+  events when the message cache is off.
+- `GuildEmojisUpdate` and `GuildStickersUpdate` carry the guild's list
+  as the cache had it before the change in `old` (sorted by ID), next to
+  the new list in `new`, and name what changed with `added()`,
+  `removed()` and `changed()` (matched by ID; `changed()` gives
+  `(old, new)` pairs). The cache's new `OldValue::Emojis` and
+  `OldValue::Stickers` hold the lists; a guild still loading or
+  unavailable has none.
+- `GuildBanAdd` carries the banned member as the cache last had it in
+  `old` (with the `cache` feature and the member kept by
+  `CachePolicy::members`), so a handler can see the roles and nickname
+  the ban took. The cache's `Cache::old_value` gives `OldValue::Member`
+  for `GUILD_BAN_ADD` too.
 - The bot client reports `rda_cache_guilds{state}` (the cached guilds per
   state, `partial` included) and `rda_cache_evictions_total{resource}`
   on each scrape. `Cache::evictions(resource)` counts what the cache
@@ -3374,6 +3401,10 @@ All crates in the workspace share one version and one changelog.
   or `JobCtx`) now pass the client's outgoing middleware, as they do
   from handler contexts. Runners, workers and drains started by hand
   without a client still have none.
+- **Breaking:** `GuildEmojisUpdate` and `GuildStickersUpdate` are update
+  events with public `old` and `new` fields instead of wrappers of the
+  payload: they still deref to the new payload, but `payload()` and
+  `into_payload()` are gone; read `new` instead.
 - At the invalid-request brake's `Warning` level (80 % of the limit),
   `Http` now also paces `Background` requests to half the global limit
   (25 per second by default) besides refusing `Bulk` ones. Each

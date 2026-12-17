@@ -1543,6 +1543,9 @@ fn old_value_warnings(events: &Handlers, policy: Option<&rda_cache::CachePolicy>
                 ("MessageUpdate", EventKind::MessageUpdate),
                 ("MessageDelete", EventKind::MessageDelete),
                 ("MessageDeleteBulk", EventKind::MessageDeleteBulk),
+                ("ReactionRemove", EventKind::MessageReactionRemove),
+                ("ReactionRemoveAll", EventKind::MessageReactionRemoveAll),
+                ("ReactionRemoveEmoji", EventKind::MessageReactionRemoveEmoji),
             ],
             policy.messages.is_none(),
             "the message cache is off; turn it on with `CachePolicy::messages(..)`, for example \
@@ -1552,6 +1555,7 @@ fn old_value_warnings(events: &Handlers, policy: Option<&rda_cache::CachePolicy>
             &[
                 ("GuildMemberUpdate", EventKind::GuildMemberUpdate),
                 ("GuildMemberRemove", EventKind::GuildMemberRemove),
+                ("GuildBanAdd", EventKind::GuildBanAdd),
             ],
             !policy.members.keeps_other_members(),
             "the member policy keeps only the bot's own membership; keep more members with \

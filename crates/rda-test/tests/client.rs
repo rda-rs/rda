@@ -1795,3 +1795,310 @@ async fn member_role_and_voice_updates_get_the_old_value_from_the_cache() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn ban_handlers_get_the_banned_member_from_the_cache() {
+    use rda::cache::{CachePolicy, MemberPolicy};
+    use rda::event::GuildBanAdd;
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .cache(CachePolicy::default().members(MemberPolicy::all()))
+        .on(move |ban: GuildBanAdd| {
+            let old = ban.old.as_ref().map(|old| {
+                let roles: Vec<u64> = old.roles.iter().map(|role| role.get()).collect();
+                (old.nick.as_deref().map(str::to_owned), roles)
+            });
+            let _ = seen.send(format!("ban {} {old:?}", ban.user.id));
+            async { Ok(()) }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    let user = |id: u64| {
+        format!(
+            r#"{{"id": "{id}", "username": "u{id}", "discriminator": "0", "avatar": null, "global_name": null}}"#
+        )
+    };
+    let member = format!(
+        r#"{{"guild_id": "30", "roles": ["7"], "nick": "Mia", "avatar": null, "user": {},
+        "joined_at": "2026-01-02T03:04:05.678+00:00", "premium_since": null, "pending": false,
+        "deaf": false, "mute": false, "flags": 0}}"#,
+        user(41)
+    );
+    let ban = |id: u64| format!(r#"{{"guild_id": "30", "user": {}}}"#, user(id));
+    for (kind, data) in [
+        (
+            "GUILD_CREATE",
+            r#"{"id": "30", "unavailable": true}"#.to_owned(),
+        ),
+        ("GUILD_MEMBER_ADD", member),
+        ("GUILD_BAN_ADD", ban(41)),
+        // Never a cached member.
+        ("GUILD_BAN_ADD", ban(42)),
+    ] {
+        connection.dispatch(kind, &data).await.unwrap();
+    }
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        seen.push(timeout(LIMIT, received.recv()).await.unwrap().unwrap());
+    }
+    seen.sort();
+    assert_eq!(seen, [r#"ban 41 Some((Some("Mia"), [7]))"#, "ban 42 None"]);
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}
+
+#[tokio::test]
+async fn emoji_and_sticker_updates_name_what_changed() {
+    use rda::event::{GuildEmojisUpdate, GuildStickersUpdate};
+
+    const FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on({
+            let seen = seen.clone();
+            move |update: GuildEmojisUpdate| {
+                let added: Vec<_> = update.added().iter().map(|e| e.name.to_string()).collect();
+                let removed: Vec<_> = update
+                    .removed()
+                    .iter()
+                    .map(|e| e.name.to_string())
+                    .collect();
+                let changed: Vec<_> = update
+                    .changed()
+                    .iter()
+                    .map(|(old, new)| format!("{}->{}", old.name, new.name))
+                    .collect();
+                let _ = seen.send(format!(
+                    "emojis old:{:?} +{added:?} -{removed:?} ~{changed:?}",
+                    update.old.as_ref().map(|old| old.len())
+                ));
+                async { Ok(()) }
+            }
+        })
+        .on(move |update: GuildStickersUpdate| {
+            let added: Vec<_> = update.added().iter().map(|s| s.id.get()).collect();
+            let removed: Vec<_> = update.removed().iter().map(|s| s.id.get()).collect();
+            let changed: Vec<_> = update.changed().iter().map(|(_, s)| s.id.get()).collect();
+            let _ = seen.send(format!("stickers +{added:?} -{removed:?} ~{changed:?}"));
+            async { Ok(()) }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    let guild = "197038439483310086";
+    let emoji = |id: u64, name: &str| {
+        format!(
+            r#"{{"id": "{id}", "name": "{name}", "roles": [], "require_colons": true,
+            "managed": false, "animated": false, "available": true}}"#
+        )
+    };
+    let sticker = |id: u64, tags: &str| {
+        format!(
+            r#"{{"id": "{id}", "name": "s{id}", "tags": "{tags}", "type": 2, "format_type": 1,
+            "description": null, "available": true, "guild_id": "{guild}"}}"#
+        )
+    };
+    let emojis = |list: String| format!(r#"{{"guild_id": "{guild}", "emojis": [{list}]}}"#);
+    let stickers = |list: String| format!(r#"{{"guild_id": "{guild}", "stickers": [{list}]}}"#);
+    for (kind, data) in [
+        ("GUILD_CREATE", FIXTURE.to_owned()),
+        ("GUILD_EMOJIS_UPDATE", emojis(emoji(11, "wave"))),
+        (
+            "GUILD_EMOJIS_UPDATE",
+            emojis(format!("{},{}", emoji(11, "hello"), emoji(12, "smile"))),
+        ),
+        ("GUILD_EMOJIS_UPDATE", emojis(emoji(12, "smile"))),
+        (
+            "GUILD_STICKERS_UPDATE",
+            stickers(format!("{},{}", sticker(21, "a"), sticker(22, "b"))),
+        ),
+        (
+            "GUILD_STICKERS_UPDATE",
+            stickers(format!("{},{}", sticker(22, "c"), sticker(23, "d"))),
+        ),
+    ] {
+        connection.dispatch(kind, &data).await.unwrap();
+    }
+    let mut seen = Vec::new();
+    for _ in 0..5 {
+        seen.push(timeout(LIMIT, received.recv()).await.unwrap().unwrap());
+    }
+    // Per guild in order: one key orders them.
+    assert_eq!(
+        seen,
+        [
+            r#"emojis old:Some(0) +["wave"] -[] ~[]"#,
+            r#"emojis old:Some(1) +["smile"] -[] ~["wave->hello"]"#,
+            r#"emojis old:Some(2) +[] -["hello"] ~[]"#,
+            "stickers +[21, 22] -[] ~[]",
+            "stickers +[23] -[21] ~[22]",
+        ]
+    );
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}
+
+#[tokio::test]
+async fn reaction_removals_get_the_message_before_from_the_cache() {
+    use rda::cache::{CachePolicy, Lru};
+    use rda::event::{ReactionRemove, ReactionRemoveAll, ReactionRemoveEmoji};
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .cache(CachePolicy::default().messages(Lru(10)))
+        .on({
+            let seen = seen.clone();
+            move |remove: ReactionRemove| {
+                let before = remove.old_reaction().map(|reaction| reaction.count);
+                let _ = seen.send(format!("remove {} {before:?}", remove.message_id));
+                async { Ok(()) }
+            }
+        })
+        .on({
+            let seen = seen.clone();
+            move |remove: ReactionRemoveEmoji| {
+                let before = remove.removed().map(|reaction| reaction.count);
+                let _ = seen.send(format!("emoji {} {before:?}", remove.message_id));
+                async { Ok(()) }
+            }
+        })
+        .on(move |remove: ReactionRemoveAll| {
+            let before: Vec<_> = remove
+                .removed()
+                .iter()
+                .map(|reaction| reaction.count)
+                .collect();
+            let _ = seen.send(format!("all {} {before:?}", remove.message_id));
+            async { Ok(()) }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    let star = r#"{"id": null, "name": "star"}"#;
+    let custom = r#"{"id": "77", "name": "blob", "animated": false}"#;
+    let reaction = |message: u64, user: u64, emoji: &str| {
+        format!(
+            r#"{{"user_id": "{user}", "channel_id": "20", "message_id": "{message}",
+            "guild_id": "30", "emoji": {emoji}, "burst": false, "type": 0}}"#
+        )
+    };
+    let on_message = |message: u64, extra: &str| {
+        format!(r#"{{"channel_id": "20", "message_id": "{message}", "guild_id": "30"{extra}}}"#)
+    };
+    for (kind, data) in [
+        (
+            "GUILD_CREATE",
+            r#"{"id": "30", "unavailable": true}"#.to_owned(),
+        ),
+        ("MESSAGE_CREATE", message(1, 41, "first")),
+        ("MESSAGE_REACTION_ADD", reaction(1, 41, star)),
+        ("MESSAGE_REACTION_ADD", reaction(1, 42, star)),
+        ("MESSAGE_REACTION_ADD", reaction(1, 41, custom)),
+        ("MESSAGE_REACTION_REMOVE", reaction(1, 41, star)),
+        (
+            "MESSAGE_REACTION_REMOVE_EMOJI",
+            on_message(1, &format!(r#", "emoji": {star}"#)),
+        ),
+        ("MESSAGE_REACTION_REMOVE_ALL", on_message(1, "")),
+        // Never cached.
+        ("MESSAGE_REACTION_REMOVE", reaction(2, 41, star)),
+    ] {
+        connection.dispatch(kind, &data).await.unwrap();
+    }
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        seen.push(timeout(LIMIT, received.recv()).await.unwrap().unwrap());
+    }
+    // One channel, so the handlers run in order.
+    assert_eq!(
+        seen,
+        [
+            "remove 1 Some(2)",
+            "emoji 1 Some(1)",
+            "all 1 [1]",
+            "remove 2 None"
+        ]
+    );
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}
+
+#[tokio::test]
+async fn deleting_a_hidden_channel_gives_its_obfuscated_record() {
+    use rda::event::ChannelDelete;
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |delete: ChannelDelete| {
+            let visible = delete.old.as_ref().map(|old| old.name.to_string());
+            let hidden = delete
+                .old_obfuscated
+                .map(|old| (old.id.get(), old.position));
+            let _ = seen.send(format!("channel {visible:?} {hidden:?}"));
+            async { Ok(()) }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    // discord: developers/resources/channel.mdx, "Channel Flags":
+    // CHANNEL_OBFUSCATED is 1 << 17.
+    let channel = |id: u64, flags: u32| {
+        format!(
+            r#"{{"id": "{id}", "guild_id": "30", "type": 0, "name": "general", "position": 3,
+            "flags": {flags}}}"#
+        )
+    };
+    for (kind, data) in [
+        (
+            "GUILD_CREATE",
+            r#"{"id": "30", "unavailable": true}"#.to_owned(),
+        ),
+        ("CHANNEL_CREATE", channel(20, 0)),
+        ("CHANNEL_UPDATE", channel(20, 1 << 17)),
+        ("CHANNEL_DELETE", channel(20, 1 << 17)),
+        ("CHANNEL_CREATE", channel(21, 0)),
+        ("CHANNEL_DELETE", channel(21, 0)),
+    ] {
+        connection.dispatch(kind, &data).await.unwrap();
+    }
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        seen.push(timeout(LIMIT, received.recv()).await.unwrap().unwrap());
+    }
+    seen.sort();
+    assert_eq!(
+        seen,
+        [
+            r#"channel None Some((20, 3))"#,
+            r#"channel Some("general") None"#
+        ]
+    );
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}
