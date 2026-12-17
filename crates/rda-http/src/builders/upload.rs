@@ -99,9 +99,9 @@ impl Upload {
         self
     }
 
-    /// Whether a description (alt text) is set.
-    pub(crate) fn has_description(&self) -> bool {
-        self.description.is_some()
+    /// The description (alt text), if one is set.
+    pub(crate) fn description_text(&self) -> Option<&str> {
+        self.description.as_deref()
     }
 
     /// The file name as sent, for `attachment://` references.

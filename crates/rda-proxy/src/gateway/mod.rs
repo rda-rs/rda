@@ -30,6 +30,7 @@ mod bus;
 mod commands;
 pub(crate) mod config;
 pub(crate) mod health;
+mod leases;
 mod publish;
 mod starts;
 #[cfg(test)]
@@ -41,7 +42,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda_base::time::Clock;
+use rda_base::time::{Clock, Mono};
 use rda_cache::Cache;
 use rda_gateway::persist::{DEFAULT_MAX_SESSION_AGE, SessionPark, StoredSession, resume_from};
 use rda_gateway::shard::command::BotPresence;
@@ -64,10 +65,11 @@ use self::bus::Bus;
 pub(crate) use self::config::GatewayConfig;
 use self::config::{BrokerChoice, KafkaSasl, Shards};
 pub(crate) use self::health::{GatewayManagement, GatewayStats};
+use self::leases::ShardLeases;
 pub(crate) use self::publish::minimal_policy;
 
 /// How long a shard's session lease lasts without renewal; it is renewed
-/// every third of it.
+/// every third of it (see [`leases`]).
 const SESSION_LEASE: Duration = Duration::from_secs(30);
 /// Dispatches waiting for the publisher, per shard.
 const EVENT_SLOTS: usize = 1024;
@@ -143,22 +145,30 @@ pub(crate) async fn run(
         clock.wall().as_unix_millis()
     );
     let mut signal = std::pin::pin!(signal);
+    // Renewed from the moment each is taken until the sessions are saved:
+    // waiting here for a later shard's lease, restoring a snapshot and the
+    // drain at shutdown may each take longer than a lease lasts.
+    let leases = ShardLeases::start(sessions.clone(), SESSION_LEASE, Arc::clone(&clock));
     let mut held = Vec::new();
     for number in shards.start..shards.end {
         let leased = tokio::select! {
             leased = lease(&sessions, number, &owner, &*clock) => Some(leased),
             () = &mut signal => None,
         };
-        let Some(lease) = leased else {
-            release(&sessions, held).await;
+        let Some((lease, asked)) = leased else {
+            leases.release().await;
             return Stopped::Clean;
         };
+        leases.push(lease.clone(), asked);
         let shard = ShardId {
             number,
             total: shards.total,
         };
-        let stored = resumable(&sessions, &snapshots, &cache, shard, &config, &*clock).await;
-        held.push((shard, lease, stored, SessionPark::new()));
+        let stored = resumable(
+            &sessions, &snapshots, &cache, shard, &lease, &config, &*clock,
+        )
+        .await;
+        held.push((shard, stored, SessionPark::new()));
     }
     // Without GET /gateway/bot (`--gateway-url`) there is no limit to count.
     let session_starts = limit.map(|(http, limit)| {
@@ -175,11 +185,11 @@ pub(crate) async fn run(
         // Resumed sessions take no start.
         let identifying = held
             .iter()
-            .filter(|(_, _, stored, _)| stored.is_none())
+            .filter(|(_, stored, _)| stored.is_none())
             .count();
         let identifying = u32::try_from(identifying).unwrap_or(u32::MAX);
         if let Err(stopped) = starts::check_startup(gate, identifying) {
-            release(&sessions, held).await;
+            leases.release().await;
             return stopped;
         }
     }
@@ -195,7 +205,7 @@ pub(crate) async fn run(
     let (exits, mut exited) = mpsc::unbounded_channel();
     let routes = Arc::new(commands::Routes::default());
     let mut handles = std::collections::HashMap::new();
-    for (shard, _, stored, park) in &mut held {
+    for (shard, stored, park) in &mut held {
         let mut session = SessionConfig::new(config.token.clone(), *shard, config.intents);
         session.presence = last_presence(&broker, shard.number).await;
         let mut options = ShardOptions::new(session, url.clone());
@@ -250,13 +260,12 @@ pub(crate) async fn run(
         cancel.clone(),
     ));
     tracing::info!(%shards, partitions = config.partitions, "rda-proxy gateway is running");
-    let leases: Vec<Lease> = held.iter().map(|(_, lease, ..)| lease.clone()).collect();
     let stopped = tokio::select! {
         () = &mut signal => Stopped::Clean,
         exit = exited.recv() => starts::stopped_by(exit),
-        () = renew(&sessions, leases, &*clock) => {
-            Stopped::Failed("lost a shard's session lease to another process".to_owned())
-        }
+        () = leases.lost() => Stopped::Failed(
+            "lost a shard's session lease: it expired or another process took it".to_owned(),
+        ),
     };
     tracing::info!("shutting down: publishing the last events");
     stats.stop();
@@ -273,8 +282,11 @@ pub(crate) async fn run(
         stop_publishing.cancel();
         let _ = publishers.shutdown(&*clock, Duration::from_secs(5)).await;
     }
-    save(&sessions, &snapshots, &cache, &mut held, &config, &*clock).await;
-    release(&sessions, held).await;
+    save(
+        &sessions, &snapshots, &cache, &leases, &held, &config, &*clock,
+    )
+    .await;
+    leases.release().await;
     stopped
 }
 
@@ -446,12 +458,19 @@ async fn forward_commands(
 }
 
 /// Takes the session lease of shard `number`, waiting while another
-/// process holds it and retrying while Redis fails.
-async fn lease(sessions: &SessionStore, number: u32, owner: &str, clock: &dyn Clock) -> Lease {
+/// process holds it and retrying while Redis fails; returns it with the
+/// time it was asked for, from when it surely lasts its TTL.
+async fn lease(
+    sessions: &SessionStore,
+    number: u32,
+    owner: &str,
+    clock: &dyn Clock,
+) -> (Lease, Mono) {
     let mut warned = false;
     loop {
+        let asked = clock.mono();
         match sessions.acquire(number, owner, SESSION_LEASE).await {
-            Ok(Some(lease)) => return lease,
+            Ok(Some(lease)) => return (lease, asked),
             Ok(None) if !warned => {
                 tracing::warn!(
                     shard = number,
@@ -472,11 +491,16 @@ async fn lease(sessions: &SessionStore, number: u32, owner: &str, clock: &dyn Cl
 /// is loaded into `cache` then. Without a loadable snapshot the session is
 /// not resumed: a resumed session gets no `GUILD_CREATE`, so the cache
 /// would stay without the shard's guilds.
+///
+/// The record and its snapshot are used at most once: both are deleted
+/// here (the record under `lease`), so a crash later in this run cannot
+/// resume from the old watermark and no snapshot stays behind.
 async fn resumable(
     sessions: &SessionStore,
     snapshots: &SnapshotStore,
     cache: &Arc<Cache>,
     shard: ShardId,
+    lease: &Lease,
     config: &GatewayConfig,
     clock: &dyn Clock,
 ) -> Option<StoredSession> {
@@ -487,14 +511,22 @@ async fn resumable(
             return None;
         }
     };
-    let eligible = resume_from(
-        &record,
-        shard,
-        config.intents,
-        &config.token,
-        clock.wall(),
-        DEFAULT_MAX_SESSION_AGE,
-    );
+    let removed = sessions.delete(shard.number, lease).await;
+    if let Err(error) = &removed {
+        tracing::warn!(%error, shard = shard.number, "cannot remove the saved session");
+    }
+    let eligible = match removed {
+        Ok(_) => resume_from(
+            &record,
+            shard,
+            config.intents,
+            &config.token,
+            clock.wall(),
+            DEFAULT_MAX_SESSION_AGE,
+        )
+        .map_err(|reason| reason.to_string()),
+        Err(_) => Err("the saved session could not be removed".to_owned()),
+    };
     let restored = match (&eligible, record.snapshot) {
         (Err(_), _) => Ok(()),
         (Ok(_), None) => Err("the session has no cache snapshot".to_owned()),
@@ -505,10 +537,7 @@ async fn resumable(
     {
         tracing::warn!(%error, shard = shard.number, "cannot delete the used cache snapshot");
     }
-    match eligible
-        .map_err(|reason| reason.to_string())
-        .and_then(|stored| restored.map(|()| stored))
-    {
+    match eligible.and_then(|stored| restored.map(|()| stored)) {
         Ok(stored) => {
             tracing::info!(
                 shard = shard.number,
@@ -550,36 +579,27 @@ async fn restore(
     Ok(())
 }
 
-/// Renews the session leases until one is lost; returns then.
-async fn renew(sessions: &SessionStore, mut leases: Vec<Lease>, clock: &dyn Clock) {
-    loop {
-        clock.sleep(SESSION_LEASE / 3).await;
-        for lease in &mut leases {
-            match sessions.renew(lease, SESSION_LEASE).await {
-                Ok(renewed) => *lease = renewed,
-                Err(error) if error.kind() == rda_store::StoreErrorKind::Conflict => {
-                    tracing::error!(%error, "lost a shard's session lease");
-                    return;
-                }
-                Err(error) => tracing::warn!(%error, "cannot renew a session lease; retrying"),
-            }
-        }
-    }
-}
-
-/// Saves the parked session of every shard with its watermark and a
-/// snapshot of the shard's guilds. The publishers have stopped, so the
-/// cache holds exactly the events up to the watermark.
+/// Saves the parked session of every shard that still holds its lease,
+/// with its watermark and a snapshot of the shard's guilds. The publishers
+/// have stopped, so the cache holds exactly the events up to the
+/// watermark. `held` is in the order the leases were taken.
 async fn save(
     sessions: &SessionStore,
     snapshots: &SnapshotStore,
     cache: &Arc<Cache>,
-    held: &mut [(ShardId, Lease, Option<StoredSession>, SessionPark)],
+    leases: &ShardLeases,
+    held: &[(ShardId, Option<StoredSession>, SessionPark)],
     config: &GatewayConfig,
     clock: &dyn Clock,
 ) {
-    for (shard, lease, _, park) in held {
+    for (index, (shard, _, park)) in held.iter().enumerate() {
         let Some(mut parked) = park.take() else {
+            continue;
+        };
+        // Renewed once more right before the writes, so the lease surely
+        // stays ours while the snapshot is written; a shard whose lease
+        // was given up may run in another process by now.
+        let Some(lease) = leases.confirm(index).await else {
             continue;
         };
         let mut record = parked.record(*shard, config.intents, &config.token, clock.mono());
@@ -603,7 +623,7 @@ async fn save(
             }
         }
         match sessions
-            .save(&mut record, lease, DEFAULT_MAX_SESSION_AGE)
+            .save(&mut record, &lease, DEFAULT_MAX_SESSION_AGE)
             .await
         {
             Ok(()) => tracing::info!(
@@ -611,19 +631,16 @@ async fn save(
                 watermark = record.watermark_seq,
                 "saved the session for the next start"
             ),
-            Err(error) => tracing::warn!(%error, shard = shard.number, "cannot save the session"),
-        }
-    }
-}
-
-/// Releases the session leases, so the next process starts at once.
-async fn release(
-    sessions: &SessionStore,
-    held: Vec<(ShardId, Lease, Option<StoredSession>, SessionPark)>,
-) {
-    for (shard, lease, ..) in held {
-        if let Err(error) = sessions.release(&lease).await {
-            tracing::warn!(%error, shard = shard.number, "cannot release the session lease");
+            Err(error) => {
+                tracing::warn!(%error, shard = shard.number, "cannot save the session");
+                // No record points at the snapshot: nothing would read or
+                // delete it before it expires.
+                if let Some(id) = record.snapshot
+                    && let Err(error) = snapshots.delete(shard.number, id).await
+                {
+                    tracing::warn!(%error, shard = shard.number, "cannot delete the unused cache snapshot");
+                }
+            }
         }
     }
 }

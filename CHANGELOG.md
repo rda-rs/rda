@@ -2034,12 +2034,20 @@ All crates in the workspace share one version and one changelog.
   `rest.request` span.
 
 - Accessibility checks: before sending a reply, RDA logs a warning in
-  debug builds for attached images and thumbnails without alt text and
-  for button or select option labels made only of emoji.
+  debug builds for images without alt text and for button or select
+  option labels made only of emoji.
   `ClientBuilder::strict_accessibility` (or
   `HttpBuilder::strict_accessibility`) refuses such messages instead;
   `Reply::accessibility_issues` lists the problems and
-  `Reply::validate_for` runs every check as the send paths do.
+  `Reply::validate_for` runs every check as the send paths do. Each kind
+  of undescribed image has its own `AccessibilityProblem` variant, so
+  the advice names the fix: `ImageFileWithoutDescription` (attached
+  image files), `EmbedImageWithoutAlt` and `EmbedThumbnailWithoutAlt`
+  (embed images and thumbnails, fixed with `EmbedImage::alt`) and
+  `MediaWithoutDescription` (thumbnail components and media gallery
+  items); `AccessibilityProblem::is_missing_alt_text` groups them. Alt
+  text that is empty or only whitespace counts as missing. File
+  components are not checked: Discord gives them no description.
 
 - Plugins: `Plugin` and `App` (both in the prelude) package a feature's
   commands, components, modals, event handlers, middleware, state and
@@ -4001,6 +4009,26 @@ All crates in the workspace share one version and one changelog.
   renewed from the moment they are taken until the sessions are saved,
   instead of only until shutdown began, so they no longer expire during
   the drain (or while startup waits for another shard's lease).
+- `rda-proxy gateway` keeps its shards' session leases until the
+  sessions are saved. Renewal used to stop when shutdown began, so a
+  drain longer than the 30 s lease (the default `--shutdown-grace` alone
+  is 30 s) let the leases expire and the sessions went unsaved; leases
+  taken first could also expire while startup waited for a later
+  shard's lease. A renewal Redis cannot answer is now retried every 3 s
+  instead of at the next regular renewal, and a lease is given up (the
+  proxy stops, and that shard's session is neither saved nor its lease
+  released) only when Redis reports it lost or no renewal was confirmed
+  for 18 s.
+- `rda-proxy gateway` no longer leaves a cache snapshot behind when the
+  session record that should point at it cannot be saved; it is deleted
+  instead of waiting for Redis to expire it. A saved session record is
+  now removed when the next start reads it, together with its snapshot,
+  so a crash later in that run identifies instead of trying a resume
+  from the old watermark.
+- The `rda-proxy` binary failed to compile on its own (`cargo build -p
+  rda-proxy`, `cargo install`): it uses `rda-gateway`'s cache support
+  without turning on that crate's `cache` feature, which only the test
+  dependencies enabled.
 - `SnapshotStore::get` no longer reserves memory for the length a
   damaged manifest claims; a length larger than the manifest's chunks can
   hold fails with `StoreErrorKind::Corrupt` instead of aborting the
