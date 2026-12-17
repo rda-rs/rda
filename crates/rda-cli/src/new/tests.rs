@@ -56,9 +56,7 @@ fn the_standard_template_has_every_file() {
     assert!(
         manifest.contains(&format!(
             "[dependencies]\n\
-             rda = {{ version = \"{requirement}\", features = [\"persist\"] }}\n\
-             rda-rt = \"{requirement}\"\n\
-             rda-store = {{ version = \"{requirement}\", features = [\"local\"] }}\n\n\
+             rda = {{ version = \"{requirement}\", features = [\"persist\", \"local-store\"] }}\n\n\
              [lints.rust]"
         )),
         "{manifest}"
@@ -149,14 +147,19 @@ fn a_local_checkout_becomes_path_dependencies() {
     let rda = root.join("crates").join("rda");
     assert!(
         manifest.contains(&format!(
-            "rda = {{ path = '{}', features = [\"persist\"] }}\n",
+            "rda = {{ path = '{}', features = [\"persist\", \"local-store\"] }}\n",
             rda.display()
         )),
         "{manifest}"
     );
+    let files = render(Template::HttpWorker, "bot", &Source::Path(root.clone())).unwrap();
+    let manifest = file(&files, "Cargo.toml");
     let rt = root.join("crates").join("rda-rt");
     assert!(
-        manifest.contains(&format!("rda-rt = {{ path = '{}' }}\n", rt.display())),
+        manifest.contains(&format!(
+            "rda-rt = {{ path = '{}', features = [\"crypto\"] }}\n",
+            rt.display()
+        )),
         "{manifest}"
     );
 

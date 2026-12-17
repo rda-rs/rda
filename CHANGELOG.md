@@ -3065,6 +3065,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `rda new` (the standard template) opens its store with
+  `Store::local("data/bot.redb")?` and depends on `rda` with the
+  `persist` and `local-store` features only, instead of `rda-rt` and
+  `rda-store` as well.
 - The `minimal` and `standard` templates of `rda new` start the bot with
   `#[rda::main]` and `Client::from_env()`, so an invalid
   `RDA_DEV_GUILD` is reported at start-up, and the generated projects
