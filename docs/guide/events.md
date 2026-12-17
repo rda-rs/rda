@@ -29,10 +29,16 @@ Client::from_env()?
 - An event derefs to Discord's payload, so its fields read directly
   (`message.content`, `member.user.id`). Update events have `new` and
   `old`; `old` is the value before the change when the cache kept it:
-  guilds, channels, threads, stage instances, scheduled events,
+  guilds, channels, threads, roles, stage instances, scheduled events,
   entitlements and subscriptions by default, and messages (edited
-  messages in `MessageUpdate`), soundboard sounds, auto moderation rules,
-  integrations and presences when the cache policy keeps them.
+  messages in `MessageUpdate`), members besides the bot
+  (`GuildMemberUpdate`), voice states (`VoiceStateUpdate`), soundboard
+  sounds, auto moderation rules, integrations and presences when the
+  cache policy keeps them. `GuildMemberUpdate` compares the two with
+  `added_roles()`, `removed_roles()`, `nick_changed()`,
+  `timeout_started(now)` and `timeout_ended(now)`; `VoiceStateUpdate`
+  with `joined()`, `left()` and `moved()`. A handler whose `old` the
+  cache policy never keeps gets a warning when the client is built.
 - Delete events (`MessageDelete`, `GuildMemberRemove`, `ChannelDelete`,
   `GuildRoleDelete`, ...) always have the IDs from Discord, and `old`:
   the deleted value as the cache last had it, or `None` when the cache
@@ -189,7 +195,9 @@ message.reply(format!("You said {}.", message.content)).await?;
 
 The wait starts when `wait_for` is called, not at `.await`: create it
 before you prompt the user. Waits see events before handlers do. Reading
-another user's message text needs the Message Content intent.
+another user's message text needs the Message Content intent. A wait for
+an event the client's intents never deliver fails at once with an error
+naming the intent to add (`listen::<E>()` on the builder adds it).
 
 ## Collecting events
 
