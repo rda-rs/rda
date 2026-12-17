@@ -346,6 +346,21 @@ impl<'a, T> Request<'a, T> {
         self.with_files(files, Some("data"))
     }
 
+    /// Sends `files` with the first message of a post in a forum or media
+    /// channel ([`create_thread`](crate::client::Api::create_thread) with a
+    /// [`CreateForumThreadRequest`](crate::api::CreateForumThreadRequest)):
+    /// like [`files`](Self::files), except that the `attachments` list goes
+    /// into the body's `message` object (created if missing). With no
+    /// files the request is unchanged.
+    ///
+    /// A body whose `message` is not a JSON object makes the request fail
+    /// with [`HttpError::InvalidBody`] without sending it.
+    // discord: developers/resources/channel.mdx, "Start Thread in Forum or
+    // Media Channel": `attachments` is a field of the message params.
+    pub fn post_files(self, files: &[crate::builders::upload::Upload]) -> Self {
+        self.with_files(files, Some("message"))
+    }
+
     /// Turns the JSON body into a multipart body carrying `files`, with the
     /// `attachments` list at the top level or inside the member `inside`.
     fn with_files(

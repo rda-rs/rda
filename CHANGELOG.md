@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- In `rda-http`, `Reply` converts into the first message of a forum or
+  media post (`BaseCreateMessageCreateRequest`), keeping only the flags
+  Discord takes there; `Reply::is_empty()` tells a message with nothing
+  to show; and `Request::post_files()` sends files with a post's first
+  message (the `attachments` list goes into its `message` object).
 - `EditChannel::clear_parent()` takes a channel out of its category
   (sends `parent_id: null`). The generated
   `UpdateGuildChannelRequestPartial` body now treats its nullable fields
