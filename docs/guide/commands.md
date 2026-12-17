@@ -741,7 +741,17 @@ RDA answers some interactions itself: a cooldown, a missing permission,
 "Something went wrong". Each of these texts has a key starting with
 `rda-` (the full list is in the `rda::interaction::messages` docs). Put
 the key in a locale's `.ftl` file and users with that language see your
-text; everyone else sees the built-in English.
+text. RDA picks the first text it finds in this order:
+
+1. your text in the user's language (or a related one, `es-ES` for
+   `es-419`);
+2. your text in your default locale;
+3. RDA's built-in translation for the user's language (German);
+4. the built-in English.
+
+So a text you override in your default locale replaces RDA's built-in
+German too, and the bot keeps one voice. Add a `de` text as well if you
+want German users to read German.
 
 ```ftl
 # locales/de/rda.ftl

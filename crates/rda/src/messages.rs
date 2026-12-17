@@ -256,7 +256,14 @@ impl Translator {
         text.key.to_owned()
     }
 
-    /// The translation of `text`, or `english` when there is none.
+    /// The text of one of RDA's own messages, in this order: the app's
+    /// translation in the user's language (or a related one), the app's
+    /// text in its default locale, RDA's built-in translation for the
+    /// user's language, and finally `english`.
+    ///
+    /// An app that overrides a text in its default locale thus answers
+    /// with that text even where RDA ships a built-in translation, so the
+    /// bot does not mix its own wording with RDA's.
     pub(crate) fn show(&self, text: &Text, english: impl FnOnce() -> String) -> String {
         #[cfg(feature = "i18n")]
         if let Some(locales) = &self.locales {
@@ -547,6 +554,48 @@ mod tests {
             plain(crate::builtins::REGISTER_CLEARED_GLOBAL).starts_with("Die globalen Befehle")
         );
         assert!(plain(crate::builtins::REGISTER_USAGE).contains("clear-global confirm"));
+    }
+
+    #[cfg(feature = "i18n")]
+    #[test]
+    fn the_apps_default_locale_text_comes_before_the_built_in_german() {
+        let cooldown = text(
+            COOLDOWN,
+            vec![("seconds", Value::Number(5)), ("minutes", Value::Number(1))],
+        );
+        let translator = |locales: crate::i18n::Locales, locale: &str| Translator {
+            locales: Some(std::sync::Arc::new(locales)),
+            locale: Some(locale.to_owned()),
+        };
+        let english = || "built-in English".to_owned();
+
+        // Without an app text the German user gets the built-in German.
+        let none = crate::i18n::Locales::new("en-US").unwrap();
+        assert!(
+            translator(none, "de")
+                .show(&cooldown, english)
+                .contains("5 Sekunden")
+        );
+
+        // The app's own text in its default locale wins over the built-in
+        // German, so the bot answers in one voice.
+        let app = || {
+            crate::i18n::Locales::new("en-US")
+                .unwrap()
+                .add("en-US", "rda-cooldown = Easy there, wait { $seconds } s.")
+                .unwrap()
+        };
+        let shown = translator(app(), "de").show(&cooldown, english);
+        assert_eq!(shown, "Easy there, wait 5 s.");
+
+        // A German app text beats both.
+        let german_app = app()
+            .add("de", "rda-cooldown = Warte { $seconds } s.")
+            .unwrap();
+        assert_eq!(
+            translator(german_app, "de").show(&cooldown, english),
+            "Warte 5 s."
+        );
     }
 
     #[test]
