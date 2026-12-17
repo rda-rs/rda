@@ -167,6 +167,11 @@
 //!
 //! The slots are leases in the store, so a worker waiting for one finds it
 //! within a few seconds of another process's job ending.
+//! A worker renews its slots with its job claims. One that cannot renew a
+//! slot for three fifths of its [visibility](Worker::visibility) (the
+//! store fails or does not answer) gives the slot up before its lease can
+//! lapse, and stops its most recently started job, which runs again later,
+//! so the queue stays within its limit.
 //!
 //! # Shard affinity
 //!

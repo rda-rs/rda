@@ -3975,6 +3975,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A job worker under a global limit (`Jobs::global_limit`) waited for
+  its queue slot renewals without a time limit, so a store that stopped
+  answering held up the whole worker, and the claims of its running jobs
+  could lapse. Each slot renewal is now bounded by three fifths of the
+  visibility since the slot was last renewed; a slot that cannot be
+  renewed by then (or that another worker took) is given up, and the
+  worker stops its most recently started jobs beyond the slots it still
+  holds, so the queue no longer runs more jobs than its limit. The
+  stopped jobs count as lost and run again once their claims lapse.
 - `RealClock::boot` now counts the time the system spent suspended, as
   `Boot` promises: `CLOCK_BOOTTIME` on Linux and Android,
   `CLOCK_MONOTONIC` on Apple platforms and `QueryPerformanceCounter` on

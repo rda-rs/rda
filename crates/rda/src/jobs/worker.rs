@@ -256,6 +256,7 @@ impl Worker {
             slots: self.jobs.global_limit_of(&self.queue).map(|limit| {
                 cap::Slots::new(
                     Arc::clone(self.jobs.store().leases()),
+                    Arc::clone(&clock),
                     &self.queue,
                     limit,
                     &name_for_slots,
@@ -638,6 +639,10 @@ impl Pool<'_> {
     /// taken over or cancelled, and one whose claim could not be renewed
     /// for [`FENCE_FIFTHS`] of the visibility, before it can lapse.
     ///
+    /// Under a global limit it renews the queue's slots first, with the
+    /// same fence, and stops the jobs that no longer have a slot (see
+    /// [`stop_over_limit`](Self::stop_over_limit)).
+    ///
     /// Each renewal is bounded on the clock by the time left until its
     /// job's fence: a store call that hangs (a stalled connection without
     /// a timeout) counts as a failed renewal at the fence instead of
@@ -645,11 +650,11 @@ impl Pool<'_> {
     /// renewed in the order of their fences, so a hanging call for one job
     /// cannot carry another job past its earlier fence either.
     async fn renew(&mut self) {
-        if let Some(slots) = self.slots.as_mut() {
-            slots.renew(self.worker.visibility).await;
-        }
         let visibility = self.worker.visibility;
         let fence = visibility / 5 * FENCE_FIFTHS;
+        if let Some(slots) = self.slots.as_mut() {
+            slots.renew(visibility, fence).await;
+        }
         let mut lost = Vec::new();
         let mut fenced = Vec::new();
         let mut renewed = None;
@@ -700,7 +705,35 @@ impl Pool<'_> {
                 self.stop_lost(&run);
             }
         }
+        self.stop_over_limit();
         self.trim_slots().await;
+    }
+
+    /// Stops the most recently started jobs beyond the queue slots the
+    /// worker still holds, after slots were lost or given up, so the queue
+    /// stays within its global limit. Like a job whose claim could not be
+    /// renewed, a stopped job is not settled: it runs again, with a slot,
+    /// once its claim lapses.
+    fn stop_over_limit(&mut self) {
+        let Some(held) = self.slots.as_ref().map(cap::Slots::held) else {
+            return;
+        };
+        let over = self.running.len().saturating_sub(held);
+        if over == 0 {
+            return;
+        }
+        let mut newest: Vec<(u64, JobId)> = self
+            .running
+            .iter()
+            .map(|(id, run)| (run.run, *id))
+            .collect();
+        newest.sort_unstable_by_key(|&(run, _)| std::cmp::Reverse(run));
+        for (_, id) in newest.into_iter().take(over) {
+            if let Some(run) = self.running.remove(&id) {
+                tracing::warn!(job = %id, name = run.name, "stopping a job that no longer has a queue slot, so the queue stays within its global limit");
+                self.stop_lost(&run);
+            }
+        }
     }
 
     /// Stops `run`, whose claim this worker no longer holds (or can no
