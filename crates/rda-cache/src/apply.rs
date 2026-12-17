@@ -986,11 +986,13 @@ impl Cache {
     }
 
     /// Executes a [`CacheCommand::Refresh`](crate::CacheCommand::Refresh);
-    /// returns whether it replaced the guild's data and made it `Ready`
+    /// returns whether it replaced the guild's data and made it `Partial`
     /// (rather than only filling gaps, or doing nothing for a guild that
-    /// was `Ready` already).
+    /// was `Ready` or `Partial` already).
     pub(crate) fn refresh(&self, cache: &GuildCache, refresh: GuildRefresh) -> bool {
-        if cache.state() == GuildCacheState::Ready {
+        // Events keep the structure of both current; a REST copy is never
+        // newer.
+        if cache.state().has_structure() {
             return false;
         }
         // Unchanged since the fetch began: the REST copy is the newest data.
@@ -1088,8 +1090,10 @@ impl Cache {
             });
             self.store(cache, member.user.id, admitted);
         }
+        // Only a `GUILD_CREATE` brings the members, voice states and
+        // presences that make a guild `Ready`.
         if current {
-            cache.set_state(GuildCacheState::Ready);
+            cache.set_state(GuildCacheState::Partial);
         }
         current
     }

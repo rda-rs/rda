@@ -2,8 +2,9 @@
 //!
 //! These wrap the pure checks of [`rda_model::permissions::preflight`]
 //! with the bot's own cached membership and the cached guild. Whenever the
-//! cache cannot be sure (the guild is not
-//! [`Ready`](crate::GuildCacheState::Ready), the bot's membership or a
+//! cache cannot be sure (the guild is neither
+//! [`Ready`](crate::GuildCacheState::Ready) nor
+//! [`Partial`](crate::GuildCacheState::Partial), the bot's membership or a
 //! target member is not cached, a channel is obfuscated) the answer is
 //! [`Preflight::Unknown`], never [`Preflight::Denied`].
 
@@ -150,7 +151,7 @@ impl Cache {
     ) -> Preflight {
         let Some(cache) = self
             .guild(guild)
-            .filter(|cache| cache.state() == crate::GuildCacheState::Ready)
+            .filter(|cache| cache.state().has_structure())
         else {
             return Preflight::Unknown(UnknownReason::GuildNotReady);
         };

@@ -73,21 +73,24 @@ pub enum CacheCommand {
     /// event would ever remove it). Ignored for a guild the cache does not
     /// know.
     FillIfAbsent(CacheEntity),
-    /// Restores a guild from a fresh REST copy, if the guild is not
-    /// [`Ready`](crate::GuildCacheState::Ready) (a ready guild's events are
-    /// newer than any REST response). A refresh that makes the guild
-    /// `Ready` reports [`CommandOutcome::GuildRefilled`] through
+    /// Restores a guild from a fresh REST copy, if the guild is neither
+    /// [`Ready`](crate::GuildCacheState::Ready) nor
+    /// [`Partial`](crate::GuildCacheState::Partial) (the events of such a
+    /// guild keep its structure newer than any REST response). A refresh
+    /// that makes the guild `Partial` reports
+    /// [`CommandOutcome::GuildRefilled`] through
     /// [`Cache::run_commands_with`](crate::Cache::run_commands_with).
     ///
     /// If no event changed the guild since the fetch began (its
     /// [`version`](crate::GuildCache::version) still equals the refresh's
     /// [`base_version`](GuildRefresh::base_version)), the structure
     /// (metadata, roles, emojis, stickers, channels), the active threads
-    /// and the bot's membership are replaced, and the guild is `Ready`
-    /// again. Obfuscated channels are kept, since REST never returns
-    /// channels the bot cannot see. Voice states, stage instances,
-    /// scheduled events and other members cannot be fetched over REST and
-    /// stay as they were.
+    /// and the bot's membership are replaced, and the guild is `Partial`:
+    /// permission checks answer for it again, but it is not `Ready` until
+    /// its next `GUILD_CREATE`. Obfuscated channels are kept, since REST
+    /// never returns channels the bot cannot see. Voice states, presences,
+    /// stage instances, scheduled events and other members cannot be
+    /// fetched over REST and stay as they were.
     ///
     /// If events did change the guild in between (or the base version is
     /// unknown), the REST copy is older than some of the cached data, so it
@@ -174,12 +177,12 @@ pub enum CommandOutcome {
         last_known: Option<Arc<Guild>>,
     },
     /// A [`CacheCommand::Refresh`] replaced the guild's data with a fresh
-    /// REST copy and made it [`Ready`](crate::GuildCacheState::Ready), for
+    /// REST copy and made it [`Partial`](crate::GuildCacheState::Partial), for
     /// example a guild whose `GUILD_CREATE` did not parse or was too large
     /// to receive. Whatever waits for the guild's `GUILD_CREATE` (such as
     /// readiness after `READY`) can count the guild as arrived now. A
     /// refresh that only filled gaps, or was skipped because the guild was
-    /// `Ready` already, reports nothing.
+    /// `Ready` or `Partial` already, reports nothing.
     GuildRefilled {
         /// The refreshed guild.
         guild_id: GuildId,
@@ -231,7 +234,7 @@ impl GuildRefresh {
     /// Records `version`, the guild's
     /// [`GuildCache::version`](crate::GuildCache::version) read before the
     /// first request was sent. Without it the refresh only fills gaps and
-    /// never makes the guild `Ready` (see [`CacheCommand::Refresh`]).
+    /// never makes the guild `Partial` (see [`CacheCommand::Refresh`]).
     #[must_use]
     pub fn with_base_version(mut self, version: u64) -> Self {
         self.base_version = Some(version);

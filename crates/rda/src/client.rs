@@ -394,8 +394,10 @@ impl ClientBuilder {
     /// client fetches such a guild again with
     /// [`helpers::refresh_guild`](crate::helpers::refresh_guild) (the
     /// guild, its channels, its active threads and the bot's member) until
-    /// it is `Ready`, it leaves the cache, or a new session's
-    /// `GUILD_CREATE` replaces it:
+    /// it is [`Partial`](rda_cache::GuildCacheState::Partial) (its
+    /// structure restored), it leaves the cache, or a new session's
+    /// `GUILD_CREATE` replaces it. A `Partial` guild is not fetched again;
+    /// its next `GUILD_CREATE` makes it `Ready`:
     ///
     /// - A guild is fetched at most once a second, counted from the end of
     ///   its previous refresh; at most two guilds are fetched at a time.

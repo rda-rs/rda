@@ -380,9 +380,15 @@ Every cached guild has a state, `cache.guild(id)?.state()`:
 | `Stale` | from an earlier session; the new session's `GUILD_CREATE` replaces it |
 | `Suspect` | applying an event to it failed, or an event for it did not parse, so its data may be torn or behind |
 | `Unavailable` | Discord cannot send it right now (an outage) |
+| `Partial` | restored over REST: structure, active threads and the bot's member are current; other members, voice states, presences, stage instances and scheduled events are unknown |
 
-Only `Ready` data is complete: in every other state, permission checks
-against the cache answer `Unknown` and the resolver fetches instead.
+Only `Ready` data is complete. A `Partial` guild has everything a
+permission check needs (roles, channels, the bot's member), so permission
+and preflight checks answer for it as for a `Ready` guild, and the
+resolver reads its structure from the cache; a member or voice state it
+lacks is looked up in the next source. `state().has_structure()` is true
+for both. In every other state, permission checks against the cache
+answer `Unknown` and the resolver fetches instead.
 
 An event that RDA knows but cannot parse (Discord changed its shape)
 never reaches the cache, so the cache misses what it changed. Its guild,
@@ -405,14 +411,19 @@ be read and nothing is marked.
 `Loading` and `Stale` guilds fix themselves when their `GUILD_CREATE`
 arrives. A `Suspect` guild has no such event coming, so the client
 fetches it again over REST (the guild, its channels, its active threads
-and the bot's member) until it is `Ready`. A guild is fetched at most
+and the bot's member) until it is `Partial`. REST cannot return the
+rest, so the client does not fetch a `Partial` guild again; events keep
+its structure current, and its next `GUILD_CREATE` that parses and fits
+(a new session, or the bot rejoining) makes it `Ready`. Member chunks
+(`Client::request_members`) fill its members and presences in, but do
+not change the state. A guild is fetched at most
 once a second and two guilds at a time; when gateway events changed the
 guild while it was fetched, the copy only fills gaps and the guild is
 fetched again a second later, and failed requests are retried after 2,
 4, 8, ... seconds, at most a minute apart. The
 `rda_cache_refresh_total{outcome}` metric counts the refreshes. A guild
 whose `GUILD_CREATE` was lost this way after `READY` counts toward the
-shard's readiness once its refresh made it `Ready`: the pipeline
+shard's readiness once its refresh made it `Partial`: the pipeline
 dispatches a `Lifecycle::GuildRefilled` notice for it, so readiness does
 not wait out the guild timeout.
 

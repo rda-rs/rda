@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `GuildCacheState::Partial` marks a cached guild restored over REST
+  (its `GUILD_CREATE` did not parse or was too large): its structure
+  (metadata, roles, emojis, stickers, channels), active threads and the
+  bot's own member are current, while other members, voice states,
+  presences, stage instances and scheduled events are unknown. Permission
+  and preflight checks, the resolver and the cache-backed position edits
+  treat a `Partial` guild like a `Ready` one; the new
+  `GuildCacheState::has_structure()` is true for both. The guild's next
+  `GUILD_CREATE` that parses and fits makes it `Ready`.
 - `ChannelIdExt::create_post(name)` creates a post in a forum or media
   channel: a `CreatePost` with `.content()`, `.embed()`, `.file()` or a
   whole `.message(reply)` for the required first message, `.tag()` /
@@ -3300,6 +3309,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- A `CacheCommand::Refresh` that replaces a guild's data now leaves it
+  `Partial` instead of `Ready`, and skips a guild that is `Partial`
+  already, as it skips a `Ready` one. The client's suspect-guild
+  refresher stops at `Partial`; health readiness still counts the guild
+  as arrived (`CommandOutcome::GuildRefilled` and
+  `Lifecycle::GuildRefilled` are reported as before). Code that waited
+  for such a guild to be `Ready` should check
+  `state().has_structure()`, or wait for its next `GUILD_CREATE`.
 - `LocalStore` (and any `TableStore` backend) migrates a file written by
   an older version of RDA in place when it opens it, in one transaction,
   instead of refusing to start: key-value entries, leases, jobs and dead

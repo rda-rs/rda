@@ -75,7 +75,7 @@ async fn a_suspect_guild_is_refetched_and_ready_again() {
     assert_eq!(discord.calls().len(), 4);
     cache.run_commands(0);
     let guild = cache.guild(id).unwrap();
-    assert_eq!(guild.state(), GuildCacheState::Ready);
+    assert_eq!(guild.state(), GuildCacheState::Partial);
     let structure = guild.structure();
     assert_eq!(structure.name(), "Fetched");
     assert!(structure.channel(ChannelId::new(7).unwrap()).is_some());

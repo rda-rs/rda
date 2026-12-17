@@ -98,7 +98,7 @@ pub enum Lifecycle {
     Oversized(crate::shard::task::OversizedMessage),
     /// A guild whose gateway data was lost (its `GUILD_CREATE` did not
     /// parse or was too large to receive) was restored from a fresh REST
-    /// copy and is `Ready` in the cache (feature `cache`): it stands in for
+    /// copy and is `Partial` in the cache (feature `cache`): it stands in for
     /// the `GUILD_CREATE` that never arrived, for whatever counts the
     /// guilds of a session, such as readiness after `READY`. Dispatched by
     /// the processing task right after the refresh ran, without a sequence

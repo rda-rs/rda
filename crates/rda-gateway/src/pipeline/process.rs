@@ -115,7 +115,7 @@ impl Stages {
     /// Discord had sent it. The cache itself is not touched again.
     ///
     /// When a queued [`CacheCommand::Refresh`](rda_cache::CacheCommand::Refresh)
-    /// restores a guild and makes it `Ready` (its `GUILD_CREATE` did not
+    /// restores a guild and makes it `Partial` (its `GUILD_CREATE` did not
     /// parse or was too large, and the guild was fetched over REST), the
     /// task dispatches a [`Lifecycle::GuildRefilled`] notice for it the
     /// same way, so whatever waits for the guild's `GUILD_CREATE` (the

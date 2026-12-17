@@ -204,9 +204,10 @@ impl Cache {
     /// Counts in [`suspect_marks`](Self::suspect_marks) either way.
     ///
     /// A refresh restores what REST can return (see
-    /// [`CacheCommand::Refresh`]): voice states, presences, stage
-    /// instances, scheduled events and members other than the bot stay as
-    /// they were, which for a newly added guild means empty.
+    /// [`CacheCommand::Refresh`]) and leaves the guild
+    /// [`Partial`](GuildCacheState::Partial): voice states, presences,
+    /// stage instances, scheduled events and members other than the bot
+    /// stay as they were, which for a newly added guild means empty.
     pub fn mark_for_refetch(&self, guild: GuildId) {
         let guilds = self.guilds.pin();
         let cache = guilds.get_or_insert_with(guild, || {
@@ -318,8 +319,8 @@ impl Cache {
     /// `guild` at time `now` (which decides whether a timeout is over).
     ///
     /// The answer is `Unknown` rather than a guess when the cache cannot be
-    /// sure: the guild is missing or not [`Ready`](GuildCacheState::Ready),
-    /// the channel is obfuscated or missing, or a private thread's
+    /// sure: the guild is missing or neither [`Ready`](GuildCacheState::Ready)
+    /// nor [`Partial`](GuildCacheState::Partial), the channel is obfuscated or missing, or a private thread's
     /// membership is not known (only the bot's own thread memberships are
     /// cached).
     pub fn permissions_in(
@@ -346,7 +347,7 @@ impl Cache {
     ) -> ChannelPermissions {
         let Some(cache) = self
             .guild(guild)
-            .filter(|cache| cache.state() == GuildCacheState::Ready)
+            .filter(|cache| cache.state().has_structure())
         else {
             return ChannelPermissions::Unknown(UnknownReason::GuildNotReady);
         };
