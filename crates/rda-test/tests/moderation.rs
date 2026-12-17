@@ -178,6 +178,85 @@ async fn ban_kick_and_timeout_send_their_requests() {
     );
 }
 
+const MEMBER_ROLE: &str = "/guilds/{guild_id}/members/{user_id}/roles/{role_id}";
+const ME: &str = "/guilds/{guild_id}/members/@me";
+
+#[tokio::test(start_paused = true)]
+async fn roles_and_nicknames_send_their_requests() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Put, MEMBER_ROLE, MockResponse::no_content());
+    discord.respond_always(Method::Delete, MEMBER_ROLE, MockResponse::no_content());
+    discord.respond_always(Method::Patch, MEMBER, MockResponse::json(200, MEMBER_JSON));
+    discord.respond_always(Method::Patch, ME, MockResponse::json(200, MEMBER_JSON));
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let user = UserId::new(5).unwrap();
+    let role = rda_model::id::RoleId::new(7).unwrap();
+
+    guild
+        .add_role(&http, user, role)
+        .reason("Verified")
+        .await
+        .unwrap();
+    guild.remove_role(&http, user, role).await.unwrap();
+    let added = &discord.calls_to(Method::Put, MEMBER_ROLE)[0];
+    assert_eq!(added.path_and_query, "/api/v10/guilds/9/members/5/roles/7");
+    assert_eq!(added.headers["x-audit-log-reason"], "Verified");
+    let removed = &discord.calls_to(Method::Delete, MEMBER_ROLE)[0];
+    assert_eq!(
+        removed.path_and_query,
+        "/api/v10/guilds/9/members/5/roles/7"
+    );
+    assert!(removed.headers.get("x-audit-log-reason").is_none());
+
+    guild
+        .set_nickname(&http, user, Some("Klaus"))
+        .reason("Policy")
+        .await
+        .unwrap();
+    guild.set_nickname(&http, user, None).await.unwrap();
+    guild.set_nickname(&http, user, Some("")).await.unwrap();
+    let patches = discord.calls_to(Method::Patch, MEMBER);
+    let bodies: Vec<serde_json::Value> = patches
+        .iter()
+        .map(|call| serde_json::from_slice(&call.body).unwrap())
+        .collect();
+    assert_eq!(bodies[0], serde_json::json!({"nick": "Klaus"}));
+    assert_eq!(patches[0].headers["x-audit-log-reason"], "Policy");
+    assert_eq!(
+        bodies[1],
+        serde_json::json!({"nick": null}),
+        "None removes it"
+    );
+    assert_eq!(
+        bodies[2],
+        serde_json::json!({"nick": null}),
+        "empty removes it"
+    );
+
+    guild.set_my_nickname(&http, Some("Helfer")).await.unwrap();
+    let me = &discord.calls_to(Method::Patch, ME)[0];
+    assert_eq!(me.path_and_query, "/api/v10/guilds/9/members/@me");
+    let body: serde_json::Value = serde_json::from_slice(&me.body).unwrap();
+    assert_eq!(body, serde_json::json!({"nick": "Helfer"}));
+}
+
+#[tokio::test(start_paused = true)]
+async fn nicknames_longer_than_32_characters_are_refused_before_sending() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let long = "\u{00dc}".repeat(33);
+    let error = guild
+        .set_nickname(&http, UserId::new(5).unwrap(), Some(&long))
+        .await
+        .unwrap_err();
+    assert!(error.is_user(), "{error}");
+    let error = guild.set_my_nickname(&http, Some(&long)).await.unwrap_err();
+    assert!(error.is_user(), "{error}");
+    assert!(discord.calls().is_empty());
+}
+
 #[tokio::test(start_paused = true)]
 async fn timeouts_beyond_28_days_are_refused_before_sending() {
     let discord = MockDiscord::new();

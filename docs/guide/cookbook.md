@@ -166,11 +166,11 @@ async fn role_menu(
         .into_iter()
         .flatten()
         .collect();
-    let everyone = ctx.guild_id()?.get();
+    let guild = ctx.guild_id()?;
     for role in &roles {
         // Roles of integrations and `@everyone` cannot be given to anyone.
         rda::ensure!(
-            !role.managed && role.id.get() != everyone,
+            !role.managed && !role.is_everyone(guild),
             "{} cannot be handed out.",
             role.name
         );
@@ -205,18 +205,16 @@ async fn pick_roles(
         .interaction()
         .member()
         .or_user("This menu only works in a server.")?;
-    let api = ctx.http().api();
     let (mut added, mut removed) = (0, 0);
     for role in offered.0 {
-        let has = member.member.roles.contains(&role);
+        let has = member.has_role(role);
         let wants = picked.contains(&role);
         if wants && !has {
-            api.add_guild_member_role(guild, user, role)
-                .reason("Role menu")
-                .await?;
+            guild.add_role(&ctx, user, role).reason("Role menu").await?;
             added += 1;
         } else if has && !wants {
-            api.delete_guild_member_role(guild, user, role)
+            guild
+                .remove_role(&ctx, user, role)
                 .reason("Role menu")
                 .await?;
             removed += 1;
@@ -249,6 +247,8 @@ Notes:
   [store](settings.md#a-store) and put only its key in the custom ID.
 - The member's current roles come with the click
   (`ctx.interaction().member()`), so no request is needed to compare.
+  `GuildIdExt::add_role` and `remove_role` send one change each, with the
+  reason in the audit log.
 - A role at or above the bot's highest role makes Discord refuse the
   change; the user then sees RDA's "Something went wrong" message and the
   error is in your logs. Move the bot's role above the offered roles.

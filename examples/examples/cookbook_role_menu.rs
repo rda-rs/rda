@@ -48,11 +48,11 @@ async fn role_menu(
         .into_iter()
         .flatten()
         .collect();
-    let everyone = ctx.guild_id()?.get();
+    let guild = ctx.guild_id()?;
     for role in &roles {
         // Roles of integrations and `@everyone` cannot be given to anyone.
         rda::ensure!(
-            !role.managed && role.id.get() != everyone,
+            !role.managed && !role.is_everyone(guild),
             "{} cannot be handed out.",
             role.name
         );
@@ -87,18 +87,16 @@ async fn pick_roles(
         .interaction()
         .member()
         .or_user("This menu only works in a server.")?;
-    let api = ctx.http().api();
     let (mut added, mut removed) = (0, 0);
     for role in offered.0 {
-        let has = member.member.roles.contains(&role);
+        let has = member.has_role(role);
         let wants = picked.contains(&role);
         if wants && !has {
-            api.add_guild_member_role(guild, user, role)
-                .reason("Role menu")
-                .await?;
+            guild.add_role(&ctx, user, role).reason("Role menu").await?;
             added += 1;
         } else if has && !wants {
-            api.delete_guild_member_role(guild, user, role)
+            guild
+                .remove_role(&ctx, user, role)
                 .reason("Role menu")
                 .await?;
             removed += 1;

@@ -909,8 +909,8 @@ Client::from_env()?
 
 ## Moderation
 
-`GuildIdExt` (in the prelude) bans, kicks and times out, with an optional
-audit log reason:
+`GuildIdExt` (in the prelude) bans, kicks, times out, changes roles and
+nicknames, with an optional audit log reason:
 
 ```rust,ignore
 let guild = ctx.guild_id()?;
@@ -918,14 +918,19 @@ guild.ban(&ctx, user).delete_messages(Duration::from_secs(86_400)).reason("Spam"
 guild.kick(&ctx, user).reason("Asked to leave").await?;
 guild.timeout(&ctx, user, Duration::from_secs(600)).await?;
 guild.remove_timeout(&ctx, user).await?;
+guild.add_role(&ctx, user, role).reason("Verified").await?;
+guild.remove_role(&ctx, user, role).await?;
+guild.set_nickname(&ctx, user, Some("Klaus")).await?; // None removes it
+guild.set_my_nickname(&ctx, Some("Helper")).await?;   // the bot's own
 let outcome = guild.bulk_ban(&ctx, users).reason("Raid").await?; // ok / failed
 ```
 
 The same trait has `guild.leave(&ctx)`, `guild.fetch_owner(&ctx)` and
 `guild.me(&ctx)` (the bot's own member, with its roles and timeout).
 
-A timeout of zero or longer than 28 days is a user error, so a length
-the user typed can be passed straight through. With
+A timeout of zero or longer than 28 days, and a nickname of more than
+32 characters, is a user error, so a value the user typed can be passed
+straight through. With
 `ClientBuilder::preflight()`, a bot known to lack the permission, or
 to sit below the target in the role hierarchy, gets a
 `MissingPermissions` user error and nothing is sent.

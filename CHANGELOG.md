@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `GuildIdExt::add_role`, `remove_role`, `set_nickname` and
+  `set_my_nickname` change a member's roles and nickname with an
+  optional audit log reason, like `kick` and `timeout`. With the
+  permission preflight on, missing Manage Roles, Manage Nicknames or
+  Change Nickname permissions and roles at or above the bot's are
+  refused before sending; nicknames longer than 32 characters are a user
+  error. `set_nickname` on the bot itself uses Discord's endpoint for
+  the bot's own member when the preflight cache knows the bot's ID. The
+  role menu cookbook recipe uses them.
 - Member helpers on `rda::interaction::resolved::Member` (`ctx.member()`
   and `Member` options): `roles`, `has_role`, `has_permission`
   (Administrator counts as all; `false` when Discord sent no
