@@ -584,6 +584,15 @@ impl<I: Invocation> Default for Chain<I> {
 #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
 pub(crate) struct OutgoingMiddleware(pub(crate) Chain<point::Outgoing>);
 
+// Read only by task and job contexts, which exist with the gateway client
+// natively and with the Workers jobs drain on wasm32.
+#[cfg_attr(
+    not(any(
+        all(feature = "gateway", not(target_arch = "wasm32")),
+        all(feature = "worker-09", target_arch = "wasm32")
+    )),
+    allow(dead_code)
+)]
 impl OutgoingMiddleware {
     /// The outgoing middleware stored in `states`; `None` when there is
     /// none to run.
