@@ -51,7 +51,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
-use rda_gateway::dispatch::{Envelope, Payload};
+use rda_gateway::dispatch::{Envelope, Lifecycle, Payload};
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::gateway::{DispatchEvent, EventKind, Intents};
@@ -70,7 +70,7 @@ pub(crate) use self::sealed::{ClientSignal, EventImpl};
 /// ([`MessageCreate`], [`GuildCreate`], ...), the events RDA makes itself
 /// ([`Shutdown`], [`Reload`], [`PollEnded`], the cache's
 /// `ChannelHidden`/`ChannelRevealed`), [`UnknownEvent`],
-/// [`EventParseError`] and [`AnyEvent`]. Use it as a bound to write code
+/// [`EventParseError`], [`OversizedEvent`] and [`AnyEvent`]. Use it as a bound to write code
 /// that works with any event, for example a helper that registers the
 /// same logging handler for several event types.
 ///
@@ -542,6 +542,98 @@ impl EventImpl for EventParseError {
                 // Gateway frames are text, so this is valid UTF-8.
                 raw: String::from_utf8_lossy(&failed.raw).into(),
                 error: failed.error.to_string().into(),
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// A gateway message was larger than the shard's message limit, so the
+/// shard dropped it: its event is lost. Register a handler to notice it,
+/// for example to alert or to repair state of your own:
+///
+/// ```ignore
+/// .on(async |dropped: OversizedEvent| {
+///     eprintln!("lost a {} of {} bytes", dropped.name().unwrap_or("message"), dropped.bytes());
+///     Ok(())
+/// })
+/// ```
+///
+/// The dropped event reaches no other handler, cache or stream, and its
+/// sequence number counts as processed: the shard keeps its connection
+/// and its session. Only a message too large even for the WebSocket layer
+/// (an uncompressed message over twice the limit) is refused unread; that
+/// ends the connection, and the shard starts a new session. The
+/// `gateway_oversized_total{event}` metric counts these messages whether
+/// or not anyone handles them.
+///
+/// With the cache (feature `cache`), the guild of a dropped
+/// `GUILD_CREATE` is marked for a REST refetch before this event is
+/// dispatched, and the client fetches it again unless
+/// `ClientBuilder::cache_refresh(false)` turned that off; its voice
+/// states, presences and member list stay empty until the guild's next
+/// `GUILD_CREATE` or member chunks fill them.
+///
+/// The event comes from the shards a client runs itself. A worker that
+/// receives its events from a gateway proxy does not see it: the proxy
+/// drops the message, counts it and refetches the guild.
+#[derive(Clone, Copy, Debug)]
+pub struct OversizedEvent {
+    kind: Option<EventKind>,
+    guild: Option<rda_model::id::GuildId>,
+    bytes: usize,
+}
+
+impl OversizedEvent {
+    /// The event of the dropped message, if it was read and RDA knows it.
+    ///
+    /// An uncompressed message is received whole before it is dropped,
+    /// and a compressed one passes a small scanner while it is
+    /// decompressed, so the event is known in most cases. It is `None`
+    /// for a message too large even for the WebSocket layer, which is
+    /// never read, and for an event this version of RDA does not know.
+    pub fn kind(&self) -> Option<EventKind> {
+        self.kind
+    }
+
+    /// The name (`t`) of the dropped event, such as `GUILD_CREATE`; `None`
+    /// when [`kind`](Self::kind) is.
+    pub fn name(&self) -> Option<&'static str> {
+        self.kind.map(EventKind::name)
+    }
+
+    /// The guild of a dropped `GUILD_CREATE` (its `id`), when it was read.
+    /// `None` for every other event, and when the message was never read.
+    pub fn guild_id(&self) -> Option<rda_model::id::GuildId> {
+        self.guild
+    }
+
+    /// The message's size in bytes after decompression. The shard keeps
+    /// decompressing a compressed message past the limit (the stream
+    /// would break otherwise) and only counts its bytes, so this is the
+    /// whole size, not the limit.
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
+}
+
+impl Event for OversizedEvent {
+    const KINDS: &'static [EventKind] = &[];
+
+    fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
+        None
+    }
+}
+
+impl EventImpl for OversizedEvent {
+    const DISPATCH: bool = false;
+
+    fn from_payload(payload: &Payload) -> Option<Self> {
+        match payload {
+            Payload::Lifecycle(Lifecycle::Oversized(dropped)) => Some(Self {
+                kind: dropped.event,
+                guild: dropped.guild_id,
+                bytes: dropped.bytes,
             }),
             _ => None,
         }
@@ -1825,8 +1917,8 @@ impl Dispatcher {
 
     /// Offers `payload` to every open stream: parsed dispatches, unknown
     /// dispatches, parse failures and the cache's events alike, so streams
-    /// of [`UnknownEvent`], [`EventParseError`], [`ChannelHidden`] and
-    /// [`ChannelRevealed`] work.
+    /// of [`UnknownEvent`], [`EventParseError`], [`OversizedEvent`],
+    /// [`ChannelHidden`] and [`ChannelRevealed`] work.
     fn feed_streams(&self, payload: &Payload, http: &Http) {
         let mut streams = self
             .streams
@@ -1873,6 +1965,14 @@ impl EventHandler for Dispatcher {
                 self.parse_failures.fetch_add(1, Ordering::Relaxed);
                 Some(failed.kind.name().to_owned())
             }
+            // The other lifecycle notices are for the client itself, not
+            // for handlers.
+            Payload::Lifecycle(Lifecycle::Oversized(dropped)) => Some(
+                dropped
+                    .event
+                    .map_or("oversized message", EventKind::name)
+                    .to_owned(),
+            ),
             _ => None,
         };
         if let (Some(name), Some(http)) = (name, &self.http) {
@@ -2658,6 +2758,39 @@ mod tests {
         assert_eq!(failed.kind(), EventKind::ChannelUpdate);
         assert_eq!(failed.seq(), Some(42));
         assert_eq!(failed.guild_id().map(|id| id.get()), Some(5));
+    }
+
+    #[test]
+    fn an_oversized_notice_becomes_an_oversized_event_and_nothing_else() {
+        use rda_gateway::shard::task::OversizedMessage;
+
+        let guild = rda_model::id::GuildId::new(7);
+        let dropped = Payload::Lifecycle(Lifecycle::Oversized(OversizedMessage::new(
+            Some(EventKind::GuildCreate),
+            guild,
+            40 << 20,
+        )));
+        let event = OversizedEvent::from_payload(&dropped).unwrap();
+        assert_eq!(event.kind(), Some(EventKind::GuildCreate));
+        assert_eq!(event.name(), Some("GUILD_CREATE"));
+        assert_eq!(event.guild_id(), guild);
+        assert_eq!(event.bytes(), 40 << 20);
+        assert!(EventParseError::from_payload(&dropped).is_none());
+        let unread = Payload::Lifecycle(Lifecycle::Oversized(OversizedMessage::new(
+            None,
+            None,
+            1 << 30,
+        )));
+        let event = OversizedEvent::from_payload(&unread).unwrap();
+        assert_eq!(
+            (event.kind(), event.name(), event.guild_id()),
+            (None, None, None)
+        );
+        let other = Payload::Lifecycle(Lifecycle::Disconnected {
+            code: None,
+            will_reconnect: true,
+        });
+        assert!(OversizedEvent::from_payload(&other).is_none());
     }
 
     #[cfg(feature = "cache")]

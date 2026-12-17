@@ -261,6 +261,26 @@ pub struct OversizedMessage {
     pub bytes: usize,
 }
 
+impl OversizedMessage {
+    /// A notice about a dropped message of `bytes` bytes, carrying its
+    /// event and guild as far as they were read.
+    ///
+    /// The shard task makes these itself; this is for event sources other
+    /// than a shard task, and for tests of code that handles
+    /// [`ShardEvent::Oversized`] or the matching lifecycle notice.
+    pub const fn new(
+        event: Option<EventKind>,
+        guild_id: Option<rda_model::id::GuildId>,
+        bytes: usize,
+    ) -> Self {
+        Self {
+            event,
+            guild_id,
+            bytes,
+        }
+    }
+}
+
 impl ShardEvent {
     /// Drops the event *without* completing its sequence number (see
     /// [`SeqToken::leave_unfinished`]): for a dispatch a shutdown drops
