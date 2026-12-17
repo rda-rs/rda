@@ -130,3 +130,36 @@ async fn a_damaged_manifest_length_is_refused_without_allocating_it() {
     let error = snapshots.get(0, id).await.unwrap_err();
     assert_eq!(error.kind(), StoreErrorKind::Corrupt);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_record_of_an_older_format_reads_as_none_and_can_be_overwritten() {
+    use rda_store::kv::{Expect, Kv};
+
+    let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+    let memory = Arc::new(Memory::new(Arc::new(clock.clone())));
+    let sessions = SessionStore::new(memory.clone(), memory.clone());
+    // Format version 1 (an older token fingerprint), then anything.
+    let mut old = 1u32.to_be_bytes().to_vec();
+    old.extend_from_slice(b"an older record");
+    memory
+        .put("rda:session:0", old, Some(KEEP), Expect::Any)
+        .await
+        .unwrap();
+    assert_eq!(sessions.load(0).await.unwrap(), None, "not an error");
+    let lease = sessions.acquire(0, "a", LEASE).await.unwrap().unwrap();
+    let mut saved = record(0);
+    sessions.save(&mut saved, &lease, KEEP).await.unwrap();
+    assert_eq!(sessions.load(0).await.unwrap(), Some(saved));
+
+    // A newer format than this version reads is still refused as corrupt.
+    let mut newer = u32::MAX.to_be_bytes().to_vec();
+    newer.extend_from_slice(b"from the future");
+    memory
+        .put("rda:session:1", newer, Some(KEEP), Expect::Any)
+        .await
+        .unwrap();
+    assert_eq!(
+        sessions.load(1).await.unwrap_err().kind(),
+        StoreErrorKind::Corrupt
+    );
+}

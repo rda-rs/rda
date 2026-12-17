@@ -135,7 +135,10 @@ impl ParkedSession {
         self.resume_url.as_deref()
     }
 
-    /// The last sequence number the shard received.
+    /// The last sequence number the shard received. The
+    /// [watermark](Self::watermark) never passes it; events after the
+    /// watermark up to it were received but not finished, and a resume
+    /// from the watermark replays them.
     pub fn received_seq(&self) -> u64 {
         self.received_seq
     }
@@ -219,6 +222,16 @@ pub enum Ineligible {
         /// How old the record is.
         age: Duration,
     },
+    /// The record's watermark is past the last sequence number the shard
+    /// received, which a shard never writes: the record is damaged.
+    /// Resuming from it would make Discord skip the events between the two,
+    /// which the shard never saw.
+    Inconsistent {
+        /// The record's watermark.
+        watermark: u64,
+        /// The last sequence number the record says was received.
+        received: u64,
+    },
 }
 
 impl std::fmt::Display for Ineligible {
@@ -228,6 +241,14 @@ impl std::fmt::Display for Ineligible {
             Self::Token => f.write_str("the bot token changed"),
             Self::Intents => f.write_str("the intents changed"),
             Self::TooOld { age } => write!(f, "the session was saved {} s ago", age.as_secs()),
+            Self::Inconsistent {
+                watermark,
+                received,
+            } => write!(
+                f,
+                "the saved watermark {watermark} is past the last received sequence number \
+                 {received}"
+            ),
         }
     }
 }
@@ -238,6 +259,13 @@ impl std::error::Error for Ineligible {}
 /// and `token` at wall time `now`, at most `max_age` after its connection
 /// closed ([`SessionRecord::saved_at`]), and
 /// returns the session to resume from its watermark.
+///
+/// The resume asks Discord to replay every event after the watermark
+/// `W`: the events up to the last received sequence number `R`
+/// ([`SessionRecord::received_seq`]) that were received but not finished,
+/// and everything sent while no process was connected. Events up to `W`
+/// are not replayed, so none of them is dispatched twice. A record with
+/// `W > R` is refused as [`Ineligible::Inconsistent`].
 ///
 /// # Errors
 ///
@@ -253,7 +281,13 @@ pub fn resume_from(
     if record.shard != shard.number || record.total != shard.total {
         return Err(Ineligible::Shard);
     }
-    if record.token_hash != token_fingerprint(token) {
+    if record.watermark_seq > record.received_seq {
+        return Err(Ineligible::Inconsistent {
+            watermark: record.watermark_seq,
+            received: record.received_seq,
+        });
+    }
+    if !rda_rt::crypto::constant_time_eq(&record.token_hash, &token_fingerprint(token)) {
         return Err(Ineligible::Token);
     }
     if record.intents_bits != intents.bits() {
@@ -350,25 +384,37 @@ impl Origin {
     }
 }
 
+/// The key the token fingerprint is computed under. It is not a secret:
+/// it separates this use of the token from any other digest of it, so a
+/// fingerprint stored here can never be mistaken for, or compared with, a
+/// value derived from the token elsewhere. Its version changes with the
+/// fingerprint's definition.
+const FINGERPRINT_KEY: &[u8] = b"rda-gateway/persist/session-token-fingerprint/v2";
+
 /// A 256-bit fingerprint of `token`, to recognize a changed token without
 /// storing it.
 ///
-/// It is a fast non-cryptographic hash (four FNV-1a lanes), enough to tell
-/// tokens apart; it is not meant to resist an attacker, so keep the store
-/// as private as the bot's other data.
+/// It is HMAC-SHA-256 of the token under a fixed, domain-separating key
+/// (`rda-gateway/persist/session-token-fingerprint/v2`): collision
+/// resistant, so two different tokens never share a fingerprint in
+/// practice, and one-way, so the token cannot be read back from a stored
+/// record. A bot token is long and random, which leaves no room for
+/// guessing it from its fingerprint. Neither the token nor the fingerprint
+/// is ever logged.
+///
+/// # Examples
+///
+/// ```
+/// use rda_gateway::persist::token_fingerprint;
+/// use rda_model::secret::Token;
+///
+/// let token = Token::new("abc.def").unwrap();
+/// assert_eq!(token_fingerprint(&token), token_fingerprint(&token));
+/// assert_ne!(token_fingerprint(&token), token_fingerprint(&Token::new("abc.deg").unwrap()));
+/// ```
+#[must_use]
 pub fn token_fingerprint(token: &Token) -> [u8; 32] {
-    const PRIME: u64 = 0x0000_0100_0000_01b3;
-    let secret = token.expose_secret().as_bytes();
-    let mut out = [0; 32];
-    for (lane, chunk) in (0u64..).zip(out.chunks_exact_mut(8)) {
-        let mut hash = 0xcbf2_9ce4_8422_2325 ^ lane.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        for &byte in b"rda-session-token".iter().chain(secret) {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(PRIME).rotate_left(5 + lane as u32);
-        }
-        chunk.copy_from_slice(&hash.to_be_bytes());
-    }
-    out
+    rda_rt::crypto::hmac_sha256(FINGERPRINT_KEY, token.expose_secret().as_bytes())
 }
 
 #[cfg(test)]
@@ -439,6 +485,45 @@ mod tests {
     }
 
     #[test]
+    fn a_watermark_past_the_last_received_event_is_not_resumed() {
+        let shard = ShardId {
+            number: 0,
+            total: 1,
+        };
+        let mut record = SessionRecord::new("s", 0, 1);
+        record.intents_bits = Intents::GUILDS.bits();
+        record.token_hash = token_fingerprint(&token("a.b"));
+        record.saved_at = Wall::from_unix_millis(1_000_000);
+        record.received_seq = 5;
+        let resume = |record: &SessionRecord| {
+            resume_from(
+                record,
+                shard,
+                Intents::GUILDS,
+                &token("a.b"),
+                Wall::from_unix_millis(1_000_000),
+                DEFAULT_MAX_SESSION_AGE,
+            )
+        };
+        // Everything received was processed, or some of it was not: both
+        // resume from the watermark, and Discord replays what follows it.
+        for watermark in [5, 2] {
+            record.watermark_seq = watermark;
+            assert_eq!(resume(&record).map(|stored| stored.seq), Ok(watermark));
+        }
+        // A watermark past what was received would skip events the
+        // shard never saw.
+        record.watermark_seq = 6;
+        assert_eq!(
+            resume(&record),
+            Err(Ineligible::Inconsistent {
+                watermark: 6,
+                received: 5
+            })
+        );
+    }
+
+    #[test]
     fn stored_resume_urls_are_trusted_only_on_discord_or_the_configured_gateway() {
         let discord = "wss://gateway.discord.gg";
         let trusted = |url| trusted_resume_url(url, discord);
@@ -476,5 +561,19 @@ mod tests {
         assert_eq!(a, token_fingerprint(&token("abc.def")));
         assert_ne!(a, token_fingerprint(&token("abc.deg")));
         assert!(!a.windows(3).any(|window| window == b"abc"));
+    }
+
+    #[test]
+    fn the_fingerprint_is_hmac_sha256_under_the_fixed_key() {
+        // Pinned: a stored record stays usable only while its definition
+        // does not change.
+        let hex: String = token_fingerprint(&token("abc.def"))
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "4fd9621de07a0253e52375f40fcd72be6812eeeec09e77b78388470409685d2d"
+        );
     }
 }

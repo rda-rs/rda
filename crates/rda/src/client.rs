@@ -3054,6 +3054,15 @@ impl Client {
         #[cfg(not(feature = "persist"))]
         let persisting = false;
         let reshards = inner.auto_reshard && inner.shard_range.is_none() && !persisting;
+        // Shards whose session lease was lost, to stop; and shards whose
+        // lease was taken again, to start anew.
+        #[cfg(feature = "persist")]
+        let mut lost = persisted
+            .as_mut()
+            .and_then(|(_, started)| started.lost.take());
+        #[cfg(not(feature = "persist"))]
+        let mut lost: Option<mpsc::UnboundedReceiver<std::convert::Infallible>> = None;
+        let (reacquired_tx, mut reacquired) = mpsc::unbounded_channel::<(u32, u64)>();
         let mut reloads = Box::pin(reloads);
         let mut preparing: Option<reshard::Preparing> = None;
         let fatal = loop {
@@ -3066,7 +3075,7 @@ impl Client {
                 () = &mut signal => break None,
                 () = cancel.cancelled() => break None,
                 exit = exited.recv(), if source.is_none() => match exit {
-                    Some((generation, ShardExit::Fatal(FatalReason::ShardingRequired)))
+                    Some((generation, _, ShardExit::Fatal(FatalReason::ShardingRequired)))
                         if generation == current && reshards =>
                     {
                         if preparing.is_some() {
@@ -3080,13 +3089,93 @@ impl Client {
                         }));
                     }
                     // A shard of the running or the preparing generation.
-                    Some((generation, ShardExit::Fatal(reason))) if generation >= current => {
+                    Some((generation, _, ShardExit::Fatal(reason))) if generation >= current => {
                         break Some(reason);
                     }
+                    // Stopped because its session lease was lost: started
+                    // again once the lease is back.
+                    Some((generation, shard, ShardExit::Stopped { epoch })) if generation == current => {
+                        inner.health.disconnected(shard, true);
+                        #[cfg(feature = "persist")]
+                        if let Some((persister, started)) = &persisted {
+                            persister.reacquire_later(
+                                started,
+                                shard,
+                                epoch,
+                                &cancel,
+                                &tracker,
+                                reacquired_tx.clone(),
+                            );
+                        }
+                        let _ = epoch;
+                    }
                     // A replaced generation's shards closing.
-                    Some((generation, _)) if generation != current => {}
+                    Some((generation, _, _)) if generation != current => {}
                     _ => break None,
                 },
+                Some(gone) = async { lost.as_mut().expect("guarded").recv().await },
+                    if lost.is_some() =>
+                {
+                    #[cfg(feature = "persist")]
+                    {
+                        inner.metrics.registry.increment(
+                            rda_base::metrics::GATEWAY_SESSION_LEASE_LOST_TOTAL,
+                            &[&gone.shard.to_string(), gone.reason],
+                        );
+                        let handle = inner
+                            .shards
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .get(gone.shard as usize)
+                            .cloned();
+                        // A shard that already stopped is started again
+                        // only while the lease is held (checked then).
+                        if let Some(handle) = handle {
+                            handle.stop();
+                        }
+                    }
+                    #[cfg(not(feature = "persist"))]
+                    match gone {}
+                }
+                Some((shard, epoch)) = reacquired.recv() => {
+                    #[cfg(feature = "persist")]
+                    if let (Some((persister, started)), Some(generation)) = (&persisted, &active) {
+                        if started.holds(shard) {
+                            let park = started.parks[started.index(shard)].clone();
+                            let handle = launcher.relaunch(
+                                generation,
+                                shard,
+                                Arc::new(overlap.clone()),
+                                &mut |_, options| {
+                                    options.park = Some(park.clone());
+                                    // Above the stopped shard's epochs, so
+                                    // the cache does not take the new
+                                    // session's events for repeats.
+                                    options.epoch_base = epoch;
+                                },
+                            );
+                            if let Some(slot) = inner
+                                .shards
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .get_mut(shard as usize)
+                            {
+                                *slot = handle;
+                            }
+                        } else {
+                            // Lost again before the shard started.
+                            persister.reacquire_later(
+                                started,
+                                shard,
+                                epoch,
+                                &cancel,
+                                &tracker,
+                                reacquired_tx.clone(),
+                            );
+                        }
+                    }
+                    let _ = (shard, epoch);
+                }
                 generation = async { preparing.as_mut().expect("guarded").await },
                     if preparing.is_some() =>
                 {
@@ -3150,7 +3239,14 @@ impl Client {
             }
         };
         // They hold the REST client, whose task shutdown waits for.
-        drop((preparing, reloads, launcher, reshard_http, starts));
+        drop((
+            preparing,
+            reloads,
+            launcher,
+            reshard_http,
+            starts,
+            reacquired_tx,
+        ));
         match (&fatal, &source_failed) {
             (Some(reason), _) => {
                 inner.metrics.fatal(metrics::fatal_reason(*reason));

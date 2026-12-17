@@ -51,8 +51,8 @@ use crate::config::ShardRange;
 /// this many sessions.
 pub(super) const GENERATION_EPOCHS: u64 = 1 << 16;
 
-/// A shard's exit, with the generation it belonged to.
-pub(super) type Exit = (u64, ShardExit);
+/// A shard's exit, with the generation it belonged to and its number.
+pub(super) type Exit = (u64, u32, ShardExit);
 
 /// A generation being prepared: done once it is ready to take over, or
 /// with the reason it cannot.
@@ -112,16 +112,9 @@ impl Launcher {
         filter: Arc<dyn FrameFilter>,
         configure: &mut dyn FnMut(u32, &mut ShardOptions),
     ) -> Generation {
-        let inner = &self.inner;
         let total = range.total();
         let cancel = self.stop.child();
-        let executor = self.executor.clone().map(|dispatch| -> Arc<dyn Dispatch> {
-            Arc::new(crate::health::Observed {
-                monitor: Arc::clone(&inner.health),
-                inner: dispatch,
-                generation: Some((number, Arc::clone(&self.current))),
-            })
-        });
+        let executor = self.observed(number);
         let mut handles = Vec::with_capacity(usize::try_from(total).unwrap_or(0));
         for shard in 0..total {
             if !range.contains(shard) {
@@ -130,66 +123,7 @@ impl Launcher {
                 handles.push(control::channel().0);
                 continue;
             }
-            let mut session = SessionConfig::new(
-                inner.token.clone(),
-                ShardId {
-                    number: shard,
-                    total,
-                },
-                inner.intents,
-            );
-            session.presence = inner.presence.clone();
-            let mut options = ShardOptions::new(session, self.gateway_url.clone());
-            options.interactions = Some(self.interactions.clone());
-            options.metrics = Some(inner.metrics.registry.clone());
-            options.filter = Some(Arc::clone(&filter));
-            options.epoch_base = number * GENERATION_EPOCHS;
-            options.session_starts = self.starts.clone();
-            #[cfg(feature = "record")]
-            {
-                options.tap = inner.recorder.as_ref().map(crate::record::Recorder::tap);
-            }
-            configure(shard, &mut options);
-            let (handle, control) = control::channel();
-            options.control = Some(control);
-            handles.push(handle);
-            let (events, mut received) = mpsc::channel(64);
-            match &executor {
-                Some(executor) => {
-                    // Stopped by the client, not the generation: after a
-                    // cut-over it finishes what its shard handed it.
-                    let processing = process::run(
-                        shard,
-                        received,
-                        Arc::clone(executor),
-                        inner.stages().unordered_while(self.overlap.unordered()),
-                        Arc::clone(&inner.clock),
-                        self.stop.clone(),
-                    );
-                    // Tracked: shutdown waits for it.
-                    let _ = self.tracker.spawn(processing);
-                }
-                None => {
-                    // No event handlers: release every frame's budget and
-                    // sequence number at once.
-                    // Tracked: shutdown waits for it.
-                    let _ = self
-                        .tracker
-                        .spawn(async move { while received.recv().await.is_some() {} });
-                }
-            }
-            let run = task::run(
-                options,
-                Arc::clone(&inner.clock),
-                Arc::clone(&self.queue),
-                events,
-                cancel.clone(),
-            );
-            let exits = self.exits.clone();
-            // Tracked: shutdown waits for it.
-            let _ = self.tracker.spawn(async move {
-                let _ = exits.send((number, run.await));
-            });
+            handles.push(self.spawn(number, total, shard, &executor, &filter, &cancel, configure));
         }
         Generation {
             number,
@@ -197,6 +131,119 @@ impl Launcher {
             handles,
             cancel,
         }
+    }
+
+    /// Starts shard `shard` of the running generation again, in place of
+    /// one that stopped (its session lease was lost and has been taken
+    /// again), and returns its handle. `configure` adjusts its options; it
+    /// identifies unless given a session to resume.
+    #[cfg(feature = "persist")]
+    pub(super) fn relaunch(
+        &self,
+        generation: &Generation,
+        shard: u32,
+        filter: Arc<dyn FrameFilter>,
+        configure: &mut dyn FnMut(u32, &mut ShardOptions),
+    ) -> ShardHandle {
+        let executor = self.observed(generation.number);
+        self.spawn(
+            generation.number,
+            generation.range.total(),
+            shard,
+            &executor,
+            &filter,
+            &generation.cancel,
+            configure,
+        )
+    }
+
+    /// The event dispatcher as generation `number` sees it: behind the
+    /// health monitor.
+    fn observed(&self, number: u64) -> Option<Arc<dyn Dispatch>> {
+        self.executor.clone().map(|dispatch| -> Arc<dyn Dispatch> {
+            Arc::new(crate::health::Observed {
+                monitor: Arc::clone(&self.inner.health),
+                inner: dispatch,
+                generation: Some((number, Arc::clone(&self.current))),
+            })
+        })
+    }
+
+    /// Spawns shard `shard` of `total` in generation `number`, with its
+    /// processing task, until `cancel` fires; its exit goes to the exit
+    /// channel.
+    #[allow(clippy::too_many_arguments)]
+    fn spawn(
+        &self,
+        number: u64,
+        total: u32,
+        shard: u32,
+        executor: &Option<Arc<dyn Dispatch>>,
+        filter: &Arc<dyn FrameFilter>,
+        cancel: &Cancellation,
+        configure: &mut dyn FnMut(u32, &mut ShardOptions),
+    ) -> ShardHandle {
+        let inner = &self.inner;
+        let mut session = SessionConfig::new(
+            inner.token.clone(),
+            ShardId {
+                number: shard,
+                total,
+            },
+            inner.intents,
+        );
+        session.presence = inner.presence.clone();
+        let mut options = ShardOptions::new(session, self.gateway_url.clone());
+        options.interactions = Some(self.interactions.clone());
+        options.metrics = Some(inner.metrics.registry.clone());
+        options.filter = Some(Arc::clone(filter));
+        options.epoch_base = number * GENERATION_EPOCHS;
+        options.session_starts = self.starts.clone();
+        #[cfg(feature = "record")]
+        {
+            options.tap = inner.recorder.as_ref().map(crate::record::Recorder::tap);
+        }
+        configure(shard, &mut options);
+        let (handle, control) = control::channel();
+        options.control = Some(control);
+        let (events, mut received) = mpsc::channel(64);
+        match executor {
+            Some(executor) => {
+                // Stopped by the client, not the generation: after a
+                // cut-over it finishes what its shard handed it.
+                let processing = process::run(
+                    shard,
+                    received,
+                    Arc::clone(executor),
+                    inner.stages().unordered_while(self.overlap.unordered()),
+                    Arc::clone(&inner.clock),
+                    self.stop.clone(),
+                );
+                // Tracked: shutdown waits for it.
+                let _ = self.tracker.spawn(processing);
+            }
+            None => {
+                // No event handlers: release every frame's budget and
+                // sequence number at once.
+                // Tracked: shutdown waits for it.
+                let _ = self
+                    .tracker
+                    .spawn(async move { while received.recv().await.is_some() {} });
+            }
+        }
+        let run = task::run(
+            options,
+            Arc::clone(&inner.clock),
+            Arc::clone(&self.queue),
+            events,
+            cancel.clone(),
+        );
+        let exits = self.exits.clone();
+        // Tracked: shutdown waits for it.
+        let _ = self.tracker.spawn(async move {
+            let _ = exits.send((number, shard, run.await));
+        });
+        handle
     }
 
     /// Reads the shard count Discord recommends now, starts generation

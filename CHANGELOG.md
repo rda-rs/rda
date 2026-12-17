@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ShardHandle::stop` stops one shard for good while the rest of the
+  process goes on: the shard closes its connection with close code 1000,
+  which ends its session so it cannot be resumed, parks nothing, and its
+  task returns the new `ShardExit::Stopped { epoch }` with the session
+  epoch it reached, to start a replacement shard above.
 - Typed test assertions in `rda-test`: `rda_test::sent::SentMessage`
   reads a sent message's text, embeds (as `MessageEmbed`), components
   (flattened to `SentComponent`s with custom ID, label, URL, text and
@@ -3255,6 +3260,19 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `rda_gateway::persist::resume_from` checks a saved session's
+  watermark against its last received sequence number: a record whose
+  watermark is past it is refused with the new
+  `Ineligible::Inconsistent`, and the shard identifies, instead of
+  resuming from a position that would skip events the shard never saw.
+  The resume log line reports how many received events were unfinished
+  and are replayed.
+- Persisted gateway sessions record the bot token as an HMAC-SHA-256
+  fingerprint under a fixed, domain-separating key instead of a fast
+  non-cryptographic hash, so two tokens can no longer share a
+  fingerprint. The session record format moves to version 2; a record
+  saved by an earlier version is read as no record (logged at INFO), so
+  the first start after the upgrade identifies instead of resuming.
 - `MessageExt::react`, `unreact` and `reaction_users` and the
   `MessageCreate` event's `react` take any `impl Into<ReactionEmoji>`:
   text as before, a guild `Emoji`, an `EmojiId` with its name, or a
@@ -3901,6 +3919,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- With persisted sessions, a shard whose session lease was lost (the
+  store reports it taken over, or no renewal succeeded for three fifths
+  of `Persistence::lease_ttl`) kept running, so another process could
+  start the same shard and events were handled twice. The client now
+  stops that shard at once, ending its session with close code 1000 and
+  saving nothing for it, logs the loss as an error and counts it in the
+  new `rda_gateway_session_lease_lost_total{shard,reason}` metric. Once
+  it holds the lease again (waiting while another process has it), it
+  removes any session saved for the shard meanwhile and starts the shard
+  with a new session. The other shards are not affected.
 - `Api::trigger_typing_indicator` failed with a JSON error on Discord's
   usual answer, a 204 without a body. An empty 204 now reads as an
   empty object, so models whose fields are all optional parse from it.
