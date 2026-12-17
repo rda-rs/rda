@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `EventCtx::guild_config::<T>(guild_id)` reads a guild's `GuildConfig<T>`
+  settings from the client's store in event handlers, which have no
+  guild of their own: `ctx.guild_config::<Welcome>(member.guild_id)`
+  instead of taking `State<Store>` and calling `GuildConfig::load`.
 - `wait_for` and `collect` (on `EventCtx` and the other contexts) for an
   event the client's intents never deliver fail at the `.await` with an
   error naming the missing intent, instead of waiting until the timeout:

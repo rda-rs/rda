@@ -2948,4 +2948,52 @@ mod tests {
                 .is_none()
         );
     }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_event_context_reads_guild_settings_from_the_store() {
+        use crate::config::ConfigSection;
+
+        #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+        struct Greeting {
+            text: String,
+        }
+
+        impl ConfigSection for Greeting {
+            const NAME: &'static str = "greeting";
+        }
+
+        let clock = rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(0));
+        let ctx = |states| EventCtx {
+            http: test_http(),
+            states,
+            shard: 0,
+            outgoing: Chain::default(),
+        };
+        let guild = rda_model::id::GuildId::new(1).unwrap();
+        let error = ctx(States::default())
+            .guild_config::<Greeting>(guild)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("ClientBuilder::store"), "{error}");
+
+        let mut states = States::default();
+        states.insert(crate::store::Store::memory(Arc::new(clock)));
+        let ctx = ctx(states);
+        let mut greeting = ctx.guild_config::<Greeting>(guild).await.unwrap();
+        assert_eq!(
+            greeting.text, "",
+            "a guild without settings gets the default"
+        );
+        greeting
+            .update(|greeting| greeting.text = "Hallo".to_owned())
+            .await
+            .unwrap();
+        let read = ctx.guild_config::<Greeting>(guild).await.unwrap();
+        assert_eq!((read.guild(), read.text.as_str()), (guild, "Hallo"));
+        let other = ctx
+            .guild_config::<Greeting>(rda_model::id::GuildId::new(2).unwrap())
+            .await;
+        assert_eq!(other.unwrap().text, "");
+    }
 }

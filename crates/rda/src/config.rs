@@ -254,14 +254,72 @@ impl<T: fmt::Debug> fmt::Debug for GuildConfig<T> {
 impl<T: ConfigSection> Extract for GuildConfig<T> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
         let guild = ctx.guild_id()?;
-        let store = ctx.state::<Store>().map_err(|_| {
-            Error::internal(format!(
-                "`GuildConfig<{}>` needs a store: give the client one with `ClientBuilder::store`",
-                std::any::type_name::<T>()
-            ))
-        })?;
+        let store = needs_store::<T>(ctx.state::<Store>())?;
         Self::load(&store.0, guild).await
     }
+}
+
+impl crate::event::EventCtx {
+    /// The settings of type `T` for guild `guild`, read from the client's
+    /// [`Store`]: what a [`GuildConfig<T>`] command parameter gives, for
+    /// event handlers, which have no guild of their own to read it for.
+    /// Pass the guild the event belongs to, such as
+    /// `member.guild_id`. A guild that never saved settings gets
+    /// `T::default()`.
+    ///
+    /// It is the same as `GuildConfig::<T>::load(&store, guild)` with the
+    /// client's store, served from the store's cache like every read.
+    ///
+    /// # Errors
+    ///
+    /// An internal error when the client has no store (add one with
+    /// [`ClientBuilder::store`](crate::client::ClientBuilder::store)); the
+    /// store's error when it cannot be read, or an error naming the
+    /// section when the stored value does not parse as `T`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::config::ConfigSection;
+    /// use rda::prelude::*;
+    ///
+    /// #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+    /// struct Welcome {
+    ///     channel: Option<ChannelId>,
+    ///     text: String,
+    /// }
+    ///
+    /// impl ConfigSection for Welcome {
+    ///     const NAME: &'static str = "welcome";
+    /// }
+    ///
+    /// # fn build(builder: ClientBuilder) -> ClientBuilder {
+    /// builder.on(async |member: GuildMemberAdd, ctx: EventCtx| {
+    ///     let welcome = ctx.guild_config::<Welcome>(member.guild_id).await?;
+    ///     if let Some(channel) = welcome.channel {
+    ///         channel.send(&ctx, welcome.text.clone()).await?;
+    ///     }
+    ///     Ok(())
+    /// })
+    /// # }
+    /// ```
+    pub async fn guild_config<T: ConfigSection>(&self, guild: GuildId) -> Result<GuildConfig<T>> {
+        let store = needs_store::<T>(self.state::<Store>())?;
+        GuildConfig::load(&store.0, guild).await
+    }
+}
+
+/// The store `GuildConfig<T>` reads from, or an error saying how to add
+/// one when the client has none.
+fn needs_store<T>(
+    store: Result<crate::interaction::ctx::State<Store>>,
+) -> Result<crate::interaction::ctx::State<Store>> {
+    store.map_err(|_| {
+        Error::internal(format!(
+            "`GuildConfig<{}>` needs a store: give the client one with `ClientBuilder::store`",
+            std::any::type_name::<T>()
+        ))
+    })
 }
 
 /// The store key of section `T` for `guild`.
