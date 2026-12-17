@@ -208,8 +208,8 @@ impl Report {
             "Missing optional fields are not detected: they parse as absent.".to_owned(),
             "Gateway dispatches that fail to parse are dropped by RDA and not seen here."
                 .to_owned(),
-            "The gateway resume path is not exercised: RDA has no public way to force a \
-             reconnect."
+            "Resuming is checked across a restart only (`gateway.resume`, once per run): \
+             RDA has no public way to force a reconnect within a running client."
                 .to_owned(),
         ];
         if unknown_fields_detected {

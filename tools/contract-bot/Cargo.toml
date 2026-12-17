@@ -18,11 +18,12 @@ path = "src/main.rs"
 retain-unknown = ["rda-model/retain-unknown"]
 
 [dependencies]
-rda = { workspace = true, features = ["gateway", "compress-zlib"] }
+rda = { workspace = true, features = ["gateway", "compress-zlib", "persist", "local-store"] }
 rda-base = { workspace = true }
 rda-http = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
+rda-store = { workspace = true }
 bytes = { workspace = true }
 http = { workspace = true }
 serde = { workspace = true }

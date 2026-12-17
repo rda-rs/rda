@@ -271,6 +271,8 @@ async fn a_run_walks_every_check_and_reports_drift() {
     };
     let options = RunOptions {
         event_wait: LIMIT,
+        // Covered by `mock_resume.rs`.
+        resume_check: false,
         ..RunOptions::default()
     };
     let mut lines = Vec::new();
