@@ -176,7 +176,7 @@ impl Client {
     ///
     /// The gauges that describe the client's state are read first: shard
     /// states, the degraded modes, the clock skew, the REST client's
-    /// invalid request count, the
+    /// invalid request count, the open handler circuit breakers, the
     /// cached entities and guilds per state, and the job queue
     /// (which reads the store, hence `async`; a store error leaves the
     /// job gauges at their last values). Counters and histograms are
@@ -265,6 +265,15 @@ async fn collect(inner: &Inner) {
         #[allow(clippy::cast_precision_loss)]
         registry.set(metrics::EXECUTOR_ACTIVE_KEYS, &[], stats.active_keys as f64);
     }
+    // A breaker closes when its cooldown is over, not on an event, so the
+    // gauge is read from the routes.
+    let circuits = inner.router.circuits(inner.clock.mono());
+    registry.replace_gauge(
+        metrics::HANDLER_CIRCUIT_OPEN,
+        circuits
+            .iter()
+            .map(|(handler, open)| (vec![handler.as_str()], f64::from(u8::from(*open)))),
+    );
     #[cfg(feature = "cache")]
     if let Some(cache) = &inner.cache {
         collect_cache(registry, cache, &inner.metrics.evictions);

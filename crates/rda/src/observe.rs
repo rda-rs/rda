@@ -64,6 +64,17 @@ pub(crate) fn handler_panic(http: &Http, handler: &str) {
     }
 }
 
+/// The panic breaker of a handler opened (`open`) or closed again.
+pub(crate) fn handler_circuit(http: &Http, handler: &str, open: bool) {
+    if let Some(sink) = sink(http) {
+        sink.set(
+            metrics::HANDLER_CIRCUIT_OPEN,
+            &[handler],
+            f64::from(u8::from(open)),
+        );
+    }
+}
+
 /// A handler ran for `took`.
 pub(crate) fn handler_duration(http: &Http, handler: &str, took: Duration) {
     if let Some(sink) = sink(http) {

@@ -44,6 +44,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
+use rda_base::metrics::{self, MetricsSink};
 use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
 use rda_gateway::dispatch::{Dispatch, Envelope, Overflow, Payload};
@@ -113,6 +114,13 @@ pub struct ExecutorConfig {
     /// The most bytes the low-priority lane (presences, typing) may have
     /// waiting; beyond it its oldest events are dropped. Default 1 MiB.
     pub low_priority_cap: usize,
+    /// Where the executor reports `rda_executor_key_queue_depth` (on
+    /// every queued event, how many events its key then has waiting) and
+    /// `rda_executor_key_stuck_total` (each handler that holds its key
+    /// longer than [`SLOW_HANDLER`]). Default `None`: nothing is reported,
+    /// and [`Executor::stats`] still counts. The bot client sets its own
+    /// registry.
+    pub metrics: Option<Arc<dyn MetricsSink>>,
 }
 
 impl Default for ExecutorConfig {
@@ -122,6 +130,7 @@ impl Default for ExecutorConfig {
             handler_timeout: DEFAULT_HANDLER_TIMEOUT,
             key_cap: DEFAULT_KEY_CAP,
             low_priority_cap: DEFAULT_LOW_PRIORITY_CAP,
+            metrics: None,
         }
     }
 }
@@ -222,6 +231,7 @@ struct Inner {
     panics: AtomicU64,
     timeouts: AtomicU64,
     slow_handlers: AtomicU64,
+    metrics: Option<Arc<dyn MetricsSink>>,
 }
 
 /// The keyed executor. See the [module docs](self).
@@ -261,6 +271,7 @@ impl Executor {
                 panics: AtomicU64::new(0),
                 timeouts: AtomicU64::new(0),
                 slow_handlers: AtomicU64::new(0),
+                metrics: config.metrics,
             }),
         }
     }
@@ -428,6 +439,14 @@ fn enqueue(inner: &Arc<Inner>, key: Key, envelope: Envelope, gate: Option<(Guild
         (inner.key_cap, &inner.abandoned)
     };
     let enqueued = inner.lanes.enqueue(key, job, cap);
+    if let Some(sink) = &inner.metrics {
+        #[allow(clippy::cast_precision_loss)]
+        sink.observe(
+            metrics::EXECUTOR_KEY_QUEUE_DEPTH,
+            &[],
+            enqueued.depth as f64,
+        );
+    }
     if !enqueued.abandoned.is_empty() {
         dropped.fetch_add(enqueued.abandoned.len() as u64, Ordering::Relaxed);
         // Dropping them completes their sequence numbers and gates.
@@ -519,6 +538,9 @@ async fn run(inner: &Inner, mut job: Job) {
             () = inner.clock.sleep_until(slow), if !counted_slow && slow < deadline => {
                 counted_slow = true;
                 inner.slow_handlers.fetch_add(1, Ordering::Relaxed);
+                if let Some(sink) = &inner.metrics {
+                    sink.increment(metrics::EXECUTOR_KEY_STUCK_TOTAL, &[]);
+                }
             }
         }
     }

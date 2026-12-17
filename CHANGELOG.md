@@ -16,6 +16,13 @@ All crates in the workspace share one version and one changelog.
   removed by itself: entities its sweepers removed, and messages its
   byte budget or per-channel limit pushed out. `CacheStats::guilds_in(state)`
   counts the guilds in one state.
+- The event executor reports `rda_executor_key_queue_depth` (per queued
+  event, how many events its key has waiting) and
+  `rda_executor_key_stuck_total` (handlers that held their key longer
+  than 3 seconds) to `ExecutorConfig::metrics`; the bot client passes its
+  registry. An interaction handler's panic breaker sets
+  `rda_handler_circuit_open{handler}` to `1` while it is open and back to
+  `0` once its cooldown is over.
 - A guild whose `GUILD_CREATE` is lost three times in a row on a shard
   (larger than the message limit, or not parsed) is reported loudly:
   the processing task logs one `error` with the shard, guild, event and
