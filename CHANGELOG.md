@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `GuildMemberUpdate`, `GuildRoleUpdate` and `VoiceStateUpdate` carry the
+  value the cache had before the change in `old` (with the `cache`
+  feature), next to `new`, like `MessageUpdate`: the cached member (kept
+  by `CachePolicy::members`, by default only the bot's own), the role
+  (always kept), and the voice state (kept with
+  `CachePolicy::voice_states`; the bot's own always). `GuildMemberUpdate`
+  compares them with `added_roles()`, `removed_roles()`,
+  `nick_changed()`, `timeout_started(now)` and `timeout_ended(now)`;
+  `VoiceStateUpdate` with `joined()`, `left()`, `moved()` and
+  `old_channel_id()`. The cache's `OldValue::Member` and `OldValue::Role`
+  now also come for updates, and `OldValue::VoiceState` is new.
 - `Confirm::in_place()` asks a `ctx.confirm(..)` question on the
   message whose button was clicked, as an update answering the click,
   instead of sending a new message. The question replaces the whole
@@ -3133,6 +3144,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `GuildMemberUpdate`, `GuildRoleUpdate` and
+  `VoiceStateUpdate` are update events with public `old` and `new`
+  fields instead of wrappers of the payload: they still deref to the
+  new payload, but `payload()` and `into_payload()` are gone; read
+  `new` instead.
 - **Breaking:** `ClientBuilder::build` no longer reads `RDA_DEV_GUILD`
   itself. Before, a debug build without a dev guild fell back to the
   variable and silently ignored a value that was not a guild ID; now a

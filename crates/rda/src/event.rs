@@ -914,16 +914,12 @@ events! {
     /// A user joined a guild (`GUILD_MEMBER_ADD`; privileged intent
     /// `GUILD_MEMBERS`).
     GuildMemberAdd => GuildMemberAdd(rda_model::gateway::GuildMemberAdd);
-    /// A guild member changed (`GUILD_MEMBER_UPDATE`).
-    GuildMemberUpdate => GuildMemberUpdate(rda_model::gateway::GuildMemberUpdate);
     /// A channel was created (`CHANNEL_CREATE`).
     ChannelCreate => ChannelCreate(rda_model::channel::Channel);
     /// A thread was created, or the bot was added to one (`THREAD_CREATE`).
     ThreadCreate => ThreadCreate(rda_model::gateway::ThreadCreate);
     /// A user started typing (`TYPING_START`).
     TypingStart => TypingStart(rda_model::gateway::TypingStart);
-    /// A user's voice state changed (`VOICE_STATE_UPDATE`).
-    VoiceStateUpdate => VoiceStateUpdate(rda_model::voice::VoiceState);
     /// The permissions of an application command changed
     /// (`APPLICATION_COMMAND_PERMISSIONS_UPDATE`).
     ApplicationCommandPermissionsUpdate => ApplicationCommandPermissionsUpdate(rda_model::interaction::CommandPermissions);
@@ -952,8 +948,6 @@ events! {
     GuildMembersChunk => GuildMembersChunk(rda_model::gateway::GuildMembersChunk);
     /// A role was created (`GUILD_ROLE_CREATE`).
     GuildRoleCreate => GuildRoleCreate(rda_model::gateway::GuildRoleEvent);
-    /// A role was changed (`GUILD_ROLE_UPDATE`).
-    GuildRoleUpdate => GuildRoleUpdate(rda_model::gateway::GuildRoleEvent);
     /// A scheduled event was created (`GUILD_SCHEDULED_EVENT_CREATE`).
     GuildScheduledEventCreate => GuildScheduledEventCreate(rda_model::scheduled_event::AnyScheduledEvent);
     /// A user subscribed to a scheduled event (`GUILD_SCHEDULED_EVENT_USER_ADD`).
@@ -1019,6 +1013,37 @@ updates! {
         #[cfg(feature = "cache")] old Message(rda_cache::CachedMessage);
     /// A guild was changed (`GUILD_UPDATE`).
     GuildUpdate => GuildUpdate(rda_model::guild::Guild), old Guild(rda_model::guild::Guild);
+    /// A guild member changed (`GUILD_MEMBER_UPDATE`; privileged intent
+    /// `GUILD_MEMBERS`): roles, nickname, timeout, avatar and so on. `old`
+    /// is the member as the cache had it before the change, only with the
+    /// `cache` feature and when [`CachePolicy::members`] keeps the member
+    /// (by default only the bot's own membership is kept). Compare the two
+    /// with [`added_roles`](Self::added_roles),
+    /// [`removed_roles`](Self::removed_roles),
+    /// [`nick_changed`](Self::nick_changed),
+    /// [`timeout_started`](Self::timeout_started) and
+    /// [`timeout_ended`](Self::timeout_ended).
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`CachePolicy::members`]: crate::cache::CachePolicy::members")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::members`]: crate#feature-flags")]
+    GuildMemberUpdate => GuildMemberUpdate(rda_model::gateway::GuildMemberUpdate),
+        #[cfg(feature = "cache")] old Member(rda_cache::CachedMember);
+    /// A role was changed (`GUILD_ROLE_UPDATE`). `old` is the role as the
+    /// cache had it; the cache keeps every role of the guilds it has.
+    GuildRoleUpdate => GuildRoleUpdate(rda_model::gateway::GuildRoleEvent),
+        old Role(rda_model::guild::GuildRole);
+    /// A user's voice state changed (`VOICE_STATE_UPDATE`): they joined,
+    /// left or moved between voice channels, or muted, deafened or started
+    /// streaming. `old` is the voice state the cache had, only with the
+    /// `cache` feature and [`CachePolicy::voice_states`] on (the bot's own
+    /// voice state is always kept). Tell the channel changes apart with
+    /// [`joined`](Self::joined), [`left`](Self::left) and
+    /// [`moved`](Self::moved).
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`CachePolicy::voice_states`]: crate::cache::CachePolicy::voice_states")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::voice_states`]: crate#feature-flags")]
+    VoiceStateUpdate => VoiceStateUpdate(rda_model::voice::VoiceState),
+        old VoiceState(rda_model::voice::VoiceState);
     /// A channel was changed (`CHANNEL_UPDATE`). `old` is the guild channel
     /// as the cache had it; DM channels have none.
     ChannelUpdate => ChannelUpdate(rda_model::channel::Channel),
@@ -1052,6 +1077,188 @@ updates! {
     ThreadUpdate => ThreadUpdate(rda_model::channel::Thread), old Thread(rda_model::channel::Thread);
     /// The bot user changed (`USER_UPDATE`).
     UserUpdate => UserUpdate(rda_model::user::User);
+}
+
+/// Whether a timeout that ends at `until` is running at `now`. A time in
+/// the past means no timeout.
+#[cfg(feature = "cache")]
+fn timed_out(until: Option<rda_model::timestamp::Timestamp>, now: rda_base::time::Wall) -> bool {
+    until.is_some_and(|until| until.as_unix_millis() > now.as_unix_millis())
+}
+
+/// What changed, read by comparing the cached member ([`old`](Self::old))
+/// with the new one. Each comparison reports no change when there is no
+/// old member: the cache did not keep it (see the event's documentation)
+/// or the event came through a wait or a stream.
+#[cfg(feature = "cache")]
+impl GuildMemberUpdate {
+    /// The roles the member has now and did not have before, in the order
+    /// of the new role list. Empty when there is no old member.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::cache::{CachePolicy, MemberPolicy};
+    /// use rda::prelude::*;
+    ///
+    /// # fn build(builder: ClientBuilder) -> ClientBuilder {
+    /// builder
+    ///     .cache(CachePolicy::default().members(MemberPolicy::all()))
+    ///     .on(async |update: GuildMemberUpdate| {
+    ///         for role in update.added_roles() {
+    ///             println!("{} got {}", update.user.id, role.mention());
+    ///         }
+    ///         Ok(())
+    ///     })
+    /// # }
+    /// ```
+    pub fn added_roles(&self) -> Vec<rda_model::id::RoleId> {
+        let Some(old) = &self.old else {
+            return Vec::new();
+        };
+        self.new
+            .roles
+            .iter()
+            .filter(|role| !old.roles.contains(role))
+            .copied()
+            .collect()
+    }
+
+    /// The roles the member had before and no longer has, in the order of
+    /// the old role list. Empty when there is no old member.
+    pub fn removed_roles(&self) -> Vec<rda_model::id::RoleId> {
+        let Some(old) = &self.old else {
+            return Vec::new();
+        };
+        old.roles
+            .iter()
+            .filter(|role| !self.new.roles.contains(role))
+            .copied()
+            .collect()
+    }
+
+    /// Whether the member's server nickname changed, including being set
+    /// or removed. `false` when there is no old member.
+    pub fn nick_changed(&self) -> bool {
+        self.old
+            .as_ref()
+            .is_some_and(|old| old.nick.as_deref() != self.new.nick.as_deref())
+    }
+
+    /// When the member was timed out with this update: the end of the new
+    /// timeout, if the member is timed out at `now` and was not before.
+    /// `None` when there is no old member, and for a timeout that was only
+    /// changed (extended or shortened).
+    ///
+    /// Pass the current wall time, for example
+    /// `ctx.http().clock().wall()`, so tests can control it.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// # fn build(builder: ClientBuilder) -> ClientBuilder {
+    /// builder.on(async |update: GuildMemberUpdate, ctx: EventCtx| {
+    ///     if let Some(until) = update.timeout_started(ctx.http().clock().wall()) {
+    ///         println!("{} is timed out until {until}", update.user.id);
+    ///     }
+    ///     Ok(())
+    /// })
+    /// # }
+    /// ```
+    pub fn timeout_started(
+        &self,
+        now: rda_base::time::Wall,
+    ) -> Option<rda_model::timestamp::Timestamp> {
+        let old = self.old.as_ref()?;
+        let until = self.new.communication_disabled_until;
+        (!timed_out(old.communication_disabled_until, now) && timed_out(until, now))
+            .then_some(until)
+            .flatten()
+    }
+
+    /// Whether this update ended the member's timeout: the member was
+    /// timed out at `now` before and is not any more, as when a moderator
+    /// removes it. `false` when there is no old member.
+    ///
+    /// Only the two states of this update are compared: a timeout that
+    /// runs out by itself is not reported here, so check
+    /// `communication_disabled_until` against the time to know whether a
+    /// member is still timed out.
+    pub fn timeout_ended(&self, now: rda_base::time::Wall) -> bool {
+        self.old.as_ref().is_some_and(|old| {
+            timed_out(old.communication_disabled_until, now)
+                && !timed_out(self.new.communication_disabled_until, now)
+        })
+    }
+}
+
+/// Channel changes, read by comparing the cached voice state
+/// ([`old`](Self::old)) with the new one.
+///
+/// Discord sends a voice state with no channel when the user leaves voice.
+/// The cache keeps the voice states of users in a voice channel only, so
+/// with the `voice_states` cache policy on, no
+/// old value means the user was not in voice; without it (or for an event
+/// that came through a wait or a stream) a user already in voice looks
+/// like one who just joined, and the channel a user left is unknown.
+impl VoiceStateUpdate {
+    /// The voice channel the user was in before, if known.
+    pub fn old_channel_id(&self) -> Option<rda_model::id::ChannelId> {
+        self.old.as_ref()?.channel_id
+    }
+
+    /// The channel the user joined, when they are in a voice channel now
+    /// and were in none before (or the old voice state is unknown).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::cache::CachePolicy;
+    /// use rda::prelude::*;
+    ///
+    /// # fn build(builder: ClientBuilder) -> ClientBuilder {
+    /// builder
+    ///     .cache(CachePolicy::default().voice_states(true))
+    ///     .on(async |voice: VoiceStateUpdate| {
+    ///         if let Some(channel) = voice.joined() {
+    ///             println!("{} joined {}", voice.user_id, channel.mention());
+    ///         } else if let Some(channel) = voice.left() {
+    ///             println!("{} left {}", voice.user_id, channel.mention());
+    ///         } else if let Some((from, to)) = voice.moved() {
+    ///             println!("{} moved from {} to {}", voice.user_id, from.mention(), to.mention());
+    ///         }
+    ///         Ok(())
+    ///     })
+    /// # }
+    /// ```
+    pub fn joined(&self) -> Option<rda_model::id::ChannelId> {
+        match (self.old_channel_id(), self.new.channel_id) {
+            (None, Some(channel)) => Some(channel),
+            _ => None,
+        }
+    }
+
+    /// The channel the user left, when they are in no voice channel now
+    /// and the old voice state names one. `None` when the old voice state
+    /// is unknown, even though the user did leave: check
+    /// `channel_id.is_none()` for that.
+    pub fn left(&self) -> Option<rda_model::id::ChannelId> {
+        match (self.old_channel_id(), self.new.channel_id) {
+            (Some(channel), None) => Some(channel),
+            _ => None,
+        }
+    }
+
+    /// The channels the user moved from and to, when both the old and the
+    /// new voice state name a channel and they differ.
+    pub fn moved(&self) -> Option<(rda_model::id::ChannelId, rda_model::id::ChannelId)> {
+        match (self.old_channel_id(), self.new.channel_id) {
+            (Some(from), Some(to)) if from != to => Some((from, to)),
+            _ => None,
+        }
+    }
 }
 
 /// Every dispatch, for handlers that look at all of them. Asks for no

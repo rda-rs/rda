@@ -542,11 +542,20 @@ impl Cache {
             }
             DispatchEvent::ThreadUpdate(thread) => guild.thread(thread.id).map(OldValue::Thread),
             DispatchEvent::ThreadDelete(thread) => guild.thread(thread.id).map(OldValue::Thread),
+            DispatchEvent::GuildRoleUpdate(role) => {
+                structure.role(role.role.id).cloned().map(OldValue::Role)
+            }
             DispatchEvent::GuildRoleDelete(role) => {
                 structure.role(role.role_id).cloned().map(OldValue::Role)
             }
+            DispatchEvent::GuildMemberUpdate(member) => {
+                guild.member(member.user.id).map(OldValue::Member)
+            }
             DispatchEvent::GuildMemberRemove(member) => {
                 guild.member(member.user.id).map(OldValue::Member)
+            }
+            DispatchEvent::VoiceStateUpdate(state) => {
+                guild.voice_state(state.user_id).map(OldValue::VoiceState)
             }
             DispatchEvent::StageInstanceUpdate(stage)
             | DispatchEvent::StageInstanceDelete(stage) => structure

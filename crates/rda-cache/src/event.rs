@@ -74,12 +74,20 @@ pub enum OldValue {
     /// The thread before a `THREAD_UPDATE`, or the thread a
     /// `THREAD_DELETE` removes.
     Thread(Arc<rda_model::channel::Thread>),
-    /// The role a `GUILD_ROLE_DELETE` removes.
+    /// The role before a `GUILD_ROLE_UPDATE`, or the role a
+    /// `GUILD_ROLE_DELETE` removes. Roles come complete with their guild,
+    /// so every role of a cached guild has one.
     Role(Arc<rda_model::guild::GuildRole>),
-    /// The member a `GUILD_MEMBER_REMOVE` removes, if the member policy
-    /// kept them (see [`CachePolicy::members`](crate::CachePolicy::members);
-    /// by default only the bot's own membership is kept).
+    /// The member before a `GUILD_MEMBER_UPDATE`, or the member a
+    /// `GUILD_MEMBER_REMOVE` removes, if the member policy kept them (see
+    /// [`CachePolicy::members`](crate::CachePolicy::members); by default
+    /// only the bot's own membership is kept).
     Member(Arc<crate::CachedMember>),
+    /// The user's voice state before a `VOICE_STATE_UPDATE`, if
+    /// [kept](crate::CachePolicy::voice_states) (the bot's own is always
+    /// kept). Only users in a voice channel have one, so with voice states
+    /// kept, no old value means the user was not in voice.
+    VoiceState(Arc<rda_model::voice::VoiceState>),
     /// The stage instance before a `STAGE_INSTANCE_UPDATE`, or the one a
     /// `STAGE_INSTANCE_DELETE` removes.
     StageInstance(Arc<rda_model::channel::StageInstance>),
