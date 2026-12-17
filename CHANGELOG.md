@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- A resolved interaction `Member` converts into an `EmbedAuthor`
+  (`Embed::new().author(&member)`): its display name, server nickname
+  first, with the user's avatar as the icon. `Member::embed_author(guild)`
+  uses the member's server avatar when they have one.
 - `Http::joined_private_archived_threads(channel)` walks the archived
   private threads of a channel that the bot has joined, newest first, as
   a `JoinedPrivateArchivedThreads` pager (limits, page sizes, priority

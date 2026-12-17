@@ -49,6 +49,7 @@
 
 use std::collections::BTreeMap;
 
+use rda_http::builders::embed::EmbedAuthor;
 use rda_model::cdn::CdnUrl;
 use rda_model::channel::ChannelType;
 use rda_model::command::{CommandOption, OptionKind};
@@ -444,6 +445,39 @@ impl Member {
             .unwrap_or(&self.user.username)
     }
 
+    /// The member as the author of an embed in guild `guild`: their
+    /// [`display_name`](Self::display_name) with their
+    /// [`display_avatar_url`](Self::display_avatar_url) (server avatar
+    /// first) as the icon, and no link.
+    ///
+    /// The plain conversion (`EmbedAuthor::from(&member)`, or passing
+    /// `&member` to [`Embed::author`](rda_http::builders::Embed::author))
+    /// cannot show a server avatar, because the member does not carry its
+    /// guild ID; use this method when the member may have one.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::interaction::resolved::Member;
+    /// use rda::prelude::*;
+    ///
+    /// /// Quotes what a member said
+    /// #[command(guild_only)]
+    /// async fn quote(
+    ///     ctx: Ctx,
+    ///     #[option(desc = "Who said it")] member: Member,
+    ///     #[option(desc = "What they said")] text: String,
+    /// ) -> Result {
+    ///     let author = member.embed_author(ctx.guild_id()?);
+    ///     ctx.reply(Embed::new().author(author).description(text)).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = quote;
+    /// ```
+    pub fn embed_author(&self, guild: GuildId) -> EmbedAuthor {
+        EmbedAuthor::new(self.display_name().to_owned()).icon(self.display_avatar_url(guild))
+    }
+
     /// The member named by `id`, if `resolved` holds both its user and
     /// its membership.
     fn find(id: UserId, resolved: &Resolved<'_>) -> Result<Option<Self>, OptionError> {
@@ -456,6 +490,30 @@ impl Member {
             member: member.member,
             permissions: member.permissions,
         }))
+    }
+}
+
+/// The member as the author of an embed: their
+/// [`display_name`](Member::display_name) (server nickname first) with
+/// their user avatar, or default avatar, as the icon, and no link.
+///
+/// A server avatar is not used, since the member does not carry its
+/// guild ID; [`Member::embed_author`] takes the guild and uses it.
+///
+/// # Examples
+///
+/// ```
+/// use rda::builders::Embed;
+/// use rda::interaction::resolved::Member;
+///
+/// fn welcome(member: &Member) -> Embed {
+///     Embed::new().author(member).description("Welcome aboard!")
+/// }
+/// # let _ = welcome;
+/// ```
+impl From<&Member> for EmbedAuthor {
+    fn from(member: &Member) -> Self {
+        EmbedAuthor::new(member.display_name().to_owned()).icon(member.user.display_avatar_url())
     }
 }
 
@@ -880,6 +938,47 @@ mod tests {
                 .display_avatar_url(guild)
                 .to_string()
                 .contains("/guilds/5/users/42/avatars/a1b2c3")
+        );
+    }
+
+    #[test]
+    fn a_member_converts_into_an_embed_author() {
+        use rda_http::api::RichEmbedAuthor;
+
+        let data = data(true);
+        let resolved = Resolved::new(Some(&data), true);
+        let mut member = Member::from_resolved(Some(&id("42")), &resolved).unwrap();
+        let json =
+            |author: EmbedAuthor| serde_json::to_value(RichEmbedAuthor::from(author)).unwrap();
+
+        let author = json(EmbedAuthor::from(&member));
+        assert_eq!(author["name"], "Countess");
+        assert_eq!(
+            author["icon_url"],
+            member.user.display_avatar_url().to_string()
+        );
+        assert!(author.get("url").is_none());
+
+        // Without a nickname the user's display name is shown.
+        member.member.nick = None;
+        assert_eq!(json(EmbedAuthor::from(&member))["name"], "Ada");
+
+        // With the guild, a server avatar wins.
+        let guild = GuildId::new(5).unwrap();
+        member.member.avatar = Some(rda_model::image_hash::ImageHash::parse("a1b2c3"));
+        let author = json(member.embed_author(guild));
+        assert_eq!(author["name"], "Ada");
+        assert!(
+            author["icon_url"]
+                .as_str()
+                .unwrap()
+                .contains("/guilds/5/users/42/avatars/a1b2c3")
+        );
+        assert!(
+            !json(EmbedAuthor::from(&member))["icon_url"]
+                .as_str()
+                .unwrap()
+                .contains("/guilds/")
         );
     }
 
