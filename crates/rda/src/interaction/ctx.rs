@@ -556,8 +556,8 @@ impl Ctx {
         }
     }
 
-    /// The guild the command was used in, with its metadata and roles,
-    /// looked up through [`resolve`](Self::resolve): from the client's
+    /// The guild the command was used in, with its metadata, roles,
+    /// emojis and stickers, looked up through [`resolve`](Self::resolve): from the client's
     /// cache when it holds the guild (no request), else from the external
     /// store, else with a REST request each time (a guild fetched over
     /// REST is not added to the cache).

@@ -266,6 +266,13 @@ fn the_role_hierarchy_orders_by_position_then_by_lower_id() {
     assert!(!guild.member_outranks(someone, &ids(&[10]), owner, &[]));
     assert!(guild.member_outranks(someone, &ids(&[10]), other, &ids(&[12])));
     assert!(!guild.member_outranks(someone, &ids(&[10]), someone, &[]));
+
+    // The whole guild lists the roles from the map, lowest first.
+    assert!(guild.guild().unwrap().roles.is_empty());
+    let whole = guild.to_guild().unwrap();
+    let order: Vec<u64> = whole.roles.iter().map(|role| role.id.get()).collect();
+    assert_eq!(order, [GUILD, 12, 10, 11]);
+    assert_eq!(whole.name, guild.guild().unwrap().name);
 }
 
 #[test]

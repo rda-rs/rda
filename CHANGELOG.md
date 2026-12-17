@@ -3686,6 +3686,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `ctx.guild()`, `CurrentGuild` and `Resolver::guild` returned a cached
+  guild with empty `roles` and `emojis` and no `stickers`, while the same
+  guild fetched over REST had them. The cached guild now has them filled
+  in from the cache, through the new `GuildStructure::to_guild`.
 - `MessageUpdate::old` was always `None`, although the message cache
   keeps the message before the edit. It now carries the cached message,
   like `MessageDelete::old`, when `CachePolicy::messages` is on.

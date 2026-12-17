@@ -182,7 +182,12 @@ impl Resolver {
         }
     }
 
-    /// The guild's metadata and roles.
+    /// The guild's metadata with its roles, emojis and stickers, the same
+    /// from every source: a cached guild has them filled in from the
+    /// cache's role, emoji and sticker maps (see
+    /// [`GuildStructure::to_guild`](rda_cache::GuildStructure::to_guild)),
+    /// which clones them; to look up a single role, [`role`](Self::role)
+    /// is cheaper.
     ///
     /// # Errors
     ///
@@ -190,8 +195,8 @@ impl Resolver {
     /// answer is an error (for example `404` for a guild the bot is not
     /// in).
     pub async fn guild(&self, guild: GuildId) -> Result<Arc<Guild>> {
-        if let Some(found) = self.local(guild, |cache| cache.structure().guild().cloned()) {
-            return Ok(found);
+        if let Some(found) = self.local(guild, |cache| cache.structure().to_guild()) {
+            return Ok(Arc::new(found));
         }
         if let Some(found) = self.ask("guild", |store| store.guild(guild)).await {
             return Ok(Arc::new(found));
@@ -497,6 +502,28 @@ mod tests {
         )
     }
 
+    /// The fixture guild with roles @everyone and 7 and emoji 30, as REST
+    /// sends it.
+    fn guild_json() -> String {
+        FIXTURE
+            .replacen(
+                "\n  \"roles\": [],",
+                &format!("\n  \"roles\": [{},{}],", role_json(GUILD), role_json(7)),
+                1,
+            )
+            .replacen(
+                "\n  \"emojis\": [],",
+                &format!("\n  \"emojis\": [{}],", emoji_json(30)),
+                1,
+            )
+    }
+
+    fn emoji_json(id: u64) -> String {
+        format!(
+            r#"{{"id":"{id}","name":"wave","roles":[],"require_colons":true,"managed":false,"animated":false,"available":true}}"#
+        )
+    }
+
     /// Discord: answers roles and members, and records the paths asked.
     #[derive(Default)]
     struct Discord {
@@ -514,6 +541,8 @@ mod tests {
             let last = path.rsplit('/').next().unwrap_or("").parse().unwrap_or(1);
             let (status, body) = if path.contains("/roles/") {
                 (200, role_json(last))
+            } else if path == format!("/api/v10/guilds/{GUILD}") {
+                (200, guild_json())
             } else if path.starts_with("/api/v10/channels/") {
                 (200, thread_json(last))
             } else if path.contains("/emojis/") {
@@ -626,6 +655,45 @@ mod tests {
 
     fn guild() -> GuildId {
         GuildId::new(GUILD).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_cached_guild_has_its_roles_and_emojis_like_a_fetched_one() {
+        let (resolver, cache, discord, _) = setup(false);
+        assert_ne!(guild_json(), FIXTURE, "the fixture's lists moved");
+        let event = |kind, json: String| {
+            cache.apply(&DispatchEvent::from_json(kind, &mut json.into_bytes()).unwrap());
+        };
+        for role in [GUILD, 7] {
+            event(
+                EventKind::GuildRoleCreate,
+                format!(r#"{{"guild_id":"{GUILD}","role":{}}}"#, role_json(role)),
+            );
+        }
+        event(
+            EventKind::GuildEmojisUpdate,
+            format!(r#"{{"guild_id":"{GUILD}","emojis":[{}]}}"#, emoji_json(30)),
+        );
+        let lists = |guild: &Guild| {
+            let roles: Vec<u64> = guild.roles.iter().map(|role| role.id.get()).collect();
+            let emojis: Vec<u64> = guild.emojis.iter().map(|emoji| emoji.id.get()).collect();
+            (roles, emojis)
+        };
+
+        let cached = resolver.guild(guild()).await.unwrap();
+        assert!(discord.paths.lock().unwrap().is_empty(), "answered locally");
+        assert_eq!(lists(&cached), (vec![7, GUILD], vec![30]));
+        assert_eq!(cached.stickers.as_deref().map(<[_]>::len), Some(0));
+
+        let fetched = Resolver::new(resolver.http.clone())
+            .guild(guild())
+            .await
+            .unwrap();
+        assert_eq!(discord.paths.lock().unwrap().len(), 1, "fetched over REST");
+        let (mut roles, emojis) = lists(&fetched);
+        roles.sort_unstable();
+        assert_eq!((roles, emojis), (vec![7, GUILD], vec![30]));
+        assert_eq!(cached.name, fetched.name);
     }
 
     #[tokio::test]

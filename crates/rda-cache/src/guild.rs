@@ -227,8 +227,55 @@ impl GuildStructure {
     /// data arrived. Its `roles` and `emojis` lists are empty and its
     /// `stickers` are `None`: those live in their own maps ([`role`](Self::role),
     /// [`emoji`](Self::emoji), [`sticker`](Self::sticker)).
+    /// [`to_guild`](Self::to_guild) gives the guild with them filled in.
     pub fn guild(&self) -> Option<&Arc<Guild>> {
         self.guild.as_ref()
+    }
+
+    /// The guild as one [`Guild`] object, as Discord sends it: the
+    /// metadata of [`guild`](Self::guild) with its `roles`, `emojis` and
+    /// `stickers` filled in from their maps, so it matches a guild fetched
+    /// over REST. `None` until the guild's data arrived.
+    ///
+    /// This clones every role, emoji and sticker; to look one up, use
+    /// [`role`](Self::role), [`emoji`](Self::emoji) or
+    /// [`sticker`](Self::sticker) instead. Roles are sorted by position
+    /// (lowest first, then by ID), emojis and stickers by ID.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::GuildStructure;
+    ///
+    /// fn role_count(guild: &GuildStructure) -> usize {
+    ///     guild.to_guild().map_or(0, |guild| guild.roles.len())
+    /// }
+    /// # let _ = role_count;
+    /// ```
+    pub fn to_guild(&self) -> Option<Guild> {
+        let mut guild = Guild::clone(self.guild.as_ref()?);
+        let mut roles: Vec<GuildRole> = self
+            .roles
+            .values()
+            .map(|role| GuildRole::clone(role))
+            .collect();
+        roles.sort_by_key(|role| (role.position, role.id));
+        let mut emojis: Vec<Emoji> = self
+            .emojis
+            .values()
+            .map(|emoji| Emoji::clone(emoji))
+            .collect();
+        emojis.sort_by_key(|emoji| emoji.id);
+        let mut stickers: Vec<GuildSticker> = self
+            .stickers
+            .values()
+            .map(|sticker| GuildSticker::clone(sticker))
+            .collect();
+        stickers.sort_by_key(|sticker| sticker.id);
+        guild.roles = roles;
+        guild.emojis = emojis;
+        guild.stickers = Some(stickers);
+        Some(guild)
     }
 
     /// The guild's name; empty until its data arrived.
