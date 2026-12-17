@@ -9,7 +9,9 @@
 //! for the same share of the lease as a job claim (its fence) is given
 //! up before it can lapse, and the worker stops a job for it.
 
+use std::future::Future;
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::Duration;
 
 use rda_base::time::{Clock, Mono};
@@ -136,12 +138,23 @@ impl Slots {
             let deadline = renewed.saturating_add(fence);
             // Biased towards the store, so an answer that is ready when the
             // fence has already passed still counts.
-            let result = tokio::select! {
-                biased;
-                result = self.leases.renew(&lease, ttl) => result,
-                () = self.clock.sleep_until(deadline) => Err(StoreError::unavailable(
-                    "the store did not answer a queue slot renewal in time",
-                )),
+            // A hand-written race rather than `tokio::select!`: this module is
+            // also built for wasm32, where there is no tokio.
+            let result = {
+                let mut renewal = std::pin::pin!(self.leases.renew(&lease, ttl));
+                let mut fence_passed = std::pin::pin!(self.clock.sleep_until(deadline));
+                std::future::poll_fn(|cx| {
+                    if let Poll::Ready(result) = renewal.as_mut().poll(cx) {
+                        return Poll::Ready(result);
+                    }
+                    if fence_passed.as_mut().poll(cx).is_ready() {
+                        return Poll::Ready(Err(StoreError::unavailable(
+                            "the store did not answer a queue slot renewal in time",
+                        )));
+                    }
+                    Poll::Pending
+                })
+                .await
             };
             match result {
                 Ok(lease) => kept.push(Held {
