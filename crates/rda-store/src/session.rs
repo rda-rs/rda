@@ -25,7 +25,10 @@ use crate::lease::{Lease, LeaseStore};
 use crate::{StoreError, StoreErrorKind};
 
 /// The format version of an encoded [`SessionRecord`].
-const RECORD_VERSION: u32 = 1;
+///
+/// Version 2 changed the definition of the token fingerprint; a record of
+/// an older version is read as no record (see [`SessionStore::load`]).
+const RECORD_VERSION: u32 = 2;
 
 /// The format version of a snapshot manifest.
 const MANIFEST_VERSION: u32 = 1;
@@ -67,7 +70,8 @@ pub struct SessionRecord {
     /// The gateway intents the session was opened with, as bits.
     pub intents_bits: u64,
     /// A fingerprint of the bot token, so a session is never resumed with a
-    /// different token. Never the token itself.
+    /// different token: `rda-gateway` stores a keyed SHA-256 digest
+    /// (HMAC-SHA-256) of it. Never the token itself.
     pub token_hash: [u8; 32],
     /// The [`SnapshotStore`] ID of the cache snapshot written with this
     /// record, if any.
@@ -121,9 +125,14 @@ impl SessionRecord {
             .0
     }
 
-    fn decode(raw: &[u8]) -> Result<Self, StoreError> {
+    /// Decodes a record; `None` for a record of an older format version,
+    /// which this version of RDA no longer uses.
+    fn decode(raw: &[u8]) -> Result<Option<Self>, StoreError> {
         let mut reader = Reader::new(raw);
         let version = reader.u32()?;
+        if version < RECORD_VERSION {
+            return Ok(None);
+        }
         if version != RECORD_VERSION {
             return Err(StoreError::corrupt(format!(
                 "the session record has format version {version}, this version of RDA reads \
@@ -146,7 +155,7 @@ impl SessionRecord {
                 |_| StoreError::corrupt("the snapshot ID of a session is malformed"),
             )?)),
         };
-        Ok(Self {
+        Ok(Some(Self {
             session_id,
             session_epoch,
             watermark_seq,
@@ -159,7 +168,7 @@ impl SessionRecord {
             snapshot,
             saved_at: reader.wall()?,
             fence: reader.u64()?,
-        })
+        }))
     }
 }
 
@@ -262,17 +271,29 @@ impl SessionStore {
 
     /// The record of shard `shard`, if one was saved and has not expired.
     ///
+    /// A record written by an older version of RDA in a format this version
+    /// no longer reads is `None`, as if nothing was saved, and logged at
+    /// INFO: the shard then identifies instead of resuming. The record is
+    /// left to expire, or to be overwritten by the next [`save`](Self::save).
+    ///
     /// # Errors
     ///
     /// [`StoreError`] when the backend fails, or with
     /// [`Corrupt`](StoreErrorKind::Corrupt) when the stored record cannot be
-    /// read (for example, it was written by an incompatible version); treat
-    /// that like no record.
+    /// read (damaged, or written by a newer version of RDA); treat that
+    /// like no record.
     pub async fn load(&self, shard: u32) -> Result<Option<SessionRecord>, StoreError> {
-        match self.kv.get(&Self::record_key(shard)).await? {
-            Some(entry) => SessionRecord::decode(&entry.value).map(Some),
-            None => Ok(None),
+        let Some(entry) = self.kv.get(&Self::record_key(shard)).await? else {
+            return Ok(None);
+        };
+        let record = SessionRecord::decode(&entry.value)?;
+        if record.is_none() {
+            tracing::info!(
+                shard,
+                "the saved gateway session was written in an older format; not resuming it"
+            );
         }
+        Ok(record)
     }
 
     /// Checks that `lease` is still the live lease of its key and returns
@@ -293,7 +314,10 @@ impl SessionStore {
             None => Ok(Expect::Absent),
             Some(entry) => {
                 // An unreadable record is overwritten; only a newer fence wins.
-                let fence = SessionRecord::decode(&entry.value).map_or(0, |record| record.fence);
+                let fence = SessionRecord::decode(&entry.value)
+                    .ok()
+                    .flatten()
+                    .map_or(0, |record| record.fence);
                 if fence > lease.fence {
                     return Err(StoreError::conflict(format!(
                         "a newer owner (fence {fence}) wrote the session of shard {shard}"

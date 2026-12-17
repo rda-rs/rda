@@ -3255,6 +3255,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Persisted gateway sessions record the bot token as an HMAC-SHA-256
+  fingerprint under a fixed, domain-separating key instead of a fast
+  non-cryptographic hash, so two tokens can no longer share a
+  fingerprint. The session record format moves to version 2; a record
+  saved by an earlier version is read as no record (logged at INFO), so
+  the first start after the upgrade identifies instead of resuming.
 - `MessageExt::react`, `unreact` and `reaction_users` and the
   `MessageCreate` event's `react` take any `impl Into<ReactionEmoji>`:
   text as before, a guild `Emoji`, an `EmojiId` with its name, or a

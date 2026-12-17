@@ -39,7 +39,8 @@ rda-base = { workspace = true }
 rda-cache = { workspace = true, optional = true }
 rda-http = { workspace = true, optional = true }
 rda-model = { workspace = true }
-rda-rt = { workspace = true }
+# `crypto`: the token fingerprint of persisted sessions (HMAC-SHA-256).
+rda-rt = { workspace = true, features = ["crypto"] }
 rda-store = { workspace = true }
 # Only for its `aws_lc_rs` feature: the crypto provider tokio-websockets'
 # TLS uses (and aws-lc's prebuilt assembly, so no NASM is needed).

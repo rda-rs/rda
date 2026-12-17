@@ -253,7 +253,7 @@ pub fn resume_from(
     if record.shard != shard.number || record.total != shard.total {
         return Err(Ineligible::Shard);
     }
-    if record.token_hash != token_fingerprint(token) {
+    if !rda_rt::crypto::constant_time_eq(&record.token_hash, &token_fingerprint(token)) {
         return Err(Ineligible::Token);
     }
     if record.intents_bits != intents.bits() {
@@ -350,25 +350,37 @@ impl Origin {
     }
 }
 
+/// The key the token fingerprint is computed under. It is not a secret:
+/// it separates this use of the token from any other digest of it, so a
+/// fingerprint stored here can never be mistaken for, or compared with, a
+/// value derived from the token elsewhere. Its version changes with the
+/// fingerprint's definition.
+const FINGERPRINT_KEY: &[u8] = b"rda-gateway/persist/session-token-fingerprint/v2";
+
 /// A 256-bit fingerprint of `token`, to recognize a changed token without
 /// storing it.
 ///
-/// It is a fast non-cryptographic hash (four FNV-1a lanes), enough to tell
-/// tokens apart; it is not meant to resist an attacker, so keep the store
-/// as private as the bot's other data.
+/// It is HMAC-SHA-256 of the token under a fixed, domain-separating key
+/// (`rda-gateway/persist/session-token-fingerprint/v2`): collision
+/// resistant, so two different tokens never share a fingerprint in
+/// practice, and one-way, so the token cannot be read back from a stored
+/// record. A bot token is long and random, which leaves no room for
+/// guessing it from its fingerprint. Neither the token nor the fingerprint
+/// is ever logged.
+///
+/// # Examples
+///
+/// ```
+/// use rda_gateway::persist::token_fingerprint;
+/// use rda_model::secret::Token;
+///
+/// let token = Token::new("abc.def").unwrap();
+/// assert_eq!(token_fingerprint(&token), token_fingerprint(&token));
+/// assert_ne!(token_fingerprint(&token), token_fingerprint(&Token::new("abc.deg").unwrap()));
+/// ```
+#[must_use]
 pub fn token_fingerprint(token: &Token) -> [u8; 32] {
-    const PRIME: u64 = 0x0000_0100_0000_01b3;
-    let secret = token.expose_secret().as_bytes();
-    let mut out = [0; 32];
-    for (lane, chunk) in (0u64..).zip(out.chunks_exact_mut(8)) {
-        let mut hash = 0xcbf2_9ce4_8422_2325 ^ lane.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        for &byte in b"rda-session-token".iter().chain(secret) {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(PRIME).rotate_left(5 + lane as u32);
-        }
-        chunk.copy_from_slice(&hash.to_be_bytes());
-    }
-    out
+    rda_rt::crypto::hmac_sha256(FINGERPRINT_KEY, token.expose_secret().as_bytes())
 }
 
 #[cfg(test)]
@@ -476,5 +488,19 @@ mod tests {
         assert_eq!(a, token_fingerprint(&token("abc.def")));
         assert_ne!(a, token_fingerprint(&token("abc.deg")));
         assert!(!a.windows(3).any(|window| window == b"abc"));
+    }
+
+    #[test]
+    fn the_fingerprint_is_hmac_sha256_under_the_fixed_key() {
+        // Pinned: a stored record stays usable only while its definition
+        // does not change.
+        let hex: String = token_fingerprint(&token("abc.def"))
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "4fd9621de07a0253e52375f40fcd72be6812eeeec09e77b78388470409685d2d"
+        );
     }
 }
