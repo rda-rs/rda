@@ -37,6 +37,9 @@ fn client_with(
     let client = Client::builder(Token::new("test.token").unwrap())
         .commands(command)
         .state(Report(sender))
+        // Reaction waits need the reactions intent; a wait for an event
+        // the intents never deliver fails at once.
+        .listen::<rda::event::ReactionAdd>()
         .dev_guild(GuildId::new(5).unwrap())
         .build()
         .unwrap();
