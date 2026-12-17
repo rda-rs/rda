@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rda_base::time::{Boot, Clock, ClockEpoch, ClockJumps, JumpKind, Mono, Sleep, SleepImpl, Wall};
 use tokio::time::Instant;
 
+use super::boot::BootOrigin;
 use super::task::TaskTracker;
 use crate::jumps::JumpHub;
 
@@ -25,6 +26,10 @@ const STALL_THRESHOLD: Duration = Duration::from_secs(2);
 
 struct Shared {
     origin: Instant,
+    boot_origin: BootOrigin,
+    /// The latest [`Clock::boot`] value handed out, in nanoseconds; keeps
+    /// `boot` from going backwards.
+    boot_last: AtomicU64,
     jumps: Arc<JumpHub>,
     stalls: StallCounter,
 }
@@ -75,8 +80,20 @@ pub struct Stalls {
 /// operating system.
 ///
 /// Monotonic time follows tokio's clock, so a test runtime with paused time
-/// (`tokio::time::pause`) moves it too. [`boot`](Clock::boot) currently equals
-/// [`mono`](Clock::mono) on every platform.
+/// (`tokio::time::pause`) moves it too.
+///
+/// [`boot`](Clock::boot) also counts the time the system spent suspended, on
+/// the platforms that offer such a clock:
+///
+/// - Linux and Android: `CLOCK_BOOTTIME`.
+/// - macOS, iOS and the other Apple platforms: `CLOCK_MONOTONIC`, which keeps
+///   counting while the system sleeps there.
+/// - Windows: `QueryPerformanceCounter`, which counts standby and hibernation.
+///
+/// On every other target it equals [`mono`](Clock::mono). It is measured from
+/// the moment the clock was created, never goes backwards, and is never less
+/// than [`mono`](Clock::mono), so a paused test runtime that advances `mono`
+/// advances `boot` as well.
 ///
 /// Jumps of the wall clock (suspend, NTP steps) are detected only while
 /// [`watch`](Self::watch) runs. Cloning gives another handle to the same clock.
@@ -91,6 +108,8 @@ impl RealClock {
     pub fn new() -> Self {
         Self(Arc::new(Shared {
             origin: now(),
+            boot_origin: BootOrigin::now(),
+            boot_last: AtomicU64::new(0),
             jumps: Arc::default(),
             stalls: StallCounter::default(),
         }))
@@ -207,7 +226,16 @@ impl Clock for RealClock {
     }
 
     fn boot(&self) -> Boot {
-        Boot::from_nanos(self.mono().as_nanos())
+        let mono = self.mono().as_nanos();
+        let suspend_aware = self.0.boot_origin.elapsed().map_or(0, |elapsed| {
+            u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX)
+        });
+        // Time that includes suspend can only be longer than time that does
+        // not; the maximum also covers paused test runtimes and targets
+        // without a suspend-aware clock.
+        let candidate = suspend_aware.max(mono);
+        let previous = self.0.boot_last.fetch_max(candidate, Ordering::Relaxed);
+        Boot::from_nanos(previous.max(candidate))
     }
 
     fn sleep_until(&self, deadline: Mono) -> Sleep {
@@ -270,6 +298,29 @@ impl SleepImpl for TokioSleep {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boot_is_never_behind_mono_and_never_goes_backwards() {
+        // An actual suspend cannot be produced in a test; this checks the
+        // guarantees that hold without one.
+        let clock = RealClock::new();
+        let mut previous = clock.boot();
+        for _ in 0..10_000 {
+            let mono = clock.mono();
+            let boot = clock.boot();
+            assert!(boot >= previous, "{boot:?} < {previous:?}");
+            assert!(boot.as_nanos() >= mono.as_nanos(), "{boot:?} < {mono:?}");
+            previous = boot;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn boot_follows_a_paused_runtime() {
+        let clock = RealClock::new();
+        tokio::time::advance(Duration::from_secs(3600)).await;
+        assert!(clock.boot().as_nanos() >= clock.mono().as_nanos());
+        assert!(clock.boot().as_nanos() >= 3_600_000_000_000);
+    }
 
     #[test]
     fn small_differences_are_drift() {

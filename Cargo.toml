@@ -107,6 +107,9 @@ tokio-postgres-rustls = { version = "0.14.0", default-features = false }
 rustls-platform-verifier = "0.7.1"
 redb = { version = "5.0.1", default-features = false, features = ["std"] }
 reqwest = { version = "0.13.5", default-features = false }
+# The suspend-aware boot clock of rda-rt on Linux, Android and Apple
+# platforms (`clock_gettime` without `unsafe`), kept out of its public API.
+rustix = { version = "1.1.6", default-features = false, features = ["std", "time"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_core = "1.0.230"

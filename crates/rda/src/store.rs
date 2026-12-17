@@ -451,6 +451,23 @@ impl Store {
         }
     }
 
+    /// This store with its lease role replaced by `leases`, for tests that
+    /// wrap a backend's leases to inject delays or failures.
+    #[cfg(test)]
+    pub(crate) fn with_leases(&self, leases: Arc<dyn LeaseStore>) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                kv: Arc::clone(&self.inner.kv),
+                leases,
+                queues: Arc::clone(&self.inner.queues),
+                identify: self.inner.identify.clone(),
+                clock: Arc::clone(&self.inner.clock),
+                ttl: AtomicU64::new(self.inner.ttl.load(Ordering::Relaxed)),
+                cache: Mutex::default(),
+            }),
+        }
+    }
+
     /// The clock the store was made with.
     #[cfg_attr(
         not(all(feature = "gateway", not(target_arch = "wasm32"))),

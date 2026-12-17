@@ -4001,6 +4001,23 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A job worker under a global limit (`Jobs::global_limit`) waited for
+  its queue slot renewals without a time limit, so a store that stopped
+  answering held up the whole worker, and the claims of its running jobs
+  could lapse. Each slot renewal is now bounded by three fifths of the
+  visibility since the slot was last renewed; a slot that cannot be
+  renewed by then (or that another worker took) is given up, and the
+  worker stops its most recently started jobs beyond the slots it still
+  holds, so the queue no longer runs more jobs than its limit. The
+  stopped jobs count as lost and run again once their claims lapse.
+- `RealClock::boot` now counts the time the system spent suspended, as
+  `Boot` promises: `CLOCK_BOOTTIME` on Linux and Android,
+  `CLOCK_MONOTONIC` on Apple platforms and `QueryPerformanceCounter` on
+  Windows. Before, it equalled `mono`, which stops during suspend on
+  Linux and Apple platforms, so a process waking from suspend could take
+  an expired lease for a valid one. `boot` never goes backwards and is
+  never behind `mono`; on other targets (wasm32 included) it still
+  equals `mono`.
 - With persisted sessions, a shard whose session lease was lost (the
   store reports it taken over, or no renewal succeeded for three fifths
   of `Persistence::lease_ttl`) kept running, so another process could
