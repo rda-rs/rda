@@ -17,6 +17,7 @@ const MEMBERS: &str = "/guilds/{guild_id}/members";
 const BANS: &str = "/guilds/{guild_id}/bans";
 const MESSAGES: &str = "/channels/{channel_id}/messages";
 const PUBLIC_ARCHIVED: &str = "/channels/{channel_id}/threads/archived/public";
+const JOINED_PRIVATE_ARCHIVED: &str = "/channels/{channel_id}/users/@me/threads/archived/private";
 
 fn client(discord: &MockDiscord) -> Http {
     let runtime = TokioRuntime::new(TaskTracker::new());
@@ -271,6 +272,56 @@ async fn archived_threads_page_by_archive_time_until_has_more_is_false() {
     let query = calls[1].path_and_query.clone();
     assert!(query.starts_with("/api/v10/channels/10/threads/archived/public?limit=2&before="));
     assert!(query.ends_with(&percent(&expected.to_string())), "{query}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn joined_private_archived_threads_page_by_thread_id() {
+    let discord = MockDiscord::new();
+    // Out of order on purpose: the pager sorts each page by descending ID.
+    discord.respond(Method::Get, JOINED_PRIVATE_ARCHIVED, threads([8, 9], true));
+    discord.respond(Method::Get, JOINED_PRIVATE_ARCHIVED, threads([7], false));
+    let http = client(&discord);
+
+    let mut pager = http
+        .joined_private_archived_threads(ChannelId::new(10).unwrap())
+        .page_size(2);
+    let mut names = Vec::new();
+    while let Some(thread) = pager.next().await {
+        names.push(thread.unwrap().name.to_string());
+    }
+    assert_eq!(names, ["t9", "t8", "t7"]);
+    assert!(pager.checkpoint().is_finished());
+    let calls = discord.calls_to(Method::Get, JOINED_PRIVATE_ARCHIVED);
+    assert_eq!(calls.len(), 2);
+    assert_eq!(
+        calls[0].path_and_query,
+        "/api/v10/channels/10/users/@me/threads/archived/private?limit=2"
+    );
+    // `before` is the ID of the last thread given, not a timestamp.
+    assert_eq!(
+        calls[1].path_and_query,
+        "/api/v10/channels/10/users/@me/threads/archived/private?limit=2&before=1008"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn joined_private_archived_threads_start_before_a_thread() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, JOINED_PRIVATE_ARCHIVED, threads([3], false));
+    let http = client(&discord);
+
+    let threads = http
+        .joined_private_archived_threads(ChannelId::new(10).unwrap())
+        .before(ChannelId::new(1005).unwrap())
+        .collect()
+        .await
+        .unwrap();
+    assert_eq!(threads.len(), 1);
+    let calls = discord.calls_to(Method::Get, JOINED_PRIVATE_ARCHIVED);
+    assert_eq!(
+        calls[0].path_and_query,
+        "/api/v10/channels/10/users/@me/threads/archived/private?limit=100&before=1005"
+    );
 }
 
 fn percent(text: &str) -> String {

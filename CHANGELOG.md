@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Http::joined_private_archived_threads(channel)` walks the archived
+  private threads of a channel that the bot has joined, newest first, as
+  a `JoinedPrivateArchivedThreads` pager (limits, page sizes, priority
+  and resumable checkpoints like the other pagers). It needs only
+  `READ_MESSAGE_HISTORY`; its `before(thread)` takes a thread ID, as
+  Discord pages this list by ID rather than by archive time.
 - A guild whose `GUILD_CREATE` is lost three times in a row on a shard
   (larger than the message limit, or not parsed) is reported loudly:
   the processing task logs one `error` with the shard, guild, event and
