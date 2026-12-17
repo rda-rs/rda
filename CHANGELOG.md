@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ChannelMessages::before` and `after` bound the message pager to
+  messages older or newer than a message, in either walk order;
+  `oldest_first` now keeps the limit and these bounds set before it.
 - `Confirm::in_place()` asks a `ctx.confirm(..)` question on the
   message whose button was clicked, as an update answering the click,
   instead of sending a new message. The question replaces the whole

@@ -289,6 +289,10 @@ pub struct ChannelMessages {
     http: Http,
     channel: ChannelId,
     pages: Paginator<Message>,
+    /// Only messages older than this one, from [`before`](Self::before).
+    before: Option<MessageId>,
+    /// Only messages newer than this one, from [`after`](Self::after).
+    after: Option<MessageId>,
 }
 
 impl Walk for ChannelMessages {
@@ -301,11 +305,17 @@ impl Walk for ChannelMessages {
 impl ChannelMessages {
     /// Walks from the oldest message to the newest instead. Call it before
     /// [`from`](Self::from) and [`resume`](Self::resume).
+    ///
+    /// The [`limit`](Self::limit), page size, priority and the
+    /// [`before`](Self::before) and [`after`](Self::after) bounds are
+    /// kept.
     pub fn oldest_first(mut self) -> Self {
         let mut pages = Paginator::new(Order::Ascending, MAX_MESSAGES_PAGE, <Self as Walk>::key);
         pages.set_page_size(self.pages.page_size());
         pages.set_priority(self.pages.priority());
+        pages.set_limit(self.pages.limit());
         self.pages = pages;
+        self.apply_bounds();
         self
     }
 
@@ -314,6 +324,51 @@ impl ChannelMessages {
     pub fn from(mut self, message: MessageId) -> Self {
         self.pages.set_start(Some(message.into()));
         self
+    }
+
+    /// Gives only messages older than `message` (sent before it), in
+    /// either walk order. A newest-first walk starts right before it; an
+    /// oldest-first walk ends there.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(http: rda_http::client::Http, channel: rda_model::id::ChannelId,
+    /// #     message: rda_model::id::MessageId) -> Result<(), rda_http::error::HttpError> {
+    /// // The 10 messages right before `message`, newest first.
+    /// let context = http.channel_messages(channel).before(message).limit(10).collect().await?;
+    /// # let _ = context;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn before(mut self, message: MessageId) -> Self {
+        self.before = Some(message);
+        self.apply_bounds();
+        self
+    }
+
+    /// Gives only messages newer than `message` (sent after it), in either
+    /// walk order. A newest-first walk ends there (it starts at the newest
+    /// message and walks back to `message`); combine it with
+    /// [`oldest_first`](Self::oldest_first) to start right after it
+    /// instead, which also reaches messages sent during the walk.
+    pub fn after(mut self, message: MessageId) -> Self {
+        self.after = Some(message);
+        self.apply_bounds();
+        self
+    }
+
+    /// Sets the walk's start and stop from the `before` and `after`
+    /// bounds, for the current order.
+    fn apply_bounds(&mut self) {
+        let (start, stop) = match self.pages.order() {
+            Order::Descending => (self.before, self.after),
+            Order::Ascending => (self.after, self.before),
+        };
+        if let Some(start) = start {
+            self.pages.set_start(Some(start.into()));
+        }
+        self.pages.set_stop(stop.map(Into::into));
     }
 
     pager_methods!("messages", 100, KeyKind::Id);
@@ -611,6 +666,8 @@ impl Http {
                 MAX_MESSAGES_PAGE,
                 <ChannelMessages as Walk>::key,
             ),
+            before: None,
+            after: None,
         }
     }
 

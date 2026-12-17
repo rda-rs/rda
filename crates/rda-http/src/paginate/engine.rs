@@ -158,6 +158,11 @@ impl<T> Paginator<T> {
         self.left = limit;
     }
 
+    /// How many more items the walk gives at most; `None` without a limit.
+    pub fn limit(&self) -> Option<usize> {
+        self.left
+    }
+
     /// Sets the priority of the page requests.
     pub fn set_priority(&mut self, priority: Option<Priority>) {
         self.priority = priority;
