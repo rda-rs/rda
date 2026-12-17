@@ -91,6 +91,178 @@ impl ChannelId {
     }
 }
 
+impl crate::user::User {
+    /// The user's mention, `<@id>`: the same as
+    /// [`UserId::mention`] on [`id`](Self::id).
+    ///
+    /// A mention in a message's text pings no one by default: messages sent
+    /// by RDA allow no mentions unless their `mentions` setting says
+    /// otherwise.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::user::User;
+    ///
+    /// fn greeting(user: &User) -> String {
+    ///     format!("Welcome, {}!", user.mention())
+    /// }
+    /// # let _ = greeting;
+    /// ```
+    pub fn mention(&self) -> Mention {
+        self.id.mention()
+    }
+}
+
+impl crate::guild::GuildMember {
+    /// The member's mention, `<@id>`, by the member's
+    /// [user](Self::user) ID. Discord shows it with the member's server
+    /// nickname.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::guild::GuildMember;
+    ///
+    /// fn joined(member: &GuildMember) -> String {
+    ///     format!("{} joined the server.", member.mention())
+    /// }
+    /// # let _ = joined;
+    /// ```
+    pub fn mention(&self) -> Mention {
+        self.user.id.mention()
+    }
+}
+
+impl crate::guild::GuildRole {
+    /// The role's mention, `<@&id>`: the same as [`RoleId::mention`] on
+    /// [`id`](Self::id).
+    ///
+    /// Mentioning the @everyone role this way (its ID is the guild's ID)
+    /// shows `@@everyone` rather than pinging; write the literal text
+    /// `@everyone` for that.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::guild::GuildRole;
+    ///
+    /// fn granted(role: &GuildRole) -> String {
+    ///     format!("You now have {}.", role.mention())
+    /// }
+    /// # let _ = granted;
+    /// ```
+    // discord: developers/reference.mdx, "Message Formatting" (`<@&ROLE_ID>`;
+    // `@everyone` and `@here` are plain text, not role mentions).
+    pub fn mention(&self) -> Mention {
+        self.id.mention()
+    }
+}
+
+impl crate::guild::GuildChannel {
+    /// The channel's mention, `<#id>`: a link to the channel. The same as
+    /// [`ChannelId::mention`] on [`id`](Self::id).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::guild::GuildChannel;
+    ///
+    /// fn moved(channel: &GuildChannel) -> String {
+    ///     format!("Let's continue in {}.", channel.mention())
+    /// }
+    /// # let _ = moved;
+    /// ```
+    pub fn mention(&self) -> Mention {
+        self.id.mention()
+    }
+}
+
+impl crate::channel::Thread {
+    /// The thread's mention, `<#id>`: a link to the thread. The same as
+    /// [`ChannelId::mention`] on [`id`](Self::id).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::channel::Thread;
+    ///
+    /// fn opened(thread: &Thread) -> String {
+    ///     format!("Your ticket is {}.", thread.mention())
+    /// }
+    /// # let _ = opened;
+    /// ```
+    pub fn mention(&self) -> Mention {
+        self.id.mention()
+    }
+}
+
+impl crate::interaction::ResolvedChannel {
+    /// The channel's mention, `<#id>`: a link to the channel. The same as
+    /// [`ChannelId::mention`] on [`id`](Self::id).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::interaction::ResolvedChannel;
+    ///
+    /// fn chosen(channel: &ResolvedChannel) -> String {
+    ///     format!("Logs go to {} now.", channel.mention())
+    /// }
+    /// # let _ = chosen;
+    /// ```
+    pub fn mention(&self) -> Mention {
+        self.id.mention()
+    }
+}
+
+impl crate::channel::Channel {
+    /// The channel's ID, whatever its kind; `None` only for a channel of a
+    /// kind this version of RDA does not know whose raw object carries no
+    /// readable `id`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::channel::Channel;
+    ///
+    /// let channel: Channel =
+    ///     serde_json::from_str(r#"{"id": "41771983423143937", "type": 99}"#).unwrap();
+    /// assert_eq!(channel.id().map(|id| id.get()), Some(41771983423143937));
+    /// ```
+    pub fn id(&self) -> Option<ChannelId> {
+        match self {
+            Self::Guild(channel) => Some(channel.id),
+            Self::Dm(channel) => Some(channel.id),
+            Self::GroupDm(channel) => Some(channel.id),
+            Self::Thread(channel) => Some(channel.id),
+            Self::Unknown { raw, .. } => raw.get("id")?.as_str()?.parse().ok(),
+        }
+    }
+
+    /// The channel's mention, `<#id>`: a link to the channel; `None` when
+    /// the [ID](Self::id) is unknown.
+    ///
+    /// A DM or group DM mention opens the conversation only for its
+    /// participants.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::channel::Channel;
+    ///
+    /// fn link(channel: &Channel) -> String {
+    ///     channel
+    ///         .mention()
+    ///         .map_or_else(|| "an unknown channel".to_owned(), |mention| mention.to_string())
+    /// }
+    /// # let _ = link;
+    /// ```
+    pub fn mention(&self) -> Option<Mention> {
+        self.id().map(ChannelId::mention)
+    }
+}
+
 /// A clickable mention of the slash command `name` (with its subcommand
 /// path, such as `"tag add"`) whose ID is `id`: `</name:id>`.
 pub fn command_mention(name: &str, id: CommandId) -> String {

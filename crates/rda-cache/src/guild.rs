@@ -126,6 +126,13 @@ impl CachedChannel {
         }
     }
 
+    /// The channel's mention, `<#id>`: a link to the channel. It works
+    /// for an [obfuscated](Self::Obfuscated) channel too, though users
+    /// who cannot see the channel cannot open it.
+    pub fn mention(&self) -> rda_model::format::Mention {
+        self.id().mention()
+    }
+
     /// The channel type.
     pub fn kind(&self) -> ChannelType {
         match self {

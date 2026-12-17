@@ -51,6 +51,12 @@ pub struct CachedMember {
 }
 
 impl CachedMember {
+    /// The member's mention, `<@id>`, by [`user_id`](Self::user_id).
+    /// Discord shows it with the member's server nickname.
+    pub fn mention(&self) -> rda_model::format::Mention {
+        self.user_id.mention()
+    }
+
     /// The member's user, as last seen in any guild.
     pub fn user(&self) -> Arc<User> {
         self.user.user()

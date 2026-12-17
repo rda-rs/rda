@@ -253,6 +253,27 @@ impl Member {
         self.user.id
     }
 
+    /// The member's mention, `<@id>`. Discord shows it with the member's
+    /// server nickname.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::interaction::resolved::Member;
+    /// use rda::prelude::*;
+    ///
+    /// /// Thanks a member
+    /// #[command(guild_only)]
+    /// async fn thank(ctx: Ctx, #[option(desc = "Who helped")] member: Member) -> Result {
+    ///     ctx.reply(format!("Thank you, {}!", member.mention())).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = thank;
+    /// ```
+    pub fn mention(&self) -> rda_model::format::Mention {
+        self.user.id.mention()
+    }
+
     /// The name the server shows for the member: the server nickname,
     /// otherwise the user's display name, otherwise their username.
     pub fn display_name(&self) -> &str {
@@ -313,6 +334,33 @@ pub enum Mentionable {
     Member(Box<Member>),
     /// A role.
     Role(GuildRole),
+}
+
+impl Mentionable {
+    /// The mention of the user, member or role: `<@id>` for a user or
+    /// member, `<@&id>` for a role.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::interaction::resolved::Mentionable;
+    /// use rda::prelude::*;
+    ///
+    /// /// Mentions a user or role in the reply
+    /// #[command(guild_only)]
+    /// async fn notify(ctx: Ctx, #[option(desc = "Who to notify")] target: Mentionable) -> Result {
+    ///     ctx.reply(format!("{} has been notified.", target.mention())).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = notify;
+    /// ```
+    pub fn mention(&self) -> rda_model::format::Mention {
+        match self {
+            Self::User(user) => user.mention(),
+            Self::Member(member) => member.mention(),
+            Self::Role(role) => role.mention(),
+        }
+    }
 }
 
 impl SlashOption for Mentionable {

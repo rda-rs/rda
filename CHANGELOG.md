@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `mention()` on full objects, not only on IDs: `User`, `GuildMember`,
+  `GuildRole`, `GuildChannel`, `Thread`, `ResolvedChannel` (and so the
+  `TextChannel`, `VoiceChannel`, `Thread` and `ForumChannel` options),
+  `rda::interaction::resolved::Member` and `Mentionable`, and the
+  cache's `CachedMember` and `CachedChannel` return the same `Mention`
+  as the ID would. `Channel::id()` gives the ID of any channel kind,
+  and `Channel::mention()` its mention (`None` only for an unknown kind
+  without a readable ID).
 - `Deliveries::reserve` (unstable event source API) waits for room for
   one delivery in a way that can be abandoned without dropping (and so
   acknowledging) a delivery, for sources that must stop handing out
