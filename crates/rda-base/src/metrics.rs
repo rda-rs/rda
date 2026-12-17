@@ -225,6 +225,14 @@ metrics! {
     /// repeating, so the shard stays offline for 30 minutes before it
     /// starts over with a new session. Worth an alert.
     GATEWAY_RECONNECT_BUDGET_EXHAUSTED_TOTAL = "gateway_reconnect_budget_exhausted_total", Counter, ["shard"];
+    /// Times a process lost the session lease of one of its shards with
+    /// persisted sessions, and stopped the shard so that it never runs in
+    /// two processes at once, by reason: `conflict` (the store reports the
+    /// lease expired or taken by another process) or `unconfirmed` (no
+    /// renewal succeeded for three fifths of the lease's lifetime). The
+    /// shard starts again with a new session once the lease is free.
+    /// Worth an alert.
+    GATEWAY_SESSION_LEASE_LOST_TOTAL = "gateway_session_lease_lost_total", Counter, ["shard", "reason"];
     /// Session starts (identifies) left in the current window.
     GATEWAY_SESSION_STARTS_REMAINING = "gateway_session_starts_remaining", Gauge, [];
     /// How long a shard waited in the identify queue.

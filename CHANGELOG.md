@@ -3919,6 +3919,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- With persisted sessions, a shard whose session lease was lost (the
+  store reports it taken over, or no renewal succeeded for three fifths
+  of `Persistence::lease_ttl`) kept running, so another process could
+  start the same shard and events were handled twice. The client now
+  stops that shard at once, ending its session with close code 1000 and
+  saving nothing for it, logs the loss as an error and counts it in the
+  new `rda_gateway_session_lease_lost_total{shard,reason}` metric. Once
+  it holds the lease again (waiting while another process has it), it
+  removes any session saved for the shard meanwhile and starts the shard
+  with a new session. The other shards are not affected.
 - `Api::trigger_typing_indicator` failed with a JSON error on Discord's
   usual answer, a 204 without a body. An empty 204 now reads as an
   empty object, so models whose fields are all optional parse from it.

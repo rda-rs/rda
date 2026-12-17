@@ -133,6 +133,30 @@ impl Launcher {
         }
     }
 
+    /// Starts shard `shard` of the running generation again, in place of
+    /// one that stopped (its session lease was lost and has been taken
+    /// again), and returns its handle. `configure` adjusts its options; it
+    /// identifies unless given a session to resume.
+    #[cfg(feature = "persist")]
+    pub(super) fn relaunch(
+        &self,
+        generation: &Generation,
+        shard: u32,
+        filter: Arc<dyn FrameFilter>,
+        configure: &mut dyn FnMut(u32, &mut ShardOptions),
+    ) -> ShardHandle {
+        let executor = self.observed(generation.number);
+        self.spawn(
+            generation.number,
+            generation.range.total(),
+            shard,
+            &executor,
+            &filter,
+            &generation.cancel,
+            configure,
+        )
+    }
+
     /// The event dispatcher as generation `number` sees it: behind the
     /// health monitor.
     fn observed(&self, number: u64) -> Option<Arc<dyn Dispatch>> {

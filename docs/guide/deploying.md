@@ -248,6 +248,14 @@ Things to know:
   `Persistence::max_session_age` (two minutes by default), or one Discord
   no longer knows, starts a new session as before. Changing the token,
   the intents or the shard count also starts new sessions.
+- **A shard never runs twice.** Each shard's session is guarded by a
+  lease in the store, renewed while the shard runs. If the lease is lost
+  (the store reports it taken over, or it could not be renewed for three
+  fifths of `Persistence::lease_ttl`, as in a store outage), the shard
+  stops at once and ends its session, while the other shards go on. It
+  starts again with a new session as soon as it gets the lease back.
+  Each loss is logged as an error and counted in
+  `rda_gateway_session_lease_lost_total{shard,reason}`.
 - **What is written to disk.** The session IDs, sequence numbers, a
   fingerprint of the token (not the token) and the cache snapshot:
   servers, channels, roles, threads, cached members and voice states.
@@ -1121,6 +1129,7 @@ What the bot exports, and where each value comes from:
 | Shards | `rda_gateway_shard_status{shard,state}` | from the client's health on each scrape |
 | | `rda_gateway_latency_seconds{shard}` | on each acknowledged heartbeat |
 | | `rda_gateway_reconnects_total{shard,code,kind}`, `rda_gateway_zombie_total{shard}`, `rda_gateway_reconnect_budget_exhausted_total{shard}` | when a connection ends |
+| | `rda_gateway_session_lease_lost_total{shard,reason}` | when a shard with a persisted session loses its lease and stops |
 | | `rda_gateway_events_total{event}` | per dispatch Discord sends |
 | | `rda_gateway_oversized_total{event}` | per gateway message dropped for being larger than the message limit (`event` is `unknown` for compressed messages, whose contents are not kept); the event is lost |
 | | `rda_gateway_session_starts_remaining` | from `GET /gateway/bot`, then on every IDENTIFY and refresh |

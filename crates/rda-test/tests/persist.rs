@@ -321,3 +321,168 @@ async fn a_resumed_client_starts_with_the_cache_it_had() {
     stop(running).await;
     assert!(handled.try_recv().is_err(), "nothing twice");
 }
+
+/// A client like [`client`] whose session leases last one second, so a
+/// stolen lease is noticed within a fraction of it.
+fn short_lease_client(store: &Store, seen: mpsc::UnboundedSender<u64>) -> Client {
+    let builder = Client::builder(Token::new("test.token").unwrap())
+        .on(move |message: MessageCreate| {
+            let seen = seen.clone();
+            async move {
+                let _ = seen.send(message.id.get());
+                Ok(())
+            }
+        })
+        .store(store.clone())
+        .persist_sessions(Persistence::new().lease_ttl(std::time::Duration::from_secs(1)));
+    #[cfg(feature = "cache")]
+    let builder = builder.without_cache();
+    builder.build().unwrap()
+}
+
+/// Takes shard 0's session lease away from its holder and gives it to
+/// another owner, as if another process had taken the shard over.
+async fn steal_lease(store: &Store) -> rda_store::Lease {
+    use rda_store::session::SessionStore;
+
+    let key = SessionStore::lease_key(0);
+    let leases = store.leases();
+    let held = leases
+        .current(&key)
+        .await
+        .unwrap()
+        .expect("the client holds it");
+    leases.release(&held).await.unwrap();
+    leases
+        .acquire(&key, "another-process", std::time::Duration::from_secs(60))
+        .await
+        .unwrap()
+        .expect("free after the release")
+}
+
+async fn saved_session(store: &Store) -> Option<rda_store::session::SessionRecord> {
+    rda_store::session::SessionStore::new(Arc::clone(store.kv()), Arc::clone(store.leases()))
+        .load(0)
+        .await
+        .unwrap()
+}
+
+/// Connects `running`'s first connection and lets it reach READY, then
+/// waits until message 2 was handled (reported on `handled`), so the
+/// session is one the shard would save.
+async fn ready(running: &mut Running, session: &str, handled: &mut mpsc::UnboundedReceiver<u64>) {
+    running.connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, running.connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    running
+        .connection
+        .ready(session, running.gateway.url())
+        .await
+        .unwrap();
+    running
+        .connection
+        .dispatch("MESSAGE_CREATE", &message(2))
+        .await
+        .unwrap();
+    assert_eq!(timeout(LIMIT, handled.recv()).await.unwrap(), Some(2));
+}
+
+#[tokio::test]
+async fn a_shard_whose_lease_was_taken_stops_and_saves_nothing() {
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let store = Store::memory(clock);
+    let (seen, mut handled) = mpsc::unbounded_channel();
+    let client = short_lease_client(&store, seen);
+    let mut running = start(&client, FakeGateway::start().await.unwrap()).await;
+    ready(&mut running, "session-1", &mut handled).await;
+
+    let _intruder = steal_lease(&store).await;
+    assert_eq!(
+        timeout(LIMIT, running.connection.expect_close())
+            .await
+            .expect("the shard stops")
+            .unwrap(),
+        Some(1000),
+        "the session is ended, so nobody can resume it"
+    );
+    // The other process holds the lease: the shard stays stopped.
+    assert!(
+        timeout(std::time::Duration::from_secs(2), running.gateway.accept())
+            .await
+            .is_err(),
+        "no new connection while another process holds the shard"
+    );
+
+    let Running {
+        running: task,
+        stop,
+        ..
+    } = running;
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, task).await.unwrap().unwrap();
+    assert!(result.is_ok(), "{:?}", result.err().map(|e| e.to_string()));
+    assert_eq!(
+        saved_session(&store).await,
+        None,
+        "no session is saved under a lost lease"
+    );
+}
+
+#[tokio::test]
+async fn a_stopped_shard_starts_anew_once_its_lease_is_free_again() {
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let store = Store::memory(clock);
+    let (seen, mut handled) = mpsc::unbounded_channel();
+    let client = short_lease_client(&store, seen);
+    let mut running = start(&client, FakeGateway::start().await.unwrap()).await;
+    ready(&mut running, "session-1", &mut handled).await;
+
+    let intruder = steal_lease(&store).await;
+    assert_eq!(
+        timeout(LIMIT, running.connection.expect_close())
+            .await
+            .unwrap()
+            .unwrap(),
+        Some(1000)
+    );
+    // The other process saves its session as it stops.
+    let sessions =
+        rda_store::session::SessionStore::new(Arc::clone(store.kv()), Arc::clone(store.leases()));
+    let mut theirs = rda_store::session::SessionRecord::new("their-session", 0, 1);
+    sessions
+        .save(&mut theirs, &intruder, std::time::Duration::from_secs(60))
+        .await
+        .unwrap();
+    store.leases().release(&intruder).await.unwrap();
+    let mut connection = timeout(LIMIT, running.gateway.accept())
+        .await
+        .expect("the shard starts again")
+        .unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .expect("with a new session")
+        .unwrap();
+    assert_eq!(
+        saved_session(&store).await,
+        None,
+        "the other process's session is removed, not resumed"
+    );
+    connection
+        .ready("session-2", running.gateway.url())
+        .await
+        .unwrap();
+    connection
+        .dispatch("MESSAGE_CREATE", &message(7))
+        .await
+        .unwrap();
+    assert_eq!(timeout(LIMIT, handled.recv()).await.unwrap(), Some(7));
+
+    // It holds the lease again: its session is saved at shutdown.
+    running.connection = connection;
+    stop(running).await;
+    let record = saved_session(&store).await.expect("saved");
+    assert_eq!(&*record.session_id, "session-2");
+}
