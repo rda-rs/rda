@@ -3997,6 +3997,10 @@ All crates in the workspace share one version and one changelog.
   now removed when the next start reads it, together with its snapshot,
   so a crash later in that run identifies instead of trying a resume
   from the old watermark.
+- The `rda-proxy` binary failed to compile on its own (`cargo build -p
+  rda-proxy`, `cargo install`): it uses `rda-gateway`'s cache support
+  without turning on that crate's `cache` feature, which only the test
+  dependencies enabled.
 - `SnapshotStore::get` no longer reserves memory for the length a
   damaged manifest claims; a length larger than the manifest's chunks can
   hold fails with `StoreErrorKind::Corrupt` instead of aborting the
