@@ -761,6 +761,43 @@ impl Ctx {
         self.member()?.permissions
     }
 
+    /// The permissions of member `user` in channel or thread `channel` of
+    /// the guild this was used in, overwrites, timeout and implicit rules
+    /// included: [`Resolver::permissions_in`](crate::resolve::Resolver::permissions_in)
+    /// with the interaction's guild. The pieces come from the cache when
+    /// it has them, else from the external store or Discord.
+    ///
+    /// For the user who used the interaction, in its own channel,
+    /// [`user_permissions`](Self::user_permissions) reads the same answer
+    /// from the payload without a lookup.
+    ///
+    /// # Errors
+    ///
+    /// A user error ("This only works in a server.") outside a guild; the
+    /// errors of [`Resolver::permissions_in`](crate::resolve::Resolver::permissions_in),
+    /// such as `404` when `user` is not a member.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Tells whether a member can read a channel
+    /// #[command(guild_only)]
+    /// async fn can_read(ctx: Ctx, member: UserId, channel: ChannelId) -> Result {
+    ///     let permissions = ctx.permissions_in(member, channel).await?;
+    ///     let can = permissions.contains(Permissions::VIEW_CHANNEL);
+    ///     ctx.reply(format!("{}: {can}", member.mention())).ephemeral().await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = can_read;
+    /// ```
+    #[cfg(feature = "cache")]
+    pub async fn permissions_in(&self, user: UserId, channel: ChannelId) -> Result<Permissions> {
+        let guild = self.guild_id()?;
+        self.resolve().permissions_in(guild, user, channel).await
+    }
+
     /// The typed `message` from the client's translations
     /// ([`ClientBuilder::locales`](crate::client::ClientBuilder::locales))
     /// in the user's language. The structs come from

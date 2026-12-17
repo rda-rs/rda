@@ -43,11 +43,16 @@ use std::sync::Arc;
 
 use rda_cache::{Cache, CacheCommand, CacheEntity, CachedMember, ExternalStore};
 use rda_http::client::Http;
+use rda_model::channel::ChannelType;
 use rda_model::channel::{Channel, Thread};
 use rda_model::guild::{
     Emoji, Guild, GuildChannel, GuildMember, GuildRole, GuildSticker, MemberData,
 };
 use rda_model::id::{ChannelId, EmojiId, GuildId, RoleId, StickerId, UserId};
+use rda_model::permissions::{
+    ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, UnknownReason,
+    VisibleChannel,
+};
 use rda_model::voice::VoiceState;
 
 use crate::error::{Error, Result};
@@ -467,6 +472,224 @@ impl Resolver {
         }
     }
 
+    /// The permissions of member `user` in channel or thread `channel` of
+    /// `guild`: the guild's base permissions from the member's roles, then
+    /// the channel's overwrites (`@everyone`, the member's roles, the
+    /// member), with the owner and `ADMINISTRATOR` holding every
+    /// permission, a timed-out member keeping only View Channel and Read
+    /// Message History, and the implicit rules (no View Channel means
+    /// nothing; a thread uses its parent's overwrites; a private thread
+    /// needs membership or Manage Threads). Whether a timeout is still
+    /// running is read from the clock of the REST client, the client's
+    /// clock in a handler.
+    ///
+    /// Every piece comes from the resolver chain: the member, the guild's
+    /// roles and owner, the channel (and a thread's parent) from the local
+    /// cache when it has them, else the external store, else REST. When the
+    /// cache has everything (a cached member in a ready guild) no request
+    /// is made. A private thread's membership of someone other than the
+    /// bot is asked of Discord, and so is the member's voice state in a
+    /// voice channel they cannot connect to (it decides Set Voice Channel
+    /// Status) when no source has it.
+    ///
+    /// For the user of an interaction in its own channel,
+    /// `Ctx::user_permissions` reads the same answer from the payload
+    /// without any lookup.
+    ///
+    /// # Errors
+    ///
+    /// The REST error when a piece no earlier source has cannot be
+    /// fetched: `404` when the user is not a member of the guild or the
+    /// channel does not exist, `403` when the bot cannot see the channel.
+    /// An internal error when `channel` is not a channel or thread of
+    /// `guild`, or Discord's data lacks what the computation needs (a
+    /// thread without a parent, a guild without its `@everyone` role).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run(ctx: EventCtx, guild: GuildId, user: UserId, channel: ChannelId) -> Result {
+    /// let permissions = ctx.resolve().permissions_in(guild, user, channel).await?;
+    /// if permissions.contains(Permissions::SEND_MESSAGES) {
+    ///     println!("{} can write in {}", user.mention(), channel.mention());
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub async fn permissions_in(
+        &self,
+        guild: GuildId,
+        user: UserId,
+        channel: ChannelId,
+    ) -> Result<Permissions> {
+        let member = self.member(guild, user).await?;
+        let now = self.http.clock().wall();
+        let view = MemberView::new(user, MemberData::roles(&member))
+            .timed_out_until(MemberData::communication_disabled_until(&member));
+        if let Some(found) = self.cached_permissions(guild, channel, now, view).await {
+            return Ok(found);
+        }
+        self.fetched_permissions(guild, channel, now, view).await
+    }
+
+    /// [`permissions_in`](Self::permissions_in) from the local cache alone,
+    /// if it knows enough; `None` sends the caller to the other sources.
+    async fn cached_permissions(
+        &self,
+        guild: GuildId,
+        channel: ChannelId,
+        now: rda_base::time::Wall,
+        view: MemberView<'_>,
+    ) -> Option<Permissions> {
+        let user = view.user_id;
+        let cache = self.cache.as_ref()?;
+        let cached = self.local(guild, |cached| Some(cached.voice_state(user)))?;
+        let voice = cached.as_ref().and_then(|state| state.channel_id);
+        let found = cache
+            .permissions_in(guild, &view.in_voice(voice), channel, now)
+            .known()?;
+        let is_voice = self
+            .local(guild, |cached| match cached.structure().channel(channel) {
+                Some(rda_cache::CachedChannel::Visible(found)) => Some(is_voice(found.kind)),
+                _ => None,
+            })
+            .unwrap_or(false);
+        if voice.is_some() || !needs_voice_state(is_voice, found) {
+            return Some(found);
+        }
+        // Not connected as far as the cache knows; ask the other sources.
+        let voice = self.voice_channel(guild, user).await;
+        cache
+            .permissions_in(guild, &view.in_voice(voice), channel, now)
+            .known()
+    }
+
+    /// [`permissions_in`](Self::permissions_in) from what the resolver
+    /// chain gives for each piece.
+    async fn fetched_permissions(
+        &self,
+        guild: GuildId,
+        channel: ChannelId,
+        now: rda_base::time::Wall,
+        view: MemberView<'_>,
+    ) -> Result<Permissions> {
+        let user = view.user_id;
+        let found_guild = self.guild(guild).await?;
+        let place = self.place(channel).await?;
+        let parent = match &place {
+            Place::Channel(found) if found.guild_id == guild => None,
+            Place::Thread(found) if found.guild_id == guild => match found.parent_id {
+                Some(parent) => Some(self.channel(parent).await?),
+                None => None,
+            },
+            _ => {
+                return Err(Error::internal(format!(
+                    "channel {channel} is not in guild {guild}"
+                )));
+            }
+        };
+        let mut fetched = FetchedView {
+            guild: &found_guild,
+            place: &place,
+            parent: parent.as_deref(),
+            thread_member: None,
+        };
+        let mut voice = None;
+        let mut asked_voice = false;
+        let mut asked_membership = false;
+        loop {
+            match rda_model::permissions::permissions_in(
+                &fetched,
+                &view.in_voice(voice),
+                channel,
+                now,
+            ) {
+                ChannelPermissions::Known(found) => {
+                    if !asked_voice && needs_voice_state(place.is_voice(), found) {
+                        asked_voice = true;
+                        voice = self.voice_channel(guild, user).await;
+                        if voice.is_some() {
+                            continue;
+                        }
+                    }
+                    return Ok(found);
+                }
+                ChannelPermissions::Unknown(UnknownReason::ThreadMembershipMissing)
+                    if !asked_membership =>
+                {
+                    asked_membership = true;
+                    fetched.thread_member = Some(self.thread_member(channel, user).await?);
+                }
+                unknown => {
+                    return Err(Error::internal(format!(
+                        "the permissions of user {user} in channel {channel} cannot be computed \
+                         from Discord's data ({unknown:?})"
+                    )));
+                }
+            }
+        }
+    }
+
+    /// Channel or thread `channel`, from the first source that has it.
+    async fn place(&self, channel: ChannelId) -> Result<Place> {
+        if let Some(cache) = &self.cache
+            && let Some(guild) = cache.guild_of_channel(channel)
+            && let Some(found) =
+                self.local(guild, |cached| match cached.structure().channel(channel) {
+                    Some(rda_cache::CachedChannel::Visible(found)) => {
+                        Some(Place::Channel(Arc::clone(found)))
+                    }
+                    _ => cached.thread(channel).map(Place::Thread),
+                })
+        {
+            return Ok(found);
+        }
+        if let Some(found) = self.ask("channel", |store| store.channel(channel)).await {
+            return Ok(Place::Channel(Arc::new(found)));
+        }
+        if let Some(found) = self.ask("thread", |store| store.thread(channel)).await {
+            return Ok(Place::Thread(Arc::new(found)));
+        }
+        match self.http.api().get_channel(channel).await? {
+            Channel::Guild(found) => {
+                self.fill(CacheEntity::Channel(Box::new(found.clone())));
+                Ok(Place::Channel(Arc::new(found)))
+            }
+            Channel::Thread(found) => {
+                self.fill(CacheEntity::Thread(Box::new(found.clone())));
+                Ok(Place::Thread(Arc::new(found)))
+            }
+            _ => Err(Error::internal(format!(
+                "channel {channel} is not a guild channel or thread"
+            ))),
+        }
+    }
+
+    /// Whether `user` joined thread `thread`, asked of Discord.
+    async fn thread_member(&self, thread: ChannelId, user: UserId) -> Result<bool> {
+        match self.http.api().get_thread_member(thread, user).await {
+            Ok(_) => Ok(true),
+            // discord: developers/resources/channel.mdx, "Get Thread
+            // Member": a 404 when the user is not a member of the thread.
+            Err(error) if error.status() == Some(404) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// The voice channel `user` is connected to in `guild`, if any source
+    /// knows it; a source that fails counts as not connected, since it
+    /// decides only Set Voice Channel Status.
+    async fn voice_channel(&self, guild: GuildId, user: UserId) -> Option<ChannelId> {
+        match self.voice_state(guild, user).await {
+            Ok(state) => state?.channel_id,
+            Err(error) => {
+                tracing::debug!(%error, "the voice state for a permission check is unknown");
+                None
+            }
+        }
+    }
+
     /// Looks `guild` up in the local cache with `read`, unless the guild's
     /// data is not trustworthy right now.
     fn local<T>(
@@ -508,6 +731,93 @@ impl Resolver {
             // Refused when the guild is unknown or its writer is gone;
             // either way the cache stays as it was.
             let _ = cache.submit(CacheCommand::FillIfAbsent(entity));
+        }
+    }
+}
+
+/// A channel or a thread, from [`Resolver::place`].
+enum Place {
+    Channel(Arc<GuildChannel>),
+    Thread(Arc<Thread>),
+}
+
+impl Place {
+    fn is_voice(&self) -> bool {
+        matches!(self, Self::Channel(channel) if is_voice(channel.kind))
+    }
+}
+
+/// Whether channels of `kind` are voice channels, whose permissions depend
+/// on Connect.
+fn is_voice(kind: ChannelType) -> bool {
+    matches!(kind, ChannelType::GuildVoice | ChannelType::GuildStageVoice)
+}
+
+/// Whether the member's voice channel can change `found`: in a voice
+/// channel without Connect, being connected to it keeps Set Voice Channel
+/// Status.
+// discord: developers/topics/permissions.mdx, "Implicit Permissions"
+fn needs_voice_state(is_voice: bool, found: Permissions) -> bool {
+    is_voice && found.contains(Permissions::VIEW_CHANNEL) && !found.contains(Permissions::CONNECT)
+}
+
+/// What the permission computation reads of guild channel `found`.
+fn visible(found: &GuildChannel) -> VisibleChannel<'_> {
+    VisibleChannel::new(
+        found.kind,
+        found.permission_overwrites.as_deref().unwrap_or_default(),
+    )
+}
+
+/// The guild data [`Resolver::permissions_in`] gathered, as the permission
+/// computation reads it.
+struct FetchedView<'a> {
+    guild: &'a Guild,
+    place: &'a Place,
+    parent: Option<&'a GuildChannel>,
+    /// Whether the member joined the thread, once asked.
+    thread_member: Option<bool>,
+}
+
+impl GuildView for FetchedView<'_> {
+    fn id(&self) -> GuildId {
+        self.guild.id
+    }
+
+    fn owner_id(&self) -> Option<UserId> {
+        Some(self.guild.owner_id)
+    }
+
+    fn role_permissions(&self, role: RoleId) -> Option<Permissions> {
+        self.guild
+            .roles
+            .iter()
+            .find(|found| found.id == role)
+            .map(|found| found.permissions)
+    }
+
+    fn channel(&self, channel: ChannelId) -> Option<ChannelView<'_>> {
+        let view = match self.place {
+            Place::Channel(found) if found.id == channel => visible(found),
+            Place::Thread(found) if found.id == channel => {
+                // Threads have no overwrites of their own; the
+                // computation takes the parent's.
+                let view =
+                    VisibleChannel::new(found.kind, &[]).locked(found.thread_metadata.locked);
+                match found.parent_id {
+                    Some(parent) => view.thread_of(parent),
+                    None => view,
+                }
+            }
+            _ => visible(self.parent.filter(|parent| parent.id == channel)?),
+        };
+        Some(ChannelView::Visible(view))
+    }
+
+    fn is_thread_member(&self, thread: ChannelId, _: UserId) -> Option<bool> {
+        match self.place {
+            Place::Thread(found) if found.id == thread => self.thread_member,
+            _ => None,
         }
     }
 }
@@ -858,6 +1168,212 @@ mod tests {
                 format!("/api/v10/guilds/{GUILD}/voice-states/7"),
                 format!("/api/v10/guilds/{GUILD}/voice-states/{NOT_IN_VOICE}"),
             ]
+        );
+    }
+
+    /// Discord for permission checks: fixed answers by path, 404 for the
+    /// rest, and the paths asked.
+    #[derive(Default)]
+    struct Routes {
+        answers: Mutex<std::collections::HashMap<String, String>>,
+        paths: Mutex<Vec<String>>,
+    }
+
+    impl Routes {
+        fn answer(&self, path: &str, body: String) {
+            self.answers
+                .lock()
+                .unwrap()
+                .insert(format!("/api/v10{path}"), body);
+        }
+
+        fn asked(&self) -> Vec<String> {
+            self.paths.lock().unwrap().clone()
+        }
+    }
+
+    impl Transport for Routes {
+        fn send(
+            &self,
+            request: http::Request<Bytes>,
+        ) -> BoxFuture<'static, std::result::Result<http::Response<Bytes>, TransportError>>
+        {
+            let path = request.uri().path().to_owned();
+            self.paths.lock().unwrap().push(path.clone());
+            let (status, body) = match self.answers.lock().unwrap().get(&path) {
+                Some(body) => (200, body.clone()),
+                None => (
+                    404,
+                    r#"{"message":"Unknown Member","code":10007}"#.to_owned(),
+                ),
+            };
+            let response = http::Response::builder()
+                .status(status)
+                .header("content-type", "application/json")
+                .body(Bytes::from(body))
+                .unwrap();
+            Box::pin(async move { Ok(response) })
+        }
+    }
+
+    fn http_with(transport: Arc<dyn Transport>) -> Http {
+        let runtime = rda_rt::tokio::TokioRuntime::new(rda_rt::tokio::TaskTracker::new());
+        let clock = rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(
+            1_767_225_600_000, // 2026-01-01
+        ));
+        let (http, _limiter) = Http::builder(rda_model::secret::Token::new("token").unwrap())
+            .transport(transport)
+            .build(&runtime, Arc::new(clock))
+            .unwrap();
+        http
+    }
+
+    fn role_with(id: u64, permissions: Permissions) -> String {
+        role_json(id).replace(
+            r#""permissions":"0""#,
+            &format!(r#""permissions":"{}""#, permissions.bits()),
+        )
+    }
+
+    fn member_with(user: u64, roles: &[u64], until: Option<&str>) -> String {
+        let roles: Vec<String> = roles.iter().map(|role| format!(r#""{role}""#)).collect();
+        let until = until.map_or_else(|| "null".to_owned(), |until| format!(r#""{until}""#));
+        member_json(user)
+            .replace(
+                r#""roles":[]"#,
+                &format!(r#""roles":[{}]"#, roles.join(",")),
+            )
+            .replace(
+                r#""flags":0}"#,
+                &format!(r#""flags":0,"communication_disabled_until":{until}}}"#),
+            )
+    }
+
+    const VIEW_AND_SEND: Permissions = Permissions::VIEW_CHANNEL.union(Permissions::SEND_MESSAGES);
+
+    #[tokio::test]
+    async fn permissions_come_from_the_cache_when_it_has_everything() {
+        let routes = Arc::new(Routes::default());
+        let cache = Arc::new(Cache::with_policy(
+            rda_cache::CachePolicy::default().members(rda_cache::MemberPolicy::all()),
+        ));
+        let apply = |kind, json: String| {
+            cache.apply(&DispatchEvent::from_json(kind, &mut json.into_bytes()).unwrap());
+        };
+        apply(EventKind::GuildCreate, FIXTURE.to_owned());
+        for (role, permissions) in [
+            (GUILD, VIEW_AND_SEND),
+            (7, Permissions::empty()),
+            (8, Permissions::ADMINISTRATOR),
+        ] {
+            apply(
+                EventKind::GuildRoleCreate,
+                format!(
+                    r#"{{"guild_id":"{GUILD}","role":{}}}"#,
+                    role_with(role, permissions)
+                ),
+            );
+        }
+        let add = |user, roles: &[u64], until| {
+            let member = member_with(user, roles, until);
+            apply(
+                EventKind::GuildMemberAdd,
+                format!(r#"{{"guild_id":"{GUILD}",{}"#, &member[1..]),
+            );
+        };
+        add(5, &[7], None);
+        add(6, &[8], Some("2100-01-01T00:00:00+00:00"));
+        add(7, &[7], Some("2100-01-01T00:00:00+00:00"));
+        add(8, &[7], Some("2020-01-01T00:00:00+00:00"));
+        let resolver = Resolver::new(http_with(routes.clone())).cache(cache);
+        let text = ChannelId::new(TEXT).unwrap();
+        let of = async |user| {
+            resolver
+                .permissions_in(guild(), UserId::new(user).unwrap(), text)
+                .await
+                .unwrap()
+        };
+
+        assert_eq!(of(5).await, VIEW_AND_SEND);
+        assert_eq!(
+            of(6).await,
+            Permissions::all(),
+            "administrators are exempt from timeouts"
+        );
+        assert_eq!(
+            of(7).await,
+            Permissions::VIEW_CHANNEL,
+            "a timed-out member only views"
+        );
+        assert_eq!(of(8).await, VIEW_AND_SEND, "a timeout in the past is over");
+        assert!(
+            routes.asked().is_empty(),
+            "no request: {:?}",
+            routes.asked()
+        );
+    }
+
+    #[tokio::test]
+    async fn permissions_fall_back_to_discord_for_missing_pieces() {
+        let routes = Arc::new(Routes::default());
+        let guild_body = FIXTURE.replacen(
+            "\n  \"roles\": [],",
+            &format!(
+                "\n  \"roles\": [{},{},{}],",
+                role_with(GUILD, VIEW_AND_SEND),
+                role_with(7, Permissions::empty()),
+                role_with(8, Permissions::ADMINISTRATOR)
+            ),
+            1,
+        );
+        routes.answer(&format!("/guilds/{GUILD}"), guild_body);
+        routes.answer(
+            &format!("/guilds/{GUILD}/members/9"),
+            member_with(9, &[7], None),
+        );
+        routes.answer(
+            &format!("/guilds/{GUILD}/members/10"),
+            member_with(10, &[8], None),
+        );
+        // The text channel denies sending to role 7.
+        routes.answer(
+            &format!("/channels/{TEXT}"),
+            format!(
+                r#"{{"id":"{TEXT}","guild_id":"{GUILD}","type":0,"name":"general","position":0,"flags":0,"permission_overwrites":[{{"id":"7","type":0,"allow":"0","deny":"2048"}}]}}"#
+            ),
+        );
+        let private = THREAD + 1;
+        routes.answer(
+            &format!("/channels/{private}"),
+            thread_json(private).replace(r#""type":11"#, r#""type":12"#),
+        );
+        // No cache: every piece is fetched.
+        let resolver = Resolver::new(http_with(routes.clone()));
+        let of = async |user, channel| {
+            resolver
+                .permissions_in(
+                    guild(),
+                    UserId::new(user).unwrap(),
+                    ChannelId::new(channel).unwrap(),
+                )
+                .await
+        };
+
+        assert_eq!(of(9, TEXT).await.unwrap(), Permissions::VIEW_CHANNEL);
+        assert_eq!(of(10, TEXT).await.unwrap(), Permissions::all());
+        // User 9 is not a member of the private thread (Discord answers
+        // 404), so it may do nothing there.
+        assert_eq!(of(9, private).await.unwrap(), Permissions::empty());
+        let asked = routes.asked();
+        assert!(
+            asked.contains(&format!("/api/v10/channels/{private}/thread-members/9")),
+            "{asked:?}"
+        );
+        // An administrator needs no thread membership.
+        assert_eq!(of(10, private).await.unwrap(), Permissions::all());
+        assert!(
+            of(11, TEXT).await.unwrap_err().is_not_found(),
+            "not a member"
         );
     }
 

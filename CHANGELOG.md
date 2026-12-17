@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Resolver::permissions_in(guild, user, channel)` computes any member's
+  permissions in a channel or thread: base role permissions, the
+  channel's overwrites (`@everyone`, roles, member), owner and
+  administrator, timeouts (by the client's clock) and the implicit
+  rules. Each piece (member, roles, channel, a thread's parent) comes
+  from the cache when it has it, else from the external store or
+  Discord; a private thread's membership is asked of Discord when it
+  matters. `Ctx::permissions_in(user, channel)` (also on `ComponentCtx`
+  and `ModalCtx`) does the same in the interaction's guild.
 - `MemberData` (in `rda_model::guild` and the prelude) reads any full
   member the same way: `user_id()`, `roles()`, `nick()`, `joined_at()`,
   `communication_disabled_until()`, `display_name()`, `has_role()` and
