@@ -326,3 +326,39 @@ async fn a_channel_is_edited_and_deleted_with_a_reason() {
     assert_eq!(delete.headers["x-audit-log-reason"], "Not%20needed");
     assert_eq!(discord.calls_to(Method::Post, TYPING).len(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn clearing_the_parent_sends_a_null_category() {
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Patch,
+        CHANNEL,
+        MockResponse::json(200, text_channel_json()),
+    );
+    let http = client(&discord);
+    let channel = ChannelId::new(40).unwrap();
+    let category = ChannelId::new(51).unwrap();
+
+    channel.edit(&http).clear_parent().await.unwrap();
+    channel
+        .edit(&http)
+        .clear_parent()
+        .parent(category)
+        .await
+        .unwrap();
+    channel
+        .edit(&http)
+        .parent(category)
+        .clear_parent()
+        .await
+        .unwrap();
+
+    let edits = discord.calls_to(Method::Patch, CHANNEL);
+    assert_eq!(body(&edits[0]), json!({"parent_id": null}));
+    assert_eq!(
+        body(&edits[1]),
+        json!({"parent_id": "51"}),
+        "the later call wins"
+    );
+    assert_eq!(body(&edits[2]), json!({"parent_id": null}));
+}

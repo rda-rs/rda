@@ -167,6 +167,13 @@ tolerant = [
     "UserResponse",
 ]
 
+# Edit bodies that reach their `PATCH` operation through a union, so the
+# generator cannot see that they are edits. Their nullable fields can be
+# cleared with `null`: a guild channel leaves its category with
+# `parent_id: null` (discord: developers/resources/channel.mdx, "Modify
+# Channel", "JSON Params (Guild channel)": `parent_id` is `?snowflake`).
+patch_body = ["UpdateGuildChannelRequestPartial"]
+
 # Operations rda-http implements by hand: the interaction callback takes the
 # hand-written `InteractionResponse` and also has a `with_response` form; the
 # role connection metadata update validates the records before sending; the

@@ -14327,52 +14327,62 @@ impl serde_core::Serialize for UpdateGroupDmRequestPartial {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UpdateGuildChannelRequestPartial {
-    available_tags: Option<Vec<crate::api::UpdateThreadTagRequest>>,
-    bitrate: Option<i64>,
-    default_auto_archive_duration: Option<rda_model::channel::ThreadAutoArchiveDuration>,
-    default_forum_layout: Option<rda_model::channel::ForumLayout>,
-    default_reaction_emoji: Option<crate::api::UpdateDefaultReactionEmojiRequest>,
-    default_sort_order: Option<rda_model::channel::ThreadSortOrder>,
-    default_tag_setting: Option<rda_model::channel::ThreadSearchTagSetting>,
-    default_thread_rate_limit_per_user: Option<i64>,
-    flags: Option<i64>,
+    available_tags: rda_model::patch::Patch<Vec<crate::api::UpdateThreadTagRequest>>,
+    bitrate: rda_model::patch::Patch<i64>,
+    default_auto_archive_duration: rda_model::patch::Patch<
+        rda_model::channel::ThreadAutoArchiveDuration,
+    >,
+    default_forum_layout: rda_model::patch::Patch<rda_model::channel::ForumLayout>,
+    default_reaction_emoji: rda_model::patch::Patch<
+        crate::api::UpdateDefaultReactionEmojiRequest,
+    >,
+    default_sort_order: rda_model::patch::Patch<rda_model::channel::ThreadSortOrder>,
+    default_tag_setting: rda_model::patch::Patch<
+        rda_model::channel::ThreadSearchTagSetting,
+    >,
+    default_thread_rate_limit_per_user: rda_model::patch::Patch<i64>,
+    flags: rda_model::patch::Patch<i64>,
     name: Option<rda_model::str::Str>,
-    nsfw: Option<bool>,
-    parent_id: Option<rda_model::id::Id<rda_model::id::marker::ChannelMarker>>,
-    permission_overwrites: Option<Vec<crate::api::ChannelPermissionOverwriteRequest>>,
-    position: Option<i64>,
-    rate_limit_per_user: Option<i64>,
-    rtc_region: Option<rda_model::str::Str>,
-    topic: Option<rda_model::str::Str>,
-    kind: Option<rda_model::channel::ChannelType>,
-    user_limit: Option<i64>,
-    video_quality_mode: Option<rda_model::channel::VideoQualityMode>,
+    nsfw: rda_model::patch::Patch<bool>,
+    parent_id: rda_model::patch::Patch<
+        rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+    >,
+    permission_overwrites: rda_model::patch::Patch<
+        Vec<crate::api::ChannelPermissionOverwriteRequest>,
+    >,
+    position: rda_model::patch::Patch<i64>,
+    rate_limit_per_user: rda_model::patch::Patch<i64>,
+    rtc_region: rda_model::patch::Patch<rda_model::str::Str>,
+    topic: rda_model::patch::Patch<rda_model::str::Str>,
+    kind: rda_model::patch::Patch<rda_model::channel::ChannelType>,
+    user_limit: rda_model::patch::Patch<i64>,
+    video_quality_mode: rda_model::patch::Patch<rda_model::channel::VideoQualityMode>,
 }
 impl UpdateGuildChannelRequestPartial {
     /// An empty body; set fields with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new() -> Self {
         Self {
-            available_tags: None,
-            bitrate: None,
-            default_auto_archive_duration: None,
-            default_forum_layout: None,
-            default_reaction_emoji: None,
-            default_sort_order: None,
-            default_tag_setting: None,
-            default_thread_rate_limit_per_user: None,
-            flags: None,
+            available_tags: rda_model::patch::Patch::Absent,
+            bitrate: rda_model::patch::Patch::Absent,
+            default_auto_archive_duration: rda_model::patch::Patch::Absent,
+            default_forum_layout: rda_model::patch::Patch::Absent,
+            default_reaction_emoji: rda_model::patch::Patch::Absent,
+            default_sort_order: rda_model::patch::Patch::Absent,
+            default_tag_setting: rda_model::patch::Patch::Absent,
+            default_thread_rate_limit_per_user: rda_model::patch::Patch::Absent,
+            flags: rda_model::patch::Patch::Absent,
             name: None,
-            nsfw: None,
-            parent_id: None,
-            permission_overwrites: None,
-            position: None,
-            rate_limit_per_user: None,
-            rtc_region: None,
-            topic: None,
-            kind: None,
-            user_limit: None,
-            video_quality_mode: None,
+            nsfw: rda_model::patch::Patch::Absent,
+            parent_id: rda_model::patch::Patch::Absent,
+            permission_overwrites: rda_model::patch::Patch::Absent,
+            position: rda_model::patch::Patch::Absent,
+            rate_limit_per_user: rda_model::patch::Patch::Absent,
+            rtc_region: rda_model::patch::Patch::Absent,
+            topic: rda_model::patch::Patch::Absent,
+            kind: rda_model::patch::Patch::Absent,
+            user_limit: rda_model::patch::Patch::Absent,
+            video_quality_mode: rda_model::patch::Patch::Absent,
         }
     }
     /// The `available_tags` field.
@@ -14380,12 +14390,24 @@ impl UpdateGuildChannelRequestPartial {
         mut self,
         available_tags: impl IntoIterator<Item = crate::api::UpdateThreadTagRequest>,
     ) -> Self {
-        self.available_tags = Some(available_tags.into_iter().collect());
+        self.available_tags = rda_model::patch::Patch::Set(
+            available_tags.into_iter().collect(),
+        );
+        self
+    }
+    /// Sends `available_tags` as `null`, which clears it.
+    pub fn clear_available_tags(mut self) -> Self {
+        self.available_tags = rda_model::patch::Patch::Null;
         self
     }
     /// The `bitrate` field.
     pub fn bitrate(mut self, bitrate: i64) -> Self {
-        self.bitrate = Some(bitrate);
+        self.bitrate = rda_model::patch::Patch::Set(bitrate);
+        self
+    }
+    /// Sends `bitrate` as `null`, which clears it.
+    pub fn clear_bitrate(mut self) -> Self {
+        self.bitrate = rda_model::patch::Patch::Null;
         self
     }
     /// The `default_auto_archive_duration` field.
@@ -14393,7 +14415,14 @@ impl UpdateGuildChannelRequestPartial {
         mut self,
         default_auto_archive_duration: rda_model::channel::ThreadAutoArchiveDuration,
     ) -> Self {
-        self.default_auto_archive_duration = Some(default_auto_archive_duration);
+        self.default_auto_archive_duration = rda_model::patch::Patch::Set(
+            default_auto_archive_duration,
+        );
+        self
+    }
+    /// Sends `default_auto_archive_duration` as `null`, which clears it.
+    pub fn clear_default_auto_archive_duration(mut self) -> Self {
+        self.default_auto_archive_duration = rda_model::patch::Patch::Null;
         self
     }
     /// The `default_forum_layout` field.
@@ -14401,7 +14430,12 @@ impl UpdateGuildChannelRequestPartial {
         mut self,
         default_forum_layout: rda_model::channel::ForumLayout,
     ) -> Self {
-        self.default_forum_layout = Some(default_forum_layout);
+        self.default_forum_layout = rda_model::patch::Patch::Set(default_forum_layout);
+        self
+    }
+    /// Sends `default_forum_layout` as `null`, which clears it.
+    pub fn clear_default_forum_layout(mut self) -> Self {
+        self.default_forum_layout = rda_model::patch::Patch::Null;
         self
     }
     /// The `default_reaction_emoji` field.
@@ -14409,7 +14443,14 @@ impl UpdateGuildChannelRequestPartial {
         mut self,
         default_reaction_emoji: crate::api::UpdateDefaultReactionEmojiRequest,
     ) -> Self {
-        self.default_reaction_emoji = Some(default_reaction_emoji);
+        self.default_reaction_emoji = rda_model::patch::Patch::Set(
+            default_reaction_emoji,
+        );
+        self
+    }
+    /// Sends `default_reaction_emoji` as `null`, which clears it.
+    pub fn clear_default_reaction_emoji(mut self) -> Self {
+        self.default_reaction_emoji = rda_model::patch::Patch::Null;
         self
     }
     /// The `default_sort_order` field.
@@ -14417,7 +14458,12 @@ impl UpdateGuildChannelRequestPartial {
         mut self,
         default_sort_order: rda_model::channel::ThreadSortOrder,
     ) -> Self {
-        self.default_sort_order = Some(default_sort_order);
+        self.default_sort_order = rda_model::patch::Patch::Set(default_sort_order);
+        self
+    }
+    /// Sends `default_sort_order` as `null`, which clears it.
+    pub fn clear_default_sort_order(mut self) -> Self {
+        self.default_sort_order = rda_model::patch::Patch::Null;
         self
     }
     /// The `default_tag_setting` field.
@@ -14425,7 +14471,12 @@ impl UpdateGuildChannelRequestPartial {
         mut self,
         default_tag_setting: rda_model::channel::ThreadSearchTagSetting,
     ) -> Self {
-        self.default_tag_setting = Some(default_tag_setting);
+        self.default_tag_setting = rda_model::patch::Patch::Set(default_tag_setting);
+        self
+    }
+    /// Sends `default_tag_setting` as `null`, which clears it.
+    pub fn clear_default_tag_setting(mut self) -> Self {
+        self.default_tag_setting = rda_model::patch::Patch::Null;
         self
     }
     /// The `default_thread_rate_limit_per_user` field.
@@ -14433,14 +14484,24 @@ impl UpdateGuildChannelRequestPartial {
         mut self,
         default_thread_rate_limit_per_user: i64,
     ) -> Self {
-        self.default_thread_rate_limit_per_user = Some(
+        self.default_thread_rate_limit_per_user = rda_model::patch::Patch::Set(
             default_thread_rate_limit_per_user,
         );
         self
     }
+    /// Sends `default_thread_rate_limit_per_user` as `null`, which clears it.
+    pub fn clear_default_thread_rate_limit_per_user(mut self) -> Self {
+        self.default_thread_rate_limit_per_user = rda_model::patch::Patch::Null;
+        self
+    }
     /// The `flags` field.
     pub fn flags(mut self, flags: i64) -> Self {
-        self.flags = Some(flags);
+        self.flags = rda_model::patch::Patch::Set(flags);
+        self
+    }
+    /// Sends `flags` as `null`, which clears it.
+    pub fn clear_flags(mut self) -> Self {
+        self.flags = rda_model::patch::Patch::Null;
         self
     }
     /// The `name` field.
@@ -14450,7 +14511,12 @@ impl UpdateGuildChannelRequestPartial {
     }
     /// The `nsfw` field.
     pub fn nsfw(mut self, nsfw: bool) -> Self {
-        self.nsfw = Some(nsfw);
+        self.nsfw = rda_model::patch::Patch::Set(nsfw);
+        self
+    }
+    /// Sends `nsfw` as `null`, which clears it.
+    pub fn clear_nsfw(mut self) -> Self {
+        self.nsfw = rda_model::patch::Patch::Null;
         self
     }
     /// The `parent_id` field.
@@ -14458,7 +14524,12 @@ impl UpdateGuildChannelRequestPartial {
         mut self,
         parent_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     ) -> Self {
-        self.parent_id = Some(parent_id);
+        self.parent_id = rda_model::patch::Patch::Set(parent_id);
+        self
+    }
+    /// Sends `parent_id` as `null`, which clears it.
+    pub fn clear_parent_id(mut self) -> Self {
+        self.parent_id = rda_model::patch::Patch::Null;
         self
     }
     /// The `permission_overwrites` field.
@@ -14468,37 +14539,74 @@ impl UpdateGuildChannelRequestPartial {
             Item = crate::api::ChannelPermissionOverwriteRequest,
         >,
     ) -> Self {
-        self.permission_overwrites = Some(permission_overwrites.into_iter().collect());
+        self.permission_overwrites = rda_model::patch::Patch::Set(
+            permission_overwrites.into_iter().collect(),
+        );
+        self
+    }
+    /// Sends `permission_overwrites` as `null`, which clears it.
+    pub fn clear_permission_overwrites(mut self) -> Self {
+        self.permission_overwrites = rda_model::patch::Patch::Null;
         self
     }
     /// The `position` field.
     pub fn position(mut self, position: i64) -> Self {
-        self.position = Some(position);
+        self.position = rda_model::patch::Patch::Set(position);
+        self
+    }
+    /// Sends `position` as `null`, which clears it.
+    pub fn clear_position(mut self) -> Self {
+        self.position = rda_model::patch::Patch::Null;
         self
     }
     /// The `rate_limit_per_user` field.
     pub fn rate_limit_per_user(mut self, rate_limit_per_user: i64) -> Self {
-        self.rate_limit_per_user = Some(rate_limit_per_user);
+        self.rate_limit_per_user = rda_model::patch::Patch::Set(rate_limit_per_user);
+        self
+    }
+    /// Sends `rate_limit_per_user` as `null`, which clears it.
+    pub fn clear_rate_limit_per_user(mut self) -> Self {
+        self.rate_limit_per_user = rda_model::patch::Patch::Null;
         self
     }
     /// The `rtc_region` field.
     pub fn rtc_region(mut self, rtc_region: impl Into<rda_model::str::Str>) -> Self {
-        self.rtc_region = Some(rtc_region.into());
+        self.rtc_region = rda_model::patch::Patch::Set(rtc_region.into());
+        self
+    }
+    /// Sends `rtc_region` as `null`, which clears it.
+    pub fn clear_rtc_region(mut self) -> Self {
+        self.rtc_region = rda_model::patch::Patch::Null;
         self
     }
     /// The `topic` field.
     pub fn topic(mut self, topic: impl Into<rda_model::str::Str>) -> Self {
-        self.topic = Some(topic.into());
+        self.topic = rda_model::patch::Patch::Set(topic.into());
+        self
+    }
+    /// Sends `topic` as `null`, which clears it.
+    pub fn clear_topic(mut self) -> Self {
+        self.topic = rda_model::patch::Patch::Null;
         self
     }
     /// The `type` field.
     pub fn kind(mut self, kind: rda_model::channel::ChannelType) -> Self {
-        self.kind = Some(kind);
+        self.kind = rda_model::patch::Patch::Set(kind);
+        self
+    }
+    /// Sends `type` as `null`, which clears it.
+    pub fn clear_kind(mut self) -> Self {
+        self.kind = rda_model::patch::Patch::Null;
         self
     }
     /// The `user_limit` field.
     pub fn user_limit(mut self, user_limit: i64) -> Self {
-        self.user_limit = Some(user_limit);
+        self.user_limit = rda_model::patch::Patch::Set(user_limit);
+        self
+    }
+    /// Sends `user_limit` as `null`, which clears it.
+    pub fn clear_user_limit(mut self) -> Self {
+        self.user_limit = rda_model::patch::Patch::Null;
         self
     }
     /// The `video_quality_mode` field.
@@ -14506,7 +14614,12 @@ impl UpdateGuildChannelRequestPartial {
         mut self,
         video_quality_mode: rda_model::channel::VideoQualityMode,
     ) -> Self {
-        self.video_quality_mode = Some(video_quality_mode);
+        self.video_quality_mode = rda_model::patch::Patch::Set(video_quality_mode);
+        self
+    }
+    /// Sends `video_quality_mode` as `null`, which clears it.
+    pub fn clear_video_quality_mode(mut self) -> Self {
+        self.video_quality_mode = rda_model::patch::Patch::Null;
         self
     }
 }
@@ -14522,65 +14635,77 @@ impl serde_core::Serialize for UpdateGuildChannelRequestPartial {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.available_tags {
-            state.serialize_entry("available_tags", value)?;
+        if !self.available_tags.is_absent() {
+            state.serialize_entry("available_tags", &self.available_tags)?;
         }
-        if let Some(value) = &self.bitrate {
-            state.serialize_entry("bitrate", value)?;
+        if !self.bitrate.is_absent() {
+            state.serialize_entry("bitrate", &self.bitrate)?;
         }
-        if let Some(value) = &self.default_auto_archive_duration {
-            state.serialize_entry("default_auto_archive_duration", value)?;
+        if !self.default_auto_archive_duration.is_absent() {
+            state
+                .serialize_entry(
+                    "default_auto_archive_duration",
+                    &self.default_auto_archive_duration,
+                )?;
         }
-        if let Some(value) = &self.default_forum_layout {
-            state.serialize_entry("default_forum_layout", value)?;
+        if !self.default_forum_layout.is_absent() {
+            state.serialize_entry("default_forum_layout", &self.default_forum_layout)?;
         }
-        if let Some(value) = &self.default_reaction_emoji {
-            state.serialize_entry("default_reaction_emoji", value)?;
+        if !self.default_reaction_emoji.is_absent() {
+            state
+                .serialize_entry(
+                    "default_reaction_emoji",
+                    &self.default_reaction_emoji,
+                )?;
         }
-        if let Some(value) = &self.default_sort_order {
-            state.serialize_entry("default_sort_order", value)?;
+        if !self.default_sort_order.is_absent() {
+            state.serialize_entry("default_sort_order", &self.default_sort_order)?;
         }
-        if let Some(value) = &self.default_tag_setting {
-            state.serialize_entry("default_tag_setting", value)?;
+        if !self.default_tag_setting.is_absent() {
+            state.serialize_entry("default_tag_setting", &self.default_tag_setting)?;
         }
-        if let Some(value) = &self.default_thread_rate_limit_per_user {
-            state.serialize_entry("default_thread_rate_limit_per_user", value)?;
+        if !self.default_thread_rate_limit_per_user.is_absent() {
+            state
+                .serialize_entry(
+                    "default_thread_rate_limit_per_user",
+                    &self.default_thread_rate_limit_per_user,
+                )?;
         }
-        if let Some(value) = &self.flags {
-            state.serialize_entry("flags", value)?;
+        if !self.flags.is_absent() {
+            state.serialize_entry("flags", &self.flags)?;
         }
         if let Some(value) = &self.name {
             state.serialize_entry("name", value)?;
         }
-        if let Some(value) = &self.nsfw {
-            state.serialize_entry("nsfw", value)?;
+        if !self.nsfw.is_absent() {
+            state.serialize_entry("nsfw", &self.nsfw)?;
         }
-        if let Some(value) = &self.parent_id {
-            state.serialize_entry("parent_id", value)?;
+        if !self.parent_id.is_absent() {
+            state.serialize_entry("parent_id", &self.parent_id)?;
         }
-        if let Some(value) = &self.permission_overwrites {
-            state.serialize_entry("permission_overwrites", value)?;
+        if !self.permission_overwrites.is_absent() {
+            state.serialize_entry("permission_overwrites", &self.permission_overwrites)?;
         }
-        if let Some(value) = &self.position {
-            state.serialize_entry("position", value)?;
+        if !self.position.is_absent() {
+            state.serialize_entry("position", &self.position)?;
         }
-        if let Some(value) = &self.rate_limit_per_user {
-            state.serialize_entry("rate_limit_per_user", value)?;
+        if !self.rate_limit_per_user.is_absent() {
+            state.serialize_entry("rate_limit_per_user", &self.rate_limit_per_user)?;
         }
-        if let Some(value) = &self.rtc_region {
-            state.serialize_entry("rtc_region", value)?;
+        if !self.rtc_region.is_absent() {
+            state.serialize_entry("rtc_region", &self.rtc_region)?;
         }
-        if let Some(value) = &self.topic {
-            state.serialize_entry("topic", value)?;
+        if !self.topic.is_absent() {
+            state.serialize_entry("topic", &self.topic)?;
         }
-        if let Some(value) = &self.kind {
-            state.serialize_entry("type", value)?;
+        if !self.kind.is_absent() {
+            state.serialize_entry("type", &self.kind)?;
         }
-        if let Some(value) = &self.user_limit {
-            state.serialize_entry("user_limit", value)?;
+        if !self.user_limit.is_absent() {
+            state.serialize_entry("user_limit", &self.user_limit)?;
         }
-        if let Some(value) = &self.video_quality_mode {
-            state.serialize_entry("video_quality_mode", value)?;
+        if !self.video_quality_mode.is_absent() {
+            state.serialize_entry("video_quality_mode", &self.video_quality_mode)?;
         }
         state.end()
     }

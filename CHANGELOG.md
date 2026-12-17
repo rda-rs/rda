@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `EditChannel::clear_parent()` takes a channel out of its category
+  (sends `parent_id: null`). The generated
+  `UpdateGuildChannelRequestPartial` body now treats its nullable fields
+  as edit fields, with a `clear_` method each (`clear_parent_id`,
+  `clear_topic`, `clear_rtc_region`, ...) that sends `null`.
 - The resolver chain remembers guilds, channels and threads it had to
   fetch over REST in a short-lived `RestMemo` (10 seconds and 1000 of
   each kind by default), so lookups and `permissions_in` checks in a

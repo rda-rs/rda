@@ -722,6 +722,8 @@ pub struct EditChannel {
     channel: ChannelId,
     name: Option<String>,
     settings: Settings,
+    /// Take the channel out of its category (`parent_id: null`).
+    clear_parent: bool,
     reason: Option<String>,
 }
 
@@ -733,6 +735,7 @@ impl EditChannel {
             channel,
             name: None,
             settings: Settings::default(),
+            clear_parent: false,
             reason: None,
         }
     }
@@ -763,9 +766,31 @@ impl EditChannel {
         self
     }
 
-    /// Moves the channel into the category `category`.
+    /// Moves the channel into the category `category`. Overrides an
+    /// earlier [`clear_parent`](Self::clear_parent).
     pub fn parent(mut self, category: ChannelId) -> Self {
         self.settings.parent = Some(category);
+        self.clear_parent = false;
+        self
+    }
+
+    /// Takes the channel out of its category, to the top level of the
+    /// channel list. Overrides an earlier [`parent`](Self::parent).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// channel.edit(&ctx).clear_parent().reason("Archive category removed").await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "Modify Channel", "JSON
+    // Params (Guild channel)": `parent_id` is `?snowflake`, null removes it.
+    pub fn clear_parent(mut self) -> Self {
+        self.settings.parent = None;
+        self.clear_parent = true;
         self
     }
 
@@ -790,6 +815,7 @@ impl fmt::Debug for EditChannel {
             .field("channel", &self.channel)
             .field("name", &self.name)
             .field("settings", &self.settings)
+            .field("clear_parent", &self.clear_parent)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
     }
@@ -838,6 +864,8 @@ impl IntoFuture for EditChannel {
             }
             if let Some(parent) = parent {
                 body = body.parent_id(parent);
+            } else if self.clear_parent {
+                body = body.clear_parent_id();
             }
             if let Some(position) = position {
                 body = body.position(position.into());

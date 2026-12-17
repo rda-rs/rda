@@ -516,6 +516,13 @@ fn check_entries(
             ));
         }
     }
+    for entry in &overrides.patch_body {
+        if !matches!(spec.schemas.get(entry), Some(Schema::Object { .. })) {
+            return Err(format!(
+                "[patch_body] `{entry}` is not an object schema of the spec"
+            ));
+        }
+    }
     for entry in &overrides.plain_string {
         let found = entry.split_once('.').is_some_and(|(schema, field)| {
             matches!(spec.schemas.get(schema), Some(Schema::Object { properties, .. })
