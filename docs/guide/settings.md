@@ -84,8 +84,25 @@ at the same moment, neither change is lost. The closure may run again on
 the newer value, so it should only change what it is given. `reset`
 deletes the server's settings.
 
-Outside commands, `GuildConfig::<Welcome>::load(&store, guild_id)` reads
-them, for example in an event handler.
+## Using it in event handlers
+
+An event has no server of its own to read the settings for, so ask
+for the event's server with `EventCtx::guild_config`:
+
+```rust
+client.on(async |member: GuildMemberAdd, ctx: EventCtx| {
+    let welcome = ctx.guild_config::<Welcome>(member.guild_id).await?;
+    if welcome.enabled
+        && let Some(channel) = welcome.channel
+    {
+        channel.send(&ctx, welcome.text.clone()).await?;
+    }
+    Ok(())
+})
+```
+
+Elsewhere (a task, a job, a background loop) `GuildConfig::<Welcome>::load(&store, guild_id)`
+reads them from a `Store` you hold.
 
 Reads are cached for 30 seconds (`Store::cache_for` changes it). Changes
 made through the same process are seen at once; with several processes

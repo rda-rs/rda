@@ -2518,3 +2518,107 @@ fn old_values_stay_two_words() {
 }
 
 mod models;
+
+#[test]
+fn member_role_and_voice_updates_have_the_value_they_replace() {
+    let cache = Cache::with_policy(
+        CachePolicy::default()
+            .members(MemberPolicy::all())
+            .voice_states(true),
+    );
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(
+        EventKind::GuildCreate,
+        &format!(r#"{{"id":"{GUILD}","unavailable":true}}"#),
+    ));
+    let old = |event: &DispatchEvent| cache.old_value(event, None);
+
+    cache.apply(&member_add(GUILD, 5, r#""before""#));
+    let update = event(
+        EventKind::GuildMemberUpdate,
+        &format!(
+            r#"{{"guild_id":"{GUILD}","roles":[],"user":{},"nick":"after","avatar":null,"premium_since":null,"pending":false,"deaf":false,"mute":false,"flags":0}}"#,
+            user_json(5)
+        ),
+    );
+    let Some(OldValue::Member(member)) = old(&update) else {
+        panic!("no old member");
+    };
+    assert_eq!(member.nick.as_deref(), Some("before"));
+    cache.apply(&update);
+    let Some(OldValue::Member(member)) = old(&update) else {
+        panic!("no old member");
+    };
+    assert_eq!(member.nick.as_deref(), Some("after"));
+    let unknown = update.clone();
+    cache.apply(&member_remove(GUILD, 5));
+    assert!(old(&unknown).is_none(), "a member the cache does not have");
+
+    let role_event = |kind, permissions| {
+        event(
+            kind,
+            &format!(
+                r#"{{"guild_id":"{GUILD}","role":{}}}"#,
+                role(7, permissions)
+            ),
+        )
+    };
+    assert!(old(&role_event(EventKind::GuildRoleUpdate, 8)).is_none());
+    cache.apply(&role_event(EventKind::GuildRoleCreate, 1024));
+    let Some(OldValue::Role(role)) = old(&role_event(EventKind::GuildRoleUpdate, 8)) else {
+        panic!("no old role");
+    };
+    assert_eq!(role.permissions, Permissions::VIEW_CHANNEL);
+
+    assert!(old(&voice_update(5, Some(VOICE), false)).is_none());
+    cache.apply(&voice_update(5, Some(VOICE), false));
+    let Some(OldValue::VoiceState(state)) = old(&voice_update(5, None, false)) else {
+        panic!("no old voice state");
+    };
+    assert_eq!(state.channel_id, ChannelId::new(VOICE));
+}
+
+#[test]
+fn voice_updates_have_no_old_value_without_the_voice_state_policy() {
+    let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(
+        EventKind::GuildCreate,
+        &format!(r#"{{"id":"{GUILD}","unavailable":true}}"#),
+    ));
+    cache.apply(&voice_update(5, Some(VOICE), false));
+    assert!(
+        cache
+            .old_value(&voice_update(5, None, false), None)
+            .is_none()
+    );
+}
+
+#[test]
+fn cached_members_read_like_every_other_member() {
+    use rda_model::guild::MemberData;
+
+    let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
+    cache.apply(&event(
+        EventKind::GuildCreate,
+        &format!(r#"{{"id":"{GUILD}","unavailable":true}}"#),
+    ));
+    cache.apply(&member_add(GUILD, 5, r#""Mia""#));
+    cache.apply(&member_add(GUILD, 6, "null"));
+    let guild = cache.guild(guild_id()).unwrap();
+    let named = guild.member(UserId::new(5).unwrap()).unwrap();
+    let unnamed = guild.member(UserId::new(6).unwrap()).unwrap();
+    fn describe(member: &impl MemberData) -> String {
+        format!(
+            "{} {} {:?} {}",
+            member.user_id(),
+            member.display_name(),
+            member.nick(),
+            member.joined_at().is_some()
+        )
+    }
+    assert_eq!(describe(&*named), r#"5 Mia Some("Mia") true"#);
+    assert_eq!(describe(&*unnamed), "6 u6 None true");
+    assert!(!named.has_role(RoleId::new(GUILD).unwrap()));
+    assert!(!named.is_timed_out(Wall::from_unix_millis(0)));
+}

@@ -248,6 +248,34 @@ pub struct Member {
     pub permissions: Option<Permissions>,
 }
 
+/// Reads the membership and the user; the inherent methods of the same
+/// names give the same answers.
+impl rda_model::guild::MemberData for Member {
+    fn user_id(&self) -> UserId {
+        self.user.id
+    }
+
+    fn roles(&self) -> &[RoleId] {
+        &self.member.roles
+    }
+
+    fn nick(&self) -> Option<&str> {
+        self.member.nick.as_deref()
+    }
+
+    fn joined_at(&self) -> Option<rda_model::timestamp::Timestamp> {
+        self.member.joined_at
+    }
+
+    fn communication_disabled_until(&self) -> Option<rda_model::timestamp::Timestamp> {
+        self.member.communication_disabled_until
+    }
+
+    fn display_name(&self) -> std::borrow::Cow<'_, str> {
+        std::borrow::Cow::Borrowed(Member::display_name(self))
+    }
+}
+
 impl Member {
     /// The member's user ID.
     pub fn id(&self) -> UserId {

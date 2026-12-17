@@ -50,6 +50,51 @@ All crates in the workspace share one version and one changelog.
 - `ChannelMessages::before` and `after` bound the message pager to
   messages older or newer than a message, in either walk order;
   `oldest_first` now keeps the limit and these bounds set before it.
+- `Resolver::permissions_in(guild, user, channel)` computes any member's
+  permissions in a channel or thread: base role permissions, the
+  channel's overwrites (`@everyone`, roles, member), owner and
+  administrator, timeouts (by the client's clock) and the implicit
+  rules. Each piece (member, roles, channel, a thread's parent) comes
+  from the cache when it has it, else from the external store or
+  Discord; a private thread's membership is asked of Discord when it
+  matters. `Ctx::permissions_in(user, channel)` (also on `ComponentCtx`
+  and `ModalCtx`) does the same in the interaction's guild.
+- `MemberData` (in `rda_model::guild` and the prelude) reads any full
+  member the same way: `user_id()`, `roles()`, `nick()`, `joined_at()`,
+  `communication_disabled_until()`, `display_name()`, `has_role()` and
+  `is_timed_out(now)`. It is implemented for `GuildMember`, the gateway's
+  `GuildMemberAdd` and `GuildMemberUpdate` payloads, the cache's
+  `CachedMember`, the interaction's `Member` and the resolver's
+  `AnyMember`, so a helper taking `&impl MemberData` works with each.
+- `EventCtx::guild_config::<T>(guild_id)` reads a guild's `GuildConfig<T>`
+  settings from the client's store in event handlers, which have no
+  guild of their own: `ctx.guild_config::<Welcome>(member.guild_id)`
+  instead of taking `State<Store>` and calling `GuildConfig::load`.
+- `wait_for` and `collect` (on `EventCtx` and the other contexts) for an
+  event the client's intents never deliver fail at the `.await` with an
+  error naming the missing intent, instead of waiting until the timeout:
+  for example a wait for `GuildMemberAdd` without `GUILD_MEMBERS`. An
+  event listed under several intents (`MessageCreate`) needs only one.
+- Building a client warns once (`tracing::warn!`) for each handler whose
+  event's `old` value the cache policy never keeps, so it would always
+  be `None`: `MessageUpdate`, `MessageDelete` and `MessageDeleteBulk`
+  without `CachePolicy::messages`, `GuildMemberUpdate` and
+  `GuildMemberRemove` with a member policy that keeps only the bot, and
+  `VoiceStateUpdate` without `CachePolicy::voice_states`. The warning
+  names the event and the setting to change. A client built with
+  `without_cache()` does not warn. `MemberPolicy::keeps_other_members()`
+  tells whether a policy can keep anyone but the bot.
+- `GuildMemberUpdate`, `GuildRoleUpdate` and `VoiceStateUpdate` carry the
+  value the cache had before the change in `old` (with the `cache`
+  feature), next to `new`, like `MessageUpdate`: the cached member (kept
+  by `CachePolicy::members`, by default only the bot's own), the role
+  (always kept), and the voice state (kept with
+  `CachePolicy::voice_states`; the bot's own always). `GuildMemberUpdate`
+  compares them with `added_roles()`, `removed_roles()`,
+  `nick_changed()`, `timeout_started(now)` and `timeout_ended(now)`;
+  `VoiceStateUpdate` with `joined()`, `left()`, `moved()` and
+  `old_channel_id()`. The cache's `OldValue::Member` and `OldValue::Role`
+  now also come for updates, and `OldValue::VoiceState` is new.
 - `Confirm::in_place()` asks a `ctx.confirm(..)` question on the
   message whose button was clicked, as an update answering the click,
   instead of sending a new message. The question replaces the whole
@@ -3190,6 +3235,15 @@ All crates in the workspace share one version and one changelog.
   message bodies' `sticker_ids` `StickerId`s. Pass the ID directly
   instead of `.cast()`ing it; code that passed a `GenericId` needs a
   `.cast()` now.
+- `rda::resolve::ResolvedMember`, the member `Resolver::member` returns,
+  is renamed to `AnyMember`, so it is no longer confused with the
+  interaction's `rda::model::interaction::ResolvedMember`. The old name
+  remains as a deprecated alias.
+- **Breaking:** `GuildMemberUpdate`, `GuildRoleUpdate` and
+  `VoiceStateUpdate` are update events with public `old` and `new`
+  fields instead of wrappers of the payload: they still deref to the
+  new payload, but `payload()` and `into_payload()` are gone; read
+  `new` instead.
 - **Breaking:** `ClientBuilder::build` no longer reads `RDA_DEV_GUILD`
   itself. Before, a debug build without a dev guild fell back to the
   variable and silently ignored a value that was not a guild ID; now a

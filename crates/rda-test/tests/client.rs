@@ -1590,3 +1590,150 @@ async fn delete_handlers_get_the_deleted_value_from_the_cache() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn member_role_and_voice_updates_get_the_old_value_from_the_cache() {
+    use rda::cache::{CachePolicy, MemberPolicy};
+    use rda::event::{GuildMemberUpdate, GuildRoleUpdate, VoiceStateUpdate};
+    use rda_base::time::Wall;
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .cache(
+            CachePolicy::default()
+                .members(MemberPolicy::all())
+                .voice_states(true),
+        )
+        .on({
+            let seen = seen.clone();
+            move |update: GuildMemberUpdate| {
+                let now = Wall::from_unix_millis(1_767_225_600_000); // 2026-01-01
+                let old = update
+                    .old
+                    .as_ref()
+                    .map(|old| old.nick.as_deref().map(str::to_owned));
+                let _ = seen.send(format!(
+                    "member {} {old:?} +{:?} -{:?} nick:{} timeout:{:?}/{}",
+                    update.user.id,
+                    update
+                        .added_roles()
+                        .iter()
+                        .map(|id| id.get())
+                        .collect::<Vec<_>>(),
+                    update
+                        .removed_roles()
+                        .iter()
+                        .map(|id| id.get())
+                        .collect::<Vec<_>>(),
+                    update.nick_changed(),
+                    update.timeout_started(now).map(|until| until.to_string()),
+                    update.timeout_ended(now),
+                ));
+                async { Ok(()) }
+            }
+        })
+        .on({
+            let seen = seen.clone();
+            move |update: GuildRoleUpdate| {
+                let old = update.old.as_ref().map(|old| old.name.to_string());
+                let _ = seen.send(format!("role {old:?} -> {}", update.role.name));
+                async { Ok(()) }
+            }
+        })
+        .on(move |voice: VoiceStateUpdate| {
+            let _ = seen.send(format!(
+                "voice {} joined:{:?} left:{:?} moved:{:?}",
+                voice.user_id,
+                voice.joined().map(|id| id.get()),
+                voice.left().map(|id| id.get()),
+                voice.moved().map(|(from, to)| (from.get(), to.get())),
+            ));
+            async { Ok(()) }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    let user = |id: u64| {
+        format!(
+            r#"{{"id": "{id}", "username": "u{id}", "discriminator": "0", "avatar": null, "global_name": null}}"#
+        )
+    };
+    let member = |id: u64, nick: &str, roles: &str, until: &str| {
+        format!(
+            r#"{{"guild_id": "30", "roles": [{roles}], "nick": {nick}, "avatar": null,
+            "user": {}, "joined_at": "2025-01-02T03:04:05.678+00:00", "premium_since": null,
+            "pending": false, "deaf": false, "mute": false, "flags": 0,
+            "communication_disabled_until": {until}}}"#,
+            user(id)
+        )
+    };
+    let role = |name: &str| {
+        format!(
+            r#"{{"guild_id": "30", "role": {{"id": "7", "name": "{name}", "color": 0,
+            "colors": {{"primary_color": 0, "secondary_color": null, "tertiary_color": null}},
+            "hoist": false, "position": 1, "permissions": "0", "managed": false,
+            "mentionable": false, "flags": 0}}}}"#
+        )
+    };
+    let voice = |id: u64, channel: &str| {
+        format!(
+            r#"{{"guild_id": "30", "channel_id": {channel}, "user_id": "{id}", "session_id": "s",
+            "deaf": false, "mute": false, "self_deaf": false, "self_mute": false,
+            "self_video": false, "suppress": false}}"#
+        )
+    };
+    let until = r#""2026-01-02T00:00:00+00:00""#;
+    for (kind, data) in [
+        (
+            "GUILD_CREATE",
+            r#"{"id": "30", "unavailable": true}"#.to_owned(),
+        ),
+        ("GUILD_MEMBER_ADD", member(41, r#""Mia""#, r#""7""#, "null")),
+        (
+            "GUILD_MEMBER_UPDATE",
+            member(41, r#""Mia""#, r#""8""#, "null"),
+        ),
+        ("GUILD_MEMBER_UPDATE", member(41, "null", r#""8""#, until)),
+        ("GUILD_MEMBER_UPDATE", member(41, "null", r#""8""#, "null")),
+        // Never added, so not cached.
+        (
+            "GUILD_MEMBER_UPDATE",
+            member(42, r#""Max""#, r#""8""#, until),
+        ),
+        ("GUILD_ROLE_UPDATE", role("unknown")),
+        ("GUILD_ROLE_CREATE", role("first")),
+        ("GUILD_ROLE_UPDATE", role("second")),
+        ("VOICE_STATE_UPDATE", voice(41, r#""60""#)),
+        ("VOICE_STATE_UPDATE", voice(41, r#""61""#)),
+        ("VOICE_STATE_UPDATE", voice(41, "null")),
+    ] {
+        connection.dispatch(kind, &data).await.unwrap();
+    }
+    let mut seen = Vec::new();
+    for _ in 0..9 {
+        seen.push(timeout(LIMIT, received.recv()).await.unwrap().unwrap());
+    }
+    seen.sort();
+    assert_eq!(
+        seen,
+        [
+            "member 41 Some(None) +[] -[] nick:false timeout:None/true",
+            r#"member 41 Some(Some("Mia")) +[8] -[7] nick:false timeout:None/false"#,
+            r#"member 41 Some(Some("Mia")) +[] -[] nick:true timeout:Some("2026-01-02T00:00:00.000+00:00")/false"#,
+            "member 42 None +[] -[] nick:false timeout:None/false",
+            r#"role None -> unknown"#,
+            r#"role Some("first") -> second"#,
+            "voice 41 joined:None left:None moved:Some((60, 61))",
+            "voice 41 joined:None left:Some(61) moved:None",
+            "voice 41 joined:Some(60) left:None moved:None",
+        ]
+    );
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}

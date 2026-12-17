@@ -4,11 +4,15 @@
 
 pub use crate::generated::guild::*;
 
+use std::borrow::Cow;
 use std::fmt;
+
+use rda_base::time::Wall;
 
 use crate::cdn::CdnUrl;
 use crate::format::Mention;
-use crate::id::GuildId;
+use crate::id::{GuildId, RoleId, UserId};
+use crate::timestamp::Timestamp;
 
 impl From<GuildWithCounts> for Guild {
     /// The guild without its approximate member and presence counts.
@@ -461,6 +465,124 @@ impl GuildChannel {
         self.id.mention()
     }
 }
+
+/// What every full member type has in common: the member's user ID,
+/// roles, nickname, join time and timeout, read the same way whatever the
+/// member came from.
+///
+/// Discord and RDA hand members over in several shapes: [`GuildMember`]
+/// from REST and events, the gateway's `GuildMemberAdd` and
+/// `GuildMemberUpdate` payloads, the cache's
+/// `CachedMember`, the `Member` of an interaction, and the member a
+/// resolver returns. Each implements this trait, so a helper written
+/// against `impl MemberData` takes any of them.
+///
+/// [`BasicGuildMember`] and the interaction's `ResolvedMember` do not:
+/// they carry no user. The interaction's `Member` pairs them with their
+/// user and implements it.
+///
+/// Every method has the same meaning as the field of the same name; the
+/// `@everyone` role, which every member has, is never among
+/// [`roles`](Self::roles).
+///
+/// # Examples
+///
+/// ```
+/// use rda_model::guild::{GuildMember, MemberData};
+/// use rda_model::id::RoleId;
+///
+/// /// Whether `member` may use the bot's moderator commands.
+/// fn is_moderator(member: &impl MemberData, moderators: RoleId) -> bool {
+///     member.has_role(moderators)
+/// }
+///
+/// let member: GuildMember = serde_json::from_str(
+///     r#"{"user": {"id": "80351110224678912", "username": "nelly", "discriminator": "0",
+///         "global_name": "Nelly", "avatar": null}, "nick": null, "roles": ["41771983423143937"],
+///         "joined_at": "2026-01-02T03:04:05.678+00:00", "deaf": false, "mute": false,
+///         "flags": 0, "pending": false}"#,
+/// )
+/// .unwrap();
+/// assert!(is_moderator(&member, RoleId::new(41771983423143937).unwrap()));
+/// assert_eq!(member.display_name(), "Nelly");
+/// ```
+pub trait MemberData {
+    /// The member's user ID.
+    fn user_id(&self) -> UserId;
+
+    /// The IDs of the member's roles, in no particular order, without the
+    /// `@everyone` role.
+    fn roles(&self) -> &[RoleId];
+
+    /// The member's nickname in the guild, if they set one.
+    fn nick(&self) -> Option<&str>;
+
+    /// When the member joined the guild; `None` for a member invited as a
+    /// guest, and where Discord left it out.
+    fn joined_at(&self) -> Option<Timestamp>;
+
+    /// When the member's timeout ends; `None` (or a time in the past) when
+    /// they are not timed out.
+    fn communication_disabled_until(&self) -> Option<Timestamp>;
+
+    /// The name the guild shows for the member: the nickname, otherwise
+    /// the user's display name, otherwise their username. Borrowed where
+    /// the member holds the text, owned where it is read from a shared
+    /// user (the cache's members).
+    fn display_name(&self) -> Cow<'_, str>;
+
+    /// Whether the member has role `role`. Always `false` for the
+    /// `@everyone` role ([`GuildId::everyone_role`]), which Discord never
+    /// lists although every member has it.
+    fn has_role(&self, role: RoleId) -> bool {
+        self.roles().contains(&role)
+    }
+
+    /// Whether the member is timed out at `now`: their timeout ends after
+    /// it. Pass the current wall time from the client's clock, so tests
+    /// can control it.
+    fn is_timed_out(&self, now: Wall) -> bool {
+        self.communication_disabled_until()
+            .is_some_and(|until| until.as_unix_millis() > now.as_unix_millis())
+    }
+}
+
+/// Implements [`MemberData`] for a type with `user`, `roles`, `nick`,
+/// `joined_at` and `communication_disabled_until` fields; the gateway
+/// module uses it for its member payloads.
+macro_rules! member_data {
+    ($($type:ty),*) => {$(
+        impl $crate::guild::MemberData for $type {
+            fn user_id(&self) -> $crate::id::UserId {
+                self.user.id
+            }
+
+            fn roles(&self) -> &[$crate::id::RoleId] {
+                &self.roles
+            }
+
+            fn nick(&self) -> Option<&str> {
+                self.nick.as_deref()
+            }
+
+            fn joined_at(&self) -> Option<$crate::timestamp::Timestamp> {
+                self.joined_at
+            }
+
+            fn communication_disabled_until(&self) -> Option<$crate::timestamp::Timestamp> {
+                self.communication_disabled_until
+            }
+
+            fn display_name(&self) -> ::std::borrow::Cow<'_, str> {
+                ::std::borrow::Cow::Borrowed(self.nick.as_deref().unwrap_or(self.user.display_name()))
+            }
+        }
+    )*};
+}
+
+pub(crate) use member_data;
+
+member_data!(GuildMember);
 
 #[cfg(test)]
 mod role_color_tests {

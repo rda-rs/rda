@@ -1389,6 +1389,10 @@ impl ClientBuilder {
         #[cfg(not(feature = "cache"))]
         let cache_intents = Intents::empty();
         #[cfg(feature = "cache")]
+        for warning in old_value_warnings(&self.events, self.cache.as_ref()) {
+            tracing::warn!("{warning}");
+        }
+        #[cfg(feature = "cache")]
         let cache = self
             .cache
             .map(|policy| Arc::new(rda_cache::Cache::with_policy(policy)));
@@ -1415,7 +1419,7 @@ impl ClientBuilder {
         )?;
         let intents = self.intents | self.listened | self.events.intents() | cache_intents;
         if let Ok(waiters) = router.states().get::<crate::event::EventWaiters>() {
-            waiters.set_receives_audit_log(intents.contains(Intents::GUILD_MODERATION));
+            waiters.set_intents(intents);
         }
         let health = Arc::new(HealthMonitor::new(Arc::clone(&self.clock)));
         let clock_skew = ClockSkewTracker::new(Arc::clone(&self.clock));
@@ -1500,6 +1504,64 @@ fn cache_intents(policy: Option<&rda_cache::CachePolicy>, requested: Intents) ->
         }
     }
     required - Intents::PRIVILEGED
+}
+
+/// A warning for each kind of event that has a handler but whose `old`
+/// value the cache `policy` never keeps, so it is always `None`: a handler
+/// that compares old and new would silently see no change. With the cache
+/// turned off there is no warning: that choice was explicit.
+#[cfg(feature = "cache")]
+fn old_value_warnings(events: &Handlers, policy: Option<&rda_cache::CachePolicy>) -> Vec<String> {
+    use rda_model::gateway::EventKind;
+
+    let Some(policy) = policy else {
+        return Vec::new();
+    };
+    // Per cache resource: the events whose old value it holds, whether
+    // the policy leaves it out, and how to turn it on.
+    type Gap<'a> = (&'a [(&'a str, EventKind)], bool, &'a str);
+    let gaps: [Gap<'_>; 3] = [
+        (
+            &[
+                ("MessageUpdate", EventKind::MessageUpdate),
+                ("MessageDelete", EventKind::MessageDelete),
+                ("MessageDeleteBulk", EventKind::MessageDeleteBulk),
+            ],
+            policy.messages.is_none(),
+            "the message cache is off; turn it on with `CachePolicy::messages(..)`, for example \
+             `CachePolicy::default().messages(Lru(1000))`",
+        ),
+        (
+            &[
+                ("GuildMemberUpdate", EventKind::GuildMemberUpdate),
+                ("GuildMemberRemove", EventKind::GuildMemberRemove),
+            ],
+            !policy.members.keeps_other_members(),
+            "the member policy keeps only the bot's own membership; keep more members with \
+             `CachePolicy::members(..)`, for example `MemberPolicy::all()`",
+        ),
+        (
+            &[("VoiceStateUpdate", EventKind::VoiceStateUpdate)],
+            !policy.voice_states,
+            "voice states are not cached (only the bot's own); turn them on with \
+             `CachePolicy::voice_states(true)`",
+        ),
+    ];
+    let mut warnings = Vec::new();
+    for (kinds, missing, fix) in gaps {
+        if !missing {
+            continue;
+        }
+        for (name, kind) in kinds {
+            if events.handles(*kind) {
+                warnings.push(format!(
+                    "a `{name}` handler is registered, but its `old` value will always be None: \
+                     {fix}; ignore this if the handler does not read `old`"
+                ));
+            }
+        }
+    }
+    warnings
 }
 
 /// What the cache misses without the privileged `intent`: which of its
@@ -3461,6 +3523,48 @@ mod tests {
             assert!(privileged_cache_gap(intent).is_some(), "{intent:?}");
         }
         assert_eq!(privileged_cache_gap(Intents::MESSAGE_CONTENT), None);
+    }
+
+    #[cfg(feature = "cache")]
+    #[test]
+    fn handlers_whose_old_value_the_cache_never_keeps_are_named() {
+        use crate::event::{GuildMemberUpdate, MessageDelete, MessageUpdate, VoiceStateUpdate};
+        use rda_cache::{CachePolicy, Lru, MemberPolicy};
+
+        let mut events = Handlers::default();
+        events.add(|_: MessageUpdate| async { Ok(()) });
+        events.add(|_: MessageDelete| async { Ok(()) });
+        events.add(|_: GuildMemberUpdate| async { Ok(()) });
+        events.add(|_: VoiceStateUpdate| async { Ok(()) });
+        let warnings = old_value_warnings(&events, Some(&CachePolicy::default()));
+        let named: Vec<_> = warnings
+            .iter()
+            .map(|warning| warning.split('`').nth(1).unwrap())
+            .collect();
+        assert_eq!(
+            named,
+            [
+                "MessageUpdate",
+                "MessageDelete",
+                "GuildMemberUpdate",
+                "VoiceStateUpdate"
+            ]
+        );
+        assert!(
+            warnings[0].contains("CachePolicy::messages"),
+            "{warnings:?}"
+        );
+        assert!(warnings[2].contains("CachePolicy::members"), "{warnings:?}");
+        assert!(warnings[3].contains("voice_states(true)"), "{warnings:?}");
+
+        let keeping = CachePolicy::default()
+            .messages(Lru(10))
+            .members(MemberPolicy::own().or(MemberPolicy::owner()))
+            .voice_states(true);
+        assert!(old_value_warnings(&events, Some(&keeping)).is_empty());
+        assert!(old_value_warnings(&events, None).is_empty(), "cache off");
+        let quiet = old_value_warnings(&Handlers::default(), Some(&CachePolicy::default()));
+        assert!(quiet.is_empty(), "no handlers, nothing to warn about");
     }
 
     fn builder() -> ClientBuilder {
