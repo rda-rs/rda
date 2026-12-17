@@ -156,6 +156,51 @@ async fn a_reply_handle_collects_clicks_on_its_message() {
     bot.stop_within(LIMIT).await;
 }
 
+/// Asks with reactions
+#[rda::command(name = "react-vote")]
+async fn react_vote(ctx: Ctx, State(report): State<Report>) -> rda::Result {
+    let question = ctx.reply("Ship it?").await?;
+    // Anyone's reaction but the bot's own counts.
+    let wait = question.wait_for_reaction(|_| true).timeout(secs(5));
+    report.send("waiting");
+    match wait.await? {
+        Some(reaction) => report.send(format!("{} by {}", reaction.emoji, reaction.user_id)),
+        None => report.send("timed out"),
+    }
+    Ok(())
+}
+
+/// A reaction by `user` with `emoji` on `message`, which bot user 3 wrote.
+fn reaction(user: u64, message: u64, emoji: &str) -> String {
+    format!(
+        r#"{{"user_id": "{user}", "channel_id": "20", "message_id": "{message}",
+        "guild_id": "5", "emoji": {{"id": null, "name": "{emoji}"}}, "burst": false,
+        "type": 0, "message_author_id": "3"}}"#
+    )
+}
+
+#[tokio::test]
+async fn a_reply_handle_waits_for_a_reaction_on_its_message() {
+    let (client, mut received) = client_with(react_vote);
+    let mut bot = connected(&client).await;
+    bot.interaction(&slash(50, 7, "react-vote")).await;
+    assert_eq!(next(&mut received).await, "waiting");
+    // Neither the bot's own reaction nor one on another message is taken.
+    for (user, message, emoji) in [
+        (3, 900, "✅"),
+        (7, 901, "✅"),
+        (8, 900, "❌"),
+        (7, 900, "✅"),
+    ] {
+        bot.connection
+            .dispatch("MESSAGE_REACTION_ADD", &reaction(user, message, emoji))
+            .await
+            .unwrap();
+    }
+    assert_eq!(next(&mut received).await, "❌ by 8");
+    bot.stop_within(LIMIT).await;
+}
+
 /// Counts clicks
 #[rda::command]
 async fn counter(ctx: Ctx, State(report): State<Report>) -> rda::Result {

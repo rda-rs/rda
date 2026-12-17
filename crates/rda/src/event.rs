@@ -2257,6 +2257,14 @@ impl<E> WaitFor<E> {
         self.timeout = timeout;
         self
     }
+
+    /// A wait that fails with `error` when awaited.
+    pub(crate) fn failed(error: Error) -> Self {
+        Self {
+            registered: Err(error),
+            timeout: DEFAULT_WAIT,
+        }
+    }
 }
 
 impl<E> fmt::Debug for WaitFor<E> {

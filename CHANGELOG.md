@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ReplyHandle::wait_for_reaction(filter)` waits for the next reaction
+  on a reply that `filter` accepts, like `wait_for_click` for buttons:
+  `.timeout(..)`, then `.await` for the reaction or `None`. The bot's
+  own reactions are skipped, so it can add the choices first. Needs the
+  Guild Message Reactions intent (Direct Message Reactions in DMs).
 - `MessageExt` works on every message type, not only a fetched
   `Message`: the `MessageCreate` event and its gateway payload, the
   cache's `CachedMessage`, and `MessageRef`, built from a channel and a
