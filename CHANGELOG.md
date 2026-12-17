@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Ctx::t_guild` translates a message into the guild's preferred language
+  (`guild_locale`), for text the whole server sees, where `Ctx::t` uses
+  the language of the user who ran the command. In rda-test,
+  `Invocation::guild_locale` sets that language.
 - `TaskCtx` and `JobCtx` implement `AsHttp`, so tasks and jobs send with
   the message helpers like handlers do (`channel.send(&ctx, ..)`), with
   the permission preflight when it is on.

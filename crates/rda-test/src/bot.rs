@@ -543,6 +543,16 @@ impl<'a> Invocation<'a> {
         self
     }
 
+    /// Sends it with `locale` as the guild's preferred language
+    /// (`guild_locale`, a Discord locale tag such as `de`), which Discord
+    /// sends with interactions from a guild.
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Interaction Structure": `guild_locale`, if invoked in a guild.
+    pub fn guild_locale(mut self, locale: &str) -> Self {
+        self.payload["guild_locale"] = Value::from(locale);
+        self
+    }
+
     /// Sends the interaction from channel `channel` (`channel_id`).
     pub fn channel(mut self, channel: u64) -> Self {
         self.payload["channel_id"] = Value::from(channel.to_string());
