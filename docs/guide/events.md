@@ -427,6 +427,16 @@ shard's readiness once its refresh made it `Partial`: the pipeline
 dispatches a `Lifecycle::GuildRefilled` notice for it, so readiness does
 not wait out the guild timeout.
 
+A guild whose `GUILD_CREATE` is lost again on every session (always too
+large, or a shape RDA cannot read) is fetched over REST every time, so
+the bot keeps working with a `Partial` guild. Each shard counts these
+losses per guild: the first two are logged at `debug`, the third in a
+row logs one `error` naming the shard, the guild, the event and its size
+and counts once in `rda_gateway_guild_oversized_repeated_total{shard}`,
+and later ones log a `warn`. A `GUILD_CREATE` of the guild that arrives
+whole, or the bot leaving the guild, starts the count over. For an
+oversized one, raise the shard's message limit.
+
 When the bot is no longer in a suspect guild, for example because the
 `GUILD_DELETE` for a kick did not parse, Discord answers the refresh
 with `Unknown Guild` (or `Missing Access` for the guild itself). The

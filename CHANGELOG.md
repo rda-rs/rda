@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- A guild whose `GUILD_CREATE` is lost three times in a row on a shard
+  (larger than the message limit, or not parsed) is reported loudly:
+  the processing task logs one `error` with the shard, guild, event and
+  size, and counts it in the new
+  `rda_gateway_guild_oversized_repeated_total{shard}` metric; later
+  losses log a `warn`, earlier ones `debug`. The guild is still fetched
+  over REST every time. A `GUILD_CREATE` of the guild that arrives
+  whole, or the bot leaving it, resets the count. `Stages::metrics(sink)`
+  gives the pipeline a metrics sink; the bot client passes its registry.
 - `GuildCacheState::Partial` marks a cached guild restored over REST
   (its `GUILD_CREATE` did not parse or was too large): its structure
   (metadata, roles, emojis, stickers, channels), active threads and the

@@ -1840,9 +1840,10 @@ impl Inner {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
+        let stages = Stages::new().metrics(self.metrics.registry.clone());
         let stages = match pool {
-            Some(pool) => Stages::new().parse_pool(pool),
-            None => Stages::new(),
+            Some(pool) => stages.parse_pool(pool),
+            None => stages,
         };
         #[cfg(feature = "cache")]
         let stages = match &self.cache {

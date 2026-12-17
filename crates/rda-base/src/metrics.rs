@@ -249,6 +249,10 @@ metrics! {
     GATEWAY_EVENTS_TOTAL = "gateway_events_total", Counter, ["event"];
     /// Messages dropped because they were larger than the message limit.
     GATEWAY_OVERSIZED_TOTAL = "gateway_oversized_total", Counter, ["event"];
+    /// Guilds whose `GUILD_CREATE` was lost (too large, or did not parse)
+    /// three times in a row on a shard; counted once each time a guild
+    /// reaches the third loss.
+    GATEWAY_GUILD_OVERSIZED_REPEATED_TOTAL = "gateway_guild_oversized_repeated_total", Counter, ["shard"];
     /// Messages that could not be decompressed.
     GATEWAY_DECOMPRESS_ERRORS_TOTAL = "gateway_decompress_errors_total", Counter, ["shard"];
     /// Sequence numbers that skipped ahead.
