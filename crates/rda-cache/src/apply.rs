@@ -554,6 +554,8 @@ impl Cache {
             DispatchEvent::GuildMemberRemove(member) => {
                 guild.member(member.user.id).map(OldValue::Member)
             }
+            // The ban removes the member: this is its last known state.
+            DispatchEvent::GuildBanAdd(ban) => guild.member(ban.user.id).map(OldValue::Member),
             DispatchEvent::VoiceStateUpdate(state) => {
                 guild.voice_state(state.user_id).map(OldValue::VoiceState)
             }

@@ -1795,3 +1795,62 @@ async fn member_role_and_voice_updates_get_the_old_value_from_the_cache() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn ban_handlers_get_the_banned_member_from_the_cache() {
+    use rda::cache::{CachePolicy, MemberPolicy};
+    use rda::event::GuildBanAdd;
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .cache(CachePolicy::default().members(MemberPolicy::all()))
+        .on(move |ban: GuildBanAdd| {
+            let old = ban.old.as_ref().map(|old| {
+                let roles: Vec<u64> = old.roles.iter().map(|role| role.get()).collect();
+                (old.nick.as_deref().map(str::to_owned), roles)
+            });
+            let _ = seen.send(format!("ban {} {old:?}", ban.user.id));
+            async { Ok(()) }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    let user = |id: u64| {
+        format!(
+            r#"{{"id": "{id}", "username": "u{id}", "discriminator": "0", "avatar": null, "global_name": null}}"#
+        )
+    };
+    let member = format!(
+        r#"{{"guild_id": "30", "roles": ["7"], "nick": "Mia", "avatar": null, "user": {},
+        "joined_at": "2026-01-02T03:04:05.678+00:00", "premium_since": null, "pending": false,
+        "deaf": false, "mute": false, "flags": 0}}"#,
+        user(41)
+    );
+    let ban = |id: u64| format!(r#"{{"guild_id": "30", "user": {}}}"#, user(id));
+    for (kind, data) in [
+        (
+            "GUILD_CREATE",
+            r#"{"id": "30", "unavailable": true}"#.to_owned(),
+        ),
+        ("GUILD_MEMBER_ADD", member),
+        ("GUILD_BAN_ADD", ban(41)),
+        // Never a cached member.
+        ("GUILD_BAN_ADD", ban(42)),
+    ] {
+        connection.dispatch(kind, &data).await.unwrap();
+    }
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        seen.push(timeout(LIMIT, received.recv()).await.unwrap().unwrap());
+    }
+    seen.sort();
+    assert_eq!(seen, [r#"ban 41 Some((Some("Mia"), [7]))"#, "ban 42 None"]);
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}

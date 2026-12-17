@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `GuildBanAdd` carries the banned member as the cache last had it in
+  `old` (with the `cache` feature and the member kept by
+  `CachePolicy::members`), so a handler can see the roles and nickname
+  the ban took. The cache's `Cache::old_value` gives `OldValue::Member`
+  for `GUILD_BAN_ADD` too.
 - The bot client reports `rda_cache_guilds{state}` (the cached guilds per
   state, `partial` included) and `rda_cache_evictions_total{resource}`
   on each scrape. `Cache::evictions(resource)` counts what the cache

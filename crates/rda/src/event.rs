@@ -32,9 +32,11 @@
 //! is set, so a bot that answers messages cannot answer itself in a loop.
 
 pub mod audit;
+mod cached;
 mod delete;
 mod poll;
 
+pub use self::cached::GuildBanAdd;
 pub use self::delete::{
     AutoModerationRuleDelete, ChannelDelete, EntitlementDelete, GuildDelete, GuildMemberRemove,
     GuildRoleDelete, GuildScheduledEventDelete, GuildSoundboardSoundDelete, IntegrationDelete,
@@ -1065,8 +1067,6 @@ events! {
     EntitlementCreate => EntitlementCreate(rda_model::monetization::Entitlement);
     /// An audit log entry was created (`GUILD_AUDIT_LOG_ENTRY_CREATE`).
     GuildAuditLogEntryCreate => GuildAuditLogEntryCreate(rda_model::gateway::GuildAuditLogEntryCreate);
-    /// A user was banned from a guild (`GUILD_BAN_ADD`).
-    GuildBanAdd => GuildBanAdd(rda_model::gateway::GuildBanEvent);
     /// A user was unbanned from a guild (`GUILD_BAN_REMOVE`).
     GuildBanRemove => GuildBanRemove(rda_model::gateway::GuildBanEvent);
     /// A guild's emojis changed; the payload has the whole new list (`GUILD_EMOJIS_UPDATE`).

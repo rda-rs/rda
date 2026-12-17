@@ -79,7 +79,8 @@ pub enum OldValue {
     /// so every role of a cached guild has one.
     Role(Arc<rda_model::guild::GuildRole>),
     /// The member before a `GUILD_MEMBER_UPDATE`, or the member a
-    /// `GUILD_MEMBER_REMOVE` removes, if the member policy kept them (see
+    /// `GUILD_MEMBER_REMOVE` or `GUILD_BAN_ADD` removes, if the member
+    /// policy kept them (see
     /// [`CachePolicy::members`](crate::CachePolicy::members); by default
     /// only the bot's own membership is kept).
     Member(Arc<crate::CachedMember>),

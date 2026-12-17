@@ -1548,6 +1548,7 @@ fn old_value_warnings(events: &Handlers, policy: Option<&rda_cache::CachePolicy>
             &[
                 ("GuildMemberUpdate", EventKind::GuildMemberUpdate),
                 ("GuildMemberRemove", EventKind::GuildMemberRemove),
+                ("GuildBanAdd", EventKind::GuildBanAdd),
             ],
             !policy.members.keeps_other_members(),
             "the member policy keeps only the bot's own membership; keep more members with \
