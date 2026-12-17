@@ -11,6 +11,7 @@ use crate::error::Error;
 use crate::model::filters::Filters;
 use crate::model::player::{PlayerInfo, PlayerUpdate, TrackUpdate};
 use crate::model::track::Track;
+use crate::queue::{Queue, Repeat};
 
 /// The highest player volume Lavalink accepts.
 // lavalink: lavalink.dev/api/rest, "Update Player": volume 0 to 1000.
@@ -34,6 +35,19 @@ impl fmt::Debug for Player {
             .field("guild", &self.guild)
             .finish_non_exhaustive()
     }
+}
+
+/// What [`Player::enqueue`] did with a track.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Enqueued {
+    /// Nothing was playing, so the track started right away.
+    Playing,
+    /// A track is playing, so this one waits in the queue.
+    Queued {
+        /// Its place in the queue: 1 plays next.
+        position: usize,
+    },
 }
 
 /// What a player is doing, as the client last heard.
@@ -172,18 +186,189 @@ impl Player {
     }
 
     /// Stops the current track (it ends with
-    /// [`Stopped`](crate::model::TrackEndReason::Stopped)). The player stays
-    /// in the channel.
+    /// [`Stopped`](crate::model::TrackEndReason::Stopped)) and empties the
+    /// player's [queue](Self::enqueue). The player stays in the channel.
     ///
     /// # Errors
     ///
-    /// As [`play`](Self::play).
+    /// As [`play`](Self::play). The queue is emptied even then.
     pub async fn stop(&self) -> Result<PlayerInfo, Error> {
+        self.client
+            .with_slot_mut(self.guild, |slot| slot.queue.clear());
+        self.stop_track().await
+    }
+
+    async fn stop_track(&self) -> Result<PlayerInfo, Error> {
         self.send(PlayerUpdate {
             track: Some(TrackUpdate::Stop),
             ..PlayerUpdate::default()
         })
         .await
+    }
+
+    /// Plays `track` now when nothing plays, or puts it at the end of the
+    /// player's queue: the usual `/play` of a music bot.
+    ///
+    /// Every player has a built-in [`Queue`]. When a track finishes (or
+    /// fails to load), the next queued track starts by itself, honouring
+    /// the [repeat mode](Self::set_repeat); after [`stop`](Self::stop), a
+    /// replacing [`play`](Self::play) or [`skip`](Self::skip) the code
+    /// that changed the track decides, as with [`Queue::advance`]. The
+    /// queue lives as long as the player: [`destroy`](Self::destroy),
+    /// [`Lavalink::leave`] or a disconnect from the channel drop it, and
+    /// it moves with the player when its node goes down. A track's
+    /// [`user_data`](Track::user_data) is sent along when it plays.
+    ///
+    /// Not using the built-in queue costs nothing: a player whose queue is
+    /// empty and whose repeat mode is off never starts a track by itself.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(player: rda_lavalink::Player, track: rda_lavalink::model::Track)
+    /// # -> Result<(), rda_lavalink::Error> {
+    /// use rda_lavalink::player::Enqueued;
+    ///
+    /// let title = track.info.title.clone();
+    /// let answer = match player.enqueue(track).await? {
+    ///     Enqueued::Playing => format!("Playing **{title}**"),
+    ///     Enqueued::Queued { position } => format!("Queued **{title}** at #{position}"),
+    ///     _ => format!("Added **{title}**"),
+    /// };
+    /// # let _ = answer;
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoPlayer`] after the player was destroyed; when the track
+    /// should start, the errors of [`play`](Self::play) (it is then not
+    /// queued either).
+    pub async fn enqueue(&self, track: Track) -> Result<Enqueued, Error> {
+        self.enqueue_all([track]).await
+    }
+
+    /// Adds `tracks` like [`enqueue`](Self::enqueue), in order, such as the
+    /// tracks of a playlist: the first starts when nothing plays, the rest
+    /// wait. The result describes the first track; nothing happens for no
+    /// tracks (the result is then `Queued` at the place after the last).
+    ///
+    /// # Errors
+    ///
+    /// As [`enqueue`](Self::enqueue); when the first track fails to start,
+    /// the others stay queued.
+    pub async fn enqueue_all(
+        &self,
+        tracks: impl IntoIterator<Item = Track>,
+    ) -> Result<Enqueued, Error> {
+        let mut tracks = tracks.into_iter();
+        let first = tracks.next();
+        let (start, result) = self
+            .client
+            .with_slot_mut(self.guild, |slot| {
+                let Some(first) = first else {
+                    let position = slot.queue.len() + 1;
+                    return (None, Enqueued::Queued { position });
+                };
+                if slot.track.is_none() {
+                    // Held as the current track at once, so a track
+                    // enqueued meanwhile waits behind it.
+                    slot.track = Some(first.clone());
+                    slot.queue.extend(tracks);
+                    (Some(first), Enqueued::Playing)
+                } else {
+                    slot.queue.push(first);
+                    let position = slot.queue.len();
+                    slot.queue.extend(tracks);
+                    (None, Enqueued::Queued { position })
+                }
+            })
+            .ok_or(Error::NoPlayer { guild: self.guild })?;
+        if let Some(track) = start
+            && let Err(error) = self.play_with(&track, track.user_data.clone()).await
+        {
+            self.client.with_slot_mut(self.guild, |slot| {
+                if slot
+                    .track
+                    .as_ref()
+                    .is_some_and(|current| current.encoded == track.encoded)
+                {
+                    slot.track = None;
+                }
+            });
+            return Err(error);
+        }
+        Ok(result)
+    }
+
+    /// Skips the current track: plays the next queued one and returns it,
+    /// or stops and returns `None` when the queue is empty. With
+    /// [`Repeat::Queue`] the skipped track goes to the end of the queue;
+    /// [`Repeat::Track`] does not hold a skip back.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoPlayer`] after the player was destroyed, otherwise as
+    /// [`play`](Self::play) (the next track is then out of the queue).
+    pub async fn skip(&self) -> Result<Option<Track>, Error> {
+        let next = self
+            .client
+            .with_slot_mut(self.guild, |slot| {
+                if slot.queue.repeat() == Repeat::Queue
+                    && let Some(current) = slot.track.clone()
+                {
+                    slot.queue.push(current);
+                }
+                let next = slot.queue.pop();
+                if next.is_some() {
+                    slot.track.clone_from(&next);
+                }
+                next
+            })
+            .ok_or(Error::NoPlayer { guild: self.guild })?;
+        match next {
+            Some(track) => {
+                self.play_with(&track, track.user_data.clone()).await?;
+                Ok(Some(track))
+            }
+            None => {
+                self.stop_track().await?;
+                Ok(None)
+            }
+        }
+    }
+
+    /// The track playing (or paused) now, as the client last heard;
+    /// `None` when nothing plays or the player was destroyed.
+    pub fn now_playing(&self) -> Option<Track> {
+        self.client
+            .with_slot(self.guild, |slot| slot.track.clone())
+            .flatten()
+    }
+
+    /// The queued tracks, next first; empty after the player was
+    /// destroyed.
+    pub fn queue(&self) -> Vec<Track> {
+        self.client
+            .with_slot(self.guild, |slot| slot.queue.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Changes the player's queue with `change`, such as removing a track
+    /// (`|queue| queue.remove(2)`) or emptying it (`Queue::clear`), and
+    /// returns its result; `None` after the player was destroyed. Runs
+    /// under the client's lock: keep it short and do not wait in it.
+    pub fn with_queue<T>(&self, change: impl FnOnce(&mut Queue) -> T) -> Option<T> {
+        self.client
+            .with_slot_mut(self.guild, |slot| change(&mut slot.queue))
+    }
+
+    /// Sets what happens when a track finishes: play the queue once
+    /// ([`Repeat::Off`], the default), repeat the track, or put finished
+    /// tracks back at the end of the queue. Does nothing after the player
+    /// was destroyed.
+    pub fn set_repeat(&self, repeat: Repeat) {
+        self.with_queue(|queue| queue.set_repeat(repeat));
     }
 
     /// Destroys the player and leaves the voice channel; same as

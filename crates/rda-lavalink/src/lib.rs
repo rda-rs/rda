@@ -12,7 +12,9 @@
 //!   [`Player`] per guild, and implements
 //!   [`VoiceConnector`](rda_model::gateway::voice::VoiceConnector), through
 //!   which it receives the bot's voice events.
-//! - [`Player`]: play, pause, seek, volume, [filters](model::filters), stop.
+//! - [`Player`]: play, pause, seek, volume, [filters](model::filters), stop,
+//!   and a built-in queue: [`Player::enqueue`] plays a track or queues it,
+//!   the next one starts when a track finishes, [`Player::skip`] moves on.
 //! - [`queue::Queue`]: what plays next, with repeat modes.
 //! - [`model`]: the protocol types; [`rest::Rest`]: one node's REST API.
 //!
@@ -39,7 +41,8 @@
 //! // command:
 //! let player = lavalink.join(guild, channel).await?;
 //! if let Some(track) = lavalink.load("https://example.com/song.mp3").await?.first() {
-//!     player.play(track).await?;
+//!     // Plays now, or after the tracks queued before it.
+//!     player.enqueue(track.clone()).await?;
 //! }
 //! # Ok(()) }
 //! ```
@@ -75,4 +78,4 @@ mod tests;
 
 pub use client::{Events, Lavalink, LavalinkBuilder, LavalinkEvent};
 pub use error::Error;
-pub use player::{Player, PlayerSnapshot};
+pub use player::{Enqueued, Player, PlayerSnapshot};

@@ -84,41 +84,43 @@ Lavalink.
 
 ## Joining and playing
 
-A command finds the user's voice channel in the cache (with voice states
-kept, as above), joins it and plays a track:
+A command finds the user's voice channel, joins it and plays a track or
+queues it:
 
 ```rust
+use rda::lavalink::{Enqueued, Lavalink};
+
 /// Plays a song
 #[command(guild_only)]
 async fn play(
     ctx: Ctx,
-    cache: Arc<Cache>,
     State(lavalink): State<Lavalink>,
     #[option(desc = "A URL or a search")] query: String,
 ) -> Result {
-    let guild = ctx.guild_id()?;
+    let channel = ctx.voice_channel().await?;
     ctx.defer().await?;
-    let channel = cache
-        .guild(guild)
-        .and_then(|guild| guild.voice_state(ctx.user_id()))
-        .and_then(|state| state.channel_id)
-        .or_user("Join a voice channel first.")?;
     let track = lavalink
         .load(&query)
         .await?
         .first()
         .cloned()
         .or_user("Nothing was found.")?;
-    let player = match lavalink.player(guild) {
-        Some(player) => player,
-        None => lavalink.join(guild, channel).await?,
-    };
-    player.play(&track).await?;
-    ctx.reply(format!("Playing **{}**", track.info.title)).await?;
+    let player = lavalink.join(ctx.guild_id()?, channel).await?;
+    let title = track.info.title.clone();
+    match player.enqueue(track).await? {
+        Enqueued::Queued { position } => ctx.reply(format!("Queued **{title}** at #{position}")),
+        _ => ctx.reply(format!("Playing **{title}**")),
+    }
+    .await?;
     Ok(())
 }
 ```
 
+- `ctx.voice_channel()` is the channel the user is in. Users who are in
+  none get "You are not in a voice channel." (in German for German
+  users; the key `rda-not-in-voice` translates it) and the handler stops.
+  It reads the cache when it keeps voice states (as above), and otherwise
+  asks Discord.
 - `load` returns a `LoadResult`: one track, a playlist, search results,
   nothing (`Empty`) or an error with a message. `first()` picks the track
   to play: the track, the playlist's selected (or first) track, or the best
@@ -126,20 +128,47 @@ async fn play(
 - `join` sends the voice state and waits until the node has the voice
   connection. It fails after 10 seconds when Discord does not answer, for
   example when the bot lacks the Connect permission or the channel is full.
-  The bot joins deafened, as music bots do.
-- Calling `join` again with another channel moves the bot.
+  The bot joins deafened, as music bots do. Calling `join` again moves the
+  bot to the new channel, or keeps it where it is.
+- `enqueue` plays the track when nothing plays, and otherwise puts it at
+  the end of the server's queue (see below).
 
 The `Player` handles playback: `pause(true)`, `pause(false)`,
 `seek(secs(30))`, `set_volume(50)` (100 is normal, up to 1000), `stop()`,
 and `destroy()` (same as `lavalink.leave(guild)`), which leaves the
-channel. `play_with(&track, data)` attaches your own JSON (such as who
-asked for the song), which comes back in the track's events.
-`player.snapshot()` tells what is playing and the position.
+channel. `play(&track)` plays a track right away, replacing the current
+one; `play_with(&track, data)` attaches your own JSON (such as who asked
+for the song), which comes back in the track's events.
+`player.snapshot()` tells what is playing and the position. Commands for
+a server where the bot is not in voice get no player:
 
-## A queue
+```rust
+let player = lavalink.player(ctx.guild_id()?).or_user("Nothing is playing.")?;
+```
 
-Lavalink plays one track at a time. `rda::lavalink::queue::Queue` holds what
-comes next; keep one per server and advance it when a track ends:
+## The queue
+
+Every player has a queue. `enqueue(track)` adds a track (`enqueue_all`
+adds a playlist's tracks), and the next one starts by itself when a track
+finishes or fails to load:
+
+| Call | What it does |
+|---|---|
+| `player.enqueue(track)` | Plays now (`Enqueued::Playing`), or queues it (`Enqueued::Queued { position }`, 1 is next) |
+| `player.skip()` | Plays the next queued track and returns it; `None` (and stops) when the queue is empty |
+| `player.stop()` | Stops and empties the queue; the bot stays in the channel |
+| `player.now_playing()` | The current track |
+| `player.queue()` | The queued tracks, next first |
+| `player.set_repeat(Repeat::Track)` | Repeats the current track; `Repeat::Queue` puts finished and skipped tracks back at the end |
+| `player.with_queue(\|queue\| queue.remove(2))` | Any other change, on the `Queue` itself |
+
+The queue belongs to the player: it ends when the bot leaves the channel
+(or is disconnected), and moves with the player when its node goes down.
+After `stop()`, a replacing `play()` or `skip()`, nothing starts by
+itself, so a command that changes the track never skips twice.
+
+To keep queues of your own instead (for example in a database), use
+`rda::lavalink::queue::Queue` directly and advance it when a track ends:
 
 ```rust
 let mut events = lavalink.events();
@@ -153,11 +182,8 @@ while let Some(event) = events.recv().await {
 }
 ```
 
-`advance` starts the next track only when the last one finished or failed
-to load: after `stop()` or a replacing `play()` it returns nothing, so a
-"skip" command that plays the next track itself does not skip twice.
-`set_repeat(Repeat::Track)` repeats the current track, and
-`Repeat::Queue` puts finished tracks at the end.
+A player whose own queue is empty, with repeat off, never starts a track
+by itself, so the two do not get in each other's way.
 
 ## Events
 

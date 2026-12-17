@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Lavalink players have a built-in queue: `Player::enqueue` (and
+  `enqueue_all` for playlists) plays a track when nothing plays and
+  queues it otherwise, returning `Enqueued::Playing` or
+  `Enqueued::Queued { position }`; the next track starts by itself when
+  one finishes or fails to load. `Player::skip`, `now_playing`, `queue`,
+  `set_repeat` and `with_queue` control it, and `Player::stop` now
+  empties it too. The queue lives with the
+  player, follows it to another node on failover and ends when the bot
+  leaves. A player whose queue is empty with repeat off never starts a
+  track by itself, so bots with queues of their own are unaffected.
 - `Ctx::voice_channel()` returns the voice channel the user who used
   the command is in, looked up through the resolver (the cache when it
   keeps voice states, else the external store, else Discord). A user in

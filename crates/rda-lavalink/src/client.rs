@@ -21,6 +21,7 @@ use crate::model::player::{PlayerInfo, PlayerUpdate, TrackUpdate, VoiceServer};
 use crate::model::track::{LoadResult, Track};
 use crate::node::{self, Identity, Node, NodeConfig, NodeStatus, Signal};
 use crate::player::Player;
+use crate::queue::Queue;
 
 /// How many events wait for a slow [`Events`] receiver before the oldest
 /// are dropped.
@@ -236,6 +237,9 @@ pub(crate) struct Slot {
     pub(crate) state: PlayerState,
     /// When `state` arrived, to estimate the position since.
     pub(crate) state_at: Option<Mono>,
+    /// The built-in queue ([`Player::enqueue`]); played on when a track
+    /// finishes.
+    pub(crate) queue: Queue,
 }
 
 impl Slot {
@@ -257,6 +261,7 @@ impl Slot {
             filters: None,
             state: PlayerState::default(),
             state_at: None,
+            queue: Queue::new(),
         }
     }
 
@@ -535,6 +540,36 @@ impl Lavalink {
     /// Reads a slot.
     pub(crate) fn with_slot<T>(&self, guild: GuildId, read: impl FnOnce(&Slot) -> T) -> Option<T> {
         self.state().players.get(&guild).map(read)
+    }
+
+    /// Changes a slot.
+    pub(crate) fn with_slot_mut<T>(
+        &self,
+        guild: GuildId,
+        change: impl FnOnce(&mut Slot) -> T,
+    ) -> Option<T> {
+        self.state().players.get_mut(&guild).map(change)
+    }
+
+    /// Plays `next` from `guild`'s queue after a track ended, unless the
+    /// player has moved on in the meantime.
+    fn play_next(&self, guild: GuildId, next: Track) {
+        let client = self.clone();
+        tokio::spawn(async move {
+            let player = Player::new(client.clone(), guild);
+            if let Err(error) = player.play_with(&next, next.user_data.clone()).await {
+                tracing::warn!(%guild, %error, "could not play the next queued track");
+                client.with_slot_mut(guild, |slot| {
+                    if slot
+                        .track
+                        .as_ref()
+                        .is_some_and(|current| current.encoded == next.encoded)
+                    {
+                        slot.track = None;
+                    }
+                });
+            }
+        });
     }
 
     pub(crate) fn node_name(&self, node: usize) -> &str {
@@ -866,7 +901,7 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
                     }
                 }
                 Incoming::Event(event) => {
-                    {
+                    let next = {
                         let mut state = client.state();
                         let slot = event
                             .guild_id()
@@ -877,17 +912,26 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
                             Some(slot) => {
                                 // A track that ended after the next one was
                                 // stored (`replaced`) leaves that one.
-                                if let Event::TrackEnd { track, .. } = &event
+                                if let Event::TrackEnd { track, reason, .. } = &event
                                     && slot
                                         .track
                                         .as_ref()
                                         .is_some_and(|current| current.encoded == track.encoded)
                                 {
-                                    slot.track = None;
+                                    // The built-in queue plays on; held as
+                                    // the current track at once, so a track
+                                    // enqueued meanwhile waits behind it.
+                                    slot.track = slot.queue.advance(Some(track), reason);
+                                    slot.track.clone()
+                                } else {
+                                    None
                                 }
                             }
-                            None => {}
+                            None => None,
                         }
+                    };
+                    if let (Some(next), Some(guild)) = (next, event.guild_id()) {
+                        client.play_next(guild, next);
                     }
                     let _ = client.inner.events.send(LavalinkEvent::Player(event));
                 }

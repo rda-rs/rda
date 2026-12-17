@@ -557,3 +557,103 @@ async fn joining_needs_a_sender_and_nodes() {
     assert!(matches!(Lavalink::builder().build(), Err(Error::NoNodes)));
     lavalink.shutdown();
 }
+
+/// The track the fake node plays for the test guild, by its encoded form.
+fn playing_on(node: &FakeNode) -> Option<String> {
+    player_on(node)?["track"]["encoded"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+#[tokio::test]
+async fn the_built_in_queue_plays_on_skips_and_stops() {
+    use crate::player::Enqueued;
+    use crate::queue::Repeat;
+
+    let setup = setup(1).await;
+    let fake = &setup.nodes[0];
+    let mut events = setup.lavalink.events();
+    let player = join(&setup).await;
+    let track = |title: &str| {
+        let lavalink = setup.lavalink.clone();
+        let title = title.to_owned();
+        async move {
+            lavalink
+                .load(&title)
+                .await
+                .unwrap()
+                .first()
+                .cloned()
+                .unwrap()
+        }
+    };
+
+    assert_eq!(
+        player.enqueue(track("A").await).await.unwrap(),
+        Enqueued::Playing
+    );
+    assert_eq!(playing_on(fake).as_deref(), Some("enc-A"));
+    assert_eq!(
+        player.enqueue(track("B").await).await.unwrap(),
+        Enqueued::Queued { position: 1 }
+    );
+    assert_eq!(
+        player
+            .enqueue_all([track("C").await, track("D").await])
+            .await
+            .unwrap(),
+        Enqueued::Queued { position: 2 }
+    );
+    let titles = |player: &crate::Player| -> Vec<String> {
+        player.queue().into_iter().map(|t| t.info.title).collect()
+    };
+    assert_eq!(titles(&player), ["B", "C", "D"]);
+    assert_eq!(player.now_playing().unwrap().info.title, "A");
+
+    // A finished track makes the next one play by itself.
+    fake.push(&track_end("A", "finished"));
+    next_player_event(&mut events).await;
+    until("B plays", || playing_on(fake).as_deref() == Some("enc-B")).await;
+    assert_eq!(player.now_playing().unwrap().info.title, "B");
+    assert_eq!(titles(&player), ["C", "D"]);
+
+    // A skip plays the next one; its `replaced` end starts nothing more.
+    assert_eq!(player.skip().await.unwrap().unwrap().info.title, "C");
+    assert_eq!(playing_on(fake).as_deref(), Some("enc-C"));
+    fake.push(&track_end("B", "replaced"));
+    next_player_event(&mut events).await;
+    assert_eq!(player.now_playing().unwrap().info.title, "C");
+    assert_eq!(titles(&player), ["D"]);
+
+    // Repeating the queue puts finished and skipped tracks back.
+    player.set_repeat(Repeat::Queue);
+    assert_eq!(player.skip().await.unwrap().unwrap().info.title, "D");
+    assert_eq!(titles(&player), ["C"]);
+    assert_eq!(
+        player
+            .with_queue(|queue| queue.remove(0))
+            .flatten()
+            .unwrap()
+            .info
+            .title,
+        "C"
+    );
+
+    // Stopping empties the queue; its `stopped` end starts nothing.
+    player.enqueue(track("E").await).await.unwrap();
+    player.stop().await.unwrap();
+    assert!(player.queue().is_empty());
+    assert!(playing_on(fake).is_none());
+    fake.push(&track_end("D", "stopped"));
+    next_player_event(&mut events).await;
+    assert!(player.now_playing().is_none());
+    // Nothing plays and the queue is empty: a skip just stops.
+    assert!(player.skip().await.unwrap().is_none());
+
+    player.destroy().await.unwrap();
+    assert!(matches!(
+        player.enqueue(track("F").await).await,
+        Err(Error::NoPlayer { .. })
+    ));
+    assert!(player.queue().is_empty());
+}
