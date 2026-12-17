@@ -10,6 +10,46 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ReplyHandle::wait_for_reaction(filter)` waits for the next reaction
+  on a reply that `filter` accepts, like `wait_for_click` for buttons:
+  `.timeout(..)`, then `.await` for the reaction or `None`. The bot's
+  own reactions are skipped, so it can add the choices first. Needs the
+  Guild Message Reactions intent (Direct Message Reactions in DMs).
+- `MessageExt` works on every message type, not only a fetched
+  `Message`: the `MessageCreate` event and its gateway payload, the
+  cache's `CachedMessage`, and `MessageRef`, built from a channel and a
+  message ID (`MessageRef::new(channel, id).react(&ctx, "✅")`).
+  Implement the new `AsMessage` trait for a message type of your own to
+  get them too. The event's own `reply`, `react` and `delete` keep
+  working as before and win over the trait's methods of the same name.
+- Channel and thread helpers on `ChannelIdExt`: `messages` (the lazy
+  message pager), `message` (fetch one), `purge(n)` (delete the last `n`
+  messages in bulk, stopping at the first one older than two weeks,
+  returning how many were deleted), `typing`, `create_thread(name)`
+  (a public thread without a starter message, or `.private()`, with
+  `.invitable()`, `.auto_archive()`, `.slowmode()`), `archive`, `lock`,
+  `unarchive` and `edit_thread` (an `EditThread` with `.archived()`,
+  `.locked()`, `.name()`, ...), `add_thread_member`,
+  `remove_thread_member`, `edit` (name, topic, NSFW, slowmode, category,
+  position) and `delete`. `GuildIdExt::create_channel(name)` creates a
+  text channel or, with `.voice()`, `.category()`, `.forum()`, ...,
+  another kind, with its category, topic and permission overwrites
+  (`.overwrite(target, |p| p.deny(..))`). The builders take an audit log
+  reason, refuse names outside 1 to 100 characters and slowmodes over 6
+  hours as user errors, and run the permission preflight where the
+  needed permission is certain.
+- `rda_model::message::ReactionEmoji` names an emoji to react with: a
+  Unicode emoji or a custom emoji by ID, converted from `&str`/`String`
+  (`"👍"`, `"name:id"`, `"<:name:id>"`, `"<a:name:id>"`), a guild
+  `Emoji`, an `EmojiId` alone or with its name, or a received
+  `MessageReactionEmoji`. Its `Display` form is the one Discord's
+  reaction endpoints take. `MessageReactionEmoji::is("👍")` (also
+  `reaction.emoji == "👍"`) matches a received reaction against a
+  Unicode emoji, a custom emoji by ID or a custom emoji's name;
+  `MessageReactionEmoji` displays in the same `name:id` form.
+- `ChannelMessages::before` and `after` bound the message pager to
+  messages older or newer than a message, in either walk order;
+  `oldest_first` now keeps the limit and these bounds set before it.
 - `Confirm::in_place()` asks a `ctx.confirm(..)` question on the
   message whose button was clicked, as an update answering the click,
   instead of sending a new message. The question replaces the whole
@@ -3133,6 +3173,23 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `MessageExt::react`, `unreact` and `reaction_users` and the
+  `MessageCreate` event's `react` take any `impl Into<ReactionEmoji>`:
+  text as before, a guild `Emoji`, an `EmojiId` with its name, or a
+  received reaction's emoji. `clear_reactions` also accepts the
+  `<:name:id>` form.
+- **Breaking:** request bodies take typed IDs where Discord's schema leaves them
+  generic: `CreateGuildChannelRequest::parent_id` and
+  `UpdateGuildChannelRequestPartial::parent_id` take a `ChannelId`,
+  `CreatePrivateChannelRequest::recipient_id` and
+  `CreateGuildInviteRequest::target_user_id` a `UserId`,
+  `CreateGuildInviteRequest::target_application_id` an `ApplicationId`,
+  `BulkBanUsersRequest` user IDs, `MessageAllowedMentionsRequest::users`
+  `UserId`s, `BulkDeleteMessagesRequest` `MessageId`s,
+  `FollowChannelRequest::webhook_channel_id` a `ChannelId`, and the
+  message bodies' `sticker_ids` `StickerId`s. Pass the ID directly
+  instead of `.cast()`ing it; code that passed a `GenericId` needs a
+  `.cast()` now.
 - **Breaking:** `ClientBuilder::build` no longer reads `RDA_DEV_GUILD`
   itself. Before, a debug build without a dev guild fell back to the
   variable and silently ignored a value that was not a guild ID; now a
@@ -3753,6 +3810,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `Api::trigger_typing_indicator` failed with a JSON error on Discord's
+  usual answer, a 204 without a body. An empty 204 now reads as an
+  empty object, so models whose fields are all optional parse from it.
 - `ctx.guild()`, `CurrentGuild` and `Resolver::guild` returned a cached
   guild with empty `roles` and `emojis` and no `stickers`, while the same
   guild fetched over REST had them. The cached guild now has them filled

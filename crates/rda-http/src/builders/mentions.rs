@@ -152,7 +152,7 @@ impl From<AllowedMentions> for MessageAllowedMentionsRequest {
             Targets::None => {}
             Targets::All => parse.push(Some(AllowedMentionType::Users)),
             Targets::Only(users) => {
-                request = request.users(users.into_iter().map(|id| Some(id.cast())));
+                request = request.users(users.into_iter().map(Some));
             }
         }
         match mentions.roles {

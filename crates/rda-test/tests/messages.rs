@@ -98,3 +98,66 @@ async fn forwarding_an_unreadable_message_is_a_user_error() {
             .contains("not allowed to read its content")
     );
 }
+
+const REACTION: &str = "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me";
+const ONE: &str = "/channels/{channel_id}/messages/{message_id}";
+
+/// The gateway's `MESSAGE_CREATE` payload for message `id` in guild 9.
+fn gateway_message(id: u64) -> rda_model::gateway::MessageCreate {
+    let json = message_json(id, 10, "hi").replacen('{', r#"{"guild_id": "9", "#, 1);
+    rda_model::gateway::MessageCreate::from_json(&mut json.into_bytes()).unwrap()
+}
+
+#[cfg(feature = "cache")]
+#[tokio::test(start_paused = true)]
+async fn message_helpers_work_on_received_cached_and_bare_messages() {
+    use rda::ext::{AsMessage as _, MessageRef};
+    use rda_model::gateway::{DispatchEvent, EventKind};
+    use rda_model::id::{EmojiId, MessageId};
+
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Put, REACTION, MockResponse::no_content());
+    discord.respond_always(Method::Delete, ONE, MockResponse::no_content());
+    let http = client(&discord);
+
+    // The gateway payload, with its guild.
+    let received = gateway_message(5);
+    assert_eq!(received.message_ref().guild_id.map(|id| id.get()), Some(9));
+    received.react(&http, "👍").await.unwrap();
+
+    // A cached message.
+    let cache = rda_cache::Cache::with_policy(
+        rda_cache::CachePolicy::default().messages(rda_cache::Lru(10)),
+    );
+    let json = message_json(6, 10, "hi");
+    cache.apply(
+        &DispatchEvent::from_json(EventKind::MessageCreate, &mut json.into_bytes()).unwrap(),
+    );
+    let cached = cache.message(MessageId::new(6).unwrap()).unwrap();
+    assert_eq!(cached.message_ref().author_id.map(|id| id.get()), Some(2));
+    cached
+        .react(&http, (EmojiId::new(42).unwrap(), "party"))
+        .await
+        .unwrap();
+
+    // Two IDs, and a received reaction's emoji converted back.
+    let bare = MessageRef::new(ChannelId::new(10).unwrap(), MessageId::new(7).unwrap());
+    bare.react(&http, "<a:wave:43>").await.unwrap();
+    bare.delete(&http).await.unwrap();
+
+    let reactions: Vec<String> = discord
+        .calls_to(Method::Put, REACTION)
+        .iter()
+        .map(|call| call.path_and_query.clone())
+        .collect();
+    assert_eq!(
+        reactions,
+        [
+            "/api/v10/channels/10/messages/5/reactions/%F0%9F%91%8D/@me",
+            "/api/v10/channels/10/messages/6/reactions/party%3A42/@me",
+            "/api/v10/channels/10/messages/7/reactions/wave%3A43/@me",
+        ]
+    );
+    let deleted = discord.calls_to(Method::Delete, ONE);
+    assert_eq!(deleted[0].path_and_query, "/api/v10/channels/10/messages/7");
+}

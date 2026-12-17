@@ -60,6 +60,18 @@ pub(crate) fn parse_json<T: rda_model::json::FromJson>(
     route: &Route,
     response: RawResponse,
 ) -> Result<T, HttpError> {
+    // discord: developers/resources/channel.mdx, "Trigger Typing
+    // Indicator": Discord answers 204 without a body, while its schema also
+    // lists a 200 with an empty object. An empty 204 reads as `{}`, so a
+    // type whose fields are all optional parses; any other type still
+    // fails, naming its first missing field.
+    if response.status() == 204 && response.bytes().is_empty() {
+        return T::from_json(&mut b"{}".to_vec()).map_err(|source| HttpError::Json {
+            route: route.to_string(),
+            source,
+            body: response.bytes().clone(),
+        });
+    }
     response.model().map_err(|source| HttpError::Json {
         route: route.to_string(),
         source,

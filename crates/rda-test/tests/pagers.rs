@@ -205,6 +205,50 @@ async fn messages_go_newest_first_or_oldest_first() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn messages_between_two_bounds_in_either_order() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let channel = ChannelId::new(10).unwrap();
+    let ids = |found: Vec<rda_model::message::Message>| -> Vec<u64> {
+        found.iter().map(|message| message.id.get()).collect()
+    };
+
+    // Newest first: start before 40, stop at 20 (exclusive).
+    discord.respond(Method::Get, MESSAGES, messages([35, 30, 20, 15]));
+    let newest = http
+        .channel_messages(channel)
+        .after(MessageId::new(20).unwrap())
+        .before(MessageId::new(40).unwrap())
+        .collect()
+        .await
+        .unwrap();
+    assert_eq!(ids(newest), [35, 30]);
+    let calls = discord.calls_to(Method::Get, MESSAGES);
+    assert_eq!(
+        calls[0].path_and_query,
+        "/api/v10/channels/10/messages?limit=100&before=40"
+    );
+
+    // Oldest first, bounds set before the order and a limit kept.
+    discord.respond(Method::Get, MESSAGES, messages([40, 35, 30, 25]));
+    let oldest = http
+        .channel_messages(channel)
+        .limit(3)
+        .before(MessageId::new(35).unwrap())
+        .after(MessageId::new(20).unwrap())
+        .oldest_first()
+        .collect()
+        .await
+        .unwrap();
+    assert_eq!(ids(oldest), [25, 30]);
+    let calls = discord.calls_to(Method::Get, MESSAGES);
+    assert_eq!(
+        calls[1].path_and_query,
+        "/api/v10/channels/10/messages?limit=3&after=20"
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn archived_threads_page_by_archive_time_until_has_more_is_false() {
     let discord = MockDiscord::new();
     discord.respond(Method::Get, PUBLIC_ARCHIVED, threads([9, 8], true));

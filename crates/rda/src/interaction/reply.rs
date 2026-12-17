@@ -732,6 +732,96 @@ impl ReplyHandle {
         super::collect::CollectComponents::registered(self.register_wait())
     }
 
+    /// Waits for the next reaction on this message that `filter` accepts.
+    /// `.await` gives the reaction, or `None` when none came within the
+    /// timeout (five minutes unless set with
+    /// [`timeout`](crate::event::WaitFor::timeout)) or the client shut
+    /// down. Anyone's reaction counts; check
+    /// [`user_id`](rda_model::gateway::MessageReactionAdd::user_id) in
+    /// `filter` to take only the invoker's, and
+    /// [`emoji`](rda_model::gateway::MessageReactionAdd::emoji) (with
+    /// [`MessageReactionEmoji::is`](rda_model::message::MessageReactionEmoji::is))
+    /// for the emoji.
+    ///
+    /// The bot's own reactions are skipped, so it can add the reactions
+    /// to choose from first: a reaction by the message's author (the bot)
+    /// does not count, when the handle knows the message or Discord names
+    /// its author (it does for guild messages). The wait is registered
+    /// now, so a reaction added before the `.await` is not missed.
+    ///
+    /// Reactions arrive only with the Guild Message Reactions intent
+    /// (Direct Message Reactions in DMs); without it the wait runs out.
+    /// Ephemeral messages cannot get reactions.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Asks with reactions
+    /// #[command]
+    /// async fn vote(ctx: Ctx) -> Result {
+    ///     let question = ctx.reply("Ship it today?").await?;
+    ///     let message = question.message().await?;
+    ///     message.react(&ctx, "✅").await?;
+    ///     message.react(&ctx, "❌").await?;
+    ///     let invoker = ctx.user_id();
+    ///     let answer = question
+    ///         .wait_for_reaction(move |reaction| {
+    ///             reaction.user_id == invoker && (reaction.emoji.is("✅") || reaction.emoji.is("❌"))
+    ///         })
+    ///         .timeout(secs(30))
+    ///         .await?;
+    ///     match answer {
+    ///         Some(reaction) if reaction.emoji == "✅" => question.followup("Shipping.").await?,
+    ///         Some(_) => question.followup("Not today.").await?,
+    ///         None => question.followup("No answer.").await?,
+    ///     };
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// At the `.await`: as for [`Ctx::wait_for`](crate::interaction::ctx::Ctx::wait_for)
+    /// (outside a gateway client, or too many open waits); an internal
+    /// error when the handle did not come from a handler's context, the
+    /// message's ID is unknown (fetch it with [`message`](Self::message)
+    /// first), or the message is ephemeral.
+    #[cfg(feature = "gateway")]
+    pub fn wait_for_reaction<F>(
+        &self,
+        filter: F,
+    ) -> crate::event::WaitFor<crate::event::ReactionAdd>
+    where
+        F: Fn(&crate::event::ReactionAdd) -> bool + rda_base::rt::MaybeSend + 'static,
+    {
+        use crate::event::WaitFor;
+        let Some(ctx) = self.inner.context.get() else {
+            return WaitFor::failed(Error::internal(
+                "waiting for reactions needs a handle from a handler's `reply`, `followup` or \
+                 `update`; use `ctx.wait_for::<ReactionAdd, _>(..)` instead",
+            ));
+        };
+        if self.is_ephemeral() {
+            return WaitFor::failed(Error::internal(
+                "an ephemeral message cannot get reactions, so no reaction can be waited for",
+            ));
+        }
+        let Some(message) = self.message_id() else {
+            return WaitFor::failed(Error::internal(
+                "the message's ID is unknown, so its reactions cannot be told apart; fetch it \
+                 with `handle.message().await?` first",
+            ));
+        };
+        let author = self.cached().map(|sent| sent.author.id);
+        ctx.wait_for(move |reaction: &crate::event::ReactionAdd| {
+            reaction.message_id == message
+                && author.or(reaction.message_author_id) != Some(reaction.user_id)
+                && filter(reaction)
+        })
+    }
+
     /// Registers a wait for clicks on the message.
     #[cfg(feature = "gateway")]
     fn register_wait(&self) -> Result<super::collect::Pending> {

@@ -2719,7 +2719,7 @@ pub struct BaseCreateMessageCreateRequest {
     flags: Option<rda_model::message::MessageFlags>,
     poll: Option<crate::api::PollCreateRequest>,
     shared_client_theme: Option<crate::api::CustomClientThemeShareRequest>,
-    sticker_ids: Option<Vec<rda_model::id::Id<rda_model::id::marker::GenericMarker>>>,
+    sticker_ids: Option<Vec<rda_model::id::Id<rda_model::id::marker::StickerMarker>>>,
 }
 impl BaseCreateMessageCreateRequest {
     /// An empty body; set fields with the setters.
@@ -2798,7 +2798,7 @@ impl BaseCreateMessageCreateRequest {
     pub fn sticker_ids(
         mut self,
         sticker_ids: impl IntoIterator<
-            Item = rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+            Item = rda_model::id::Id<rda_model::id::marker::StickerMarker>,
         >,
     ) -> Self {
         self.sticker_ids = Some(sticker_ids.into_iter().collect());
@@ -3169,14 +3169,14 @@ impl serde_core::Serialize for BulkAddInviteTargetUsersRequest {
 #[must_use]
 pub struct BulkBanUsersRequest {
     delete_message_seconds: Option<i64>,
-    user_ids: Vec<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    user_ids: Vec<rda_model::id::Id<rda_model::id::marker::UserMarker>>,
 }
 impl BulkBanUsersRequest {
     /// A body with the required fields; set the others with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         user_ids: impl IntoIterator<
-            Item = rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+            Item = rda_model::id::Id<rda_model::id::marker::UserMarker>,
         >,
     ) -> Self {
         Self {
@@ -3208,14 +3208,14 @@ impl serde_core::Serialize for BulkBanUsersRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct BulkDeleteMessagesRequest {
-    messages: Vec<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    messages: Vec<rda_model::id::Id<rda_model::id::marker::MessageMarker>>,
 }
 impl BulkDeleteMessagesRequest {
     /// A body with the required fields; set the others with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         messages: impl IntoIterator<
-            Item = rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+            Item = rda_model::id::Id<rda_model::id::marker::MessageMarker>,
         >,
     ) -> Self {
         Self {
@@ -4357,7 +4357,7 @@ pub struct CreateGuildChannelRequest {
     default_thread_rate_limit_per_user: Option<i64>,
     name: rda_model::str::Str,
     nsfw: Option<bool>,
-    parent_id: Option<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    parent_id: Option<rda_model::id::Id<rda_model::id::marker::ChannelMarker>>,
     permission_overwrites: Option<Vec<crate::api::ChannelPermissionOverwriteRequest>>,
     position: Option<i64>,
     rate_limit_per_user: Option<i64>,
@@ -4466,7 +4466,7 @@ impl CreateGuildChannelRequest {
     /// The `parent_id` field.
     pub fn parent_id(
         mut self,
-        parent_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        parent_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     ) -> Self {
         self.parent_id = Some(parent_id);
         self
@@ -4640,10 +4640,10 @@ pub struct CreateGuildInviteRequest {
     max_uses: Option<i64>,
     role_ids: Option<rda_model::raw::RawValue>,
     target_application_id: Option<
-        rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
     >,
     target_type: Option<rda_model::invite::InviteTargetType>,
-    target_user_id: Option<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    target_user_id: Option<rda_model::id::Id<rda_model::id::marker::UserMarker>>,
     target_user_ids: Option<rda_model::raw::RawValue>,
     temporary: Option<bool>,
     unique: Option<bool>,
@@ -4682,7 +4682,9 @@ impl CreateGuildInviteRequest {
     /// The `target_application_id` field.
     pub fn target_application_id(
         mut self,
-        target_application_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        target_application_id: rda_model::id::Id<
+            rda_model::id::marker::ApplicationMarker,
+        >,
     ) -> Self {
         self.target_application_id = Some(target_application_id);
         self
@@ -4698,7 +4700,7 @@ impl CreateGuildInviteRequest {
     /// The `target_user_id` field.
     pub fn target_user_id(
         mut self,
-        target_user_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        target_user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
     ) -> Self {
         self.target_user_id = Some(target_user_id);
         self
@@ -5088,7 +5090,7 @@ pub struct CreatePrivateChannelRequest {
     nicks: Option<
         std::collections::BTreeMap<rda_model::str::Str, Option<rda_model::str::Str>>,
     >,
-    recipient_id: Option<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    recipient_id: Option<rda_model::id::Id<rda_model::id::marker::UserMarker>>,
 }
 impl CreatePrivateChannelRequest {
     /// An empty body; set fields with the setters.
@@ -5122,7 +5124,7 @@ impl CreatePrivateChannelRequest {
     /// The `recipient_id` field.
     pub fn recipient_id(
         mut self,
-        recipient_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        recipient_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
     ) -> Self {
         self.recipient_id = Some(recipient_id);
         self
@@ -6494,13 +6496,13 @@ impl serde_core::Serialize for FlagToChannelActionMetadata {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct FollowChannelRequest {
-    webhook_channel_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+    webhook_channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
 }
 impl FollowChannelRequest {
     /// A body with the required fields; set the others with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        webhook_channel_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        webhook_channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     ) -> Self {
         Self { webhook_channel_id }
     }
@@ -9785,7 +9787,7 @@ pub struct MessageAllowedMentionsRequest {
     parse: Option<Vec<Option<rda_model::message::AllowedMentionType>>>,
     replied_user: Option<bool>,
     roles: Option<Vec<Option<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>>,
-    users: Option<Vec<Option<rda_model::id::Id<rda_model::id::marker::GenericMarker>>>>,
+    users: Option<Vec<Option<rda_model::id::Id<rda_model::id::marker::UserMarker>>>>,
 }
 impl MessageAllowedMentionsRequest {
     /// An empty body; set fields with the setters.
@@ -9825,7 +9827,7 @@ impl MessageAllowedMentionsRequest {
     pub fn users(
         mut self,
         users: impl IntoIterator<
-            Item = Option<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+            Item = Option<rda_model::id::Id<rda_model::id::marker::UserMarker>>,
         >,
     ) -> Self {
         self.users = Some(users.into_iter().collect());
@@ -9960,7 +9962,7 @@ pub struct MessageCreateRequest {
     nonce: Option<rda_model::message::Nonce>,
     poll: Option<crate::api::PollCreateRequest>,
     shared_client_theme: Option<crate::api::CustomClientThemeShareRequest>,
-    sticker_ids: Option<Vec<rda_model::id::Id<rda_model::id::marker::GenericMarker>>>,
+    sticker_ids: Option<Vec<rda_model::id::Id<rda_model::id::marker::StickerMarker>>>,
     tts: Option<bool>,
 }
 impl MessageCreateRequest {
@@ -10062,7 +10064,7 @@ impl MessageCreateRequest {
     pub fn sticker_ids(
         mut self,
         sticker_ids: impl IntoIterator<
-            Item = rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+            Item = rda_model::id::Id<rda_model::id::marker::StickerMarker>,
         >,
     ) -> Self {
         self.sticker_ids = Some(sticker_ids.into_iter().collect());
@@ -10139,7 +10141,7 @@ pub struct MessageEditRequestPartial {
     embeds: rda_model::patch::Patch<Vec<crate::api::RichEmbed>>,
     flags: rda_model::patch::Patch<rda_model::message::MessageFlags>,
     sticker_ids: rda_model::patch::Patch<
-        Vec<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+        Vec<rda_model::id::Id<rda_model::id::marker::StickerMarker>>,
     >,
 }
 impl MessageEditRequestPartial {
@@ -10238,7 +10240,7 @@ impl MessageEditRequestPartial {
     pub fn sticker_ids(
         mut self,
         sticker_ids: impl IntoIterator<
-            Item = rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+            Item = rda_model::id::Id<rda_model::id::marker::StickerMarker>,
         >,
     ) -> Self {
         self.sticker_ids = rda_model::patch::Patch::Set(
@@ -12543,7 +12545,7 @@ pub struct SdkMessageRequest {
     nonce: Option<rda_model::message::Nonce>,
     poll: Option<crate::api::PollCreateRequest>,
     shared_client_theme: Option<crate::api::CustomClientThemeShareRequest>,
-    sticker_ids: Option<Vec<rda_model::id::Id<rda_model::id::marker::GenericMarker>>>,
+    sticker_ids: Option<Vec<rda_model::id::Id<rda_model::id::marker::StickerMarker>>>,
     tts: Option<bool>,
 }
 impl SdkMessageRequest {
@@ -12645,7 +12647,7 @@ impl SdkMessageRequest {
     pub fn sticker_ids(
         mut self,
         sticker_ids: impl IntoIterator<
-            Item = rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+            Item = rda_model::id::Id<rda_model::id::marker::StickerMarker>,
         >,
     ) -> Self {
         self.sticker_ids = Some(sticker_ids.into_iter().collect());
@@ -14336,7 +14338,7 @@ pub struct UpdateGuildChannelRequestPartial {
     flags: Option<i64>,
     name: Option<rda_model::str::Str>,
     nsfw: Option<bool>,
-    parent_id: Option<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    parent_id: Option<rda_model::id::Id<rda_model::id::marker::ChannelMarker>>,
     permission_overwrites: Option<Vec<crate::api::ChannelPermissionOverwriteRequest>>,
     position: Option<i64>,
     rate_limit_per_user: Option<i64>,
@@ -14454,7 +14456,7 @@ impl UpdateGuildChannelRequestPartial {
     /// The `parent_id` field.
     pub fn parent_id(
         mut self,
-        parent_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        parent_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     ) -> Self {
         self.parent_id = Some(parent_id);
         self
