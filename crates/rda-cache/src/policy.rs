@@ -134,6 +134,34 @@ impl MemberPolicy {
         Self(Rule::And(Box::new(self.0), Box::new(other.0)))
     }
 
+    /// Whether the policy can keep members other than the bot itself: `false`
+    /// for [`own`](Self::own) and [`none`](Self::none) (and combinations
+    /// of only those), `true` for every other policy.
+    ///
+    /// With `false`, the cache never has the old state of another member,
+    /// so member update and remove events of other users have no old value.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::MemberPolicy;
+    ///
+    /// assert!(!MemberPolicy::own().keeps_other_members());
+    /// assert!(MemberPolicy::own().or(MemberPolicy::voice()).keeps_other_members());
+    /// assert!(!MemberPolicy::all().and(MemberPolicy::none()).keeps_other_members());
+    /// ```
+    pub fn keeps_other_members(&self) -> bool {
+        fn keeps(rule: &Rule) -> bool {
+            match rule {
+                Rule::Own | Rule::None => false,
+                Rule::Voice | Rule::Owner | Rule::All | Rule::Filter(_) => true,
+                Rule::Or(a, b) => keeps(a) || keeps(b),
+                Rule::And(a, b) => keeps(a) && keeps(b),
+            }
+        }
+        keeps(&self.0)
+    }
+
     /// Whether deciding needs the member's data (a filter), not just its ID.
     pub(crate) fn needs_member(&self) -> bool {
         fn needs(rule: &Rule) -> bool {

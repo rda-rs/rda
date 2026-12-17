@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Building a client warns once (`tracing::warn!`) for each handler whose
+  event's `old` value the cache policy never keeps, so it would always
+  be `None`: `MessageUpdate`, `MessageDelete` and `MessageDeleteBulk`
+  without `CachePolicy::messages`, `GuildMemberUpdate` and
+  `GuildMemberRemove` with a member policy that keeps only the bot, and
+  `VoiceStateUpdate` without `CachePolicy::voice_states`. The warning
+  names the event and the setting to change. A client built with
+  `without_cache()` does not warn. `MemberPolicy::keeps_other_members()`
+  tells whether a policy can keep anyone but the bot.
 - `GuildMemberUpdate`, `GuildRoleUpdate` and `VoiceStateUpdate` carry the
   value the cache had before the change in `old` (with the `cache`
   feature), next to `new`, like `MessageUpdate`: the cached member (kept

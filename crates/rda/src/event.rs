@@ -1594,6 +1594,13 @@ impl Handlers {
     pub(crate) fn intents(&self) -> Intents {
         self.intents
     }
+
+    /// Whether a handler for dispatches of `kind` is registered (handlers
+    /// of every dispatch, [`AnyEvent`], do not count).
+    #[cfg_attr(not(feature = "cache"), allow(dead_code))]
+    pub(crate) fn handles(&self, kind: EventKind) -> bool {
+        self.by_kind.contains_key(&kind)
+    }
 }
 
 /// Runs the handlers for each event the executor hands over.
