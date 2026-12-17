@@ -30,8 +30,13 @@ use crate::member::{CachedMember, CachedThreadMember};
 
 /// How complete and current a cached guild is.
 ///
-/// Only [`Ready`](Self::Ready) data is complete. In every other state,
-/// permission checks against the cache should treat the guild as unknown.
+/// Only [`Ready`](Self::Ready) data is complete. [`Partial`](Self::Partial)
+/// data has the guild's structure (metadata, roles, emojis, stickers,
+/// channels), its active threads and the bot's own member, which is all
+/// that permission checks need, but not the rest of what a `GUILD_CREATE`
+/// carries. In every other state, permission checks against the cache
+/// treat the guild as unknown. [`has_structure`](Self::has_structure)
+/// tells the two groups apart.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum GuildCacheState {
@@ -42,14 +47,71 @@ pub enum GuildCacheState {
     /// From an earlier session: a new `READY` listed it, and its new
     /// `GUILD_CREATE` (which replaces it) has not arrived yet.
     Stale,
-    /// Something may have left the data torn (a failed cache update); it is
-    /// refreshed.
+    /// Something may have left the data torn (a failed cache update), or
+    /// the `GUILD_CREATE` that was to fill it was lost (it did not parse,
+    /// or was too large to receive); it is refreshed.
     Suspect,
     /// Discord cannot send the guild right now (an outage).
     Unavailable,
+    /// Restored from a REST copy ([`CacheCommand::Refresh`]) instead of
+    /// a `GUILD_CREATE`, usually because its `GUILD_CREATE` did not parse
+    /// or was too large to receive.
+    ///
+    /// **Present and current** (gateway events keep it so, as for a
+    /// `Ready` guild): the guild's metadata, roles, emojis, stickers and
+    /// channels (including the obfuscated ones the cache already had),
+    /// its active threads and the threads the bot is in, and the bot's
+    /// own member. Permission checks
+    /// ([`Cache::permissions_in`](crate::Cache::permissions_in), the
+    /// preflight checks) answer for a `Partial` guild as for a `Ready`
+    /// one.
+    ///
+    /// **Unknown:** other members, voice states, presences, stage
+    /// instances and scheduled events. REST has no bulk endpoint for
+    /// voice states or presences, and listing members needs the
+    /// privileged `GUILD_MEMBERS` intent and a request per thousand
+    /// members, so a refresh fetches none of them. What the cache has of
+    /// them is only what gateway events brought since (a member who sent
+    /// a message, a voice state that changed), or what it kept from
+    /// before the guild was refreshed; a missing entry says nothing about
+    /// the guild. Member chunks requested over the gateway (opcode 8)
+    /// fill members and presences in as for any guild, but do not change
+    /// the state.
+    ///
+    /// **Becoming `Ready`:** the guild's next `GUILD_CREATE` that parses
+    /// and fits the shard's message limit (on a new session, or when the
+    /// bot rejoins) replaces the data whole and makes it `Ready`. The
+    /// client does not fetch a `Partial` guild again by itself: its
+    /// structure is kept current by events, and fetching more cannot
+    /// fill what is unknown.
+    ///
+    /// [`CacheCommand::Refresh`]: crate::CacheCommand::Refresh
+    Partial,
 }
 
 impl GuildCacheState {
+    /// Whether the guild's structure (metadata, roles, emojis, stickers,
+    /// channels), its active threads and the bot's own member are
+    /// complete and current: `true` for [`Ready`](Self::Ready) and
+    /// [`Partial`](Self::Partial), `false` in every other state.
+    ///
+    /// This is what permission checks need. Code that also needs the
+    /// guild's members, voice states, presences, stage instances or
+    /// scheduled events to be complete checks for `Ready` instead.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::GuildCacheState;
+    ///
+    /// assert!(GuildCacheState::Ready.has_structure());
+    /// assert!(GuildCacheState::Partial.has_structure());
+    /// assert!(!GuildCacheState::Suspect.has_structure());
+    /// ```
+    pub const fn has_structure(self) -> bool {
+        matches!(self, Self::Ready | Self::Partial)
+    }
+
     const fn to_u8(self) -> u8 {
         match self {
             Self::Loading => 0,
@@ -57,6 +119,7 @@ impl GuildCacheState {
             Self::Stale => 2,
             Self::Suspect => 3,
             Self::Unavailable => 4,
+            Self::Partial => 5,
         }
     }
 
@@ -66,6 +129,7 @@ impl GuildCacheState {
             1 => Self::Ready,
             2 => Self::Stale,
             3 => Self::Suspect,
+            5 => Self::Partial,
             _ => Self::Unavailable,
         }
     }
@@ -968,8 +1032,8 @@ impl GuildCache {
     }
 
     /// The permissions of `member` in channel or thread `channel`, from one
-    /// version of the structure (`Unknown` unless the guild is
-    /// [`Ready`](GuildCacheState::Ready)).
+    /// version of the structure (`Unknown` unless the guild
+    /// [has its structure](GuildCacheState::has_structure)).
     pub(crate) fn permissions_in(
         &self,
         member: &MemberView<'_>,
@@ -985,14 +1049,14 @@ impl GuildCache {
 
     /// Runs `read` on one consistent [`GuildView`] of the guild that also
     /// knows thread `channel` (if it is a cached thread); `None` unless the
-    /// guild is [`Ready`](GuildCacheState::Ready).
+    /// guild [has its structure](GuildCacheState::has_structure).
     pub(crate) fn with_view<T>(
         &self,
         channel: ChannelId,
         current_user: Option<UserId>,
         read: impl FnOnce(&PermissionView<'_>) -> T,
     ) -> Option<T> {
-        if self.state() != GuildCacheState::Ready {
+        if !self.state().has_structure() {
             return None;
         }
         let structure = self.structure.load();

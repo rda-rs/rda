@@ -30,6 +30,7 @@ use tokio::sync::{AcquireError, OwnedSemaphorePermit, TryAcquireError, mpsc, one
 use crate::dispatch::{
     Dispatch, DispatchParseError, Envelope, Lifecycle, Overflow, Payload, RawDispatch,
 };
+use crate::pipeline::lost_guilds::{Loss, LostGuildCreates};
 use crate::pipeline::parse_pool::{LARGE_PAYLOAD_BYTES, ParsePool, Parsed};
 use crate::pipeline::quarantine::{QuarantineLog, QuarantineRecord};
 use crate::pipeline::watermark::SeqToken;
@@ -67,6 +68,10 @@ pub struct Stages {
     parse_pool: Option<ParsePool>,
     /// While set, events apply to the cache without their positions.
     unordered: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// The sink of the pipeline's own metrics.
+    metrics: Option<Arc<dyn rda_base::metrics::MetricsSink>>,
+    /// Lost `GUILD_CREATE`s in a row, per guild; shared by clones.
+    lost_guilds: Arc<LostGuildCreates>,
     /// Test hook: runs before the other stages.
     #[cfg(test)]
     probe: Option<Arc<Probe>>,
@@ -79,6 +84,7 @@ impl std::fmt::Debug for Stages {
         debug.field("cache", &self.cache.is_some());
         debug.field("quarantine", &self.quarantine);
         debug.field("parse_pool", &self.parse_pool);
+        debug.field("metrics", &self.metrics.is_some());
         debug.finish()
     }
 }
@@ -115,7 +121,7 @@ impl Stages {
     /// Discord had sent it. The cache itself is not touched again.
     ///
     /// When a queued [`CacheCommand::Refresh`](rda_cache::CacheCommand::Refresh)
-    /// restores a guild and makes it `Ready` (its `GUILD_CREATE` did not
+    /// restores a guild and makes it `Partial` (its `GUILD_CREATE` did not
     /// parse or was too large, and the guild was fetched over REST), the
     /// task dispatches a [`Lifecycle::GuildRefilled`] notice for it the
     /// same way, so whatever waits for the guild's `GUILD_CREATE` (the
@@ -181,6 +187,74 @@ impl Stages {
         self
     }
 
+    /// Reports the pipeline's own metrics to `sink`, such as
+    /// `rda_gateway_guild_oversized_repeated_total{shard}`.
+    ///
+    /// # Lost `GUILD_CREATE`s
+    ///
+    /// The stages count, per guild, the `GUILD_CREATE`s that were lost in
+    /// a row: dropped for being larger than the shard's message limit
+    /// ([`Lifecycle::Oversized`]) or not parsed
+    /// ([`Payload::ParseError`]). With the cache, such a guild is fetched
+    /// over REST every time (see [`Stages::cache`]). The first two losses
+    /// are logged at `debug`; the third logs one `error` naming the shard,
+    /// the guild, the event and its size, and counts once in
+    /// `rda_gateway_guild_oversized_repeated_total{shard}`; later ones
+    /// log a `warn` each. A `GUILD_CREATE` of the guild that arrives whole
+    /// starts the count over, as does a `GUILD_DELETE` for a guild the bot
+    /// left, so the counts never hold more than the shard's guilds. The
+    /// counts belong to this `Stages` and its clones, which is one shard's
+    /// processing task in the bot client; they are never shared between
+    /// processes.
+    #[must_use]
+    pub fn metrics(mut self, sink: Arc<dyn rda_base::metrics::MetricsSink>) -> Self {
+        self.metrics = Some(sink);
+        self
+    }
+
+    /// Counts `event`'s effect on the lost `GUILD_CREATE`s of shard
+    /// `shard` (see [`Stages::metrics`]): a lost one counts, one that
+    /// arrived whole or the bot leaving the guild starts the count over.
+    fn track_guild_create(&self, shard: u32, payload: &Payload) {
+        match payload {
+            Payload::ParseError(failed) if failed.kind == EventKind::GuildCreate => {
+                if let Some(guild) = failed.guild_id() {
+                    self.lost_guilds.lost(
+                        shard,
+                        guild,
+                        Loss::Unparsed,
+                        failed.raw.len(),
+                        self.metrics.as_deref(),
+                    );
+                }
+            }
+            Payload::Event(DispatchEvent::GuildCreate(guild)) => {
+                if let rda_model::gateway::GuildCreate::Available(guild) = &**guild {
+                    self.lost_guilds.forget(guild.id);
+                }
+            }
+            // discord: developers/events/gateway-events.mdx, "Guild
+            // Delete": `unavailable` unset means the bot left the guild.
+            Payload::Event(DispatchEvent::GuildDelete(guild)) if guild.unavailable.is_none() => {
+                self.lost_guilds.forget(guild.id);
+            }
+            Payload::Lifecycle(Lifecycle::Oversized(dropped)) => {
+                if let (Some(EventKind::GuildCreate), Some(guild)) =
+                    (dropped.event, dropped.guild_id)
+                {
+                    self.lost_guilds.lost(
+                        shard,
+                        guild,
+                        Loss::Oversized,
+                        dropped.bytes,
+                        self.metrics.as_deref(),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Runs the queued cache commands of `shard`; returns how many ran.
     /// The events that announce what the commands changed (see
     /// [`Stages::cache`]) are appended to `announce`.
@@ -193,6 +267,9 @@ impl Stages {
         #[cfg(feature = "cache")]
         if let Some(cache) = &self.cache {
             return cache.run_commands_with(shard, |outcome| {
+                if let rda_cache::CommandOutcome::GuildRemoved { guild_id, .. } = &outcome {
+                    self.lost_guilds.forget(*guild_id);
+                }
                 if let Some(envelope) = announcement(shard, clock, outcome) {
                     announce.push_back(envelope);
                 }
@@ -653,6 +730,7 @@ fn envelope(
         } => {
             #[cfg_attr(not(feature = "cache"), allow(unused_variables))]
             let (payload, old) = process(shard, stages, frame, seq.as_ref(), parsed);
+            stages.track_guild_create(shard, &payload);
             Envelope {
                 shard,
                 seq: seq.as_ref().map(|token| token.seq()),
@@ -681,6 +759,8 @@ fn envelope(
             old: None,
         },
         ShardEvent::Oversized(dropped) => {
+            let payload = Payload::Lifecycle(Lifecycle::Oversized(dropped));
+            stages.track_guild_create(shard, &payload);
             #[cfg(feature = "cache")]
             if let (Some(cache), Some(EventKind::GuildCreate), Some(guild)) =
                 (&stages.cache, dropped.event, dropped.guild_id)
@@ -692,7 +772,7 @@ fn envelope(
                 shard,
                 seq: None,
                 received_at: clock.mono(),
-                payload: Payload::Lifecycle(Lifecycle::Oversized(dropped)),
+                payload,
                 seq_token: None,
                 charge: None,
                 #[cfg(feature = "cache")]
@@ -845,6 +925,80 @@ mod tests {
             unnumbered,
             Payload::ParseError(error) if error.seq.is_none()
         ));
+    }
+
+    #[test]
+    fn lost_guild_creates_count_per_guild_until_one_arrives_whole() {
+        use crate::shard::task::OversizedMessage;
+        use rda_base::metrics::Registry;
+
+        let registry = Arc::new(Registry::new());
+        let stages = Stages::new().metrics(Arc::clone(&registry) as _);
+        let guild = rda_model::id::GuildId::new(197_038_439_483_310_086).unwrap();
+        let counted = || {
+            registry.value(
+                rda_base::metrics::GATEWAY_GUILD_OVERSIZED_REPEATED_TOTAL,
+                &["3"],
+            )
+        };
+        let oversized = |event| {
+            let notice = OversizedMessage {
+                event: Some(event),
+                guild_id: Some(guild),
+                bytes: 40_000_000,
+            };
+            let _ = envelope(
+                3,
+                &stages,
+                &RealClock::new(),
+                ShardEvent::Oversized(notice),
+                None,
+            );
+        };
+        let frame = |kind: &str, data: &str| {
+            parse(Bytes::from(format!(
+                r#"{{"op":0,"s":1,"t":"{kind}","d":{data}}}"#
+            )))
+        };
+        let whole = frame(
+            "GUILD_CREATE",
+            include_str!("../../../rda-model/tests/fixtures/guild_create.json"),
+        );
+        assert!(matches!(whole, Payload::Event(_)));
+
+        // Only a GUILD_CREATE counts; a lost one that does not parse does.
+        oversized(EventKind::GuildUpdate);
+        assert_eq!(stages.lost_guilds.len(), 0);
+        oversized(EventKind::GuildCreate);
+        stages.track_guild_create(
+            3,
+            &frame("GUILD_CREATE", r#"{"id":"197038439483310086","roles":1}"#),
+        );
+        assert_eq!(counted(), None);
+        oversized(EventKind::GuildCreate);
+        assert_eq!(counted(), Some(1.0));
+        oversized(EventKind::GuildCreate);
+        assert_eq!(counted(), Some(1.0), "counted once per run of losses");
+
+        // One that arrives whole starts over and drops the entry.
+        stages.track_guild_create(3, &whole);
+        assert_eq!(stages.lost_guilds.len(), 0);
+        for _ in 0..3 {
+            oversized(EventKind::GuildCreate);
+        }
+        assert_eq!(counted(), Some(2.0));
+
+        // An outage keeps the count; the bot leaving drops it.
+        stages.track_guild_create(
+            3,
+            &frame(
+                "GUILD_DELETE",
+                r#"{"id":"197038439483310086","unavailable":true}"#,
+            ),
+        );
+        assert_eq!(stages.lost_guilds.len(), 1);
+        stages.track_guild_create(3, &frame("GUILD_DELETE", r#"{"id":"197038439483310086"}"#));
+        assert_eq!(stages.lost_guilds.len(), 0);
     }
 
     #[test]

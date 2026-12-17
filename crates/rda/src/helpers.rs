@@ -73,7 +73,9 @@ mod refresh {
 
     /// Fetches guild `guild` over REST and queues its data for the cache's
     /// writer as a [`CacheCommand::Refresh`], which replaces the guild's data if
-    /// it is not `Ready` (for example `Suspect` after a failed update).
+    /// it is neither `Ready` nor `Partial` (for example `Suspect` after a
+    /// failed update) and makes it
+    /// [`Partial`](rda_cache::GuildCacheState::Partial).
     ///
     /// The guild's [`version`](rda_cache::GuildCache::version) is read before
     /// the first request. If gateway events change the guild while the
@@ -81,8 +83,8 @@ mod refresh {
     /// the refresh then only fills gaps (it never brings back a deleted
     /// channel or drops a new one) and leaves the guild in its state. Check
     /// [`GuildCache::state`](rda_cache::GuildCache::state) after the command
-    /// ran and call this again, about a second later, while it is not
-    /// `Ready`.
+    /// ran and call this again, about a second later, while it is still
+    /// `Suspect`.
     ///
     /// It sends four requests, one after another: the guild, its channels, its
     /// active threads, and the bot's own member (skipped if the cache has not
@@ -93,7 +95,8 @@ mod refresh {
     /// # What a refresh does not restore
     ///
     /// Only the guild's structure (metadata, roles, emojis, stickers,
-    /// channels), its active threads and the bot's own member come back.
+    /// channels), its active threads and the bot's own member come back,
+    /// which is why the guild is `Partial` afterwards rather than `Ready`.
     /// The rest of what a `GUILD_CREATE` carries stays as the cache had it,
     /// which for a guild the cache never filled (its `GUILD_CREATE` was
     /// lost) means empty, until the guild's next `GUILD_CREATE` (a new

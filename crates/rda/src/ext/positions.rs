@@ -87,8 +87,9 @@ impl SetRolePosition {
 
     /// Reads the roles, the owner and the bot's roles from `cache` now,
     /// instead of fetching them over REST when awaited. When the cache
-    /// does not have the guild complete (not
-    /// [`Ready`](rda_cache::GuildCacheState::Ready)) or lacks the
+    /// does not have the guild's structure (neither
+    /// [`Ready`](rda_cache::GuildCacheState::Ready) nor
+    /// [`Partial`](rda_cache::GuildCacheState::Partial)) or lacks the
     /// bot's member, they are fetched over REST as without this call.
     #[cfg(feature = "cache")]
     pub fn cached(mut self, cache: &rda_cache::Cache) -> Self {
@@ -100,7 +101,7 @@ impl SetRolePosition {
 #[cfg(feature = "cache")]
 fn cached_roles(cache: &rda_cache::Cache, guild: GuildId) -> Option<RoleSnapshot> {
     let cached = cache.guild(guild)?;
-    if cached.state() != rda_cache::GuildCacheState::Ready {
+    if !cached.state().has_structure() {
         return None;
     }
     let structure = cached.structure();
@@ -234,12 +235,13 @@ impl SetChannelPosition {
     /// bot cannot view (obfuscated), which REST leaves out, so the
     /// neighbours are always right; prefer it when the guild is cached.
     /// When the cache does not know the channel or does not have its
-    /// guild complete, the channels are fetched over REST.
+    /// guild's structure (neither `Ready` nor `Partial`), the channels are
+    /// fetched over REST.
     #[cfg(feature = "cache")]
     pub fn cached(mut self, cache: &rda_cache::Cache) -> Self {
         self.snapshot = cache.guild_of_channel(self.channel).and_then(|guild| {
             let cached = cache.guild(guild)?;
-            (cached.state() == rda_cache::GuildCacheState::Ready).then(|| {
+            cached.state().has_structure().then(|| {
                 let structure = cached.structure();
                 (guild, structure.channels().map(ChannelSlot::from).collect())
             })

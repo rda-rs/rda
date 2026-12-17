@@ -1,6 +1,6 @@
 //! Repairing suspect guilds: the client fetches every guild the cache
 //! marked [`Suspect`](GuildCacheState::Suspect) again over REST until it
-//! is `Ready`.
+//! is [`Partial`](GuildCacheState::Partial).
 //!
 //! A guild is marked suspect when applying an event to it panicked, so its
 //! cached data may be torn. Nothing else repairs it before the next
@@ -95,8 +95,8 @@ pub(crate) async fn run(cache: Arc<Cache>, http: Http, clock: Arc<dyn Clock>) {
             }
         }
         // A guild that is no longer suspect needs nothing more: it is
-        // `Ready` again, it was removed, or a new session's `GUILD_CREATE`
-        // replaces it.
+        // `Partial` (REST cannot restore more, and events keep its
+        // structure current), `Ready` after a `GUILD_CREATE`, or removed.
         pending.retain(|guild, entry| {
             if entry.running {
                 return true;
@@ -289,7 +289,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_suspect_guild_is_fetched_until_ready() {
+    async fn a_suspect_guild_is_fetched_until_partial() {
         let (discord, cache) = setup();
         let (clock, registry, _stop) = start(&discord, &cache);
         cache.mark_suspect(guild());
@@ -297,15 +297,18 @@ mod tests {
         assert_eq!(discord.calls().len(), 4);
         // The guild's writer runs the refresh between events.
         cache.run_commands(0);
-        assert_eq!(state(&cache), GuildCacheState::Ready);
+        assert_eq!(state(&cache), GuildCacheState::Partial);
         assert_eq!(counted(&registry, "fetched"), 1.0);
         clock.advance(Duration::from_secs(10)).await;
         settle().await;
         assert_eq!(
             discord.calls().len(),
             4,
-            "a ready guild is not fetched again"
+            "a partial guild is not fetched again"
         );
+        // A later GUILD_CREATE completes it.
+        apply(&cache, EventKind::GuildCreate, GUILD);
+        assert_eq!(state(&cache), GuildCacheState::Ready);
     }
 
     #[tokio::test(start_paused = true)]
@@ -331,7 +334,7 @@ mod tests {
         settle().await;
         assert_eq!(discord.calls().len(), 8);
         cache.run_commands(0);
-        assert_eq!(state(&cache), GuildCacheState::Ready);
+        assert_eq!(state(&cache), GuildCacheState::Partial);
     }
 
     #[tokio::test(start_paused = true)]
@@ -585,7 +588,7 @@ mod tests {
         // The processing task runs the refresh on its next tick.
         clock.advance(Duration::from_millis(250)).await;
         settle().await;
-        assert_eq!(state(&cache), GuildCacheState::Ready);
+        assert_eq!(state(&cache), GuildCacheState::Partial);
         assert_eq!(
             health.snapshot().shards(),
             &[ShardReadiness::Ready],
@@ -619,7 +622,7 @@ mod tests {
         settle().await;
         assert_eq!(discord.calls().len(), 4);
         cache.run_commands(0);
-        assert_eq!(state(&cache), GuildCacheState::Ready);
+        assert_eq!(state(&cache), GuildCacheState::Partial);
         assert_eq!(counted(&registry, "fetched"), 1.0);
     }
 
@@ -643,7 +646,7 @@ mod tests {
         settle().await;
         assert_eq!(discord.calls().len(), 4);
         cache.run_commands(0);
-        assert_eq!(state(&cache), GuildCacheState::Ready);
+        assert_eq!(state(&cache), GuildCacheState::Partial);
         let cached = cache.guild(guild()).unwrap();
         assert_eq!(cached.structure().name(), "Discord Testers");
         assert!(cache.current_member(guild()).is_some());
@@ -664,7 +667,7 @@ mod tests {
         settle().await;
         assert_eq!(discord.calls().len(), 4);
         cache.run_commands(0);
-        assert_eq!(state(&cache), GuildCacheState::Ready);
+        assert_eq!(state(&cache), GuildCacheState::Partial);
     }
 
     #[tokio::test(start_paused = true)]

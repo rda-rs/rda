@@ -428,6 +428,7 @@ fn state_code(state: GuildCacheState) -> u8 {
         GuildCacheState::Ready => 1,
         GuildCacheState::Stale => 2,
         GuildCacheState::Suspect => 3,
+        GuildCacheState::Partial => 5,
         _ => 4,
     }
 }
@@ -438,6 +439,7 @@ fn state_from(code: u8) -> GuildCacheState {
         1 => GuildCacheState::Ready,
         2 => GuildCacheState::Stale,
         3 => GuildCacheState::Suspect,
+        5 => GuildCacheState::Partial,
         _ => GuildCacheState::Unavailable,
     }
 }

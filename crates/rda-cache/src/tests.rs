@@ -1276,7 +1276,7 @@ fn a_refresh_restores_a_suspect_guild_but_never_overwrites_a_ready_one() {
     cache.submit(refresh()).unwrap();
     cache.run_commands(0);
     let structure = guild.structure();
-    assert_eq!(guild.state(), GuildCacheState::Ready);
+    assert_eq!(guild.state(), GuildCacheState::Partial);
     assert_eq!(structure.name(), "Fresh");
     let voice = structure.channel(ChannelId::new(VOICE).unwrap()).unwrap();
     assert!(voice.visible().is_none(), "the hidden channel is kept");
@@ -1320,7 +1320,7 @@ fn fixture_refresh(channels: &[u64], base: Option<u64>) -> CacheCommand {
 }
 
 #[test]
-fn only_a_refresh_that_makes_the_guild_ready_is_reported() {
+fn only_a_refresh_that_makes_the_guild_partial_is_reported() {
     let cache = bot_cache();
     let guild = cache.guild(guild_id()).unwrap();
     let mut outcomes = Vec::new();
@@ -1339,11 +1339,116 @@ fn only_a_refresh_that_makes_the_guild_ready_is_reported() {
         .submit(fixture_refresh(&[TEXT], Some(guild.version())))
         .unwrap();
     cache.run_commands_with(0, |done| outcomes.push(done));
-    assert_eq!(guild.state(), GuildCacheState::Ready);
+    assert_eq!(guild.state(), GuildCacheState::Partial);
     let [CommandOutcome::GuildRefilled { guild_id: refilled }] = &outcomes[..] else {
         panic!("one refill expected: {outcomes:?}");
     };
     assert_eq!(*refilled, guild_id());
+}
+
+#[test]
+fn a_refilled_guild_is_partial_answers_permissions_and_a_guild_create_completes_it() {
+    use rda_model::permissions::Preflight;
+    use rda_model::permissions::preflight::ChannelAction;
+
+    let cache = bot_cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    cache.mark_for_refetch(guild_id());
+    assert_eq!(guild.state(), GuildCacheState::Suspect);
+    assert_eq!(
+        bot_permissions(&cache, TEXT),
+        ChannelPermissions::Unknown(UnknownReason::GuildNotReady)
+    );
+
+    // The REST copy keeps the owner and the @everyone role that lets the
+    // bot write.
+    let json = FIXTURE
+        .replace(r#""owner_id": "80351110224678912""#, r#""owner_id": "1""#)
+        .replacen(
+            "\n  \"roles\": [],",
+            &format!("\n  \"roles\": [{}],", role(GUILD, 3072 | (1 << 38))),
+            1,
+        );
+    let DispatchEvent::GuildUpdate(fresh) = event(EventKind::GuildUpdate, &json) else {
+        unreachable!()
+    };
+    let DispatchEvent::ChannelCreate(text) = event(EventKind::ChannelCreate, &channel(TEXT, 0))
+    else {
+        unreachable!()
+    };
+    let threads = <rda_model::channel::Threads as rda_model::json::FromJson>::from_json(
+        &mut br#"{"threads":[],"members":[],"has_more":false}"#.to_vec(),
+    )
+    .unwrap();
+    let refresh =
+        GuildRefresh::new(*fresh, vec![*text], threads, None).with_base_version(guild.version());
+    cache
+        .submit(CacheCommand::Refresh(Box::new(refresh)))
+        .unwrap();
+    let mut outcomes = Vec::new();
+    cache.run_commands_with(0, |done| outcomes.push(done));
+    assert_eq!(guild.state(), GuildCacheState::Partial);
+    assert!(guild.state().has_structure());
+    assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+    assert_eq!(
+        cache.guilds_in_state(GuildCacheState::Partial),
+        [guild_id()]
+    );
+
+    // Roles, channels and the bot's member are there: permissions and
+    // preflight checks answer as for a ready guild.
+    let everyone = Permissions::VIEW_CHANNEL
+        | Permissions::SEND_MESSAGES
+        | Permissions::SEND_MESSAGES_IN_THREADS;
+    assert_eq!(bot_permissions(&cache, TEXT).known(), Some(everyone));
+    let member = MemberView::new(UserId::new(5).unwrap(), &[]);
+    assert_eq!(
+        cache
+            .permissions_in(
+                guild_id(),
+                &member,
+                ChannelId::new(TEXT).unwrap(),
+                Wall::from_unix_millis(0)
+            )
+            .known(),
+        Some(everyone)
+    );
+    assert_eq!(
+        cache.preflight_channel(
+            None,
+            ChannelId::new(TEXT).unwrap(),
+            ChannelAction::SendMessage,
+            Wall::from_unix_millis(0)
+        ),
+        Preflight::Allowed
+    );
+
+    // Events keep a partial guild current; a REST copy is never newer.
+    cache.apply(&event(EventKind::ChannelCreate, &channel(500, 0)));
+    assert!(
+        guild
+            .structure()
+            .channel(ChannelId::new(500).unwrap())
+            .is_some()
+    );
+    cache
+        .submit(fixture_refresh(&[TEXT], Some(guild.version())))
+        .unwrap();
+    outcomes.clear();
+    cache.run_commands_with(0, |done| outcomes.push(done));
+    assert!(outcomes.is_empty(), "{outcomes:?}");
+    assert!(
+        guild
+            .structure()
+            .channel(ChannelId::new(500).unwrap())
+            .is_some(),
+        "a partial guild is not refreshed again"
+    );
+
+    // A GUILD_CREATE that arrives whole makes it ready.
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    assert_eq!(guild.state(), GuildCacheState::Ready);
+    assert!(cache.guilds_in_state(GuildCacheState::Partial).is_empty());
 }
 
 #[test]
@@ -1405,7 +1510,7 @@ fn a_refresh_never_undoes_events_applied_after_its_fetch_began() {
         .unwrap();
     cache.run_commands(0);
     let structure = guild.structure();
-    assert_eq!(guild.state(), GuildCacheState::Ready);
+    assert_eq!(guild.state(), GuildCacheState::Partial);
     assert!(structure.channel(ChannelId::new(TEXT).unwrap()).is_none());
     assert!(structure.channel(ChannelId::new(VOICE).unwrap()).is_some());
     assert!(

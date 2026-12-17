@@ -746,14 +746,16 @@ impl Resolver {
     }
 
     /// Looks `guild` up in the local cache with `read`, unless the guild's
-    /// data is not trustworthy right now.
+    /// data is not trustworthy right now. A `Partial` guild answers too:
+    /// its structure is current, and what it lacks (members, voice states)
+    /// is a miss that sends the lookup on to the next source.
     fn local<T>(
         &self,
         guild: GuildId,
         read: impl FnOnce(&rda_cache::GuildCache) -> Option<T>,
     ) -> Option<T> {
         let cached = self.cache.as_ref()?.guild(guild)?;
-        if cached.state() != rda_cache::GuildCacheState::Ready {
+        if !cached.state().has_structure() {
             return None;
         }
         read(&cached)
