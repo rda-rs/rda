@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `TaskCtx` and `JobCtx` implement `AsHttp`, so tasks and jobs send with
+  the message helpers like handlers do (`channel.send(&ctx, ..)`), with
+  the permission preflight when it is on.
 - The prelude also exports `BotPresence`, `BotActivity`, `Store`,
   `WebhookHttp`, `GuildMember`, `GuildRole`, `ResolvedChannel`,
   `Mentionable`, `AllowedMentions`, `Mention`, `ChannelType`, `EmojiId`

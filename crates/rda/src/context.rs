@@ -792,4 +792,20 @@ mod tests {
             is_context::<crate::jobs::JobCtx>();
         }
     }
+
+    fn reaches_discord<C: crate::ext::AsHttp>() {}
+
+    #[test]
+    fn every_context_reaches_discord() {
+        reaches_discord::<Ctx>();
+        reaches_discord::<ComponentCtx>();
+        reaches_discord::<ModalCtx>();
+        reaches_discord::<AutocompleteCtx>();
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        {
+            reaches_discord::<crate::event::EventCtx>();
+            reaches_discord::<crate::tasks::TaskCtx>();
+            reaches_discord::<crate::jobs::JobCtx>();
+        }
+    }
 }

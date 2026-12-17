@@ -25,7 +25,7 @@ async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
     reminder
         .channel
         .send(
-            ctx.http()?,
+            &ctx,
             // Messages ping nobody by default; this one may ping the user.
             Reply::new()
                 .content(format!(

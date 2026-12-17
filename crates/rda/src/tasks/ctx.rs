@@ -197,6 +197,37 @@ impl TaskCtx {
     }
 }
 
+/// Lets a task reach Discord through the message helpers
+/// (`channel.send(&ctx, ..)`, see [`ext`](crate::ext)), as handler contexts
+/// do. They run the client's permission preflight when it is on; a task
+/// has no outgoing middleware to run.
+///
+/// # Panics
+///
+/// When the task has no REST client: only for a task runner started by hand
+/// without one ([`TaskCtx::http`] says so as an error instead). A task the
+/// client runs always has one.
+impl crate::ext::AsHttp for TaskCtx {
+    fn as_http(&self) -> &Http {
+        match &self.inner.http {
+            Some(http) => http,
+            None => panic!(
+                "this task runner has no REST client, so `TaskCtx` cannot reach Discord; give it \
+                 one with `Runner::http` or let the client run it"
+            ),
+        }
+    }
+
+    #[cfg(feature = "cache")]
+    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
+        self.inner
+            .states
+            .get::<crate::helpers::preflight::Preflighter>()
+            .ok()
+            .map(|state| crate::helpers::preflight::Preflighter::clone(&state.0))
+    }
+}
+
 impl fmt::Debug for TaskCtx {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TaskCtx")
