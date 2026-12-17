@@ -879,6 +879,9 @@ pub struct OptionError {
     pub what: Cow<'static, str>,
     /// Who is at fault, and how the error reaches the user.
     pub kind: OptionErrorKind,
+    /// The key of the framework text that translates `what`, for a value
+    /// RDA itself refuses (such as a malformed duration).
+    text: Option<&'static str>,
 }
 
 /// The kind of an [`OptionError`].
@@ -931,6 +934,16 @@ impl OptionError {
             name: String::new(),
             what: what.into(),
             kind,
+            text: None,
+        }
+    }
+
+    /// An [`Invalid`](OptionErrorKind::Invalid) error whose text is the
+    /// framework text `key`, with the option's name as `$option`.
+    fn invalid_text(key: &'static str, what: &'static str) -> Self {
+        Self {
+            text: Some(key),
+            ..Self::invalid(what)
         }
     }
 
@@ -948,6 +961,15 @@ impl OptionError {
         match self.kind {
             OptionErrorKind::OutsideGuild => {
                 Error::user_text(super::messages::GUILD_ONLY, GUILD_ONLY)
+            }
+            OptionErrorKind::Invalid if self.text.is_some() => {
+                let english = self.to_string();
+                let key = self.text.unwrap_or_default();
+                Error::user_text_with(
+                    key,
+                    &english,
+                    vec![("option", crate::messages::Value::Text(self.name))],
+                )
             }
             OptionErrorKind::Unavailable | OptionErrorKind::Invalid => {
                 Error::user(self.to_string())
@@ -1082,6 +1104,66 @@ id_option! {
     RoleId => Role,
     GenericId => Mentionable,
     AttachmentId => Attachment,
+}
+
+// discord: developers/interactions/application-commands.mdx,
+// "Application Command Option Type": Discord has no duration type, so a
+// duration is a STRING option the bot parses.
+/// A duration the user types, such as `30s`, `10m`, `2h`, `1d`, `1w` or
+/// `1h30m`: a string option, parsed when the command runs.
+///
+/// The text is whole numbers each followed by a unit, in any ASCII case,
+/// optionally separated by spaces (`1h 30m`, `3 days`): `s`/`sec`/
+/// `second(s)`, `m`/`min`/`minute(s)`, `h`/`hr`/`hour(s)`, `d`/`day(s)`
+/// and `w`/`week(s)`. A bare number is refused, since `10` could mean
+/// seconds or minutes. It is the same syntax a prefix command reads for
+/// a `Duration` parameter, so a hybrid command accepts the same text in
+/// both forms.
+///
+/// Text that does not parse is a user error, shown in the user's
+/// language: "`duration` is not a duration such as `10m`, `2h` or
+/// `1h30m`." (framework text `rda-invalid-duration`, with the option's
+/// name as `$option`; German built in). `0s` parses as
+/// [`Duration::ZERO`](std::time::Duration::ZERO): check the range your
+/// command allows (for example Discord's 28-day limit for timeouts) in
+/// the handler.
+///
+/// # Examples
+///
+/// ```no_run
+/// use std::time::Duration;
+///
+/// use rda::prelude::*;
+///
+/// /// Starts a timer
+/// #[command]
+/// async fn timer(
+///     ctx: Ctx,
+///     #[option(desc = "How long, such as 10m or 1h30m")] length: Duration,
+/// ) -> Result {
+///     rda::ensure!(length <= Duration::from_secs(86_400), "At most one day, please.");
+///     ctx.reply(format!("Timer set for {} seconds.", length.as_secs()))
+///         .await?;
+///     Ok(())
+/// }
+/// # let _ = timer;
+/// ```
+impl SlashOption for std::time::Duration {
+    const KIND: OptionKind = OptionKind::String;
+
+    fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+        use rda_model::utils::args::FromArg as _;
+
+        let text = required(value)?
+            .as_str()
+            .ok_or_else(|| wrong("is not text"))?;
+        Self::from_arg(text).map_err(|_| {
+            OptionError::invalid_text(
+                crate::messages::INVALID_DURATION,
+                "is not a duration such as `10m`, `2h` or `1h30m`.",
+            )
+        })
+    }
 }
 
 impl<T: SlashOption> SlashOption for Option<T> {

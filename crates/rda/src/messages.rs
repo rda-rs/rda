@@ -18,6 +18,7 @@
 //! | `rda-not-available` | | This isn't available right now. |
 //! | `rda-temporarily-unavailable` | | This is temporarily unavailable. Please try again later. |
 //! | `rda-dm-only` | | This only works in DMs. |
+//! | `rda-invalid-duration` | `$option` (the option's name) | `length` is not a duration such as `10m`, `2h` or `1h30m`. |
 //! | `rda-needs-interaction` | | This only works with the slash command. |
 //! | `rda-owners-only` | | Only the bot's owners can use this. |
 //! | `rda-premium-required` | | This is a premium feature. |
@@ -87,6 +88,10 @@ pub const GUILD_ONLY: &str = "rda-guild-only";
 /// The key of the text for a command that only works in DMs, used from a
 /// server.
 pub const DM_ONLY: &str = "rda-dm-only";
+/// The key of the text for a duration option whose text does not parse
+/// (see the `SlashOption` implementation for `Duration`), with the
+/// variable `$option`, the option's name.
+pub const INVALID_DURATION: &str = "rda-invalid-duration";
 /// The key of the text for a command whose concurrency limit is reached.
 pub const ALREADY_RUNNING: &str = "rda-already-running";
 /// The key of the text for an `owners_only` command used by someone else.
@@ -363,6 +368,10 @@ fn german(text: &Text) -> Option<String> {
         NOT_AVAILABLE => "Das ist gerade nicht verfügbar.".to_owned(),
         GUILD_ONLY => "Das funktioniert nur auf einem Server.".to_owned(),
         DM_ONLY => "Das funktioniert nur in Direktnachrichten.".to_owned(),
+        INVALID_DURATION => format!(
+            "`{}` ist keine Dauer wie `10m`, `2h` oder `1h30m`.",
+            words(text, "option")
+        ),
         OWNERS_ONLY => "Nur die Besitzer des Bots können das benutzen.".to_owned(),
         PREMIUM_REQUIRED => "Das ist eine Premium-Funktion.".to_owned(),
         PLUGIN_DISABLED => "Diese Funktion ist auf diesem Server ausgeschaltet.".to_owned(),

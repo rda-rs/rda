@@ -330,6 +330,17 @@ impl Error {
         Self::user(english).with_text(key, Vec::new())
     }
 
+    /// A user error with the framework text `key` and its variables
+    /// `args`, shown as `english` when no translation applies.
+    #[cfg_attr(not(feature = "framework"), allow(dead_code))]
+    pub(crate) fn user_text_with(
+        key: &'static str,
+        english: &str,
+        args: Vec<(&'static str, Value)>,
+    ) -> Self {
+        Self::user(english).with_text(key, args)
+    }
+
     /// The user error for an `owners_only` command used by someone who
     /// does not own the application.
     pub fn owners_only() -> Self {

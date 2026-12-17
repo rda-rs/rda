@@ -154,3 +154,35 @@ async fn the_note_for_a_silent_handler_is_translated() {
         Some("Done, but there was nothing to show.")
     );
 }
+
+/// Starts a timer
+#[rda::command]
+async fn timer(ctx: Ctx, #[option(desc = "How long")] length: std::time::Duration) -> rda::Result {
+    ctx.reply(format!("{} seconds", length.as_secs())).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn duration_options_parse_and_explain_mistakes() {
+    let bot = TestBot::new(|router| router.register(timer));
+    let out = bot.slash("timer").option("length", "1h 30m").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("5400 seconds"));
+
+    let out = bot.slash("timer").option("length", "90").send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ `length` is not a duration such as `10m`, `2h` or `1h30m`.")
+    );
+    assert!(out.reply().unwrap().ephemeral());
+
+    let out = bot
+        .slash("timer")
+        .option("length", "soon")
+        .locale("de")
+        .send()
+        .await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ `length` ist keine Dauer wie `10m`, `2h` oder `1h30m`.")
+    );
+}

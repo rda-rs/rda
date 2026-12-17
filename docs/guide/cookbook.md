@@ -420,6 +420,7 @@ target's highest role.
 
 use std::sync::Arc;
 
+use rda::model::format::TimestampStyle;
 use rda::prelude::*;
 
 /// Fails with a message for the moderator unless they may act on
@@ -535,22 +536,30 @@ async fn timeout(
     ctx: Ctx,
     cache: Arc<Cache>,
     #[option(desc = "Who to time out")] member: Member,
-    // Discord allows up to 28 days (40320 minutes).
-    #[option(desc = "For how many minutes", min = 1, max = 40320)] minutes: i64,
+    #[option(desc = "For how long, such as 10m, 2h or 1d")] duration: Duration,
     #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
 ) -> Result {
+    // Discord allows timeouts of up to 28 days.
+    rda::ensure!(
+        !duration.is_zero() && duration <= days(28),
+        "A timeout lasts from one second up to 28 days."
+    );
     check_target(&ctx, &cache, &member)?;
-    let question = format!("Time out {} for {minutes} minutes?", member.display_name());
+    // Shown as "in 2 hours", in each reader's language and kept current.
+    let ends = Timestamp::from_wall(ctx.now().to_wall().saturating_add(duration))
+        .or_user("That is too far in the future.")?
+        .format(TimestampStyle::Relative);
+    let question = format!("Time out {}? It ends {ends}.", member.display_name());
     if !ctx.confirm(question).yes("Time out").danger().await? {
         ctx.followup("Nobody was timed out.").ephemeral().await?;
         return Ok(());
     }
     ctx.guild_id()?
-        .timeout(&ctx, member.id(), mins(minutes.unsigned_abs()))
+        .timeout(&ctx, member.id(), duration)
         .reason(audit_reason(&ctx, reason.as_deref()))
         .await?;
     ctx.followup(format!(
-        "Timed out {} for {minutes} minutes.",
+        "Timed out {}; it ends {ends}.",
         member.display_name()
     ))
     .await?;
@@ -598,8 +607,8 @@ Notes:
 
 ## Reminders
 
-`/remind` sends the user a reminder in the same channel after a number of
-minutes. The reminder is a background job saved in a store on disk, so it
+`/remind` sends the user a reminder in the same channel after a time
+such as `10m`, `2h` or `1d` (a `Duration` option). The reminder is a background job saved in a store on disk, so it
 is sent even if the bot restarts in between.
 
 **Needs:** no intents. In the channel, the bot needs Send Messages. The
@@ -624,6 +633,7 @@ serde = { version = "1", features = ["derive"] }
 //! ```
 
 use rda::jobs::Jobs;
+use rda::model::format::TimestampStyle;
 use rda::prelude::*;
 
 /// What a reminder job needs. It is saved in the store, so keep its form
@@ -660,19 +670,25 @@ async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
 async fn remind_me(
     ctx: Ctx,
     State(jobs): State<Jobs>,
-    #[option(desc = "In how many minutes", min = 1, max = 10080)] minutes: i64,
+    #[option(desc = "When, such as 10m, 2h or 1d")] after: Duration,
     #[option(desc = "What to remind you of", max_length = 500)] text: String,
 ) -> Result {
+    rda::ensure!(
+        after >= mins(1) && after <= days(7),
+        "Pick a time from one minute up to a week."
+    );
     let channel = ctx.channel_id().or_user("Use this in a channel.")?;
     let reminder = Reminder {
         channel,
         user: ctx.user_id(),
         text,
     };
-    jobs.enqueue(remind, reminder)
-        .after(mins(minutes.unsigned_abs()))
-        .await?;
-    ctx.reply(format!("I'll remind you in {minutes} minutes."))
+    jobs.enqueue(remind, reminder).after(after).await?;
+    // Shown as "in 2 hours", in the user's language and kept current.
+    let due = Timestamp::from_wall(ctx.now().to_wall().saturating_add(after))
+        .or_user("That is too far in the future.")?
+        .format(TimestampStyle::Relative);
+    ctx.reply(format!("I'll remind you {due}."))
         .ephemeral()
         .await?;
     Ok(())

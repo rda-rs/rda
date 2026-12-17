@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `std::time::Duration` is a slash command option type: a text option
+  read as a duration such as `30s`, `10m`, `2h`, `1d`, `1w` or `1h30m`,
+  with the same syntax prefix commands already read. Text that does not
+  parse answers the user "`length` is not a duration such as `10m`,
+  `2h` or `1h30m`." (framework text `rda-invalid-duration`, built in in
+  English and German) without running the handler. The moderation
+  cookbook recipe and the `rda new` moderation template take the
+  timeout as a `Duration`, and the reminders recipe the delay.
 - `ReplyHandle::wait_for_reaction(filter)` waits for the next reaction
   on a reply that `filter` accepts, like `wait_for_click` for buttons:
   `.timeout(..)`, then `.await` for the reaction or `None`. The bot's

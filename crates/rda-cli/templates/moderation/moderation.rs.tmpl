@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use rda::model::format::TimestampStyle;
 use rda::prelude::*;
 
 /// Discord keeps audit log reasons of up to 512 characters.
@@ -125,22 +126,31 @@ pub async fn timeout(
     ctx: Ctx,
     cache: Arc<Cache>,
     #[option(desc = "Who to time out")] member: Member,
-    // Discord allows timeouts of up to 28 days (40320 minutes).
-    #[option(desc = "For how many minutes", min = 1, max = 40320)] minutes: i64,
+    #[option(desc = "For how long, such as 10m, 2h or 1d")] duration: Duration,
     #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
 ) -> Result {
+    // Discord allows timeouts of up to 28 days.
+    // discord: developers/resources/guild.mdx, "Modify Guild Member".
+    rda::ensure!(
+        !duration.is_zero() && duration <= days(28),
+        "A timeout lasts from one second up to 28 days."
+    );
     check_target(&ctx, &cache, &member)?;
-    let question = format!("Time out {} for {minutes} minutes?", member.display_name());
+    // Shown as "in 2 hours", in each reader's language and kept current.
+    let ends = Timestamp::from_wall(ctx.now().to_wall().saturating_add(duration))
+        .or_user("That is too far in the future.")?
+        .format(TimestampStyle::Relative);
+    let question = format!("Time out {}? It ends {ends}.", member.display_name());
     if !ctx.confirm(question).yes("Time out").danger().await? {
         ctx.followup("Nobody was timed out.").ephemeral().await?;
         return Ok(());
     }
     ctx.guild_id()?
-        .timeout(&ctx, member.id(), mins(minutes.unsigned_abs()))
+        .timeout(&ctx, member.id(), duration)
         .reason(audit_reason(&ctx.user().username, reason.as_deref()))
         .await?;
     ctx.followup(format!(
-        "Timed out {} for {minutes} minutes.",
+        "Timed out {}; it ends {ends}.",
         member.display_name()
     ))
     .await?;

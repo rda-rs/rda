@@ -7,6 +7,7 @@
 //! ```
 
 use rda::jobs::Jobs;
+use rda::model::format::TimestampStyle;
 use rda::prelude::*;
 
 /// What a reminder job needs. It is saved in the store, so keep its form
@@ -43,19 +44,25 @@ async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
 async fn remind_me(
     ctx: Ctx,
     State(jobs): State<Jobs>,
-    #[option(desc = "In how many minutes", min = 1, max = 10080)] minutes: i64,
+    #[option(desc = "When, such as 10m, 2h or 1d")] after: Duration,
     #[option(desc = "What to remind you of", max_length = 500)] text: String,
 ) -> Result {
+    rda::ensure!(
+        after >= mins(1) && after <= days(7),
+        "Pick a time from one minute up to a week."
+    );
     let channel = ctx.channel_id().or_user("Use this in a channel.")?;
     let reminder = Reminder {
         channel,
         user: ctx.user_id(),
         text,
     };
-    jobs.enqueue(remind, reminder)
-        .after(mins(minutes.unsigned_abs()))
-        .await?;
-    ctx.reply(format!("I'll remind you in {minutes} minutes."))
+    jobs.enqueue(remind, reminder).after(after).await?;
+    // Shown as "in 2 hours", in the user's language and kept current.
+    let due = Timestamp::from_wall(ctx.now().to_wall().saturating_add(after))
+        .or_user("That is too far in the future.")?
+        .format(TimestampStyle::Relative);
+    ctx.reply(format!("I'll remind you {due}."))
         .ephemeral()
         .await?;
     Ok(())

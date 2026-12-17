@@ -133,6 +133,7 @@ option type, and `Option<T>` makes it optional:
 | `UserId`, `ChannelId`, `RoleId` | A user, channel or role picker, read as the ID |
 | `rda::model::id::GenericId` | A user or role (mentionable), read as the ID |
 | `rda::model::id::AttachmentId` | A file upload, read as the ID |
+| `Duration` | Text such as `10m`, `2h` or `1h30m`, read as a `std::time::Duration` |
 | a `#[derive(Choice)]` enum | A fixed list of choices |
 
 `Member` (also in the prelude) and the channel types live in
@@ -217,6 +218,36 @@ async fn banner(
     Ok(())
 }
 ```
+
+### Durations
+
+Discord has no duration option, so a `Duration` parameter is a text
+option that RDA parses: whole numbers, each followed by a unit (`s`, `m`,
+`h`, `d`, `w`, or the words `seconds`, `minutes`, `hours`, `days`,
+`weeks`), such as `30s`, `10m`, `1h30m`, `1 day` or `2w`. A bare number is
+refused, since `10` could mean seconds or minutes. Text that does not
+parse answers the user "`length` is not a duration such as `10m`, `2h` or
+`1h30m`." (in German for German users; the key `rda-invalid-duration`
+translates it) and the handler does not run. A prefix command reads the
+same syntax.
+
+```rust
+/// Starts a slow mode
+#[command(guild_only)]
+async fn slowmode(
+    ctx: Ctx,
+    #[option(desc = "Time between messages, such as 30s or 5m")] interval: Duration,
+) -> Result {
+    // Discord allows up to 6 hours.
+    rda::ensure!(interval <= hours(6), "At most 6 hours, please.");
+    ctx.reply(format!("Slow mode: {} seconds.", interval.as_secs()))
+        .await?;
+    Ok(())
+}
+```
+
+`0s` is a valid duration; check the range the command allows in the
+handler, as above.
 
 ### Choices
 
