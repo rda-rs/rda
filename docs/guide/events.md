@@ -30,9 +30,9 @@ Client::from_env()?
   (`message.content`, `member.user.id`). Update events have `new` and
   `old`; `old` is the value before the change when the cache kept it:
   guilds, channels, threads, stage instances, scheduled events,
-  entitlements and subscriptions by default, and soundboard sounds, auto
-  moderation rules, integrations and presences when the cache policy
-  keeps them.
+  entitlements and subscriptions by default, and messages (edited
+  messages in `MessageUpdate`), soundboard sounds, auto moderation rules,
+  integrations and presences when the cache policy keeps them.
 - Delete events (`MessageDelete`, `GuildMemberRemove`, `ChannelDelete`,
   `GuildRoleDelete`, ...) always have the IDs from Discord, and `old`:
   the deleted value as the cache last had it, or `None` when the cache

@@ -3686,6 +3686,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `MessageUpdate::old` was always `None`, although the message cache
+  keeps the message before the edit. It now carries the cached message,
+  like `MessageDelete::old`, when `CachePolicy::messages` is on.
+  **Breaking:** the field is now `Option<Arc<rda::cache::CachedMessage>>`
+  (it was `Option<Arc<MessageCreate>>`) and exists only with the `cache`
+  feature.
 - The log broker's `LogConsumer` (used by the NATS JetStream and Kafka
   brokers) no longer lets two workers deliver one partition at the same
   time when the partition moves. A worker giving a partition up released
