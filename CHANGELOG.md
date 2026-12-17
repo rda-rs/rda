@@ -4014,6 +4014,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `rda_recording_dropped_total` is exported: it was written as a gauge,
+  which the metrics registry ignores for a counter, so the series never
+  appeared. It now grows with the recorder's dropped entries.
 - With persisted sessions, a shard whose session lease was lost (the
   store reports it taken over, or no renewal succeeded for three fifths
   of `Persistence::lease_ttl`) kept running, so another process could

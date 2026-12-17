@@ -23,33 +23,41 @@ pub(super) struct ClientMetrics {
     fatal: AtomicBool,
     /// The event executor of the current run, for its queue gauges.
     executor: Mutex<Option<crate::executor::Executor>>,
-    /// The cache's eviction totals already added to
-    /// `rda_cache_evictions_total`.
-    #[cfg(feature = "cache")]
-    evictions: Mirrored,
+    /// The totals already added to the counters that follow counts kept
+    /// elsewhere: the cache's evictions and the recorder's dropped
+    /// entries.
+    #[cfg(any(feature = "cache", feature = "record"))]
+    mirrored: Mirrored,
 }
 
 /// The totals already added to counters that follow a count kept
 /// elsewhere (such as the cache's eviction counts), so each render adds
 /// only what the count grew by.
-#[cfg(feature = "cache")]
+#[cfg(any(feature = "cache", feature = "record"))]
 #[derive(Debug, Default)]
-struct Mirrored(Mutex<std::collections::HashMap<&'static str, u64>>);
+struct Mirrored(Mutex<std::collections::HashMap<(&'static str, &'static str), u64>>);
 
-#[cfg(feature = "cache")]
+#[cfg(any(feature = "cache", feature = "record"))]
 impl Mirrored {
-    /// Adds to the counter `name{label}` what `total` grew by since the
-    /// last call for `label`. A total below the last one (a count that
-    /// started over) is added whole.
-    fn advance(&self, registry: &Registry, name: &'static str, label: &'static str, total: u64) {
+    /// Adds to the counter `name` with `labels` (none or one) what
+    /// `total` grew by since the last call for the same series. A total
+    /// below the last one (a count that started over) is added whole.
+    fn advance(
+        &self,
+        registry: &Registry,
+        name: &'static str,
+        labels: &[&'static str],
+        total: u64,
+    ) {
+        let key = (name, labels.first().copied().unwrap_or(""));
         let mut seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let last = seen.insert(label, total).unwrap_or(0);
+        let last = seen.insert(key, total).unwrap_or(0);
         let grown = total.checked_sub(last).unwrap_or(total);
         if grown > 0 {
-            registry.add(name, &[label], grown);
+            registry.add(name, labels, grown);
         } else if last == 0 {
-            // Show the series at 0 before the first eviction.
-            registry.add(name, &[label], 0);
+            // Show the series at 0 before the count first grows.
+            registry.add(name, labels, 0);
         }
     }
 }
@@ -68,8 +76,8 @@ impl ClientMetrics {
             http: Mutex::new(None),
             fatal: AtomicBool::new(false),
             executor: Mutex::new(None),
-            #[cfg(feature = "cache")]
-            evictions: Mirrored::default(),
+            #[cfg(any(feature = "cache", feature = "record"))]
+            mirrored: Mirrored::default(),
         }
     }
 
@@ -225,16 +233,11 @@ async fn collect(inner: &Inner) {
     );
     #[cfg(feature = "record")]
     if let Some(recorder) = &inner.recorder {
-        registry.set(
-            metrics::RECORDING_ACTIVE,
-            &[],
-            f64::from(u8::from(recorder.is_active())),
-        );
-        #[allow(clippy::cast_precision_loss)]
-        registry.set(
-            metrics::RECORDING_DROPPED_TOTAL,
-            &[],
-            recorder.dropped() as f64,
+        collect_recording(
+            registry,
+            recorder.is_active(),
+            recorder.dropped(),
+            &inner.metrics.mirrored,
         );
     }
     if let Some(skew) = inner.clock_skew.estimate() {
@@ -276,7 +279,7 @@ async fn collect(inner: &Inner) {
     );
     #[cfg(feature = "cache")]
     if let Some(cache) = &inner.cache {
-        collect_cache(registry, cache, &inner.metrics.evictions);
+        collect_cache(registry, cache, &inner.metrics.mirrored);
     }
     if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
         for queue in jobs.queue_names() {
@@ -305,6 +308,15 @@ fn state_name(readiness: ShardReadiness) -> &'static str {
         ShardReadiness::BackingOff => "backing_off",
         _ => "disconnected",
     }
+}
+
+/// Sets `rda_recording_active` from whether the recorder still writes,
+/// and brings the counter `rda_recording_dropped_total` up to the
+/// recorder's `dropped` count.
+#[cfg(feature = "record")]
+fn collect_recording(registry: &Registry, active: bool, dropped: u64, mirrored: &Mirrored) {
+    registry.set(metrics::RECORDING_ACTIVE, &[], f64::from(u8::from(active)));
+    mirrored.advance(registry, metrics::RECORDING_DROPPED_TOTAL, &[], dropped);
 }
 
 /// Every guild cache state, as the `state` label of `rda_cache_guilds`.
@@ -340,7 +352,7 @@ fn collect_cache(registry: &Registry, cache: &rda_cache::Cache, evictions: &Mirr
         evictions.advance(
             registry,
             metrics::CACHE_EVICTIONS_TOTAL,
-            resource_label(resource),
+            &[resource_label(resource)],
             cache.evictions(resource),
         );
     }
@@ -510,6 +522,35 @@ mod tests {
         assert_eq!(
             registry.value(metrics::CACHE_EVICTIONS_TOTAL, &["member"]),
             Some(0.0)
+        );
+    }
+}
+
+#[cfg(all(test, feature = "record"))]
+mod record_tests {
+    use super::*;
+
+    #[test]
+    fn dropped_recording_entries_are_exported_as_a_growing_counter() {
+        let registry = Registry::new();
+        let mirrored = Mirrored::default();
+        let dropped = || registry.value(metrics::RECORDING_DROPPED_TOTAL, &[]);
+        collect_recording(&registry, true, 0, &mirrored);
+        assert_eq!(dropped(), Some(0.0), "exported before the first drop");
+        assert_eq!(registry.value(metrics::RECORDING_ACTIVE, &[]), Some(1.0));
+        collect_recording(&registry, true, 5, &mirrored);
+        assert_eq!(dropped(), Some(5.0));
+        collect_recording(&registry, false, 5, &mirrored);
+        assert_eq!(dropped(), Some(5.0), "no growth, nothing added");
+        assert_eq!(registry.value(metrics::RECORDING_ACTIVE, &[]), Some(0.0));
+        collect_recording(&registry, false, 7, &mirrored);
+        assert_eq!(dropped(), Some(7.0));
+        assert!(
+            registry
+                .render()
+                .contains("rda_recording_dropped_total 7\n"),
+            "{}",
+            registry.render()
         );
     }
 }
