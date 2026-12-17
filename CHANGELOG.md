@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `GuildEmojisUpdate` and `GuildStickersUpdate` carry the guild's list
+  as the cache had it before the change in `old` (sorted by ID), next to
+  the new list in `new`, and name what changed with `added()`,
+  `removed()` and `changed()` (matched by ID; `changed()` gives
+  `(old, new)` pairs). The cache's new `OldValue::Emojis` and
+  `OldValue::Stickers` hold the lists; a guild still loading or
+  unavailable has none.
 - `GuildBanAdd` carries the banned member as the cache last had it in
   `old` (with the `cache` feature and the member kept by
   `CachePolicy::members`), so a handler can see the roles and nickname
@@ -3343,6 +3350,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `GuildEmojisUpdate` and `GuildStickersUpdate` are update
+  events with public `old` and `new` fields instead of wrappers of the
+  payload: they still deref to the new payload, but `payload()` and
+  `into_payload()` are gone; read `new` instead.
 - At the invalid-request brake's `Warning` level (80 % of the limit),
   `Http` now also paces `Background` requests to half the global limit
   (25 per second by default) besides refusing `Bulk` ones. Each

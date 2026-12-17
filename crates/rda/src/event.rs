@@ -34,6 +34,7 @@
 pub mod audit;
 mod cached;
 mod delete;
+mod expressions;
 mod poll;
 
 pub use self::cached::GuildBanAdd;
@@ -1069,8 +1070,6 @@ events! {
     GuildAuditLogEntryCreate => GuildAuditLogEntryCreate(rda_model::gateway::GuildAuditLogEntryCreate);
     /// A user was unbanned from a guild (`GUILD_BAN_REMOVE`).
     GuildBanRemove => GuildBanRemove(rda_model::gateway::GuildBanEvent);
-    /// A guild's emojis changed; the payload has the whole new list (`GUILD_EMOJIS_UPDATE`).
-    GuildEmojisUpdate => GuildEmojisUpdate(rda_model::gateway::GuildEmojisUpdate);
     /// A guild's integrations changed (`GUILD_INTEGRATIONS_UPDATE`).
     GuildIntegrationsUpdate => GuildIntegrationsUpdate(rda_model::gateway::GuildIntegrationsUpdate);
     /// A part of the answer to a request for guild members (`GUILD_MEMBERS_CHUNK`).
@@ -1087,8 +1086,6 @@ events! {
     GuildSoundboardSoundsUpdate => GuildSoundboardSoundsUpdate(rda_model::gateway::GuildSoundboardSounds);
     /// A soundboard sound was created (`GUILD_SOUNDBOARD_SOUND_CREATE`).
     GuildSoundboardSoundCreate => GuildSoundboardSoundCreate(rda_model::guild::SoundboardSound);
-    /// A guild's stickers changed; the payload has the whole new list (`GUILD_STICKERS_UPDATE`).
-    GuildStickersUpdate => GuildStickersUpdate(rda_model::gateway::GuildStickersUpdate);
     /// An integration was added to a guild (`INTEGRATION_CREATE`).
     IntegrationCreate => IntegrationCreate(rda_model::gateway::GatewayIntegration);
     /// An invite was created (`INVITE_CREATE`).
@@ -1206,6 +1203,31 @@ updates! {
     ThreadUpdate => ThreadUpdate(rda_model::channel::Thread), old Thread(rda_model::channel::Thread);
     /// The bot user changed (`USER_UPDATE`).
     UserUpdate => UserUpdate(rda_model::user::User);
+    /// A guild's custom emojis changed (`GUILD_EMOJIS_UPDATE`; intent
+    /// `GUILD_EXPRESSIONS`): one was added, removed or edited. `new` has
+    /// the guild's whole emoji list after the change, not only the changed
+    /// emojis; `old` is the list the cache had, sorted by ID. Find what
+    /// changed with [`added`](Self::added), [`removed`](Self::removed) and
+    /// [`changed`](Self::changed).
+    ///
+    /// The cache always keeps emojis, so `old` is there whenever the cache
+    /// has the guild's data; it is `None` while the guild is still loading
+    /// or unavailable.
+    // discord: developers/events/gateway-events.mdx, "Guild Emojis
+    // Update" (`emojis` is the guild's emoji array, which replaces the
+    // cached one).
+    GuildEmojisUpdate => GuildEmojisUpdate(rda_model::gateway::GuildEmojisUpdate),
+        old Emojis(Vec<Arc<rda_model::guild::Emoji>>);
+    /// A guild's stickers changed (`GUILD_STICKERS_UPDATE`; intent
+    /// `GUILD_EXPRESSIONS`): one was added, removed or edited. Like
+    /// [`GuildEmojisUpdate`], `new` has the whole sticker list and `old`
+    /// the list the cache had, sorted by ID; compare them with
+    /// [`added`](Self::added), [`removed`](Self::removed) and
+    /// [`changed`](Self::changed).
+    // discord: developers/events/gateway-events.mdx, "Guild Stickers
+    // Update" (`stickers` is the guild's sticker array).
+    GuildStickersUpdate => GuildStickersUpdate(rda_model::gateway::GuildStickersUpdate),
+        old Stickers(Vec<Arc<rda_model::guild::GuildSticker>>);
 }
 
 /// Whether a timeout that ends at `until` is running at `now`. A time in

@@ -89,6 +89,18 @@ pub enum OldValue {
     /// kept). Only users in a voice channel have one, so with voice states
     /// kept, no old value means the user was not in voice.
     VoiceState(Arc<rda_model::voice::VoiceState>),
+    /// The guild's custom emojis before a `GUILD_EMOJIS_UPDATE`, sorted by
+    /// ID. Emojis are always kept, so a guild whose data the cache has
+    /// always gives one, empty if the guild had no emojis; a guild still
+    /// loading or unavailable gives none. Emojis an
+    /// [emoji sweep](crate::CachePolicy::sweep_emojis) removed are missing
+    /// from it. Shared behind one `Arc` so the value stays as small as the
+    /// others.
+    Emojis(Arc<Vec<Arc<rda_model::guild::Emoji>>>),
+    /// The guild's stickers before a `GUILD_STICKERS_UPDATE`, sorted by
+    /// ID; like [`Emojis`](Self::Emojis), with
+    /// [sticker sweeps](crate::CachePolicy::sweep_stickers).
+    Stickers(Arc<Vec<Arc<rda_model::guild::GuildSticker>>>),
     /// The stage instance before a `STAGE_INSTANCE_UPDATE`, or the one a
     /// `STAGE_INSTANCE_DELETE` removes.
     StageInstance(Arc<rda_model::channel::StageInstance>),

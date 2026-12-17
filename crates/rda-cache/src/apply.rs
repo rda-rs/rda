@@ -559,6 +559,18 @@ impl Cache {
             DispatchEvent::VoiceStateUpdate(state) => {
                 guild.voice_state(state.user_id).map(OldValue::VoiceState)
             }
+            // Without the guild's data (still loading, or unavailable) the
+            // lists are empty rather than known, so there is no old list.
+            DispatchEvent::GuildEmojisUpdate(_) => structure.guild().map(|_| {
+                let mut emojis: Vec<_> = structure.emojis().cloned().collect();
+                emojis.sort_unstable_by_key(|emoji| emoji.id);
+                OldValue::Emojis(Arc::new(emojis))
+            }),
+            DispatchEvent::GuildStickersUpdate(_) => structure.guild().map(|_| {
+                let mut stickers: Vec<_> = structure.stickers().cloned().collect();
+                stickers.sort_unstable_by_key(|sticker| sticker.id);
+                OldValue::Stickers(Arc::new(stickers))
+            }),
             DispatchEvent::StageInstanceUpdate(stage)
             | DispatchEvent::StageInstanceDelete(stage) => structure
                 .stage_instance(stage.id)

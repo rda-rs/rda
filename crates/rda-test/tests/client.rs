@@ -1854,3 +1854,100 @@ async fn ban_handlers_get_the_banned_member_from_the_cache() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn emoji_and_sticker_updates_name_what_changed() {
+    use rda::event::{GuildEmojisUpdate, GuildStickersUpdate};
+
+    const FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on({
+            let seen = seen.clone();
+            move |update: GuildEmojisUpdate| {
+                let added: Vec<_> = update.added().iter().map(|e| e.name.to_string()).collect();
+                let removed: Vec<_> = update
+                    .removed()
+                    .iter()
+                    .map(|e| e.name.to_string())
+                    .collect();
+                let changed: Vec<_> = update
+                    .changed()
+                    .iter()
+                    .map(|(old, new)| format!("{}->{}", old.name, new.name))
+                    .collect();
+                let _ = seen.send(format!(
+                    "emojis old:{:?} +{added:?} -{removed:?} ~{changed:?}",
+                    update.old.as_ref().map(|old| old.len())
+                ));
+                async { Ok(()) }
+            }
+        })
+        .on(move |update: GuildStickersUpdate| {
+            let added: Vec<_> = update.added().iter().map(|s| s.id.get()).collect();
+            let removed: Vec<_> = update.removed().iter().map(|s| s.id.get()).collect();
+            let changed: Vec<_> = update.changed().iter().map(|(_, s)| s.id.get()).collect();
+            let _ = seen.send(format!("stickers +{added:?} -{removed:?} ~{changed:?}"));
+            async { Ok(()) }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    let guild = "197038439483310086";
+    let emoji = |id: u64, name: &str| {
+        format!(
+            r#"{{"id": "{id}", "name": "{name}", "roles": [], "require_colons": true,
+            "managed": false, "animated": false, "available": true}}"#
+        )
+    };
+    let sticker = |id: u64, tags: &str| {
+        format!(
+            r#"{{"id": "{id}", "name": "s{id}", "tags": "{tags}", "type": 2, "format_type": 1,
+            "description": null, "available": true, "guild_id": "{guild}"}}"#
+        )
+    };
+    let emojis = |list: String| format!(r#"{{"guild_id": "{guild}", "emojis": [{list}]}}"#);
+    let stickers = |list: String| format!(r#"{{"guild_id": "{guild}", "stickers": [{list}]}}"#);
+    for (kind, data) in [
+        ("GUILD_CREATE", FIXTURE.to_owned()),
+        ("GUILD_EMOJIS_UPDATE", emojis(emoji(11, "wave"))),
+        (
+            "GUILD_EMOJIS_UPDATE",
+            emojis(format!("{},{}", emoji(11, "hello"), emoji(12, "smile"))),
+        ),
+        ("GUILD_EMOJIS_UPDATE", emojis(emoji(12, "smile"))),
+        (
+            "GUILD_STICKERS_UPDATE",
+            stickers(format!("{},{}", sticker(21, "a"), sticker(22, "b"))),
+        ),
+        (
+            "GUILD_STICKERS_UPDATE",
+            stickers(format!("{},{}", sticker(22, "c"), sticker(23, "d"))),
+        ),
+    ] {
+        connection.dispatch(kind, &data).await.unwrap();
+    }
+    let mut seen = Vec::new();
+    for _ in 0..5 {
+        seen.push(timeout(LIMIT, received.recv()).await.unwrap().unwrap());
+    }
+    // Per guild in order: one key orders them.
+    assert_eq!(
+        seen,
+        [
+            r#"emojis old:Some(0) +["wave"] -[] ~[]"#,
+            r#"emojis old:Some(1) +["smile"] -[] ~["wave->hello"]"#,
+            r#"emojis old:Some(2) +[] -["hello"] ~[]"#,
+            "stickers +[21, 22] -[] ~[]",
+            "stickers +[23] -[21] ~[22]",
+        ]
+    );
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}
