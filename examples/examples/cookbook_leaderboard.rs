@@ -65,7 +65,7 @@ async fn main() -> Result {
         // Counting needs no message text, so no privileged intent.
         .on(async |message: MessageCreate, State(activity): State<Activity>| {
             if let Some(guild) = message.guild_id
-                && message.author.bot != Some(true)
+                && !message.author.is_bot()
             {
                 let mut counts = activity.0.lock().expect("activity lock");
                 *counts.entry((guild, message.author.id)).or_default() += 1;

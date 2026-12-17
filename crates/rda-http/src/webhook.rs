@@ -475,7 +475,13 @@ impl WebhookHttp {
             // webhook, 50027 Invalid webhook token); topics/rate-limits.mdx:
             // do not use a webhook again after a 404.
             if let Err(error) = &result
-                && matches!(error.code(), Some(10015 | 50027))
+                && matches!(
+                    error.code(),
+                    Some(
+                        crate::error::codes::UNKNOWN_WEBHOOK
+                            | crate::error::codes::INVALID_WEBHOOK_TOKEN
+                    )
+                )
                 && !self.gone.swap(true, Ordering::Relaxed)
             {
                 tracing::warn!(

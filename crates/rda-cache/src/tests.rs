@@ -196,6 +196,86 @@ fn role_events_and_guild_updates_change_the_roles() {
 }
 
 #[test]
+fn the_role_hierarchy_orders_by_position_then_by_lower_id() {
+    const OWNER: u64 = 80_351_110_224_678_912;
+    let cache = cache();
+    let positioned = |id: u64, position: i64, name: &str| {
+        let json = role(id, 0)
+            .replace(r#""position":0"#, &format!(r#""position":{position}"#))
+            .replace(
+                &format!(r#""name":"r{id}""#),
+                &format!(r#""name":"{name}""#),
+            );
+        format!(r#"{{"guild_id":"{GUILD}","role":{json}}}"#)
+    };
+    // Two moderator roles share position 2; the lower ID (10) ranks higher.
+    for (id, position, name) in [
+        (10, 2, "Moderator"),
+        (11, 2, "Moderator"),
+        (12, 1, "Member"),
+    ] {
+        cache.apply(&event(
+            EventKind::GuildRoleCreate,
+            &positioned(id, position, name),
+        ));
+    }
+    let guild = structure(&cache);
+    let ids =
+        |ids: &[u64]| -> Vec<RoleId> { ids.iter().map(|id| RoleId::new(*id).unwrap()).collect() };
+    let everyone = guild_id().everyone_role();
+    assert_eq!(guild.everyone_role().unwrap().id, everyone);
+    assert!(guild.everyone_role().unwrap().is_everyone(guild_id()));
+
+    assert_eq!(guild.highest_role(&ids(&[12, 11])).unwrap().id.get(), 11);
+    assert_eq!(
+        guild.highest_role(&ids(&[11, 10, 12])).unwrap().id.get(),
+        10
+    );
+    assert_eq!(
+        guild.highest_role(&[]).unwrap().id,
+        everyone,
+        "@everyone without roles"
+    );
+    assert_eq!(
+        guild.highest_role(&ids(&[99])).unwrap().id,
+        everyone,
+        "unknown roles are skipped"
+    );
+    assert_eq!(guild.role_named("Moderator").unwrap().id.get(), 10);
+    assert_eq!(guild.role_named("Member").unwrap().id.get(), 12);
+    assert!(
+        guild.role_named("member").is_none(),
+        "names are case-sensitive"
+    );
+
+    assert!(guild.outranks(&ids(&[10]), &ids(&[11])));
+    assert!(!guild.outranks(&ids(&[11]), &ids(&[10])));
+    assert!(guild.outranks(&ids(&[12]), &[]));
+    assert!(
+        !guild.outranks(&ids(&[12]), &ids(&[12])),
+        "equal ranks do not outrank"
+    );
+
+    let (owner, someone, other) = (
+        UserId::new(OWNER).unwrap(),
+        UserId::new(5).unwrap(),
+        UserId::new(6).unwrap(),
+    );
+    assert_eq!(guild.owner_id(), Some(owner));
+    assert!(guild.member_outranks(owner, &[], someone, &ids(&[10])));
+    assert!(!guild.member_outranks(someone, &ids(&[10]), owner, &[]));
+    assert!(guild.member_outranks(someone, &ids(&[10]), other, &ids(&[12])));
+    assert!(!guild.member_outranks(someone, &ids(&[10]), someone, &[]));
+
+    // The whole guild lists the roles from the map, lowest first.
+    assert!(guild.guild().unwrap().roles.is_empty());
+    let whole = guild.to_guild().unwrap();
+    let order: Vec<u64> = whole.roles.iter().map(|role| role.id.get()).collect();
+    assert_eq!(order, [GUILD, 12, 10, 11]);
+    assert_eq!(whole.name, guild.guild().unwrap().name);
+}
+
+#[test]
 fn outages_keep_the_guild_and_leaving_removes_it() {
     let cache = cache();
     cache.apply(&event(

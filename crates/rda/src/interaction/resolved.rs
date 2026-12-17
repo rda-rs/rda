@@ -49,10 +49,11 @@
 
 use std::collections::BTreeMap;
 
+use rda_model::cdn::CdnUrl;
 use rda_model::channel::ChannelType;
 use rda_model::command::{CommandOption, OptionKind};
 use rda_model::guild::{BasicGuildMember, GuildRole};
-use rda_model::id::{AttachmentId, ChannelId, Id, MessageId, RoleId, UserId};
+use rda_model::id::{AttachmentId, ChannelId, GuildId, Id, MessageId, RoleId, UserId};
 pub use rda_model::interaction::ResolvedChannel;
 use rda_model::interaction::{Parsed, ResolvedData, ResolvedMember};
 use rda_model::message::{Attachment, Message};
@@ -272,6 +273,137 @@ impl Member {
     /// ```
     pub fn mention(&self) -> rda_model::format::Mention {
         self.user.id.mention()
+    }
+
+    /// The IDs of the member's roles, in no particular order. The
+    /// `@everyone` role, which every member has, is not listed.
+    pub fn roles(&self) -> &[RoleId] {
+        &self.member.roles
+    }
+
+    /// Whether the member has role `role`. Always `false` for the
+    /// `@everyone` role ([`GuildId::everyone_role`](rda_model::id::GuildId::everyone_role)),
+    /// which Discord never lists although every member has it.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// const VERIFIED: RoleId = RoleId::new(41771983423143937).unwrap();
+    ///
+    /// /// Says whether you are verified
+    /// #[command(guild_only)]
+    /// async fn verified(ctx: Ctx) -> Result {
+    ///     let member = ctx.member().or_user("This only works in a server.")?;
+    ///     let answer = if member.has_role(VERIFIED) { "Yes." } else { "Not yet." };
+    ///     ctx.reply(answer).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = verified;
+    /// ```
+    pub fn has_role(&self, role: RoleId) -> bool {
+        self.member.roles.contains(&role)
+    }
+
+    /// Whether the member has all of `permissions` in the channel the
+    /// interaction came from, overwrites included. Administrator counts
+    /// as every permission.
+    ///
+    /// Reads [`permissions`](Self::permissions), which Discord sends only
+    /// for members of an interaction: the member who used it
+    /// ([`Ctx::member`](super::ctx::Ctx::member)) and members named by its
+    /// options. When they are missing (a member of a prefix command, or
+    /// one built by hand), the answer is `false`; check the permissions
+    /// from the cache or over REST instead.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::interaction::resolved::Member;
+    /// use rda::prelude::*;
+    ///
+    /// /// Tells whether a member can manage messages here
+    /// #[command(guild_only)]
+    /// async fn can_moderate(ctx: Ctx, member: Member) -> Result {
+    ///     let can = member.has_permission(Permissions::MANAGE_MESSAGES);
+    ///     ctx.reply(format!("{}: {can}", member.display_name())).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = can_moderate;
+    /// ```
+    pub fn has_permission(&self, permissions: Permissions) -> bool {
+        // discord: developers/topics/permissions.mdx, "Bitwise Permission
+        // Flags": ADMINISTRATOR "allows all permissions and bypasses
+        // channel permission overwrites".
+        self.permissions.is_some_and(|granted| {
+            granted.contains(Permissions::ADMINISTRATOR) || granted.contains(permissions)
+        })
+    }
+
+    /// Whether the member is timed out at `now`: their timeout
+    /// (`communication_disabled_until`) ends after it. A timed out member
+    /// cannot send messages, react or speak until then.
+    ///
+    /// Pass the current wall time, for example
+    /// `ctx.http().clock().wall()`, so tests can control it.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::interaction::resolved::Member;
+    /// use rda::prelude::*;
+    ///
+    /// /// Tells whether a member is timed out
+    /// #[command(guild_only)]
+    /// async fn muted(ctx: Ctx, member: Member) -> Result {
+    ///     let now = ctx.http().clock().wall();
+    ///     let answer = if member.is_timed_out(now) { "timed out" } else { "free" };
+    ///     ctx.reply(format!("{} is {answer}.", member.display_name())).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = muted;
+    /// ```
+    pub fn is_timed_out(&self, now: rda_base::time::Wall) -> bool {
+        self.member
+            .communication_disabled_until
+            .is_some_and(|until| until.as_unix_millis() > now.as_unix_millis())
+    }
+
+    /// The URL of the member's avatar in guild `guild`, or `None` if they
+    /// have not set a server-specific avatar (see
+    /// [`display_avatar_url`](Self::display_avatar_url)).
+    ///
+    /// The guild ID is a parameter because the member object does not
+    /// carry it; pass the interaction's
+    /// ([`Ctx::guild_id`](super::ctx::Ctx::guild_id)).
+    pub fn avatar_url(&self, guild: GuildId) -> Option<CdnUrl> {
+        let hash = self.member.avatar.as_ref()?;
+        Some(CdnUrl::guild_member_avatar(guild, self.user.id, hash))
+    }
+
+    /// The URL of the avatar Discord shows for the member in guild
+    /// `guild`: their server avatar, else their user avatar, else their
+    /// default avatar.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::interaction::resolved::Member;
+    /// use rda::prelude::*;
+    ///
+    /// /// Shows a member's avatar
+    /// #[command(guild_only)]
+    /// async fn avatar(ctx: Ctx, member: Member) -> Result {
+    ///     let url = member.display_avatar_url(ctx.guild_id()?).size(512);
+    ///     ctx.reply(url.to_string()).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = avatar;
+    /// ```
+    pub fn display_avatar_url(&self, guild: GuildId) -> CdnUrl {
+        self.avatar_url(guild)
+            .unwrap_or_else(|| self.user.display_avatar_url())
     }
 
     /// The name the server shows for the member: the server nickname,
@@ -676,6 +808,51 @@ mod tests {
         assert_eq!(member.display_name(), "Countess");
         assert_eq!(member.member.roles.len(), 1);
         assert_eq!(member.permissions, Some(Permissions::ADMINISTRATOR));
+    }
+
+    #[test]
+    fn member_helpers_read_roles_permissions_timeout_and_avatar() {
+        use rda_base::time::Wall;
+
+        let data = data(true);
+        let resolved = Resolved::new(Some(&data), true);
+        let mut member = Member::from_resolved(Some(&id("42")), &resolved).unwrap();
+        let (seven, eight) = (RoleId::new(7).unwrap(), RoleId::new(8).unwrap());
+        assert_eq!(member.roles(), [seven]);
+        assert!(member.has_role(seven) && !member.has_role(eight));
+        // Administrator grants everything.
+        assert!(member.has_permission(Permissions::BAN_MEMBERS | Permissions::MANAGE_ROLES));
+        member.permissions = Some(Permissions::KICK_MEMBERS | Permissions::SEND_MESSAGES);
+        assert!(member.has_permission(Permissions::KICK_MEMBERS));
+        assert!(!member.has_permission(Permissions::KICK_MEMBERS | Permissions::BAN_MEMBERS));
+        member.permissions = None;
+        assert!(
+            !member.has_permission(Permissions::empty()),
+            "unknown permissions"
+        );
+
+        let until = rda_model::timestamp::Timestamp::from_unix_millis(10_000).unwrap();
+        assert!(!member.is_timed_out(Wall::from_unix_millis(0)));
+        member.member.communication_disabled_until = Some(until);
+        assert!(member.is_timed_out(Wall::from_unix_millis(9_999)));
+        assert!(
+            !member.is_timed_out(Wall::from_unix_millis(10_000)),
+            "ended"
+        );
+
+        let guild = GuildId::new(5).unwrap();
+        assert!(member.avatar_url(guild).is_none());
+        assert_eq!(
+            member.display_avatar_url(guild).to_string(),
+            member.user.display_avatar_url().to_string()
+        );
+        member.member.avatar = Some(rda_model::image_hash::ImageHash::parse("a1b2c3"));
+        assert!(
+            member
+                .display_avatar_url(guild)
+                .to_string()
+                .contains("/guilds/5/users/42/avatars/a1b2c3")
+        );
     }
 
     #[test]

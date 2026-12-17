@@ -30,6 +30,35 @@ All crates in the workspace share one version and one changelog.
   as the ID would. `Channel::id()` gives the ID of any channel kind,
   and `Channel::mention()` its mention (`None` only for an unknown kind
   without a readable ID).
+- `GuildIdExt::add_role`, `remove_role`, `set_nickname` and
+  `set_my_nickname` change a member's roles and nickname with an
+  optional audit log reason, like `kick` and `timeout`. With the
+  permission preflight on, missing Manage Roles, Manage Nicknames or
+  Change Nickname permissions and roles at or above the bot's are
+  refused before sending; nicknames longer than 32 characters are a user
+  error. `set_nickname` on the bot itself uses Discord's endpoint for
+  the bot's own member when the preflight cache knows the bot's ID. The
+  role menu cookbook recipe uses them.
+- Member helpers on `rda::interaction::resolved::Member` (`ctx.member()`
+  and `Member` options): `roles`, `has_role`, `has_permission`
+  (Administrator counts as all; `false` when Discord sent no
+  permissions), `is_timed_out(now)`, `avatar_url(guild)` and
+  `display_avatar_url(guild)`. `Ctx::user_permissions` is the user's
+  counterpart of `app_permissions`. `User::is_bot` and
+  `User::display_name` (display name, else username) in `rda-model`.
+- Role hierarchy helpers on the cache's `GuildStructure`:
+  `highest_role` (Discord's order: position, then the lower ID among
+  equal positions, with `@everyone` counted), `outranks`,
+  `member_outranks` (the owner outranks everyone), `role_named` and
+  `everyone_role`; `GuildId::everyone_role` and `GuildRole::is_everyone`
+  in `rda-model`. The moderation cookbook recipe and
+  `rda new --template moderation` use them instead of comparing
+  positions by hand, which treated roles of equal position as equal.
+- `rda::http::error::codes` names Discord's commonly needed JSON error
+  codes (`UNKNOWN_MESSAGE`, `UNKNOWN_MEMBER`, `CANNOT_SEND_TO_USER`,
+  `MISSING_PERMISSIONS`, ...), and `Error::discord_code` and
+  `Error::is_not_found` read them from a handler's error, so a closed DM
+  or an already deleted message can be told apart from a real failure.
 - `Deliveries::reserve` (unstable event source API) waits for room for
   one delivery in a way that can be abandoned without dropping (and so
   acknowledging) a delivery, for sources that must stop handing out
@@ -3684,6 +3713,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `ctx.guild()`, `CurrentGuild` and `Resolver::guild` returned a cached
+  guild with empty `roles` and `emojis` and no `stickers`, while the same
+  guild fetched over REST had them. The cached guild now has them filled
+  in from the cache, through the new `GuildStructure::to_guild`.
+- `MessageUpdate::old` was always `None`, although the message cache
+  keeps the message before the edit. It now carries the cached message,
+  like `MessageDelete::old`, when `CachePolicy::messages` is on.
+  **Breaking:** the field is now `Option<Arc<rda::cache::CachedMessage>>`
+  (it was `Option<Arc<MessageCreate>>`) and exists only with the `cache`
+  feature.
 - The log broker's `LogConsumer` (used by the NATS JetStream and Kafka
   brokers) no longer lets two workers deliver one partition at the same
   time when the partition moves. A worker giving a partition up released

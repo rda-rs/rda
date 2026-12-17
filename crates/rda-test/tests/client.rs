@@ -1432,6 +1432,58 @@ async fn dev_mode_clear_global_removes_the_global_commands() {
 }
 
 #[tokio::test]
+async fn message_update_handlers_get_the_message_before_the_edit() {
+    use rda::cache::{CachePolicy, Lru};
+    use rda::event::MessageUpdate;
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .cache(CachePolicy::default().messages(Lru(10)))
+        .on(move |update: MessageUpdate| {
+            let old = update.old.as_ref().map(|old| old.content.to_string());
+            let _ = seen.send(format!("{} {old:?} -> {}", update.id, update.content));
+            async { Ok(()) }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    let channel = r#"{"id": "20", "guild_id": "30", "type": 0, "name": "general", "position": 0, "flags": 0}"#;
+    for (kind, data) in [
+        (
+            "GUILD_CREATE",
+            r#"{"id": "30", "unavailable": true}"#.to_owned(),
+        ),
+        ("CHANNEL_CREATE", channel.to_owned()),
+        ("MESSAGE_CREATE", message(1, 41, "first")),
+        ("MESSAGE_UPDATE", message(1, 41, "edited")),
+        ("MESSAGE_UPDATE", message(1, 41, "again")),
+        ("MESSAGE_UPDATE", message(8, 41, "unknown")),
+    ] {
+        connection.dispatch(kind, &data).await.unwrap();
+    }
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        seen.push(timeout(LIMIT, received.recv()).await.unwrap().unwrap());
+    }
+    assert_eq!(
+        seen,
+        [
+            r#"1 Some("first") -> edited"#,
+            r#"1 Some("edited") -> again"#,
+            "8 None -> unknown",
+        ]
+    );
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}
+
+#[tokio::test]
 async fn delete_handlers_get_the_deleted_value_from_the_cache() {
     use rda::cache::{CachePolicy, Lru, MemberPolicy};
     use rda::event::{ChannelDelete, GuildMemberRemove, MessageDelete, MessageDeleteBulk};

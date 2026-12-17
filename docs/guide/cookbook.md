@@ -166,11 +166,11 @@ async fn role_menu(
         .into_iter()
         .flatten()
         .collect();
-    let everyone = ctx.guild_id()?.get();
+    let guild = ctx.guild_id()?;
     for role in &roles {
         // Roles of integrations and `@everyone` cannot be given to anyone.
         rda::ensure!(
-            !role.managed && role.id.get() != everyone,
+            !role.managed && !role.is_everyone(guild),
             "{} cannot be handed out.",
             role.name
         );
@@ -205,18 +205,16 @@ async fn pick_roles(
         .interaction()
         .member()
         .or_user("This menu only works in a server.")?;
-    let api = ctx.http().api();
     let (mut added, mut removed) = (0, 0);
     for role in offered.0 {
-        let has = member.member.roles.contains(&role);
+        let has = member.has_role(role);
         let wants = picked.contains(&role);
         if wants && !has {
-            api.add_guild_member_role(guild, user, role)
-                .reason("Role menu")
-                .await?;
+            guild.add_role(&ctx, user, role).reason("Role menu").await?;
             added += 1;
         } else if has && !wants {
-            api.delete_guild_member_role(guild, user, role)
+            guild
+                .remove_role(&ctx, user, role)
                 .reason("Role menu")
                 .await?;
             removed += 1;
@@ -249,6 +247,8 @@ Notes:
   [store](settings.md#a-store) and put only its key in the custom ID.
 - The member's current roles come with the click
   (`ctx.interaction().member()`), so no request is needed to compare.
+  `GuildIdExt::add_role` and `remove_role` send one change each, with the
+  reason in the audit log.
 - A role at or above the bot's highest role makes Discord refuse the
   change; the user then sees RDA's "Something went wrong" message and the
   error is in your logs. Move the bot's role above the offered roles.
@@ -433,19 +433,7 @@ target's highest role.
 
 use std::sync::Arc;
 
-use rda::cache::GuildStructure;
 use rda::prelude::*;
-
-/// The position of a member's highest role; 0 (`@everyone`) without
-/// roles.
-fn top_role(guild: &GuildStructure, roles: &[RoleId]) -> i64 {
-    roles
-        .iter()
-        .filter_map(|id| guild.role(*id))
-        .map(|role| role.position)
-        .max()
-        .unwrap_or(0)
-}
 
 /// Fails with a message for the moderator unless they may act on
 /// `target`: not themselves, not the owner, and only below their own
@@ -460,15 +448,19 @@ fn check_target(ctx: &Ctx, cache: &Cache, target: &Member) -> Result {
         .guild(ctx.guild_id()?)
         .or_user("The server is not loaded yet; try again in a moment.")?
         .structure();
-    let owner = guild.owner_id();
     rda::ensure!(
-        Some(target.id()) != owner,
+        Some(target.id()) != guild.owner_id(),
         "Nobody can do that to the server owner."
     );
     let moderator = ctx.member().or_user("This only works in a server.")?;
+    // The owner outranks everyone; otherwise the highest roles decide.
     rda::ensure!(
-        Some(ctx.user_id()) == owner
-            || top_role(&guild, &moderator.member.roles) > top_role(&guild, &target.member.roles),
+        guild.member_outranks(
+            moderator.id(),
+            &moderator.member.roles,
+            target.id(),
+            &target.member.roles,
+        ),
         "{} has a role as high as or higher than yours.",
         target.display_name()
     );
@@ -604,7 +596,9 @@ Notes:
   answer with a message that names the roles instead of sending a request
   that fails. For the **moderator**, Discord checks nothing (the bot does
   the work), so `check_target` compares the moderator's highest role with
-  the target's. Roles of the same position count as equal here.
+  the target's with `GuildStructure::member_outranks`, which orders roles
+  as Discord does (by position, then the lower ID first among equal
+  positions) and lets the owner outrank everyone.
 - Nobody can time out a member with the Administrator permission or the
   server owner; Discord refuses. A timeout lasts at most 28 days.
 - `ctx.confirm` answers "no" when nobody clicks within a minute. Its
@@ -818,7 +812,7 @@ async fn main() -> Result {
         // Counting needs no message text, so no privileged intent.
         .on(async |message: MessageCreate, State(activity): State<Activity>| {
             if let Some(guild) = message.guild_id
-                && message.author.bot != Some(true)
+                && !message.author.is_bot()
             {
                 let mut counts = activity.0.lock().expect("activity lock");
                 *counts.entry((guild, message.author.id)).or_default() += 1;

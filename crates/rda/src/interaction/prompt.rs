@@ -99,10 +99,6 @@ const DEADLINE_MARGIN: Duration = Duration::from_secs(15);
 
 const NOT_YOURS: &str = "This menu isn't yours.";
 
-// discord: developers/topics/opcodes-and-status-codes.mdx, "JSON Error
-// Codes": 10008 is "Unknown message".
-const UNKNOWN_MESSAGE: u32 = 10008;
-
 /// The answer to a [`Ctx::confirm`] question, from [`Confirm::answer`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -1025,7 +1021,7 @@ fn http_code(error: &Error) -> Option<u32> {
 
 /// Whether `error` says the message is gone (deleted).
 fn is_gone(error: &Error) -> bool {
-    http_code(error) == Some(UNKNOWN_MESSAGE)
+    http_code(error) == Some(rda_http::error::codes::UNKNOWN_MESSAGE)
 }
 
 /// Logs a failed request of a prompt: quietly when the message is gone

@@ -17,9 +17,7 @@ use crate::sync::{Either, first};
 /// [`EntitlementEvents::reconcile_every`] says otherwise: hourly.
 pub const DEFAULT_RECONCILE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
-// discord: developers/topics/opcodes-and-status-codes.mdx, "JSON Error
-// Codes": 10029 Unknown entitlement.
-const UNKNOWN_ENTITLEMENT: u32 = 10029;
+use rda_http::error::codes::UNKNOWN_ENTITLEMENT;
 
 /// What one reconciliation pass did.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]

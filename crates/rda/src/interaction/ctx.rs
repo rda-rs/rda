@@ -556,8 +556,8 @@ impl Ctx {
         }
     }
 
-    /// The guild the command was used in, with its metadata and roles,
-    /// looked up through [`resolve`](Self::resolve): from the client's
+    /// The guild the command was used in, with its metadata, roles,
+    /// emojis and stickers, looked up through [`resolve`](Self::resolve): from the client's
     /// cache when it holds the guild (no request), else from the external
     /// store, else with a REST request each time (a guild fetched over
     /// REST is not added to the cache).
@@ -724,6 +724,41 @@ impl Ctx {
     /// prefix commands.
     pub fn app_permissions(&self) -> Option<Permissions> {
         self.details()?.app_permissions
+    }
+
+    /// The permissions of the user who ran the command, in the channel it
+    /// was used in, overwrites included: the counterpart of
+    /// [`app_permissions`](Self::app_permissions) for the user. Use
+    /// [`Member::has_permission`](super::resolved::Member::has_permission)
+    /// on [`member`](Self::member) to check one, with Administrator
+    /// counting as all.
+    ///
+    /// `None` outside a server (Discord sends no member in DMs), when
+    /// Discord sent none or an unreadable value, and for prefix commands
+    /// (a message carries no permissions; check them from the cache).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Shows what you may do here
+    /// #[command(guild_only)]
+    /// async fn my_permissions(ctx: Ctx) -> Result {
+    ///     let names = match ctx.user_permissions() {
+    ///         Some(permissions) => permissions.names().to_string(),
+    ///         None => "unknown".to_owned(),
+    ///     };
+    ///     ctx.reply(format!("Your permissions here: {names}")).ephemeral().await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = my_permissions;
+    /// ```
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Interaction Structure": `member` (sent in a guild) includes
+    // `permissions`, the member's permissions in the channel.
+    pub fn user_permissions(&self) -> Option<Permissions> {
+        self.member()?.permissions
     }
 
     /// The typed `message` from the client's translations

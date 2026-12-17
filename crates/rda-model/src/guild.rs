@@ -154,6 +154,29 @@ impl GuildRole {
         let hash = self.icon.as_ref()?;
         Some(CdnUrl::role_icon(self.id, hash))
     }
+
+    /// Whether this is the `@everyone` role of guild `guild` (see
+    /// [`GuildId::everyone_role`]). Every member has it, so it cannot be
+    /// given to or taken from anyone, and it is always the lowest role.
+    ///
+    /// The guild ID is a parameter because the role object does not carry
+    /// it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::guild::GuildRole;
+    /// use rda_model::id::GuildId;
+    ///
+    /// fn assignable(role: &GuildRole, guild: GuildId) -> bool {
+    ///     // A managed role belongs to an integration and cannot be given out.
+    ///     !role.is_everyone(guild) && !role.managed
+    /// }
+    /// # let _ = assignable;
+    /// ```
+    pub fn is_everyone(&self, guild: GuildId) -> bool {
+        self.id == guild.everyone_role()
+    }
 }
 
 impl GuildSticker {

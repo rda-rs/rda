@@ -811,21 +811,25 @@ impl std::future::IntoFuture for MessageReply {
 }
 
 /// Defines update events: the new state, and the old one when known.
+/// Attributes before `old` (a `cfg` for values of cache types) apply to
+/// the field.
 macro_rules! updates {
     ($(
         $(#[$doc:meta])* $name:ident => $variant:ident($payload:ty)
-        $(, old $old_variant:ident($old:ty))?;
+        $(, $(#[$old_meta:meta])* old $old_variant:ident($old:ty))?;
     )*) => {$(
-        updates!(@one $(#[$doc])* $name => $variant($payload) $(, old $old_variant($old))?);
+        updates!(@one $(#[$doc])* $name => $variant($payload)
+            $(, $(#[$old_meta])* old $old_variant($old))?);
     )*};
-    (@one $(#[$doc:meta])* $name:ident => $variant:ident($payload:ty), old $old_variant:ident($old:ty)) => {
+    (@one $(#[$doc:meta])* $name:ident => $variant:ident($payload:ty),
+        $(#[$old_meta:meta])* old $old_variant:ident($old:ty)) => {
         updates!(@define $(#[$doc])*
             ///
             /// `old` is the cached value before the change (with the `cache`
             /// feature). It is `None` when the cache did not have it, the
             /// event was a repeat, or the event came through a stream or a
             /// wait rather than a handler.
-            $name => $variant($payload), $old);
+            $name => $variant($payload), $(#[$old_meta])* $old);
 
         #[cfg(feature = "cache")]
         impl $name {
@@ -851,11 +855,13 @@ macro_rules! updates {
             }
         }
     };
-    (@define $(#[$doc:meta])* $name:ident => $variant:ident($payload:ty), $old:ty) => {
+    (@define $(#[$doc:meta])* $name:ident => $variant:ident($payload:ty),
+        $(#[$old_meta:meta])* $old:ty) => {
         $(#[$doc])*
         #[derive(Clone, Debug)]
         #[non_exhaustive]
         pub struct $name {
+            $(#[$old_meta])*
             /// The state before the change, if known.
             pub old: Option<Arc<$old>>,
             /// The state after the change.
@@ -877,6 +883,7 @@ macro_rules! updates {
             fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
                 match dispatch {
                     DispatchEvent::$variant(payload) => Some(Self {
+                        $(#[$old_meta])*
                         old: None,
                         new: Arc::new((**payload).clone()),
                     }),
@@ -1001,8 +1008,15 @@ events! {
 }
 
 updates! {
-    /// A message was edited (`MESSAGE_UPDATE`).
-    MessageUpdate => MessageUpdate(rda_model::gateway::MessageCreate);
+    /// A message was edited (`MESSAGE_UPDATE`). `old` is the message as
+    /// the message cache ([`CachePolicy::messages`], off by default) had
+    /// it before the edit, so the old content can be compared with the
+    /// new; it is only there with the `cache` feature.
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`CachePolicy::messages`]: crate::cache::CachePolicy::messages")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::messages`]: crate#feature-flags")]
+    MessageUpdate => MessageUpdate(rda_model::gateway::MessageCreate),
+        #[cfg(feature = "cache")] old Message(rda_cache::CachedMessage);
     /// A guild was changed (`GUILD_UPDATE`).
     GuildUpdate => GuildUpdate(rda_model::guild::Guild), old Guild(rda_model::guild::Guild);
     /// A channel was changed (`CHANNEL_UPDATE`). `old` is the guild channel

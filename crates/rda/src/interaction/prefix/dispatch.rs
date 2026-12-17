@@ -222,7 +222,7 @@ impl PrefixDispatch {
         // discord: developers/resources/message.mdx, "Message Types": only
         // DEFAULT (0) and REPLY (19) are user-written text messages.
         let typed = matches!(message.kind, MessageType::Default | MessageType::Reply);
-        if message.author.bot == Some(true) || message.webhook_id.is_some() || !typed {
+        if message.author.is_bot() || message.webhook_id.is_some() || !typed {
             return None;
         }
         if bot.is_some_and(|bot| message.author.id == bot) {

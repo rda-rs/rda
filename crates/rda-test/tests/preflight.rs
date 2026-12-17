@@ -283,6 +283,46 @@ async fn kicking_and_timing_out_need_their_permissions() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn role_and_nickname_changes_need_their_permissions() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let guild = GuildId::new(GUILD).unwrap();
+    let user = UserId::new(9).unwrap();
+    let role = rda_model::id::RoleId::new(MOD).unwrap();
+    for error in [
+        guild.add_role(&via, user, role).await.unwrap_err(),
+        guild.remove_role(&via, user, role).await.unwrap_err(),
+    ] {
+        assert!(
+            error.user_message().unwrap().contains("Manage Roles"),
+            "{:?}",
+            error.user_message()
+        );
+    }
+    let error = guild
+        .set_nickname(&via, user, Some("Klaus"))
+        .await
+        .unwrap_err();
+    assert!(
+        error.user_message().unwrap().contains("Manage Nicknames"),
+        "{:?}",
+        error.user_message()
+    );
+    // The cache knows the bot's ID: its own nickname needs Change Nickname.
+    let me = UserId::new(BOT).unwrap();
+    let error = guild
+        .set_nickname(&via, me, Some("Helfer"))
+        .await
+        .unwrap_err();
+    assert!(
+        error.user_message().unwrap().contains("Change Nickname"),
+        "{:?}",
+        error.user_message()
+    );
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_poll_needs_send_polls() {
     use rda_http::builders::Reply;
     use rda_http::builders::poll::Poll;

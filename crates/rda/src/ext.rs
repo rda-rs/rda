@@ -60,10 +60,10 @@ use rda_http::client::Http;
 use rda_http::paginate::AnswerVoters;
 use rda_model::channel::{DmChannel, Thread};
 use rda_model::guild::GuildMember;
-use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
+use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, UserId};
 use rda_model::message::{Message, MessageFlags, MessageReferenceType};
 use rda_model::permissions::Permissions;
-use rda_model::permissions::preflight::{ChannelAction, MemberAction};
+use rda_model::permissions::preflight::{ChannelAction, MemberAction, RoleAction};
 use rda_model::timestamp::Timestamp;
 
 use crate::error::{Error, Result};
@@ -337,6 +337,29 @@ impl Gate {
         }
         let _ = (guild, user, action);
         Ok(())
+    }
+
+    /// Fails with a `MissingPermissions` user error when the bot is known
+    /// to be unable to do `action` with `role` in `guild` (Manage Roles,
+    /// role hierarchy).
+    pub(crate) fn role(&self, guild: GuildId, role: RoleId, action: RoleAction) -> Result {
+        #[cfg(feature = "cache")]
+        if let Some(preflighter) = &self.preflighter {
+            return crate::helpers::preflight::enforce(preflighter.role(guild, role, action));
+        }
+        let _ = (guild, role, action);
+        Ok(())
+    }
+
+    /// Whether the preflight's cache knows the bot's own user ID and it is
+    /// `user`; `false` when it cannot tell.
+    pub(crate) fn is_current_user(&self, user: UserId) -> bool {
+        #[cfg(feature = "cache")]
+        if let Some(preflighter) = &self.preflighter {
+            return preflighter.cache().current_user_id() == Some(user);
+        }
+        let _ = user;
+        false
     }
 
     /// Fails with a `MissingPermissions` user error when the bot is known
@@ -676,8 +699,30 @@ impl ChannelIdExt for ChannelId {
 pub trait UserIdExt {
     /// Sends the user a direct message, opening the DM channel first.
     /// Fails when the user does not accept DMs from the bot (Discord's
-    /// error 50007), which is common: handle that error rather than
-    /// relying on DMs.
+    /// error 50007, [`codes::CANNOT_SEND_TO_USER`]), which is common:
+    /// handle that error (see [`Error::discord_code`]) rather than relying
+    /// on DMs.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::http::error::codes;
+    /// use rda::prelude::*;
+    ///
+    /// let sent = ctx.user_id().send(&ctx, "Here is your invite code.").await;
+    /// if let Err(error) = sent {
+    ///     if error.discord_code() != Some(codes::CANNOT_SEND_TO_USER) {
+    ///         return Err(error);
+    ///     }
+    ///     ctx.reply("Your DMs are closed; open them and try again.")
+    ///         .ephemeral()
+    ///         .await?;
+    /// }
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// [`codes::CANNOT_SEND_TO_USER`]: rda_http::error::codes::CANNOT_SEND_TO_USER
     ///
     /// Sent through a context, the message passes the client's outgoing
     /// middleware first (as [`OutgoingKind::ChannelMessage`]), before the
@@ -1313,6 +1358,107 @@ pub trait GuildIdExt {
     /// permission.
     fn remove_timeout(self, via: &impl AsHttp, user: UserId) -> Moderation;
 
+    /// Gives member `user` the role `role`. Needs the Manage Roles
+    /// permission, and the role must be below the bot's highest role.
+    /// Roles managed by an integration (a bot's own role, the booster
+    /// role) and `@everyone` cannot be given. Giving a role the member
+    /// already has changes nothing. Set an audit log reason on the
+    /// returned [`Moderation`], then await it.
+    ///
+    /// With the client's permission preflight on, a bot known to lack the
+    /// permission or to rank too low gets a `MissingPermissions` user
+    /// error and nothing is sent.
+    ///
+    /// Low-level equivalent: [`Api::add_guild_member_role`](rda_http::client::Api::add_guild_member_role).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, verified: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .add_role(&ctx, ctx.user_id(), verified)
+    ///     .reason("Passed verification")
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Add Guild Member Role"
+    // (MANAGE_ROLES, X-Audit-Log-Reason); developers/topics/permissions.mdx,
+    // "Permission Hierarchy".
+    fn add_role(self, via: &impl AsHttp, user: UserId, role: RoleId) -> Moderation;
+
+    /// Takes the role `role` from member `user`. Needs the Manage Roles
+    /// permission, and the role must be below the bot's highest role.
+    /// Removing a role the member does not have changes nothing. Set an
+    /// audit log reason on the returned [`Moderation`], then await it.
+    ///
+    /// With the client's permission preflight on, a bot known to lack the
+    /// permission or to rank too low gets a `MissingPermissions` user
+    /// error and nothing is sent.
+    ///
+    /// Low-level equivalent: [`Api::delete_guild_member_role`](rda_http::client::Api::delete_guild_member_role).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, muted: rda::model::id::RoleId, user: rda::model::id::UserId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?.remove_role(&ctx, user, muted).reason("Unmuted").await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Remove Guild Member Role"
+    // (MANAGE_ROLES, X-Audit-Log-Reason).
+    fn remove_role(self, via: &impl AsHttp, user: UserId, role: RoleId) -> Moderation;
+
+    /// Sets member `user`'s server nickname to `nick` (1 to 32
+    /// characters), or removes it with `None` (an empty `nick` also
+    /// removes it), so the member shows under their display name again.
+    /// Needs the Manage Nicknames permission and a highest role above
+    /// theirs; nobody can rename the server owner. Set an audit log reason
+    /// on the returned [`Moderation`], then await it.
+    ///
+    /// For the bot's own nickname, use
+    /// [`set_my_nickname`](Self::set_my_nickname), which needs only the
+    /// Change Nickname permission. When the client's permission preflight
+    /// knows the bot's user ID, `set_nickname` with the bot as `user`
+    /// does the same.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, user: rda::model::id::UserId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let guild = ctx.guild_id()?;
+    /// guild.set_nickname(&ctx, user, Some("Moderated name")).reason("Offensive name").await?;
+    /// guild.set_nickname(&ctx, user, None).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Modify Guild Member" (nick:
+    // MANAGE_NICKNAMES); developers/resources/user.mdx, "Usernames and
+    // Nicknames" (1 to 32 characters).
+    fn set_nickname(self, via: &impl AsHttp, user: UserId, nick: Option<&str>) -> Moderation;
+
+    /// Sets the bot's own nickname in the guild to `nick` (1 to 32
+    /// characters), or removes it with `None` (or an empty `nick`). Needs
+    /// the Change Nickname permission. Set an audit log reason on the
+    /// returned [`Moderation`], then await it.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?.set_my_nickname(&ctx, Some("Helper")).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Modify Current Member"
+    // (nick: CHANGE_NICKNAME, X-Audit-Log-Reason).
+    fn set_my_nickname(self, via: &impl AsHttp, nick: Option<&str>) -> Moderation;
+
     /// Makes the bot leave the guild. It needs a new invite to come back,
     /// and its guild commands there stay registered until removed.
     ///
@@ -1455,19 +1601,43 @@ impl GuildIdExt for GuildId {
     }
 
     fn unban(self, via: &impl AsHttp, user: UserId) -> Moderation {
-        Moderation::new(via, self, user, Act::Unban)
+        Moderation::new(via, self, Act::Unban(user))
     }
 
     fn kick(self, via: &impl AsHttp, user: UserId) -> Moderation {
-        Moderation::new(via, self, user, Act::Kick)
+        Moderation::new(via, self, Act::Kick(user))
     }
 
     fn timeout(self, via: &impl AsHttp, user: UserId, duration: Duration) -> Moderation {
-        Moderation::new(via, self, user, Act::Timeout(Some(duration)))
+        Moderation::new(via, self, Act::Timeout(user, Some(duration)))
     }
 
     fn remove_timeout(self, via: &impl AsHttp, user: UserId) -> Moderation {
-        Moderation::new(via, self, user, Act::Timeout(None))
+        Moderation::new(via, self, Act::Timeout(user, None))
+    }
+
+    fn add_role(self, via: &impl AsHttp, user: UserId, role: RoleId) -> Moderation {
+        Moderation::new(via, self, Act::AddRole(user, role))
+    }
+
+    fn remove_role(self, via: &impl AsHttp, user: UserId, role: RoleId) -> Moderation {
+        Moderation::new(via, self, Act::RemoveRole(user, role))
+    }
+
+    fn set_nickname(self, via: &impl AsHttp, user: UserId, nick: Option<&str>) -> Moderation {
+        let nick = nick.map(str::to_owned);
+        let mut moderation = Moderation::new(via, self, Act::Nickname(user, None));
+        // The bot's own nickname has its own endpoint and permission.
+        moderation.act = if moderation.gate.is_current_user(user) {
+            Act::MyNickname(nick)
+        } else {
+            Act::Nickname(user, nick)
+        };
+        moderation
+    }
+
+    fn set_my_nickname(self, via: &impl AsHttp, nick: Option<&str>) -> Moderation {
+        Moderation::new(via, self, Act::MyNickname(nick.map(str::to_owned)))
     }
 
     // discord: developers/resources/user.mdx, "Leave Guild"
@@ -1597,33 +1767,41 @@ impl IntoFuture for Ban {
 }
 
 /// What a [`Moderation`] does.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum Act {
-    Unban,
-    Kick,
+    Unban(UserId),
+    Kick(UserId),
     /// A timeout of this length, or `None` to end one.
-    Timeout(Option<Duration>),
+    Timeout(UserId, Option<Duration>),
+    AddRole(UserId, RoleId),
+    RemoveRole(UserId, RoleId),
+    /// A member's new nickname, or `None` to remove it.
+    Nickname(UserId, Option<String>),
+    /// The bot's own new nickname, or `None` to remove it.
+    MyNickname(Option<String>),
 }
 
-/// An unban, a kick or a timeout change from [`GuildIdExt`]; await it to
-/// send.
+/// The most characters a nickname can have.
+// discord: developers/resources/user.mdx, "Usernames and Nicknames".
+const NICKNAME_MAX: usize = 32;
+
+/// An unban, a kick, a timeout change, a role change or a nickname change
+/// from [`GuildIdExt`]; await it to send.
 #[must_use = "nothing happens until it is awaited"]
 pub struct Moderation {
     http: Http,
     gate: Gate,
     guild: GuildId,
-    user: UserId,
     act: Act,
     reason: Option<String>,
 }
 
 impl Moderation {
-    fn new(via: &impl AsHttp, guild: GuildId, user: UserId, act: Act) -> Self {
+    fn new(via: &impl AsHttp, guild: GuildId, act: Act) -> Self {
         Self {
             http: via.as_http().clone(),
             gate: Gate::of(via),
             guild,
-            user,
             act,
             reason: None,
         }
@@ -1640,7 +1818,6 @@ impl fmt::Debug for Moderation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Moderation")
             .field("guild", &self.guild)
-            .field("user", &self.user)
             .field("act", &self.act)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
@@ -1656,34 +1833,70 @@ impl IntoFuture for Moderation {
     /// # Errors
     ///
     /// A user error, before anything is sent, for a timeout of zero or of
-    /// more than 28 days (so a length the user typed can be passed
-    /// through); a `MissingPermissions` user error when the preflight
-    /// knows the bot cannot do it; otherwise when Discord rejects the
-    /// request.
+    /// more than 28 days, or a nickname of more than 32 characters (so a
+    /// value the user typed can be passed through); a `MissingPermissions`
+    /// user error when the preflight knows the bot cannot do it; otherwise
+    /// when Discord rejects the request.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let reason = self.reason.as_deref();
-            match self.act {
+            let Self {
+                http,
+                gate,
+                guild,
+                act,
+                reason,
+            } = self;
+            let reason = reason.as_deref();
+            match act {
                 // discord: developers/resources/guild.mdx, "Remove Guild
                 // Ban": needs BAN_MEMBERS.
-                Act::Unban => {
-                    self.gate.guild(self.guild, Permissions::BAN_MEMBERS)?;
-                    let mut request = self.http.api().unban_user_from_guild(self.guild, self.user);
+                Act::Unban(user) => {
+                    gate.guild(guild, Permissions::BAN_MEMBERS)?;
+                    let mut request = http.api().unban_user_from_guild(guild, user);
                     if let Some(reason) = reason {
                         request = request.reason(reason);
                     }
                     request.await?;
                 }
-                Act::Kick => {
-                    self.gate
-                        .member(self.guild, self.user, MemberAction::Kick)?;
-                    let mut request = self.http.api().delete_guild_member(self.guild, self.user);
+                Act::Kick(user) => {
+                    gate.member(guild, user, MemberAction::Kick)?;
+                    let mut request = http.api().delete_guild_member(guild, user);
                     if let Some(reason) = reason {
                         request = request.reason(reason);
                     }
                     request.await?;
                 }
-                Act::Timeout(duration) => {
+                Act::AddRole(user, role) => {
+                    gate.role(guild, role, RoleAction::Assign)?;
+                    let mut request = http.api().add_guild_member_role(guild, user, role);
+                    if let Some(reason) = reason {
+                        request = request.reason(reason);
+                    }
+                    request.await?;
+                }
+                Act::RemoveRole(user, role) => {
+                    gate.role(guild, role, RoleAction::Remove)?;
+                    let mut request = http.api().delete_guild_member_role(guild, user, role);
+                    if let Some(reason) = reason {
+                        request = request.reason(reason);
+                    }
+                    request.await?;
+                }
+                Act::Nickname(user, nick) => {
+                    let nick = checked_nickname(nick.as_deref())?;
+                    gate.member(guild, user, MemberAction::EditNickname)?;
+                    let body = UpdateGuildMemberRequest::new();
+                    let body = match nick {
+                        Some(nick) => body.nick(nick),
+                        None => body.clear_nick(),
+                    };
+                    let mut request = http.api().update_guild_member(guild, user, body);
+                    if let Some(reason) = reason {
+                        request = request.reason(reason);
+                    }
+                    request.await?;
+                }
+                Act::Timeout(user, duration) => {
                     let mut body = UpdateGuildMemberRequest::new();
                     match duration {
                         Some(duration) => {
@@ -1692,12 +1905,10 @@ impl IntoFuture for Moderation {
                                     "A timeout lasts more than zero seconds and at most 28 days.",
                                 ));
                             }
-                            self.gate
-                                .member(self.guild, self.user, MemberAction::Timeout)?;
+                            gate.member(guild, user, MemberAction::Timeout)?;
                             // At most 28 days, so the milliseconds fit an i64.
                             let millis = i64::try_from(duration.as_millis()).unwrap_or(i64::MAX);
-                            let until = self
-                                .http
+                            let until = http
                                 .clock()
                                 .wall()
                                 .as_unix_millis()
@@ -1709,14 +1920,25 @@ impl IntoFuture for Moderation {
                             body = body.communication_disabled_until(until);
                         }
                         None => {
-                            self.gate.guild(self.guild, Permissions::MODERATE_MEMBERS)?;
+                            gate.guild(guild, Permissions::MODERATE_MEMBERS)?;
                             body = body.clear_communication_disabled_until();
                         }
                     }
-                    let mut request = self
-                        .http
-                        .api()
-                        .update_guild_member(self.guild, self.user, body);
+                    let mut request = http.api().update_guild_member(guild, user, body);
+                    if let Some(reason) = reason {
+                        request = request.reason(reason);
+                    }
+                    request.await?;
+                }
+                Act::MyNickname(nick) => {
+                    let nick = checked_nickname(nick.as_deref())?;
+                    gate.guild(guild, Permissions::CHANGE_NICKNAME)?;
+                    let body = rda_http::api::UpdateMyGuildMemberRequest::new();
+                    let body = match nick {
+                        Some(nick) => body.nick(nick),
+                        None => body.clear_nick(),
+                    };
+                    let mut request = http.api().update_my_guild_member(guild, body);
                     if let Some(reason) = reason {
                         request = request.reason(reason);
                     }
@@ -1725,6 +1947,21 @@ impl IntoFuture for Moderation {
             }
             Ok(())
         })
+    }
+}
+
+/// The nickname to send: `None` (removing it) for `None` or an empty
+/// text.
+///
+/// # Errors
+///
+/// A user error for a nickname of more than 32 characters.
+fn checked_nickname(nick: Option<&str>) -> Result<Option<&str>> {
+    match nick.filter(|nick| !nick.is_empty()) {
+        Some(nick) if nick.chars().count() > NICKNAME_MAX => Err(Error::user(
+            "A nickname has at most 32 characters; choose a shorter one.",
+        )),
+        nick => Ok(nick),
     }
 }
 
