@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_model::message::ReactionEmoji` names an emoji to react with: a
+  Unicode emoji or a custom emoji by ID, converted from `&str`/`String`
+  (`"👍"`, `"name:id"`, `"<:name:id>"`, `"<a:name:id>"`), a guild
+  `Emoji`, an `EmojiId` alone or with its name, or a received
+  `MessageReactionEmoji`. Its `Display` form is the one Discord's
+  reaction endpoints take. `MessageReactionEmoji::is("👍")` (also
+  `reaction.emoji == "👍"`) matches a received reaction against a
+  Unicode emoji, a custom emoji by ID or a custom emoji's name;
+  `MessageReactionEmoji` displays in the same `name:id` form.
 - `ChannelMessages::before` and `after` bound the message pager to
   messages older or newer than a message, in either walk order;
   `oldest_first` now keeps the limit and these bounds set before it.

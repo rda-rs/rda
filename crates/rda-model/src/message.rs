@@ -4,6 +4,10 @@
 
 pub use crate::generated::message::*;
 
+mod reaction;
+
+pub use reaction::ReactionEmoji;
+
 use std::fmt;
 
 use crate::cdn::{CdnUrl, ImageFormat, SignedUrl};
