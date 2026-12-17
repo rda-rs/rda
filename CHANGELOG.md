@@ -29,6 +29,13 @@ All crates in the workspace share one version and one changelog.
   `UpdateGuildChannelRequestPartial` body now treats its nullable fields
   as edit fields, with a `clear_` method each (`clear_parent_id`,
   `clear_topic`, `clear_rtc_region`, ...) that sends `null`.
+- `rda::event::OversizedEvent`: a gateway message larger than the
+  shard's message limit, which the shard dropped, now reaches handlers
+  and event streams with the dropped event's name (when it was read),
+  the guild of a dropped `GUILD_CREATE` and the message's size, so a bot
+  can alert on lost events instead of reading only the
+  `gateway_oversized_total` metric. `OversizedMessage::new` builds the
+  gateway's notice for custom event sources and tests.
 - The resolver chain remembers guilds, channels and threads it had to
   fetch over REST in a short-lived `RestMemo` (10 seconds and 1000 of
   each kind by default), so lookups and `permissions_in` checks in a

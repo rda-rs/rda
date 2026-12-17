@@ -399,6 +399,9 @@ A compressed message is never kept whole; its event name and guild are
 read while it is decompressed and dropped. Only an uncompressed message
 so large that the WebSocket layer refuses it stays unread, and its guild
 waits for its next `GUILD_CREATE`; raise the limit if that happens.
+Every dropped message, whatever its event, is also dispatched as an
+`OversizedEvent` with its event name, the guild of a `GUILD_CREATE` and
+its size, for handlers and streams that want to alert on it.
 When an event that does not parse is not even valid JSON, no guild can
 be read and nothing is marked.
 

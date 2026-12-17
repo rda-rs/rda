@@ -695,6 +695,62 @@ async fn events_that_fail_to_parse_are_delivered_and_counted() {
 }
 
 #[tokio::test]
+async fn messages_over_the_limit_reach_oversized_handlers_and_streams() {
+    use rda::event::{MessageCreate, OversizedEvent};
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let errors = seen.clone();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |dropped: OversizedEvent| {
+            let seen = seen.clone();
+            async move {
+                let _ = seen.send(format!(
+                    "{:?} {:?} {}",
+                    dropped.name(),
+                    dropped.guild_id().map(|id| id.get()),
+                    dropped.bytes() > rda_gateway::shard::task::DEFAULT_MAX_MESSAGE,
+                ));
+                Err(rda::Error::internal("handler failed"))
+            }
+        })
+        .on_event_error(move |_error, name| {
+            let _ = errors.send(format!("error in {name}"));
+        })
+        .listen::<MessageCreate>()
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let mut stream = client.events::<OversizedEvent>();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    // A guild larger than the default limit; the shard reads its name and
+    // ID, then drops it.
+    let padding = "a".repeat(rda_gateway::shard::task::DEFAULT_MAX_MESSAGE);
+    connection
+        .dispatch(
+            "GUILD_CREATE",
+            &format!(r#"{{"id":"7","padding":"{padding}"}}"#),
+        )
+        .await
+        .unwrap();
+    drop(padding);
+    let mut next = async || timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+    assert_eq!(next().await, r#"Some("GUILD_CREATE") Some(7) true"#);
+    assert_eq!(next().await, "error in GUILD_CREATE");
+    let streamed = timeout(LIMIT, stream.next()).await.unwrap().unwrap();
+    assert_eq!(
+        streamed.kind(),
+        Some(rda_model::gateway::EventKind::GuildCreate)
+    );
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}
+
+#[tokio::test]
 async fn a_handler_can_collect_several_messages() {
     use rda::event::{EventCtx, MessageCreate};
     use rda_base::time::secs;
