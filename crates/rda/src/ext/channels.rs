@@ -1,6 +1,6 @@
 //! Channel and thread builders from [`ChannelIdExt`] and [`GuildIdExt`]:
 //! purging messages, creating, editing and deleting channels, creating and
-//! editing threads.
+//! editing threads and forum posts.
 //!
 //! [`ChannelIdExt`]: super::ChannelIdExt
 //! [`GuildIdExt`]: super::GuildIdExt
@@ -11,16 +11,19 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
-    BulkDeleteMessagesRequest, ChannelPermissionOverwriteRequest, CreateGuildChannelRequest,
-    CreateTextThreadWithoutMessageRequest, UpdateGuildChannelRequestPartial,
-    UpdateThreadRequestPartial,
+    BaseCreateMessageCreateRequest, BulkDeleteMessagesRequest, ChannelPermissionOverwriteRequest,
+    CreateForumThreadRequest, CreateGuildChannelRequest, CreateTextThreadWithoutMessageRequest,
+    RichEmbed, UpdateGuildChannelRequestPartial, UpdateThreadRequestPartial,
 };
+use rda_http::builders::Reply;
+use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
 use rda_model::channel::{Channel, ChannelType, CreatedThread, ThreadAutoArchiveDuration};
 use rda_model::guild::GuildChannel;
-use rda_model::id::{ChannelId, GuildId, MessageId};
+use rda_model::id::{ChannelId, GuildId, MessageId, TagId};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
+use rda_model::str::Str;
 
 use super::{BULK_DELETE_MAX, Gate, bulk_delete_cutoff};
 use crate::error::{Error, Result};
@@ -31,6 +34,10 @@ use crate::helpers::overwrites::{OverwriteEdit, OverwriteTarget};
 // (`rate_limit_per_user`) of 0 to 21600 seconds.
 const NAME_MAX: usize = 100;
 const SLOWMODE_MAX: Duration = Duration::from_secs(21_600);
+// discord: developers/resources/channel.mdx, "Start Thread in Forum or
+// Media Channel" and "Modify Channel", "JSON Params (Thread)": a post has
+// at most 5 tags (`applied_tags`, also `maxItems: 5` in discord-api-spec).
+const TAGS_MAX: usize = 5;
 
 /// Fails with a user error for a channel or thread name that is empty or
 /// longer than 100 characters.
@@ -41,6 +48,26 @@ fn check_name(name: &str) -> Result {
         ));
     }
     Ok(())
+}
+
+/// The tags without repeats, in the order first given.
+///
+/// # Errors
+///
+/// A user error for more than 5 different tags.
+fn unique_tags(tags: Vec<TagId>) -> Result<Vec<TagId>> {
+    let mut unique: Vec<TagId> = Vec::with_capacity(tags.len());
+    for tag in tags {
+        if !unique.contains(&tag) {
+            unique.push(tag);
+        }
+    }
+    if unique.len() > TAGS_MAX {
+        return Err(Error::user(
+            "A forum or media post has at most 5 tags; apply fewer.",
+        ));
+    }
+    Ok(unique)
 }
 
 /// The slowmode in whole seconds, as Discord takes it.
@@ -304,6 +331,193 @@ impl IntoFuture for CreateThread {
     }
 }
 
+/// A new post in a forum or media channel: a thread with its first
+/// message, from [`ChannelIdExt::create_post`](super::ChannelIdExt::create_post);
+/// await it for the post's thread.
+#[must_use = "no post is created until it is awaited"]
+pub struct CreatePost {
+    http: Http,
+    gate: Gate,
+    channel: ChannelId,
+    name: String,
+    message: Reply,
+    tags: Vec<TagId>,
+    auto_archive: Option<ThreadAutoArchiveDuration>,
+    slowmode: Option<Duration>,
+    reason: Option<String>,
+}
+
+impl CreatePost {
+    pub(super) fn new(http: Http, gate: Gate, channel: ChannelId, name: String) -> Self {
+        Self {
+            http,
+            gate,
+            channel,
+            name,
+            message: Reply::new(),
+            tags: Vec::new(),
+            auto_archive: None,
+            slowmode: None,
+            reason: None,
+        }
+    }
+
+    /// The text of the first message, up to 2000 characters.
+    pub fn content(mut self, content: impl Into<Str>) -> Self {
+        self.message = self.message.content(content);
+        self
+    }
+
+    /// Adds an embed to the first message, up to 10.
+    pub fn embed(mut self, embed: impl Into<RichEmbed>) -> Self {
+        self.message = self.message.embed(embed);
+        self
+    }
+
+    /// Attaches a file to the first message: the images and videos of a
+    /// media channel post go here.
+    pub fn file(mut self, file: Upload) -> Self {
+        self.message = self.message.file(file);
+        self
+    }
+
+    /// Replaces the first message with `message`, a full [`Reply`] for
+    /// what the shortcuts above do not cover: components, allowed
+    /// mentions, flags. Of the flags only suppress embeds, suppress
+    /// notifications and Components V2 are sent; text-to-speech is left
+    /// out, and a poll is refused.
+    pub fn message(mut self, message: impl Into<Reply>) -> Self {
+        self.message = message.into();
+        self
+    }
+
+    /// Applies the forum tag `tag` (an ID of the channel's
+    /// `available_tags`) to the post, at most 5 tags in all. A channel
+    /// that requires a tag refuses a post without one.
+    pub fn tag(mut self, tag: TagId) -> Self {
+        self.tags.push(tag);
+        self
+    }
+
+    /// Replaces the tags applied so far with `tags`, at most 5 (repeats
+    /// count once).
+    pub fn tags(mut self, tags: impl IntoIterator<Item = TagId>) -> Self {
+        self.tags = tags.into_iter().collect();
+        self
+    }
+
+    /// How long after the last message the post archives itself (hides
+    /// from the channel's list of active posts). Discord's default is
+    /// the channel's default.
+    pub fn auto_archive(mut self, after: ThreadAutoArchiveDuration) -> Self {
+        self.auto_archive = Some(after);
+        self
+    }
+
+    /// How long members must wait between two messages in the post, at
+    /// most 6 hours, in whole seconds.
+    pub fn slowmode(mut self, slowmode: Duration) -> Self {
+        self.slowmode = Some(slowmode);
+        self
+    }
+
+    /// The reason shown in the guild's audit log, up to 512 characters.
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+}
+
+impl fmt::Debug for CreatePost {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CreatePost")
+            .field("channel", &self.channel)
+            .field("name", &self.name)
+            .field("message", &self.message)
+            .field("tags", &self.tags)
+            .field("auto_archive", &self.auto_archive)
+            .field("slowmode", &self.slowmode)
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
+}
+
+impl IntoFuture for CreatePost {
+    type Output = Result<CreatedThread>;
+    type IntoFuture = BoxFuture<'static, Self::Output>;
+
+    /// Creates the post with its first message.
+    ///
+    /// # Errors
+    ///
+    /// A user error, before anything is sent, for a name that is empty or
+    /// longer than 100 characters, a first message with nothing in it
+    /// (no text, embed, component or file) or with a poll, more than 5
+    /// tags or a slowmode of more than 6 hours; a validation error when
+    /// the message breaks one of Discord's limits; a `MissingPermissions`
+    /// user error when the preflight knows the bot cannot send messages
+    /// in the channel; otherwise when Discord rejects it, for example in
+    /// a channel that is not a forum or media channel, or without a tag
+    /// in a channel that requires one.
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let Self {
+                http,
+                gate,
+                channel,
+                name,
+                mut message,
+                tags,
+                auto_archive,
+                slowmode,
+                reason,
+            } = self;
+            check_name(&name)?;
+            // discord: developers/resources/channel.mdx, "Start Thread in
+            // Forum or Media Channel": the message needs content, embeds,
+            // sticker IDs, components or files; its params have no poll.
+            if message.is_empty() {
+                return Err(Error::user(
+                    "A forum or media post needs a first message with text, an embed, a \
+                     component or a file; set one on the post.",
+                ));
+            }
+            if message.has_poll() {
+                return Err(Error::user(
+                    "The first message of a forum or media post cannot carry a poll; \
+                     send the poll in the post afterwards.",
+                ));
+            }
+            message.validate_for(&http)?;
+            let tags = unique_tags(tags)?;
+            let slowmode = slowmode.map(slowmode_seconds).transpose()?;
+            // discord: same section: SEND_MESSAGES is needed,
+            // CREATE_PUBLIC_THREADS is ignored.
+            gate.channel(channel, ChannelAction::SendMessage)?;
+            let files = message.take_files();
+            let mut body =
+                CreateForumThreadRequest::new(BaseCreateMessageCreateRequest::from(message), name);
+            if !tags.is_empty() {
+                body = body.applied_tags(tags);
+            }
+            if let Some(after) = auto_archive {
+                body = body.auto_archive_duration(after);
+            }
+            if let Some(slowmode) = slowmode {
+                body = body.rate_limit_per_user(slowmode);
+            }
+            let mut request = http
+                .api()
+                .create_thread(channel, body.into())
+                .post_files(&files);
+            if let Some(reason) = &reason {
+                request = request.reason(reason);
+            }
+            Ok(request.await?)
+        })
+    }
+}
+
 /// A change to a thread, from [`ChannelIdExt::archive`],
 /// [`lock`](super::ChannelIdExt::lock),
 /// [`unarchive`](super::ChannelIdExt::unarchive) or
@@ -322,6 +536,7 @@ pub struct EditThread {
     invitable: Option<bool>,
     auto_archive: Option<ThreadAutoArchiveDuration>,
     slowmode: Option<Duration>,
+    tags: Option<Vec<TagId>>,
     reason: Option<String>,
 }
 
@@ -337,6 +552,7 @@ impl EditThread {
             invitable: None,
             auto_archive: None,
             slowmode: None,
+            tags: None,
             reason: None,
         }
     }
@@ -384,6 +600,28 @@ impl EditThread {
         self
     }
 
+    /// Replaces the tags of a post in a forum or media channel with
+    /// `tags`, at most 5 (repeats count once); an empty list removes them
+    /// all. The tags are the IDs of the parent channel's
+    /// `available_tags`. Changing them needs the Manage Threads
+    /// permission unless the bot started the post.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, post: rda::model::id::ChannelId, solved: rda::model::id::TagId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// post.edit_thread(&ctx).tags([solved]).archived(true).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "Modify Channel", "JSON
+    // Params (Thread)": `applied_tags`, limited to 5.
+    pub fn tags(mut self, tags: impl IntoIterator<Item = TagId>) -> Self {
+        self.tags = Some(tags.into_iter().collect());
+        self
+    }
+
     /// The reason shown in the guild's audit log, up to 512 characters.
     pub fn reason(mut self, reason: impl Into<String>) -> Self {
         self.reason = Some(reason.into());
@@ -401,6 +639,7 @@ impl fmt::Debug for EditThread {
             .field("invitable", &self.invitable)
             .field("auto_archive", &self.auto_archive)
             .field("slowmode", &self.slowmode)
+            .field("tags", &self.tags)
             .field("reason", &self.reason)
             .finish_non_exhaustive()
     }
@@ -415,9 +654,9 @@ impl IntoFuture for EditThread {
     /// # Errors
     ///
     /// A user error, before anything is sent, for a name that is empty or
-    /// longer than 100 characters or a slowmode of more than 6 hours; a
-    /// `MissingPermissions` user error when the preflight knows the bot
-    /// lacks Manage Threads and the change locks the thread; otherwise
+    /// longer than 100 characters, a slowmode of more than 6 hours or more
+    /// than 5 tags; a `MissingPermissions` user error when the preflight
+    /// knows the bot lacks Manage Threads and the change locks the thread; otherwise
     /// when Discord rejects it: archiving or changing someone else's
     /// thread without Manage Threads, or changing an archived thread
     /// without unarchiving it in the same change.
@@ -430,6 +669,9 @@ impl IntoFuture for EditThread {
             }
             if let Some(slowmode) = self.slowmode {
                 body = body.rate_limit_per_user(slowmode_seconds(slowmode)?);
+            }
+            if let Some(tags) = self.tags {
+                body = body.applied_tags(unique_tags(tags)?);
             }
             // discord: developers/resources/channel.mdx, "Modify Channel",
             // "JSON Params (Thread)" (`locked`: MANAGE_THREADS).

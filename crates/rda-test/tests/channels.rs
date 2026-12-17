@@ -1,5 +1,5 @@
 //! Channel and thread helpers of `rda::ext` (purging, creating, editing
-//! and deleting channels and threads) against a mock Discord.
+//! and deleting channels, threads and forum posts) against a mock Discord.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,10 +7,13 @@ use std::time::Duration;
 use rda::ext::{ChannelIdExt as _, GuildIdExt as _};
 use rda::model::permissions::Permissions;
 use rda_base::time::Wall;
+use rda_http::builders::poll::Poll;
+use rda_http::builders::upload::Upload;
+use rda_http::builders::{Embed, Reply};
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_model::channel::ThreadAutoArchiveDuration;
-use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, UserId};
+use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, TagId, UserId};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -361,4 +364,160 @@ async fn clearing_the_parent_sends_a_null_category() {
         "the later call wins"
     );
     assert_eq!(body(&edits[2]), json!({"parent_id": null}));
+}
+
+fn tag(id: u64) -> TagId {
+    TagId::new(id).unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_forum_post_carries_its_first_message_and_tags() {
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Post,
+        THREADS,
+        MockResponse::json(201, thread_json(false, false)),
+    );
+    let http = client(&discord);
+    let forum = ChannelId::new(10).unwrap();
+
+    let post = forum
+        .create_post(&http, "Bot does not answer")
+        .content("Since the update it ignores commands.")
+        .embed(Embed::new().title("Logs"))
+        .tag(tag(7))
+        .tag(tag(8))
+        .tag(tag(7))
+        .auto_archive(ThreadAutoArchiveDuration::SevenDay)
+        .slowmode(Duration::from_secs(60))
+        .reason("Support request")
+        .await
+        .unwrap();
+
+    assert_eq!(post.id, ChannelId::new(30).unwrap());
+    let call = &discord.calls_to(Method::Post, THREADS)[0];
+    let sent = body(call);
+    assert_eq!(sent["name"], "Bot does not answer");
+    assert_eq!(
+        sent["applied_tags"],
+        json!(["7", "8"]),
+        "repeats count once"
+    );
+    assert_eq!(sent["auto_archive_duration"], 10080);
+    assert_eq!(sent["rate_limit_per_user"], 60);
+    assert_eq!(
+        sent["message"]["content"],
+        "Since the update it ignores commands."
+    );
+    assert_eq!(sent["message"]["embeds"][0]["title"], "Logs");
+    assert!(
+        sent.get("type").is_none(),
+        "a post is always a public thread"
+    );
+    assert_eq!(call.headers["x-audit-log-reason"], "Support%20request");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_media_post_sends_its_files_inside_the_message() {
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Post,
+        THREADS,
+        MockResponse::json(201, thread_json(false, false)),
+    );
+    let http = client(&discord);
+
+    ChannelId::new(10)
+        .unwrap()
+        .create_post(&http, "Sunset")
+        .file(Upload::bytes("sunset.png", "png bytes").description("A sunset"))
+        .await
+        .unwrap();
+
+    let call = &discord.calls_to(Method::Post, THREADS)[0];
+    let content_type = call.headers["content-type"].to_str().unwrap();
+    assert!(
+        content_type.starts_with("multipart/form-data"),
+        "{content_type}"
+    );
+    let sent = call.json();
+    assert_eq!(sent["name"], "Sunset");
+    assert_eq!(
+        sent["message"]["attachments"],
+        json!([{"id": 0, "filename": "sunset.png", "description": "A sunset"}])
+    );
+    assert!(sent.get("attachments").is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn bad_posts_are_refused_before_sending() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let forum = ChannelId::new(10).unwrap();
+
+    let empty = forum.create_post(&http, "Question").await.unwrap_err();
+    assert!(empty.is_user(), "{empty}");
+    let blank = forum
+        .create_post(&http, "Question")
+        .content("")
+        .await
+        .unwrap_err();
+    assert!(blank.is_user(), "{blank}");
+    let nameless = forum
+        .create_post(&http, "")
+        .content("Hi")
+        .await
+        .unwrap_err();
+    assert!(nameless.is_user(), "{nameless}");
+    let tagged = forum
+        .create_post(&http, "Question")
+        .content("Hi")
+        .tags((1..=6).map(tag))
+        .await
+        .unwrap_err();
+    assert!(tagged.is_user(), "{tagged}");
+    let poll = forum
+        .create_post(&http, "Vote")
+        .message(
+            Reply::new()
+                .content("Vote")
+                .poll(Poll::new("Which?").answer("A").answer("B")),
+        )
+        .await
+        .unwrap_err();
+    assert!(poll.is_user(), "{poll}");
+    let retagged = ChannelId::new(30)
+        .unwrap()
+        .edit_thread(&http)
+        .tags((1..=6).map(tag))
+        .await
+        .unwrap_err();
+    assert!(retagged.is_user(), "{retagged}");
+    assert!(discord.calls().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_post_edit_replaces_or_removes_its_tags() {
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Patch,
+        CHANNEL,
+        MockResponse::json(200, thread_json(true, false)),
+    );
+    let http = client(&discord);
+    let post = ChannelId::new(30).unwrap();
+
+    post.edit_thread(&http)
+        .tags([tag(8), tag(9)])
+        .archived(true)
+        .await
+        .unwrap();
+    post.edit_thread(&http).tags([]).await.unwrap();
+
+    let edits = discord.calls_to(Method::Patch, CHANNEL);
+    assert_eq!(
+        body(&edits[0]),
+        json!({"applied_tags": ["8", "9"], "archived": true})
+    );
+    assert_eq!(body(&edits[1]), json!({"applied_tags": []}));
 }
