@@ -23,6 +23,16 @@ All crates in the workspace share one version and one changelog.
   registry. An interaction handler's panic breaker sets
   `rda_handler_circuit_open{handler}` to `1` while it is open and back to
   `0` once its cooldown is over.
+- A resolved interaction `Member` converts into an `EmbedAuthor`
+  (`Embed::new().author(&member)`): its display name, server nickname
+  first, with the user's avatar as the icon. `Member::embed_author(guild)`
+  uses the member's server avatar when they have one.
+- `Http::joined_private_archived_threads(channel)` walks the archived
+  private threads of a channel that the bot has joined, newest first, as
+  a `JoinedPrivateArchivedThreads` pager (limits, page sizes, priority
+  and resumable checkpoints like the other pagers). It needs only
+  `READ_MESSAGE_HISTORY`; its `before(thread)` takes a thread ID, as
+  Discord pages this list by ID rather than by archive time.
 - A guild whose `GUILD_CREATE` is lost three times in a row on a shard
   (larger than the message limit, or not parsed) is reported loudly:
   the processing task logs one `error` with the shard, guild, event and
@@ -3359,6 +3369,11 @@ All crates in the workspace share one version and one changelog.
   new jobs, sends TCP keepalives after 30 seconds of silence (then every
   10 seconds, giving up after 3), so a server that vanished is noticed
   within about a minute. Keepalive settings in the URL take precedence.
+- Messages that tasks and jobs send or edit through their context
+  (`channel.send(&ctx, ..)`, `message.edit(&ctx, ..)` with a `TaskCtx`
+  or `JobCtx`) now pass the client's outgoing middleware, as they do
+  from handler contexts. Runners, workers and drains started by hand
+  without a client still have none.
 - At the invalid-request brake's `Warning` level (80 % of the limit),
   `Http` now also paces `Background` requests to half the global limit
   (25 per second by default) besides refusing `Bulk` ones. Each

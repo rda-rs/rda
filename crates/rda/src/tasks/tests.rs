@@ -586,3 +586,48 @@ fn tasks_come_one_by_one_in_tuples_or_as_registries() {
 fn merged_tasks_keep_names_unique() {
     let _ = (Idle::<0>, Tasks::new().register(Idle::<0>)).add_to(Tasks::new());
 }
+
+#[test]
+fn task_contexts_run_the_outgoing_middleware_of_their_shared_values() {
+    use crate::ext::AsHttp as _;
+    use crate::middleware::{self, OutgoingMiddleware, point};
+
+    let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+    let ctx = |states: crate::interaction::ctx::States| {
+        let run = super::ctx::Run {
+            scheduled_for: Wall::from_unix_millis(0),
+            late_by: Duration::ZERO,
+            missed: 0,
+        };
+        let stop = rda_rt::tokio::Cancellation::new();
+        TaskCtx::new(
+            "report".into(),
+            run,
+            stop,
+            None,
+            states,
+            None,
+            Arc::clone(&clock),
+        )
+    };
+
+    // A runner started by hand has no middleware.
+    assert!(ctx(Default::default()).outgoing_middleware().is_none());
+
+    // An empty chain is skipped like in the handler contexts.
+    let empty = crate::interaction::router::Router::new(Arc::clone(&clock));
+    let mut states = empty.states();
+    states.insert(OutgoingMiddleware(
+        empty.middleware_chain::<point::Outgoing>(),
+    ));
+    assert!(ctx(states).outgoing_middleware().is_none());
+
+    let router = crate::interaction::router::Router::new(Arc::clone(&clock)).middleware(
+        middleware::outgoing(async |reply: crate::builders::Reply, next| next.run(reply).await),
+    );
+    let mut states = router.states();
+    states.insert(OutgoingMiddleware(
+        router.middleware_chain::<point::Outgoing>(),
+    ));
+    assert!(ctx(states).outgoing_middleware().is_some());
+}

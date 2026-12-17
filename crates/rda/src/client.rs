@@ -1382,6 +1382,10 @@ impl ClientBuilder {
             .state(crate::builtins::Shards(Arc::clone(&shard_handles)))
             .state(presence::Presences::new(Arc::clone(&shard_handles), shards))
             .state(self.owners.clone());
+        // Task and job contexts get only the shared values; this lets
+        // them run the outgoing middleware like the handler contexts.
+        let outgoing = router.middleware_chain::<crate::middleware::point::Outgoing>();
+        let router = router.state(crate::middleware::OutgoingMiddleware(outgoing));
         let config = self.config.take().map(crate::config::LiveConfig::new);
         let router = match &config {
             Some(config) => router.state(config.watch()),
@@ -3696,6 +3700,22 @@ mod tests {
 
     fn builder() -> ClientBuilder {
         Client::builder(Token::new("token").unwrap())
+    }
+
+    #[test]
+    fn task_and_job_contexts_get_the_outgoing_middleware() {
+        use crate::middleware::{self, OutgoingMiddleware};
+
+        let client = builder().build().unwrap();
+        assert!(OutgoingMiddleware::from_states(&client.inner.router.states()).is_none());
+
+        let client = builder()
+            .middleware(middleware::outgoing(
+                async |reply: crate::builders::Reply, next| next.run(reply).await,
+            ))
+            .build()
+            .unwrap();
+        assert!(OutgoingMiddleware::from_states(&client.inner.router.states()).is_some());
     }
 
     #[test]

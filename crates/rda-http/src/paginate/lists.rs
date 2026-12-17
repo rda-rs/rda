@@ -1,9 +1,10 @@
 //! Pagers over guild members, bans, channel messages, archived threads
-//! and an application's entitlements.
+//! (all of a channel's, or the private ones the bot joined) and an
+//! application's entitlements.
 
 use rda_model::channel::Thread;
 use rda_model::guild::{GuildBan, GuildMember};
-use rda_model::id::marker::{EntitlementMarker, MessageMarker, UserMarker};
+use rda_model::id::marker::{ChannelMarker, EntitlementMarker, MessageMarker, UserMarker};
 use rda_model::id::{ApplicationId, ChannelId, EntitlementId, GuildId, MessageId, SkuId, UserId};
 use rda_model::message::Message;
 use rda_model::monetization::Entitlement;
@@ -136,7 +137,8 @@ macro_rules! pager_methods {
 /// What one of the paged lists here yields and how its items are sorted.
 ///
 /// Implemented by [`GuildMembers`], [`GuildBans`], [`ChannelMessages`],
-/// [`ArchivedThreads`] and [`Entitlements`]; their `next` and `collect`
+/// [`ArchivedThreads`], [`JoinedPrivateArchivedThreads`] and
+/// [`Entitlements`]; their `next` and `collect`
 /// return `Self::Item`. The key keeps the walk going from the last item
 /// seen, so items that arrive or go away meanwhile neither repeat nor
 /// stop it.
@@ -482,6 +484,77 @@ impl ArchivedThreads {
     }
 }
 
+/// The archived private threads of a channel that the bot has joined, a
+/// page at a time, newest thread first (descending thread ID). From
+/// [`Http::joined_private_archived_threads`]. Needs only
+/// `READ_MESSAGE_HISTORY`, unlike
+/// [`Http::private_archived_threads`], which lists every archived private
+/// thread and also needs `MANAGE_THREADS`.
+///
+/// Discord sorts this list by thread ID, not by archive time, and its
+/// `before` cursor is a thread ID; so [`before`](Self::before) takes a
+/// thread, and a [`checkpoint`](Self::checkpoint) is an ID cursor that
+/// the time-sorted [`ArchivedThreads`] refuses. Each page also carries the
+/// bot's thread memberships; this pager gives the threads only.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(http: rda_http::client::Http, channel: rda_model::id::ChannelId)
+/// # -> Result<(), rda_http::error::HttpError> {
+/// let mut threads = http.joined_private_archived_threads(channel);
+/// while let Some(thread) = threads.next().await {
+///     println!("{}", thread?.name);
+/// }
+/// # Ok(())
+/// # }
+/// ```
+#[must_use = "a pager does nothing until `next` or `collect` is awaited"]
+#[derive(Debug)]
+pub struct JoinedPrivateArchivedThreads {
+    http: Http,
+    channel: ChannelId,
+    pages: Paginator<Thread>,
+}
+
+impl Walk for JoinedPrivateArchivedThreads {
+    type Item = Thread;
+    fn key(thread: &Thread) -> Key {
+        Key::from(thread.id)
+    }
+}
+
+impl JoinedPrivateArchivedThreads {
+    /// Starts before the thread `thread`: only threads with a lower ID
+    /// (created earlier) are given.
+    pub fn before(mut self, thread: ChannelId) -> Self {
+        self.pages.set_start(Some(thread.into()));
+        self
+    }
+
+    pager_methods!("threads", 100, KeyKind::Id);
+
+    async fn fetch(&self, page: PageRequest) -> Result<(Vec<Thread>, Option<bool>), HttpError> {
+        // discord: developers/resources/channel.mdx, "List Joined Private
+        // Archived Threads": threads are ordered by `id` descending and
+        // `before` is a snowflake (the other archived lists take an
+        // ISO8601 timestamp).
+        let mut request = self
+            .http
+            .api()
+            .list_my_private_archived_threads(self.channel)
+            .limit(page.size.into());
+        if let Some(before) = page.from.and_then(Key::id::<ChannelMarker>) {
+            request = request.before(before);
+        }
+        if let Some(priority) = page.priority {
+            request = request.priority(priority);
+        }
+        let threads = request.await?;
+        Ok((threads.threads, Some(threads.has_more)))
+    }
+}
+
 /// An application's entitlements, a page at a time, oldest first
 /// (ascending entitlement ID). From [`Http::entitlements`].
 ///
@@ -696,6 +769,25 @@ impl Http {
                 Order::Descending,
                 ARCHIVED_THREADS_PAGE,
                 <ArchivedThreads as Walk>::key,
+            ),
+        }
+    }
+
+    /// The archived private threads of `channel` that the bot has joined,
+    /// newest first, as a lazy [`JoinedPrivateArchivedThreads`] pager over
+    /// [`list_my_private_archived_threads`](crate::client::Api::list_my_private_archived_threads).
+    /// Needs `READ_MESSAGE_HISTORY`.
+    pub fn joined_private_archived_threads(
+        &self,
+        channel: ChannelId,
+    ) -> JoinedPrivateArchivedThreads {
+        JoinedPrivateArchivedThreads {
+            http: self.clone(),
+            channel,
+            pages: Paginator::new(
+                Order::Descending,
+                ARCHIVED_THREADS_PAGE,
+                <JoinedPrivateArchivedThreads as Walk>::key,
             ),
         }
     }

@@ -16,6 +16,7 @@ use rda_store::queue::ClaimedJob;
 use super::{Interrupted, JobId, Jobs, MAX_PAYLOAD};
 use crate::error::{Error, Result};
 use crate::interaction::ctx::{State, States};
+use crate::middleware::{Chain, OutgoingMiddleware, point};
 
 /// The context of one run of a job: its ID and attempt, a stop signal,
 /// the REST client and shared state, and checkpoints. The first parameter
@@ -39,6 +40,8 @@ struct Inner {
     stop: Cancellation,
     http: Option<Http>,
     states: States,
+    /// The client's outgoing middleware, from `states`.
+    outgoing: Option<Chain<point::Outgoing>>,
     #[cfg(not(target_arch = "wasm32"))]
     pacer: super::Pacer,
 }
@@ -70,6 +73,7 @@ impl JobCtx {
                 jobs,
                 stop,
                 http,
+                outgoing: OutgoingMiddleware::from_states(&states),
                 states,
                 #[cfg(not(target_arch = "wasm32"))]
                 pacer,
@@ -305,8 +309,10 @@ impl JobCtx {
 
 /// Lets a job reach Discord through the message helpers
 /// (`channel.send(&ctx, ..)`, see [`ext`](crate::ext)), as handler contexts
-/// do. They run the client's permission preflight when it is on; a job
-/// has no outgoing middleware to run.
+/// do. Messages sent or edited this way pass the client's
+/// [outgoing middleware](crate::middleware::point::Outgoing) first, and
+/// the helpers run the client's permission preflight when it is on. A
+/// worker or [`Drain`](super::Drain) started by hand has neither.
 ///
 /// # Panics
 ///
@@ -322,6 +328,10 @@ impl crate::ext::AsHttp for JobCtx {
                  one with `Worker::http` or let the client run it"
             ),
         }
+    }
+
+    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
+        self.inner.outgoing.as_ref()
     }
 
     #[cfg(feature = "cache")]

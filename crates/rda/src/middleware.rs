@@ -252,7 +252,8 @@ pub mod point {
     /// - messages sent with the message helpers through a handler context
     ///   ([`EventCtx`],
     ///   [`Ctx`](crate::interaction::ctx::Ctx) and the other interaction
-    ///   contexts): [`ChannelIdExt::send`](crate::ext::ChannelIdExt::send),
+    ///   contexts) or through the context of a task or job the client
+    ///   runs: [`ChannelIdExt::send`](crate::ext::ChannelIdExt::send),
     ///   [`UserIdExt::send`](crate::ext::UserIdExt::send) and
     ///   [`MessageExt::edit`](crate::ext::MessageExt::edit);
     /// - replies to gateway messages with
@@ -574,6 +575,26 @@ impl<I: Invocation> Default for Chain<I> {
         Self {
             layers: Arc::default(),
         }
+    }
+}
+
+/// The client's [outgoing middleware](point::Outgoing), kept among the
+/// shared values so that contexts built from them alone (task and job
+/// contexts) run it too. Only the gateway client stores it.
+#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+pub(crate) struct OutgoingMiddleware(pub(crate) Chain<point::Outgoing>);
+
+impl OutgoingMiddleware {
+    /// The outgoing middleware stored in `states`; `None` when there is
+    /// none to run.
+    pub(crate) fn from_states(
+        states: &crate::interaction::ctx::States,
+    ) -> Option<Chain<point::Outgoing>> {
+        states
+            .get::<Self>()
+            .ok()
+            .map(|state| state.0.0.clone())
+            .filter(|chain| !chain.is_empty())
     }
 }
 

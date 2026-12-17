@@ -11,6 +11,7 @@ use rda_rt::tokio::Cancellation;
 use super::singleton::Held;
 use crate::error::{Error, Result};
 use crate::interaction::ctx::{State, States};
+use crate::middleware::{Chain, OutgoingMiddleware, point};
 
 /// The context of one run of a task: its name, the run's schedule, the
 /// REST client and shared state, and the signal to stop.
@@ -29,6 +30,8 @@ struct Inner {
     stop: Cancellation,
     http: Option<Http>,
     states: States,
+    /// The client's outgoing middleware, from `states`.
+    outgoing: Option<Chain<point::Outgoing>>,
     lease: Option<Arc<Held>>,
     clock: Arc<dyn Clock>,
 }
@@ -58,6 +61,7 @@ impl TaskCtx {
                 missed: run.missed,
                 stop,
                 http,
+                outgoing: OutgoingMiddleware::from_states(&states),
                 states,
                 lease,
                 clock,
@@ -199,8 +203,10 @@ impl TaskCtx {
 
 /// Lets a task reach Discord through the message helpers
 /// (`channel.send(&ctx, ..)`, see [`ext`](crate::ext)), as handler contexts
-/// do. They run the client's permission preflight when it is on; a task
-/// has no outgoing middleware to run.
+/// do. Messages sent or edited this way pass the client's
+/// [outgoing middleware](crate::middleware::point::Outgoing) first, and
+/// the helpers run the client's permission preflight when it is on. A
+/// runner started by hand has neither.
 ///
 /// # Panics
 ///
@@ -216,6 +222,10 @@ impl crate::ext::AsHttp for TaskCtx {
                  one with `Runner::http` or let the client run it"
             ),
         }
+    }
+
+    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
+        self.inner.outgoing.as_ref()
     }
 
     #[cfg(feature = "cache")]
