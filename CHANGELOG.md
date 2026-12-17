@@ -3325,6 +3325,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- At the invalid-request brake's `Warning` level (80 % of the limit),
+  `Http` now also paces `Background` requests to half the global limit
+  (25 per second by default) besides refusing `Bulk` ones. Each
+  background request waits for its turn on the client's clock; one that
+  cannot wait that long within its `max_wait` fails with
+  `HttpError::RateLimited`. `Interaction` and `Realtime` requests are not
+  slowed, and background work goes at full speed again once the level
+  falls back to `Normal`.
 - A `CacheCommand::Refresh` that replaces a guild's data now leaves it
   `Partial` instead of `Ready`, and skips a guild that is `Partial`
   already, as it skips a `Ready` one. The client's suspect-guild
