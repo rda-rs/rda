@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::http::error::codes` names Discord's commonly needed JSON error
+  codes (`UNKNOWN_MESSAGE`, `UNKNOWN_MEMBER`, `CANNOT_SEND_TO_USER`,
+  `MISSING_PERMISSIONS`, ...), and `Error::discord_code` and
+  `Error::is_not_found` read them from a handler's error, so a closed DM
+  or an already deleted message can be told apart from a real failure.
 - `Deliveries::reserve` (unstable event source API) waits for room for
   one delivery in a way that can be abandoned without dropping (and so
   acknowledging) a delivery, for sources that must stop handing out

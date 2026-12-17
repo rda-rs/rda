@@ -52,9 +52,7 @@ use crate::error::{Error, Result};
 #[cfg(feature = "framework")]
 use crate::interaction::ctx::State;
 
-/// Discord's JSON error code for a user who is not in a voice channel.
-// discord: discord-api-docs topics/opcodes-and-status-codes (10065)
-const UNKNOWN_VOICE_STATE: u32 = 10_065;
+use rda_http::error::codes::UNKNOWN_VOICE_STATE;
 
 /// The external store given to the client, kept among its shared values
 /// so every handler context can build a [`Resolver`] with it.

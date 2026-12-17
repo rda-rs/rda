@@ -23,9 +23,7 @@ const RECORD_RETRY_FIRST: Duration = Duration::from_millis(100);
 /// The longest pause between two tries to record a credit.
 const RECORD_RETRY_MAX: Duration = Duration::from_secs(5);
 
-// discord: developers/topics/opcodes-and-status-codes.mdx, "JSON Error
-// Codes": 10029 Unknown entitlement.
-const UNKNOWN_ENTITLEMENT: u32 = 10029;
+use rda_http::error::codes::UNKNOWN_ENTITLEMENT;
 
 /// What the ledger has recorded for an entitlement.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]

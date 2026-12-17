@@ -676,8 +676,30 @@ impl ChannelIdExt for ChannelId {
 pub trait UserIdExt {
     /// Sends the user a direct message, opening the DM channel first.
     /// Fails when the user does not accept DMs from the bot (Discord's
-    /// error 50007), which is common: handle that error rather than
-    /// relying on DMs.
+    /// error 50007, [`codes::CANNOT_SEND_TO_USER`]), which is common:
+    /// handle that error (see [`Error::discord_code`]) rather than relying
+    /// on DMs.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::http::error::codes;
+    /// use rda::prelude::*;
+    ///
+    /// let sent = ctx.user_id().send(&ctx, "Here is your invite code.").await;
+    /// if let Err(error) = sent {
+    ///     if error.discord_code() != Some(codes::CANNOT_SEND_TO_USER) {
+    ///         return Err(error);
+    ///     }
+    ///     ctx.reply("Your DMs are closed; open them and try again.")
+    ///         .ephemeral()
+    ///         .await?;
+    /// }
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// [`codes::CANNOT_SEND_TO_USER`]: rda_http::error::codes::CANNOT_SEND_TO_USER
     ///
     /// Sent through a context, the message passes the client's outgoing
     /// middleware first (as [`OutgoingKind::ChannelMessage`]), before the

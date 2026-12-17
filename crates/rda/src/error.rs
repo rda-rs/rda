@@ -30,11 +30,9 @@ use rda_http::error::HttpError;
 /// A handler's result. `Result` alone means `Result<(), rda::Error>`.
 pub type Result<T = (), E = Error> = core::result::Result<T, E>;
 
-// discord: developers/topics/opcodes-and-status-codes.mdx, "JSON Error Codes".
-const MISSING_ACCESS: u32 = 50001;
-const MISSING_PERMISSIONS: u32 = 50013;
-const UNKNOWN_INTERACTION: u32 = 10062;
-const CANNOT_FORWARD_UNREADABLE: u32 = 160014;
+use rda_http::error::codes::{
+    CANNOT_FORWARD_UNREADABLE, MISSING_ACCESS, MISSING_PERMISSIONS, UNKNOWN_INTERACTION,
+};
 
 /// What the user sees when the bot was asked to forward a message whose
 /// content it cannot read.
@@ -557,6 +555,78 @@ impl Error {
         self.inner.source.as_deref()?.downcast_ref()
     }
 
+    /// Discord's JSON error code, when the error is a REST request Discord
+    /// answered with one (for example 50007 when a user does not accept
+    /// direct messages from the bot); `None` for every other error.
+    ///
+    /// Compare it with the named constants of
+    /// [`rda::http::error::codes`](rda_http::error::codes) rather than with
+    /// bare numbers.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, user: rda::model::id::UserId) -> rda::Result {
+    /// use rda::http::error::codes;
+    /// use rda::prelude::*;
+    ///
+    /// match user.send(&ctx, "Your report was received.").await {
+    ///     Ok(_) => {}
+    ///     Err(error) if error.discord_code() == Some(codes::CANNOT_SEND_TO_USER) => {
+    ///         ctx.reply("I could not DM you; please open your DMs.").ephemeral().await?;
+    ///     }
+    ///     Err(error) => return Err(error),
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub fn discord_code(&self) -> Option<u32> {
+        self.http_error()?.code()
+    }
+
+    /// Whether Discord answered the REST request with `404 Not Found`: the
+    /// channel, message, member, role or other object the request named
+    /// does not exist (any more), or the bot cannot see it. Discord then
+    /// usually sends one of the `UNKNOWN_*`
+    /// [codes](rda_http::error::codes) as well, which
+    /// [`discord_code`](Self::discord_code) returns.
+    ///
+    /// `false` for every error that is not a Discord answer, such as a
+    /// user error or a network failure.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(http: rda::prelude::Http, channel: rda::model::id::ChannelId, message: rda::model::id::MessageId) -> rda::Result {
+    /// // Deleting a message someone else already deleted is fine.
+    /// match http.api().delete_message(channel, message).await.map_err(rda::Error::from) {
+    ///     Err(error) if !error.is_not_found() => return Err(error),
+    ///     _ => {}
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub fn is_not_found(&self) -> bool {
+        // discord: developers/topics/opcodes-and-status-codes.mdx, "HTTP
+        // Response Codes": 404 NOT FOUND, the resource does not exist.
+        self.http_error()
+            .is_some_and(|error| error.status() == Some(404))
+    }
+
+    /// The REST error this error came from, directly or through a failed
+    /// interaction response.
+    fn http_error(&self) -> Option<&HttpError> {
+        let source = self.inner.source.as_deref()?;
+        if let Some(error) = source.downcast_ref::<HttpError>() {
+            return Some(error);
+        }
+        #[cfg(feature = "framework")]
+        if let Some(crate::interaction::ResponseError::Http(error)) =
+            source.downcast_ref::<crate::interaction::ResponseError>()
+        {
+            return Some(error);
+        }
+        None
+    }
+
     /// Adds `context` (what was being done) to the error, for the log.
     #[must_use]
     pub fn context(mut self, context: impl Into<String>) -> Self {
@@ -891,6 +961,36 @@ mod tests {
                 .user_message(),
             Some("Set a channel first.")
         );
+    }
+
+    #[test]
+    fn discord_codes_and_not_found_are_read_from_rest_errors() {
+        use rda_http::error::codes;
+
+        let answer = |status: u16, code: u32| HttpError::Status {
+            route: "GET /x".into(),
+            status,
+            error: rda_http::error::DiscordError::parse(
+                format!(r#"{{"code": {code}, "message": "m"}}"#).as_bytes(),
+            ),
+            body: bytes_body(),
+        };
+        let gone = Error::from(answer(404, codes::UNKNOWN_MESSAGE));
+        assert_eq!(gone.discord_code(), Some(10008));
+        assert!(gone.is_not_found());
+        let closed = Error::from(answer(403, codes::CANNOT_SEND_TO_USER));
+        assert_eq!(closed.discord_code(), Some(50007));
+        assert!(!closed.is_not_found());
+        assert_eq!(Error::user("No.").discord_code(), None);
+        assert!(!Error::user("No.").is_not_found());
+        assert_eq!(Error::from(HttpError::Unauthorized).discord_code(), None);
+        #[cfg(feature = "framework")]
+        {
+            let response = crate::interaction::ResponseError::Http(answer(404, 10062));
+            let error = Error::from(response);
+            assert_eq!(error.discord_code(), Some(codes::UNKNOWN_INTERACTION));
+            assert!(error.is_not_found());
+        }
     }
 
     #[test]

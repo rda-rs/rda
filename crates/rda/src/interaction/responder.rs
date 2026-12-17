@@ -70,9 +70,9 @@ const NO_RESPONSE_TEXT: &str = "Done, but there was nothing to show.";
 /// How long an interaction token works.
 const TOKEN_LIFETIME: Duration = Duration::from_secs(15 * 60);
 
-// discord: developers/topics/opcodes-and-status-codes.mdx, "JSON Error Codes".
-const ALREADY_ACKNOWLEDGED: u32 = 40060;
-const UNKNOWN_INTERACTION: u32 = 10062;
+use rda_http::error::codes::{
+    INTERACTION_ALREADY_ACKNOWLEDGED as ALREADY_ACKNOWLEDGED, UNKNOWN_INTERACTION,
+};
 
 /// What kind of interaction a [`Responder`] answers; it decides which
 /// responses are allowed.

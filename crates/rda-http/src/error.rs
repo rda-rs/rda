@@ -1,4 +1,7 @@
-//! [`HttpError`]: why a REST request failed.
+//! [`HttpError`]: why a REST request failed, and the named JSON error
+//! [`codes`] Discord sends with it.
+
+pub mod codes;
 
 use std::fmt;
 use std::time::Duration;

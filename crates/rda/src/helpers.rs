@@ -208,10 +208,7 @@ mod refresh {
     /// on that request alone it means the bot is not in the guild. On the
     /// other requests it is an ordinary failure: the guild stays.
     fn is_not_a_member(error: &HttpError, guild_request: bool) -> bool {
-        // discord: developers/topics/opcodes-and-status-codes.mdx, JSON
-        // error codes: 10004 "Unknown guild", 50001 "Missing access".
-        const UNKNOWN_GUILD: u32 = 10004;
-        const MISSING_ACCESS: u32 = 50001;
+        use rda_http::error::codes::{MISSING_ACCESS, UNKNOWN_GUILD};
         match (error.status(), error.code()) {
             (Some(404), Some(UNKNOWN_GUILD)) => true,
             (Some(403), Some(MISSING_ACCESS)) => guild_request,
