@@ -56,9 +56,11 @@ pub struct SessionRecord {
     /// The watermark: every event up to this sequence number was fully
     /// processed. A resume asks Discord to replay everything after it.
     pub watermark_seq: u64,
-    /// The last sequence number the shard received. Events after the
-    /// watermark and up to this one were received but not finished; they are
-    /// replayed.
+    /// The last sequence number the shard received; never below
+    /// [`watermark_seq`](Self::watermark_seq). Events after the watermark
+    /// and up to this one were received but not finished; a resume from the
+    /// watermark replays them. `rda-gateway` refuses to resume a record
+    /// whose watermark is past it.
     pub received_seq: u64,
     /// The session's resume URL from `READY`; empty when unknown (resume
     /// then goes to the regular gateway URL).

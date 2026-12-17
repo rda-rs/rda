@@ -3255,6 +3255,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `rda_gateway::persist::resume_from` checks a saved session's
+  watermark against its last received sequence number: a record whose
+  watermark is past it is refused with the new
+  `Ineligible::Inconsistent`, and the shard identifies, instead of
+  resuming from a position that would skip events the shard never saw.
+  The resume log line reports how many received events were unfinished
+  and are replayed.
 - Persisted gateway sessions record the bot token as an HMAC-SHA-256
   fingerprint under a fixed, domain-separating key instead of a fast
   non-cryptographic hash, so two tokens can no longer share a

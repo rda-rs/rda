@@ -368,6 +368,7 @@ impl Persister {
         tracing::info!(
             shard = number,
             seq = stored.seq,
+            unfinished = record.received_seq.saturating_sub(record.watermark_seq),
             "resuming the gateway session saved by the previous process"
         );
         Some(stored)

@@ -135,7 +135,10 @@ impl ParkedSession {
         self.resume_url.as_deref()
     }
 
-    /// The last sequence number the shard received.
+    /// The last sequence number the shard received. The
+    /// [watermark](Self::watermark) never passes it; events after the
+    /// watermark up to it were received but not finished, and a resume
+    /// from the watermark replays them.
     pub fn received_seq(&self) -> u64 {
         self.received_seq
     }
@@ -219,6 +222,16 @@ pub enum Ineligible {
         /// How old the record is.
         age: Duration,
     },
+    /// The record's watermark is past the last sequence number the shard
+    /// received, which a shard never writes: the record is damaged.
+    /// Resuming from it would make Discord skip the events between the two,
+    /// which the shard never saw.
+    Inconsistent {
+        /// The record's watermark.
+        watermark: u64,
+        /// The last sequence number the record says was received.
+        received: u64,
+    },
 }
 
 impl std::fmt::Display for Ineligible {
@@ -228,6 +241,14 @@ impl std::fmt::Display for Ineligible {
             Self::Token => f.write_str("the bot token changed"),
             Self::Intents => f.write_str("the intents changed"),
             Self::TooOld { age } => write!(f, "the session was saved {} s ago", age.as_secs()),
+            Self::Inconsistent {
+                watermark,
+                received,
+            } => write!(
+                f,
+                "the saved watermark {watermark} is past the last received sequence number \
+                 {received}"
+            ),
         }
     }
 }
@@ -238,6 +259,13 @@ impl std::error::Error for Ineligible {}
 /// and `token` at wall time `now`, at most `max_age` after its connection
 /// closed ([`SessionRecord::saved_at`]), and
 /// returns the session to resume from its watermark.
+///
+/// The resume asks Discord to replay every event after the watermark
+/// `W`: the events up to the last received sequence number `R`
+/// ([`SessionRecord::received_seq`]) that were received but not finished,
+/// and everything sent while no process was connected. Events up to `W`
+/// are not replayed, so none of them is dispatched twice. A record with
+/// `W > R` is refused as [`Ineligible::Inconsistent`].
 ///
 /// # Errors
 ///
@@ -252,6 +280,12 @@ pub fn resume_from(
 ) -> Result<StoredSession, Ineligible> {
     if record.shard != shard.number || record.total != shard.total {
         return Err(Ineligible::Shard);
+    }
+    if record.watermark_seq > record.received_seq {
+        return Err(Ineligible::Inconsistent {
+            watermark: record.watermark_seq,
+            received: record.received_seq,
+        });
     }
     if !rda_rt::crypto::constant_time_eq(&record.token_hash, &token_fingerprint(token)) {
         return Err(Ineligible::Token);
@@ -448,6 +482,45 @@ mod tests {
             }
         );
         drop(tokens);
+    }
+
+    #[test]
+    fn a_watermark_past_the_last_received_event_is_not_resumed() {
+        let shard = ShardId {
+            number: 0,
+            total: 1,
+        };
+        let mut record = SessionRecord::new("s", 0, 1);
+        record.intents_bits = Intents::GUILDS.bits();
+        record.token_hash = token_fingerprint(&token("a.b"));
+        record.saved_at = Wall::from_unix_millis(1_000_000);
+        record.received_seq = 5;
+        let resume = |record: &SessionRecord| {
+            resume_from(
+                record,
+                shard,
+                Intents::GUILDS,
+                &token("a.b"),
+                Wall::from_unix_millis(1_000_000),
+                DEFAULT_MAX_SESSION_AGE,
+            )
+        };
+        // Everything received was processed, or some of it was not: both
+        // resume from the watermark, and Discord replays what follows it.
+        for watermark in [5, 2] {
+            record.watermark_seq = watermark;
+            assert_eq!(resume(&record).map(|stored| stored.seq), Ok(watermark));
+        }
+        // A watermark past what was received would skip events the
+        // shard never saw.
+        record.watermark_seq = 6;
+        assert_eq!(
+            resume(&record),
+            Err(Ineligible::Inconsistent {
+                watermark: 6,
+                received: 5
+            })
+        );
     }
 
     #[test]
