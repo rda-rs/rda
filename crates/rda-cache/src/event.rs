@@ -71,6 +71,11 @@ pub enum OldValue {
     /// `CHANNEL_DELETE` removes, if the bot could see it. DM channels have
     /// none.
     Channel(Arc<GuildChannel>),
+    /// The channel a `CHANNEL_DELETE` removes, if the bot could not see
+    /// it: the cache kept only its reliable fields (see
+    /// [`CachedChannel::Obfuscated`](crate::CachedChannel::Obfuscated)).
+    /// Behind an `Arc` so the value stays as small as the others.
+    ObfuscatedChannel(Arc<crate::ObfuscatedChannel>),
     /// The thread before a `THREAD_UPDATE`, or the thread a
     /// `THREAD_DELETE` removes.
     Thread(Arc<rda_model::channel::Thread>),

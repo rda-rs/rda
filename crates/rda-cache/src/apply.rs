@@ -540,16 +540,25 @@ impl Cache {
             DispatchEvent::GuildUpdate(_) | DispatchEvent::GuildDelete(_) => {
                 structure.guild().cloned().map(OldValue::Guild)
             }
-            DispatchEvent::ChannelUpdate(channel) | DispatchEvent::ChannelDelete(channel) => {
-                match &**channel {
-                    Channel::Guild(channel) => structure
-                        .channel(channel.id)
-                        .and_then(CachedChannel::visible)
-                        .cloned()
-                        .map(OldValue::Channel),
-                    _ => None,
-                }
-            }
+            DispatchEvent::ChannelUpdate(channel) => match &**channel {
+                Channel::Guild(channel) => structure
+                    .channel(channel.id)
+                    .and_then(CachedChannel::visible)
+                    .cloned()
+                    .map(OldValue::Channel),
+                _ => None,
+            },
+            // A channel the bot could not see is deleted too; its last
+            // known state is then the few fields the cache kept.
+            DispatchEvent::ChannelDelete(channel) => match &**channel {
+                Channel::Guild(channel) => match structure.channel(channel.id)? {
+                    CachedChannel::Visible(visible) => Some(OldValue::Channel(Arc::clone(visible))),
+                    CachedChannel::Obfuscated(hidden) => {
+                        Some(OldValue::ObfuscatedChannel(Arc::new(*hidden)))
+                    }
+                },
+                _ => None,
+            },
             DispatchEvent::ThreadUpdate(thread) => guild.thread(thread.id).map(OldValue::Thread),
             DispatchEvent::ThreadDelete(thread) => guild.thread(thread.id).map(OldValue::Thread),
             DispatchEvent::GuildRoleUpdate(role) => {

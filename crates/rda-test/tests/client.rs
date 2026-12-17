@@ -2042,3 +2042,63 @@ async fn reaction_removals_get_the_message_before_from_the_cache() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn deleting_a_hidden_channel_gives_its_obfuscated_record() {
+    use rda::event::ChannelDelete;
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |delete: ChannelDelete| {
+            let visible = delete.old.as_ref().map(|old| old.name.to_string());
+            let hidden = delete
+                .old_obfuscated
+                .map(|old| (old.id.get(), old.position));
+            let _ = seen.send(format!("channel {visible:?} {hidden:?}"));
+            async { Ok(()) }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    // discord: developers/resources/channel.mdx, "Channel Flags":
+    // CHANNEL_OBFUSCATED is 1 << 17.
+    let channel = |id: u64, flags: u32| {
+        format!(
+            r#"{{"id": "{id}", "guild_id": "30", "type": 0, "name": "general", "position": 3,
+            "flags": {flags}}}"#
+        )
+    };
+    for (kind, data) in [
+        (
+            "GUILD_CREATE",
+            r#"{"id": "30", "unavailable": true}"#.to_owned(),
+        ),
+        ("CHANNEL_CREATE", channel(20, 0)),
+        ("CHANNEL_UPDATE", channel(20, 1 << 17)),
+        ("CHANNEL_DELETE", channel(20, 1 << 17)),
+        ("CHANNEL_CREATE", channel(21, 0)),
+        ("CHANNEL_DELETE", channel(21, 0)),
+    ] {
+        connection.dispatch(kind, &data).await.unwrap();
+    }
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        seen.push(timeout(LIMIT, received.recv()).await.unwrap().unwrap());
+    }
+    seen.sort();
+    assert_eq!(
+        seen,
+        [
+            r#"channel None Some((20, 3))"#,
+            r#"channel Some("general") None"#
+        ]
+    );
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}

@@ -110,11 +110,6 @@ deletes! {
     #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::members`]: crate#feature-flags")]
     GuildMemberRemove => GuildMemberRemove(rda_model::gateway::GuildMemberRemove),
         #[cfg(feature = "cache")] old Member(rda_cache::CachedMember);
-    /// A channel was deleted (`CHANNEL_DELETE`). `old` is the guild channel
-    /// as the cache had it (channels are always cached); `None` for a
-    /// channel the bot could not see and for DM channels.
-    ChannelDelete => ChannelDelete(rda_model::channel::Channel),
-        old Channel(rda_model::guild::GuildChannel);
     /// A thread was deleted (`THREAD_DELETE`). The payload has only the
     /// IDs and the type; `old` is the thread as the cache had it (active
     /// threads are always cached; archived ones may have been swept).
@@ -203,6 +198,85 @@ impl GuildDelete {
     /// the guild was deleted). The cache drops the guild's data.
     pub fn is_removed(&self) -> bool {
         !self.is_unavailable()
+    }
+}
+
+/// A channel was deleted (`CHANNEL_DELETE`).
+///
+/// `old` is the guild channel as the cache had it (channels are always
+/// cached). The bot may have had the channel only in obfuscated form
+/// (it could not see the channel, so Discord sent only its ID, type,
+/// position and parent): then `old` is `None` and
+/// [`old_obfuscated`] holds those fields as the
+/// cache kept them (with the `cache` feature). At most one of the two is
+/// set. Both are `None` for DM channels, for a channel the cache never
+/// had, when the event was a repeat, and when the event came through a
+/// stream or a wait rather than a handler. The payload is always there.
+///
+#[cfg_attr(feature = "cache", doc = "[`old_obfuscated`]: Self::old_obfuscated")]
+#[cfg_attr(
+    not(feature = "cache"),
+    doc = "[`old_obfuscated`]: crate#feature-flags"
+)]
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct ChannelDelete {
+    payload: Arc<rda_model::channel::Channel>,
+    /// The deleted channel as the cache last had it, if the bot could see
+    /// it.
+    pub old: Option<Arc<rda_model::guild::GuildChannel>>,
+    /// The deleted channel's reliable fields as the cache last had them,
+    /// if the bot could not see it.
+    #[cfg(feature = "cache")]
+    pub old_obfuscated: Option<rda_cache::ObfuscatedChannel>,
+}
+
+impl ChannelDelete {
+    /// Discord's payload.
+    pub fn payload(&self) -> &rda_model::channel::Channel {
+        &self.payload
+    }
+
+    /// Discord's payload, shared.
+    pub fn into_payload(self) -> Arc<rda_model::channel::Channel> {
+        self.payload
+    }
+}
+
+impl Deref for ChannelDelete {
+    type Target = rda_model::channel::Channel;
+
+    /// Discord's payload.
+    fn deref(&self) -> &rda_model::channel::Channel {
+        &self.payload
+    }
+}
+
+impl Event for ChannelDelete {
+    const KINDS: &'static [EventKind] = &[EventKind::ChannelDelete];
+
+    fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
+        match dispatch {
+            DispatchEvent::ChannelDelete(payload) => Some(Self {
+                payload: Arc::new((**payload).clone()),
+                old: None,
+                #[cfg(feature = "cache")]
+                old_obfuscated: None,
+            }),
+            _ => None,
+        }
+    }
+}
+
+impl EventImpl for ChannelDelete {
+    #[cfg(feature = "cache")]
+    fn with_old(mut self, old: &rda_cache::OldValue) -> Self {
+        match old {
+            rda_cache::OldValue::Channel(old) => self.old = Some(Arc::clone(old)),
+            rda_cache::OldValue::ObfuscatedChannel(old) => self.old_obfuscated = Some(**old),
+            _ => {}
+        }
+        self
     }
 }
 

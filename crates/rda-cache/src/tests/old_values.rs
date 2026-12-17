@@ -82,3 +82,24 @@ fn emoji_and_sticker_updates_give_the_whole_old_list_sorted_by_id() {
     let ids: Vec<u64> = old.iter().map(|sticker| sticker.id.get()).collect();
     assert_eq!(ids, [21, 22]);
 }
+
+#[test]
+fn deleting_a_hidden_channel_gives_its_obfuscated_record() {
+    let cache = cache();
+    let hidden = channel(TEXT, 1 << 17);
+    cache.apply(&event(EventKind::ChannelUpdate, &hidden));
+    let delete = event(EventKind::ChannelDelete, &hidden);
+    let Some(OldValue::ObfuscatedChannel(old)) = cache.old_value(&delete, None) else {
+        panic!("no obfuscated channel");
+    };
+    assert_eq!(old.id.get(), TEXT);
+    assert_eq!(old.position, 1);
+    // An update of a hidden channel has no full old value to give.
+    assert!(
+        cache
+            .old_value(&event(EventKind::ChannelUpdate, &hidden), None)
+            .is_none()
+    );
+    cache.apply(&delete);
+    assert!(cache.old_value(&delete, None).is_none(), "already deleted");
+}

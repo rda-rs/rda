@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ChannelDelete` of a channel the bot could not see carries the
+  channel's obfuscated record as the cache kept it (ID, type, position
+  and parent) in the new `old_obfuscated` field (with the `cache`
+  feature); `old` stays for visible channels. The cache gives the new
+  `OldValue::ObfuscatedChannel` for such a `CHANNEL_DELETE`.
 - `ReactionRemove`, `ReactionRemoveAll` and `ReactionRemoveEmoji` carry
   the message as the message cache had it before the removal in `old`
   (with the `cache` feature and `CachePolicy::messages`), with its
