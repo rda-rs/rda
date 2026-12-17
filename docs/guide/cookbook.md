@@ -644,7 +644,6 @@ serde = { version = "1", features = ["derive"] }
 
 use rda::jobs::Jobs;
 use rda::prelude::*;
-use rda::store::Store;
 
 /// What a reminder job needs. It is saved in the store, so keep its form
 /// compatible: give fields added later `#[serde(default)]`.

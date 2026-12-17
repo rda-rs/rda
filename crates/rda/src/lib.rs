@@ -224,7 +224,7 @@ pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 #[cfg(feature = "framework")]
 pub mod prelude {
     #[cfg(feature = "gateway")]
-    pub use crate::client::{Client, ClientBuilder};
+    pub use crate::client::{BotActivity, BotPresence, Client, ClientBuilder};
     #[cfg(feature = "gateway")]
     pub use crate::config::GuildConfig;
     pub use crate::context::{CanOpenModal, Context, InteractionContext};
@@ -245,7 +245,7 @@ pub mod prelude {
     pub use crate::interaction::prefix::{EphemeralFallback, PrefixConfig};
     #[cfg(feature = "gateway")]
     pub use crate::interaction::prompt::Paginator;
-    pub use crate::interaction::resolved::Member;
+    pub use crate::interaction::resolved::{Member, Mentionable, ResolvedChannel};
     pub use crate::interaction::router::ErrorCtx;
     pub use crate::interaction::view::{Ui, View};
     #[cfg(any(
@@ -254,6 +254,7 @@ pub mod prelude {
     ))]
     pub use crate::jobs::{Job, JobCtx};
     pub use crate::monetization::{ApplicationIdExt, EntitlementExt};
+    pub use crate::store::Store;
     #[cfg(feature = "gateway")]
     pub use crate::tasks::TaskCtx;
     // The derive; the trait of the same name comes from `interaction::modal`.
@@ -272,19 +273,21 @@ pub mod prelude {
     pub use rda_http::builders::modal::TextInput;
     pub use rda_http::builders::poll::Poll;
     pub use rda_http::builders::upload::Upload;
-    pub use rda_http::builders::{Embed, Reply};
+    pub use rda_http::builders::{AllowedMentions, Embed, Reply};
     pub use rda_http::client::Http;
-    pub use rda_model::channel::Channel;
+    pub use rda_http::webhook::WebhookHttp;
+    pub use rda_model::channel::{Channel, ChannelType};
     pub use rda_model::color::Color;
+    pub use rda_model::format::Mention;
     pub use rda_model::gateway::Intents;
-    pub use rda_model::guild::{Emoji, Guild};
-    pub use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, UserId};
+    pub use rda_model::guild::{Emoji, Guild, GuildMember, GuildRole};
+    pub use rda_model::id::{ChannelId, EmojiId, GuildId, MessageId, RoleId, UserId};
     pub use rda_model::message::Attachment;
     pub use rda_model::message::{Message, MessageFlags};
     pub use rda_model::permissions::Permissions;
     pub use rda_model::secret::Token;
     pub use rda_model::timestamp::Timestamp;
-    pub use rda_model::user::User;
+    pub use rda_model::user::{Locale, User};
 
     pub use core::time::Duration;
     pub use rda_base::time::{days, hours, mins, ms, secs};
