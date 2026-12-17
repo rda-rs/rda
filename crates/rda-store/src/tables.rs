@@ -94,19 +94,21 @@ impl<B> fmt::Debug for TableStore<B> {
 impl<B: Tables> TableStore<B> {
     /// A store on `tables`, timed by `clock`.
     ///
-    /// The format version is recorded in a new backend, or checked in one
-    /// that holds data already.
+    /// The format version is recorded in a new backend. A backend that
+    /// holds data in an older format is migrated in the same transaction,
+    /// keeping every entry, lease and job, as `LocalStore` (feature
+    /// `local`) does; one written by a newer version of RDA is refused.
     ///
     /// # Errors
     ///
     /// [`StoreError`] ([`Corrupt`](crate::StoreErrorKind::Corrupt)) when
-    /// the backend holds data in a format this version cannot read, or the
+    /// the backend holds data written by a newer version of RDA, or the
     /// backend's own error.
     // On wasm32 the clock and backend need not be `Send`: everything runs
     // on the one JavaScript thread.
     #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
     pub fn open(tables: B, clock: Arc<dyn Clock>) -> Result<Self, StoreError> {
-        tables.transaction(|txn| engine::check_format(txn))?;
+        tables.transaction(|txn| engine::check_format(txn, "the store"))?;
         Ok(Self {
             inner: Arc::new(Inner {
                 tables,

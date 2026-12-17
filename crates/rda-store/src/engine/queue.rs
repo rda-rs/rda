@@ -104,6 +104,25 @@ fn trailing_u64(key: &[u8]) -> Result<u64, StoreError> {
     Reader::new(&key[start..]).u64()
 }
 
+/// Replaces the whole due index with one entry per readable job record,
+/// for a format migration that changed the index layout. An unreadable
+/// record gets no entry, which keeps it quarantined.
+pub(super) fn rebuild_due_index(txn: &mut dyn Txn) -> Result<(), StoreError> {
+    for (key, _) in txn.scan(Table::Due, &[], None, usize::MAX)? {
+        txn.remove(Table::Due, &key)?;
+    }
+    for (key, raw) in txn.scan(Table::Jobs, &[], None, usize::MAX)? {
+        let mut reader = Reader::new(&key);
+        let Ok(queue) = reader.text() else { continue };
+        let (Ok(id), Ok(record)) = (reader.u64(), decode(&raw)) else {
+            continue;
+        };
+        let due = due_key(&queue, record.priority, record.due(), JobId(id));
+        txn.put(Table::Due, &due, &[])?;
+    }
+    Ok(())
+}
+
 fn decode(raw: &[u8]) -> Result<Record, StoreError> {
     decode_from(Reader::new(raw))
 }

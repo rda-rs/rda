@@ -209,7 +209,9 @@ impl Store {
     /// [`StoreError`](rda_store::StoreError) with `Unavailable` when the
     /// file is already open, in this or another process, or cannot be
     /// created or read, and with `Corrupt` when it is not a store file,
-    /// is damaged, or was written by an incompatible version of RDA.
+    /// is damaged, or was written by a newer version of RDA. A file
+    /// written by an older version is migrated in place, keeping its
+    /// data.
     ///
     /// # Examples
     ///

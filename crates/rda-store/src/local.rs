@@ -61,6 +61,17 @@ use crate::queue::{
 /// async executor. Dropping a returned future does not cancel the operation:
 /// it may still be applied.
 ///
+/// # Upgrades
+///
+/// The file records the format version it was written in. When a newer
+/// version of RDA opens a file written in an older format,
+/// [`open`](Self::open) migrates it in place, in one transaction, keeping
+/// every key-value entry, lease, job and dead job; the migration is logged
+/// at `info`. After that, an older version of RDA can no longer open the
+/// file. A file written by a newer version of RDA than the one opening it
+/// is refused with an error that names both format versions: upgrade RDA,
+/// or point the bot at a different file.
+///
 /// # Time
 ///
 /// Expiry is measured in wall time from the [`Clock`], so TTLs keep counting
@@ -103,8 +114,9 @@ impl LocalStore {
     /// [`Unavailable`](crate::StoreErrorKind::Unavailable) when the file is
     /// already open (in this or another process) or cannot be created or
     /// read, and with [`Corrupt`](crate::StoreErrorKind::Corrupt) when it is
-    /// not a store file, is damaged, or was written by an incompatible
-    /// version of RDA.
+    /// not a store file, is damaged, or was written by a newer version of
+    /// RDA (a file from an older version is migrated; see
+    /// [Upgrades](Self#upgrades)).
     pub fn open(
         path: impl AsRef<Path>,
         clock: Arc<dyn Clock>,
@@ -120,7 +132,7 @@ impl LocalStore {
                 txn.open_table(definition(table))
                     .map_err(|error| backend(error, &path))?;
             }
-            engine::check_format(&mut tables)?;
+            engine::check_format(&mut tables, &format!("the store file {}", path.display()))?;
         }
         txn.commit().map_err(|error| backend(error, &path))?;
         Ok(Self(Arc::new(Inner {
@@ -684,6 +696,118 @@ mod tests {
         })
         .await;
         drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A fresh directory for one test's store file.
+    fn scratch() -> std::path::PathBuf {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "rda-store-local-migrate-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// Opens `path`, writes a key-value entry, leaves the file as format
+    /// `version` with one job (and one dead job from version 2), reopens
+    /// it, and checks that everything is still there and works.
+    async fn migrates_from(version: u64) {
+        use crate::kv::{Expect, Kv};
+        use crate::queue::{JobPriority, QueueStore};
+
+        let dir = scratch();
+        let path = dir.join("store.redb");
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
+        let open = || LocalStore::open(&path, Arc::new(clock.clone()), runtime.clone());
+        let store = open().unwrap();
+        store
+            .put("settings", b"de".to_vec(), None, Expect::Any)
+            .await
+            .unwrap();
+        let run_at = Wall::from_unix_millis(1_600_000_000_000);
+        store
+            .run(move |txn, _| {
+                crate::engine::migrate::write_old_format(txn, version, "mail", 7, run_at, b"hi")
+            })
+            .await
+            .unwrap();
+        drop(store);
+
+        let store = open().unwrap();
+        let entry = store.get("settings").await.unwrap().unwrap();
+        assert_eq!(entry.value, b"de");
+        let claimed = store
+            .claim("mail", "w", 10, std::time::Duration::from_secs(60))
+            .await
+            .unwrap();
+        assert_eq!(claimed.len(), 1, "the due index was rebuilt");
+        assert_eq!(claimed[0].id.0, 7);
+        assert_eq!(claimed[0].payload, b"hi");
+        assert_eq!(claimed[0].priority, JobPriority::Normal);
+        let dead = store.dead("mail", 10).await.unwrap();
+        if version >= 2 {
+            assert_eq!(dead.len(), 1);
+            assert_eq!((dead[0].id.0, dead[0].reason.as_ref()), (8, "gave up"));
+            assert_eq!(dead[0].payload, b"hi");
+        } else {
+            assert!(dead.is_empty());
+        }
+        // New IDs continue after the migrated ones.
+        let enqueued = store
+            .enqueue("mail", crate::queue::NewJob::new(b"next".to_vec()))
+            .await
+            .unwrap();
+        assert!(enqueued.id().0 > 8);
+        drop(store);
+        // Opening again finds the current format and changes nothing.
+        let store = open().unwrap();
+        assert_eq!(store.list("mail", 10).await.unwrap().len(), 2);
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_format_1_file_is_migrated_and_keeps_its_data() {
+        migrates_from(1).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_format_2_file_is_migrated_and_keeps_its_data() {
+        migrates_from(2).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_file_from_a_newer_version_is_refused_with_both_versions() {
+        let dir = scratch();
+        let path = dir.join("store.redb");
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
+        let open = || LocalStore::open(&path, Arc::new(clock.clone()), runtime.clone());
+        let store = open().unwrap();
+        let newer = crate::engine::FORMAT_VERSION + 1;
+        store
+            .run(move |txn, _| crate::engine::migrate::mark_format(txn, newer))
+            .await
+            .unwrap();
+        drop(store);
+
+        let error = open().unwrap_err();
+        assert_eq!(error.kind(), crate::StoreErrorKind::Corrupt);
+        let message = error.to_string();
+        assert!(message.contains("newer version of RDA"), "{message}");
+        assert!(
+            message.contains(&format!("format version {newer}")),
+            "{message}"
+        );
+        assert!(
+            message.contains(&format!("up to {}", crate::engine::FORMAT_VERSION)),
+            "{message}"
+        );
+        assert!(message.contains("store.redb"), "{message}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

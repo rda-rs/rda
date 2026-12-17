@@ -3268,6 +3268,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `LocalStore` (and any `TableStore` backend) migrates a file written by
+  an older version of RDA in place when it opens it, in one transaction,
+  instead of refusing to start: key-value entries, leases, jobs and dead
+  jobs are kept, and the migration is logged at `info`. Files from the
+  earlier format versions 1 and 2 are brought up to version 3 (jobs get
+  `Normal` priority and an empty error list, and the due index is
+  rebuilt). Only a file written by a newer version of RDA is refused,
+  with an error that names both format versions and the file and says
+  to upgrade RDA or use a different file.
 - `rda_gateway::persist::resume_from` checks a saved session's
   watermark against its last received sequence number: a record whose
   watermark is past it is refused with the new

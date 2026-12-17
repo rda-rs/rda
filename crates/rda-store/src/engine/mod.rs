@@ -17,6 +17,7 @@ use crate::StoreError;
 use crate::kv::{Expect, KvEntry};
 
 pub(crate) mod lease;
+pub(crate) mod migrate;
 pub(crate) mod queue;
 
 /// The logical tables of a store: what a [`Tables`](crate::tables::Tables)
@@ -120,26 +121,54 @@ pub trait Txn {
 }
 
 /// The format version persistent backends record in [`Table::Meta`].
+///
+/// Raise it whenever a record or key layout changes, and add the step from
+/// the previous version to [`migrate::migrate`].
 pub(crate) const FORMAT_VERSION: u64 = 3;
 const FORMAT_KEY: &[u8] = b"format";
 const COUNTER_KEY: &[u8] = b"counter";
 
-/// Records the format version in a new store, or checks it in an existing one.
-pub(crate) fn check_format(txn: &mut dyn Txn) -> Result<(), StoreError> {
-    match txn.get(Table::Meta, FORMAT_KEY)? {
-        None => txn.put(Table::Meta, FORMAT_KEY, &FORMAT_VERSION.to_be_bytes()),
-        Some(raw) => {
-            let found = Reader::new(&raw).u64()?;
-            if found == FORMAT_VERSION {
-                Ok(())
-            } else {
-                Err(StoreError::corrupt(format!(
-                    "the store uses format version {found}, but this version of RDA reads \
-                     version {FORMAT_VERSION}; open it with a matching RDA version"
-                )))
-            }
-        }
+/// Records the format version in a new store, migrates one written in an
+/// older format, and refuses one written in a newer format.
+///
+/// `location` names the store in error messages, such as
+/// `"the store file data/bot.redb"`.
+///
+/// # Errors
+///
+/// [`Corrupt`](crate::StoreErrorKind::Corrupt) when the store was written
+/// by a newer version of RDA, or in a format too old to migrate; the
+/// backend's error when a read or write fails.
+pub(crate) fn check_format(txn: &mut dyn Txn, location: &str) -> Result<(), StoreError> {
+    let found = match txn.get(Table::Meta, FORMAT_KEY)? {
+        None => return txn.put(Table::Meta, FORMAT_KEY, &FORMAT_VERSION.to_be_bytes()),
+        Some(raw) => Reader::new(&raw).u64()?,
+    };
+    if found == FORMAT_VERSION {
+        return Ok(());
     }
+    if found > FORMAT_VERSION {
+        return Err(StoreError::corrupt(format!(
+            "{location} was written by a newer version of RDA (store format version {found}); \
+             this version reads format versions up to {FORMAT_VERSION}. Upgrade RDA to the \
+             version that wrote it or later, or use a different file"
+        )));
+    }
+    if found < migrate::OLDEST {
+        return Err(StoreError::corrupt(format!(
+            "{location} has store format version {found}, which this version of RDA cannot \
+             migrate (the oldest it migrates is {}); use a different file",
+            migrate::OLDEST
+        )));
+    }
+    migrate::migrate(txn, found, FORMAT_VERSION)?;
+    txn.put(Table::Meta, FORMAT_KEY, &FORMAT_VERSION.to_be_bytes())?;
+    tracing::info!(
+        from = found,
+        to = FORMAT_VERSION,
+        "migrated {location} to the current store format"
+    );
+    Ok(())
 }
 
 /// The next value of the store-wide counter behind versions, fences of claims
