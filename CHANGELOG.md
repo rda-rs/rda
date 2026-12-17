@@ -3981,6 +3981,16 @@ All crates in the workspace share one version and one changelog.
   renewed from the moment they are taken until the sessions are saved,
   instead of only until shutdown began, so they no longer expire during
   the drain (or while startup waits for another shard's lease).
+- `rda-proxy gateway` keeps its shards' session leases until the
+  sessions are saved. Renewal used to stop when shutdown began, so a
+  drain longer than the 30 s lease (the default `--shutdown-grace` alone
+  is 30 s) let the leases expire and the sessions went unsaved; leases
+  taken first could also expire while startup waited for a later
+  shard's lease. A renewal Redis cannot answer is now retried every 3 s
+  instead of at the next regular renewal, and a lease is given up (the
+  proxy stops, and that shard's session is neither saved nor its lease
+  released) only when Redis reports it lost or no renewal was confirmed
+  for 18 s.
 - `SnapshotStore::get` no longer reserves memory for the length a
   damaged manifest claims; a length larger than the manifest's chunks can
   hold fails with `StoreErrorKind::Corrupt` instead of aborting the
