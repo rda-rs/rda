@@ -61,7 +61,7 @@ use rda_http::paginate::{AnswerVoters, ChannelMessages};
 use rda_model::channel::{DmChannel, Thread};
 use rda_model::guild::GuildMember;
 use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, UserId};
-use rda_model::message::{Message, MessageFlags, MessageReferenceType};
+use rda_model::message::{Message, MessageFlags, MessageReferenceType, ReactionEmoji};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::{ChannelAction, MemberAction, RoleAction};
 use rda_model::timestamp::Timestamp;
@@ -79,12 +79,14 @@ use crate::setup::IntoCommands;
 mod audit_log;
 mod channels;
 mod members;
+mod message_ref;
 mod overwrites;
 mod positions;
 
 pub use audit_log::AuditLog;
 pub use channels::{CreateChannel, CreateThread, DeleteChannel, EditChannel, EditThread, Purge};
 pub use members::{Prune, PruneDryRun, SearchMembers};
+pub use message_ref::{AsMessage, MessageRef, PollState};
 pub use overwrites::EditOverwrite;
 pub use positions::{SetChannelPosition, SetRolePosition};
 
@@ -1116,7 +1118,24 @@ impl IntoFuture for SendMessage {
     }
 }
 
-/// Methods on a [`Message`], such as one [`ChannelIdExt::send`] returned.
+/// Methods on a message: a [`Message`] such as one
+/// [`ChannelIdExt::send`] returned, a received message (the
+/// [`MessageCreate`] event or its gateway payload), a cached message, or a
+/// [`MessageRef`] built from two IDs; every [`AsMessage`] type.
+///
+/// The [`MessageCreate`] event has inherent `delete` and `react` methods
+/// that need no `via` (they use the client that delivered it), and they
+/// win over this trait's of the same name: call `message.react("👍")`, or
+/// `MessageExt::react(&message, &ctx, "👍")` for this trait's.
+///
+#[cfg_attr(
+    feature = "gateway",
+    doc = "[`MessageCreate`]: crate::event::MessageCreate"
+)]
+#[cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`MessageCreate`]: rda_model::gateway::MessageCreate"
+)]
 ///
 /// With the [preflight](self#permission-preflight) on, the methods that
 /// need a permission check it first (deleting, suppressing embeds or
@@ -1157,21 +1176,44 @@ pub trait MessageExt {
     fn delete(&self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
 
     /// Reacts to the message with `emoji`: a Unicode emoji such as `"👍"`,
-    /// or a custom one as `"name:id"`.
+    /// a custom one as `"name:id"` or `"<:name:id>"`, a guild
+    /// [`Emoji`](rda_model::guild::Emoji), an
+    /// [`EmojiId`](rda_model::id::EmojiId) (with its name as
+    /// `(id, "name")`) or a received reaction's emoji; see
+    /// [`ReactionEmoji`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, message: rda::model::message::Message, party: rda::model::guild::Emoji) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// message.react(&ctx, "👍").await?;
+    /// message.react(&ctx, &party).await?;
+    /// # Ok(()) }
+    /// ```
     ///
     /// # Errors
     ///
     /// When Discord rejects it: an unknown emoji, or missing the Add
     /// Reactions or Read Message History permission.
-    fn react(&self, via: &impl AsHttp, emoji: &str) -> BoxFuture<'static, Result>;
+    fn react(
+        &self,
+        via: &impl AsHttp,
+        emoji: impl Into<ReactionEmoji>,
+    ) -> BoxFuture<'static, Result>;
 
-    /// Removes the bot's own `emoji` reaction (same format as
-    /// [`react`](Self::react)).
+    /// Removes the bot's own `emoji` reaction (any emoji
+    /// [`react`](Self::react) takes).
     ///
     /// # Errors
     ///
     /// When Discord rejects it, for example for an unknown emoji.
-    fn unreact(&self, via: &impl AsHttp, emoji: &str) -> BoxFuture<'static, Result>;
+    fn unreact(
+        &self,
+        via: &impl AsHttp,
+        emoji: impl Into<ReactionEmoji>,
+    ) -> BoxFuture<'static, Result>;
 
     /// Removes every reaction from the message, or with `Some(emoji)` only
     /// that emoji's. Needs the Manage Messages permission.
@@ -1318,13 +1360,13 @@ pub trait MessageExt {
     /// ```
     fn poll_voters(&self, via: &impl AsHttp, answer: u64) -> AnswerVoters;
 
-    /// The users who reacted with `emoji` (`"👍"`, or `name:id` for a
-    /// custom emoji), as a lazy pager (see
+    /// The users who reacted with `emoji` (any emoji
+    /// [`react`](Self::react) takes), as a lazy pager (see
     /// [`ReactionUsers`](rda_http::paginate::ReactionUsers)).
     fn reaction_users(
         &self,
         via: &impl AsHttp,
-        emoji: impl Into<String>,
+        emoji: impl Into<ReactionEmoji>,
     ) -> rda_http::paginate::ReactionUsers;
 }
 
@@ -1339,50 +1381,66 @@ const EDITABLE_FLAGS: MessageFlags = MessageFlags::SUPPRESS_EMBEDS
     .union(MessageFlags::IS_VOICE_MESSAGE)
     .union(MessageFlags::IS_COMPONENTS_V2);
 
-impl MessageExt for Message {
+impl<T: AsMessage + ?Sized> MessageExt for T {
     fn edit(
         &self,
         via: &impl AsHttp,
         reply: impl Into<Reply>,
     ) -> BoxFuture<'static, Result<Message>> {
+        let message = self.message_ref();
         edit_message(
             via.as_http().clone(),
             outgoing_of(via),
-            self.channel_id,
-            self.id,
+            message.channel_id,
+            message.id,
             reply.into(),
         )
     }
 
     fn delete(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
-        let (gate, channel, author) = (Gate::of(via), self.channel_id, self.author.id);
-        let delete = delete_message(via.as_http().clone(), channel, self.id);
+        let (gate, message) = (Gate::of(via), self.message_ref());
+        let delete = delete_message(via.as_http().clone(), message.channel_id, message.id);
         Box::pin(async move {
-            gate.others_message(channel, author, Permissions::MANAGE_MESSAGES)?;
+            if let Some(author) = message.author_id {
+                gate.others_message(message.channel_id, author, Permissions::MANAGE_MESSAGES)?;
+            }
             delete.await
         })
     }
 
-    fn react(&self, via: &impl AsHttp, emoji: &str) -> BoxFuture<'static, Result> {
-        let (gate, channel) = (Gate::of(via), self.channel_id);
-        let react = react(via.as_http().clone(), channel, self.id, emoji.to_owned());
+    fn react(
+        &self,
+        via: &impl AsHttp,
+        emoji: impl Into<ReactionEmoji>,
+    ) -> BoxFuture<'static, Result> {
+        let (gate, message) = (Gate::of(via), self.message_ref());
+        let react = react(
+            via.as_http().clone(),
+            message.channel_id,
+            message.id,
+            emoji.into().to_string(),
+        );
         Box::pin(async move {
             // discord: developers/resources/message.mdx, "Create Reaction"
             // (Add Reactions only matters for a new emoji, which this does
             // not know)
             let required = ChannelAction::Require(Permissions::READ_MESSAGE_HISTORY);
-            gate.channel(channel, required)?;
+            gate.channel(message.channel_id, required)?;
             react.await
         })
     }
 
-    fn unreact(&self, via: &impl AsHttp, emoji: &str) -> BoxFuture<'static, Result> {
-        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
-        let emoji = emoji.to_owned();
+    fn unreact(
+        &self,
+        via: &impl AsHttp,
+        emoji: impl Into<ReactionEmoji>,
+    ) -> BoxFuture<'static, Result> {
+        let (http, message) = (via.as_http().clone(), self.message_ref());
+        let emoji = emoji.into().to_string();
         Box::pin(async move {
             Ok(http
                 .api()
-                .delete_my_message_reaction(channel, message, &emoji)
+                .delete_my_message_reaction(message.channel_id, message.id, &emoji)
                 .await?)
         })
     }
@@ -1392,8 +1450,12 @@ impl MessageExt for Message {
         via: &impl AsHttp,
         emoji: Option<&str>,
     ) -> BoxFuture<'static, Result> {
-        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
-        let (gate, emoji) = (Gate::of(via), emoji.map(str::to_owned));
+        let (http, message) = (via.as_http().clone(), self.message_ref());
+        let (channel, message) = (message.channel_id, message.id);
+        let (gate, emoji) = (
+            Gate::of(via),
+            emoji.map(|emoji| ReactionEmoji::parse(emoji).to_string()),
+        );
         Box::pin(async move {
             let required = ChannelAction::Require(Permissions::MANAGE_MESSAGES);
             gate.channel(channel, required)?;
@@ -1414,38 +1476,47 @@ impl MessageExt for Message {
     }
 
     fn pin(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
-        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
+        let (http, message) = (via.as_http().clone(), self.message_ref());
         let gate = Gate::of(via);
         Box::pin(async move {
-            gate.channel(channel, PIN)?;
-            Ok(http.api().create_pin(channel, message).await?)
+            gate.channel(message.channel_id, PIN)?;
+            Ok(http
+                .api()
+                .create_pin(message.channel_id, message.id)
+                .await?)
         })
     }
 
     fn unpin(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
-        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
+        let (http, message) = (via.as_http().clone(), self.message_ref());
         let gate = Gate::of(via);
         Box::pin(async move {
-            gate.channel(channel, PIN)?;
-            Ok(http.api().delete_pin(channel, message).await?)
+            gate.channel(message.channel_id, PIN)?;
+            Ok(http
+                .api()
+                .delete_pin(message.channel_id, message.id)
+                .await?)
         })
     }
 
     fn crosspost(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Message>> {
-        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
-        let (gate, author) = (Gate::of(via), self.author.id);
+        let (http, message) = (via.as_http().clone(), self.message_ref());
+        let gate = Gate::of(via);
         Box::pin(async move {
+            let channel = message.channel_id;
             // discord: developers/resources/message.mdx, "Crosspost Message"
             let required = ChannelAction::Require(Permissions::SEND_MESSAGES);
             gate.channel(channel, required)?;
-            gate.others_message(channel, author, Permissions::MANAGE_MESSAGES)?;
-            Ok(http.api().crosspost_message(channel, message).await?)
+            if let Some(author) = message.author_id {
+                gate.others_message(channel, author, Permissions::MANAGE_MESSAGES)?;
+            }
+            Ok(http.api().crosspost_message(channel, message.id).await?)
         })
     }
 
     fn forward(&self, via: &impl AsHttp, to: ChannelId) -> BoxFuture<'static, Result<Message>> {
-        let (http, gate) = (via.as_http().clone(), Gate::of(via));
-        let body = forward_body(self.channel_id, self.id);
+        let (http, gate, message) = (via.as_http().clone(), Gate::of(via), self.message_ref());
+        let body = forward_body(message.channel_id, message.id);
         Box::pin(async move {
             gate.channel(to, ChannelAction::SendMessage)?;
             Ok(http.api().create_message(to, body).await?)
@@ -1453,7 +1524,7 @@ impl MessageExt for Message {
     }
 
     fn start_thread(&self, via: &impl AsHttp, name: &str) -> BoxFuture<'static, Result<Thread>> {
-        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
+        let (http, message) = (via.as_http().clone(), self.message_ref());
         let body = CreateTextThreadWithMessageRequest::new(name.to_owned());
         let gate = Gate::of(via);
         Box::pin(async move {
@@ -1461,10 +1532,10 @@ impl MessageExt for Message {
             // Permission Flags" (CREATE_PUBLIC_THREADS: creating public and
             // announcement threads)
             let required = ChannelAction::Require(Permissions::CREATE_PUBLIC_THREADS);
-            gate.channel(channel, required)?;
+            gate.channel(message.channel_id, required)?;
             Ok(http
                 .api()
-                .create_thread_from_message(channel, message, body)
+                .create_thread_from_message(message.channel_id, message.id, body)
                 .await?)
         })
     }
@@ -1474,9 +1545,10 @@ impl MessageExt for Message {
         via: &impl AsHttp,
         suppress: bool,
     ) -> BoxFuture<'static, Result<Message>> {
-        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
-        let kept = self
+        let (http, message) = (via.as_http().clone(), self.message_ref());
+        let kept = message
             .flags
+            .unwrap_or_default()
             .intersection(EDITABLE_FLAGS)
             .difference(MessageFlags::SUPPRESS_EMBEDS);
         let flags = if suppress {
@@ -1485,47 +1557,51 @@ impl MessageExt for Message {
             kept
         };
         let body = MessageEditRequestPartial::new().flags(flags);
-        let (gate, author) = (Gate::of(via), self.author.id);
+        let gate = Gate::of(via);
         Box::pin(async move {
-            gate.others_message(channel, author, Permissions::MANAGE_MESSAGES)?;
-            Ok(http.api().update_message(channel, message, body).await?)
+            let channel = message.channel_id;
+            if let Some(author) = message.author_id {
+                gate.others_message(channel, author, Permissions::MANAGE_MESSAGES)?;
+            }
+            Ok(http.api().update_message(channel, message.id, body).await?)
         })
     }
 
     fn end_poll(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Message>> {
-        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
+        let (http, message) = (via.as_http().clone(), self.message_ref());
         // discord: developers/resources/poll.mdx, "End Poll": only polls the
         // current user created can be ended, and only before they end.
-        let check = match &self.poll {
-            None => Err(Error::user("This message has no poll to end.")),
-            Some(poll)
-                if poll
-                    .results
-                    .as_ref()
-                    .is_some_and(|results| results.is_finalized) =>
-            {
-                Err(Error::user("This poll has already ended."))
-            }
-            Some(_) => Gate::of(via).own_message(self.author.id),
+        let check = match message.poll {
+            PollState::None => Err(Error::user("This message has no poll to end.")),
+            PollState::Ended => Err(Error::user("This poll has already ended.")),
+            _ => match message.author_id {
+                Some(author) => Gate::of(via).own_message(author),
+                None => Ok(()),
+            },
         };
         Box::pin(async move {
             check?;
-            Ok(http.api().poll_expire(channel, message).await?)
+            Ok(http
+                .api()
+                .poll_expire(message.channel_id, message.id)
+                .await?)
         })
     }
 
     fn poll_voters(&self, via: &impl AsHttp, answer: u64) -> AnswerVoters {
+        let message = self.message_ref();
         via.as_http()
-            .answer_voters(self.channel_id, self.id, answer)
+            .answer_voters(message.channel_id, message.id, answer)
     }
 
     fn reaction_users(
         &self,
         via: &impl AsHttp,
-        emoji: impl Into<String>,
+        emoji: impl Into<ReactionEmoji>,
     ) -> rda_http::paginate::ReactionUsers {
+        let message = self.message_ref();
         via.as_http()
-            .reaction_users(self.channel_id, self.id, emoji)
+            .reaction_users(message.channel_id, message.id, emoji.into().to_string())
     }
 }
 

@@ -568,19 +568,27 @@ impl MessageCreate {
     }
 
     /// Reacts to the message with `emoji`: a Unicode emoji such as `"👍"`,
-    /// or a custom one as `"name:id"`.
+    /// a custom one as `"name:id"`, or anything else that converts into a
+    /// [`ReactionEmoji`](rda_model::message::ReactionEmoji).
+    ///
+    /// The other [`MessageExt`](crate::ext::MessageExt) methods (`edit`,
+    /// `pin`, `start_thread`, ...) work on the event too; they take the
+    /// context to send through, like on any message.
     ///
     /// # Errors
     ///
     /// When Discord rejects it (an unknown emoji, missing permissions), or
     /// when the event did not come from a running client.
-    pub fn react(&self, emoji: &str) -> BoxFuture<'static, Result> {
+    pub fn react(
+        &self,
+        emoji: impl Into<rda_model::message::ReactionEmoji>,
+    ) -> BoxFuture<'static, Result> {
         match self.live_http() {
             Ok(http) => crate::ext::react(
                 http,
                 self.payload.channel_id,
                 self.payload.id,
-                emoji.to_owned(),
+                emoji.into().to_string(),
             ),
             Err(error) => Box::pin(async move { Err(error) }),
         }

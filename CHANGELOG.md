@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `MessageExt` works on every message type, not only a fetched
+  `Message`: the `MessageCreate` event and its gateway payload, the
+  cache's `CachedMessage`, and `MessageRef`, built from a channel and a
+  message ID (`MessageRef::new(channel, id).react(&ctx, "✅")`).
+  Implement the new `AsMessage` trait for a message type of your own to
+  get them too. The event's own `reply`, `react` and `delete` keep
+  working as before and win over the trait's methods of the same name.
 - Channel and thread helpers on `ChannelIdExt`: `messages` (the lazy
   message pager), `message` (fetch one), `purge(n)` (delete the last `n`
   messages in bulk, stopping at the first one older than two weeks,
@@ -3125,6 +3132,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `MessageExt::react`, `unreact` and `reaction_users` and the
+  `MessageCreate` event's `react` take any `impl Into<ReactionEmoji>`:
+  text as before, a guild `Emoji`, an `EmojiId` with its name, or a
+  received reaction's emoji. `clear_reactions` also accepts the
+  `<:name:id>` form.
 - **Breaking:** request bodies take typed IDs where Discord's schema leaves them
   generic: `CreateGuildChannelRequest::parent_id` and
   `UpdateGuildChannelRequestPartial::parent_id` take a `ChannelId`,
