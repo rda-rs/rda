@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- A `CdnUrl` converts into `Str`, so `.thumbnail(user.display_avatar_url())`
+  and other URL setters take it without `.to_string()`, and `&User`
+  converts into an `EmbedAuthor` with the user's display name and avatar
+  (`Embed::new().author(&user)`).
 - `WebhookHttp::new(url)` creates a webhook client with the default
   settings on the current tokio runtime, as `Http::new` does for a bot
   token, and `WebhookHttpBuilder::build_default` does the same after

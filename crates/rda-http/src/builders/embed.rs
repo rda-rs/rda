@@ -44,6 +44,7 @@
 use rda_model::color::Color;
 use rda_model::str::Str;
 use rda_model::timestamp::Timestamp;
+use rda_model::user::User;
 
 use super::ValidationError;
 use crate::api::{
@@ -519,6 +520,33 @@ impl From<String> for EmbedAuthor {
 impl From<Str> for EmbedAuthor {
     fn from(name: Str) -> Self {
         Self::new(name)
+    }
+}
+
+/// The user as the author: their display name (the global name they chose,
+/// else their username) with their avatar (or default avatar) as the icon,
+/// and no link.
+///
+/// # Examples
+///
+/// ```
+/// use rda_http::builders::Embed;
+/// use rda_model::user::User;
+///
+/// fn quote(user: &User, text: &str) -> Embed {
+///     Embed::new().author(user).description(text)
+/// }
+/// ```
+impl From<&User> for EmbedAuthor {
+    fn from(user: &User) -> Self {
+        // discord: developers/resources/user.mdx, "User Structure":
+        // `global_name` is the display name, or null to show the username.
+        let name = user
+            .global_name
+            .as_ref()
+            .filter(|name| !name.is_empty())
+            .unwrap_or(&user.username);
+        Self::new(name.clone()).icon(user.display_avatar_url())
     }
 }
 

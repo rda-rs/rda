@@ -50,6 +50,7 @@ use crate::id::{
     ApplicationId, EmojiId, GenericId, GuildId, RoleId, ScheduledEventId, StickerId, TeamId, UserId,
 };
 use crate::image_hash::ImageHash;
+use crate::str::Str;
 
 /// The base URL of Discord's CDN, where every image endpoint lives.
 // discord: developers/reference.mdx, "Image Formatting" (Image Base URL)
@@ -719,6 +720,32 @@ impl fmt::Display for CdnUrl {
             write!(f, "{separator}animated=true")?;
         }
         Ok(())
+    }
+}
+
+/// The complete URL as text, so a [`CdnUrl`] can go wherever a URL is
+/// taken as `impl Into<Str>`, such as an embed's thumbnail or author icon,
+/// without `.to_string()`.
+///
+/// # Examples
+///
+/// ```
+/// use rda_model::cdn::CdnUrl;
+/// use rda_model::str::Str;
+///
+/// let url: Str = CdnUrl::default_user_avatar(0).into();
+/// assert_eq!(url.as_str(), "https://cdn.discordapp.com/embed/avatars/0.png");
+/// ```
+impl From<CdnUrl> for Str {
+    fn from(url: CdnUrl) -> Self {
+        Self::from(url.to_string())
+    }
+}
+
+/// The complete URL as text; see the conversion of an owned [`CdnUrl`].
+impl From<&CdnUrl> for Str {
+    fn from(url: &CdnUrl) -> Self {
+        Self::from(url.to_string())
     }
 }
 
