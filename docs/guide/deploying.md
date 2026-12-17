@@ -1139,15 +1139,20 @@ What the bot exports, and where each value comes from:
 | | `rda_rest_invalid_requests_window` | on each scrape |
 | | `rda_rest_circuit_state{class}` | when a [circuit breaker](#rest-outages-and-circuit-breakers) changes state |
 | Executor | `rda_executor_active_keys` | on each scrape |
+| | `rda_executor_key_queue_depth` | per event queued: how many events its key (channel, guild, member) then has waiting, the new one included |
+| | `rda_executor_key_stuck_total` | per event handler that held its key longer than 3 seconds, so the key's later events waited; move slow work into a task of its own |
 | | `rda_rest_dry_run_blocked_total{method}` | per request a [dry run](debugging.md#dry-runs) refused |
 | Tooling | `rda_dry_run`, `rda_recording_active`, `rda_recording_dropped_total` | at start-up and on each scrape |
 | Handlers | `rda_handler_duration_seconds{handler}`, `rda_handler_errors_total{handler,kind}`, `rda_handler_panics_total{handler}`, `rda_events_unknown_total`, `rda_events_parse_failed_total{event}` | per handler run or event |
+| | `rda_handler_circuit_open{handler}` | `1` when an interaction handler's panic breaker opens (20 panics within a minute), `0` once its cooldown is over; read again on each scrape. Only handlers whose breaker opened have a series |
 | Interactions | `rda_interaction_ack_latency_seconds{kind}`, `rda_interactions_expired_total`, `rda_interaction_callback_failures_total`, `rda_interactions_autodeferred_total` | per interaction |
 | Jobs | `rda_jobs_enqueued_total{kind}` | per enqueue that saved a job |
 | | `rda_jobs_claimed_total{queue}`, `rda_jobs_finished_total{kind,outcome}`, `rda_job_lease_lost_total{kind}` | as workers run jobs |
 | | `rda_jobs_due{queue}`, `rda_jobs_running{queue}`, `rda_jobs_dead{queue}` | from the store on each scrape |
 | Tasks | `rda_task_runs_total{task,outcome}`, `rda_task_overruns_total{task}` | per run or tick |
 | Cache | `rda_cache_entities{resource}`; with the `memstats` feature `rda_cache_bytes_estimate{resource}` | on each scrape |
+| | `rda_cache_guilds{state}` | on each scrape: the cached guilds in each [state](events.md#cache-states-and-repairs) (`loading`, `ready`, `stale`, `suspect`, `unavailable`, `partial`) |
+| | `rda_cache_evictions_total{resource}` | brought up to date on each scrape: entities the cache's sweepers removed and messages its byte budget or per-channel limit pushed out; removals that follow a Discord event are not counted |
 | | `rda_cache_refresh_total{outcome}` | per REST refresh of a [suspect guild](events.md#cache-states-and-repairs) (`fetched`, `failed`, or `gone` when the bot is no longer in the guild and it was removed) |
 
 The `handler` label is the command name, or the registered custom ID

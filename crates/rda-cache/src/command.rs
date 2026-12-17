@@ -328,7 +328,8 @@ pub(crate) fn execute(
         CacheCommand::Sweep {
             sweeper, now, ids, ..
         } => {
-            sweeper.remove(owner, cache, now, &ids);
+            let removed = sweeper.remove(owner, cache, now, &ids);
+            owner.evictions.add(sweeper.resource(), removed);
         }
         CacheCommand::Refresh(refresh) => {
             let guild_id = refresh.guild.id;

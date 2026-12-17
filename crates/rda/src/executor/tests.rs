@@ -75,6 +75,46 @@ async fn one_key_runs_in_order_while_other_keys_run_in_parallel() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn queue_depths_and_stuck_keys_are_reported() {
+    use rda_base::metrics::Registry;
+
+    let handler = |envelope: Envelope| async move {
+        if envelope.seq == Some(1) {
+            // Holds channel 10 past the slow-handler mark.
+            RealClock::new().sleep(Duration::from_secs(4)).await;
+        }
+    };
+    let registry = Arc::new(Registry::new());
+    let config = ExecutorConfig {
+        metrics: Some(Arc::clone(&registry) as _),
+        ..ExecutorConfig::default()
+    };
+    let (executor, _tracker) = executor(handler, config);
+    let stuck = || registry.value(metrics::EXECUTOR_KEY_STUCK_TOTAL, &[]);
+    // Channel 10 gets three events before its drain task runs, so they
+    // wait 1, 2 and 3 deep; channel 20's one event waits alone.
+    for (channel, seq) in [(10, 1), (10, 2), (10, 3), (20, 4)] {
+        executor.try_dispatch(pins(channel, seq)).unwrap();
+    }
+    assert_eq!(
+        registry.value(metrics::EXECUTOR_KEY_QUEUE_DEPTH, &[]),
+        Some(4.0),
+        "one observation per queued event"
+    );
+    assert!(
+        registry
+            .render()
+            .contains("rda_executor_key_queue_depth_sum 7\n"),
+        "{}",
+        registry.render()
+    );
+    assert_eq!(stuck(), None);
+    RealClock::new().sleep(Duration::from_secs(5)).await;
+    assert_eq!(stuck(), Some(1.0), "the handler of event 1 held its key");
+    assert_eq!(executor.stats().slow_handlers, 1);
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_global_limit_counts_running_handlers_only() {
     let running = Arc::new(AtomicU64::new(0));
     let most = Arc::new(AtomicU64::new(0));

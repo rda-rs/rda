@@ -8,6 +8,7 @@ use bytes::Bytes;
 use rda::interaction::router::{ErrorCtx, Router};
 use rda::interaction::{IncomingInteraction, InteractionWorker, WorkerConfig};
 use rda::{Result, bail};
+use rda_base::metrics::{self, Registry};
 use rda_base::time::{Clock, Wall};
 use rda_gateway::shard::interaction::InteractionFrame;
 use rda_http::builders::Reply;
@@ -75,6 +76,7 @@ struct Setup {
     discord: MockDiscord,
     worker: InteractionWorker,
     clock: Arc<dyn Clock>,
+    metrics: Arc<Registry>,
 }
 
 fn setup(router: impl FnOnce(Router) -> Router) -> Setup {
@@ -89,6 +91,8 @@ fn setup(router: impl FnOnce(Router) -> Router) -> Setup {
             Arc::new(TestClock::new(Wall::from_unix_millis(0))),
         )
         .unwrap();
+    let metrics = Arc::new(Registry::new());
+    assert!(http.attach_metrics(Arc::clone(&metrics) as _));
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
     let mut config = WorkerConfig::default();
     config.auto_defer = false;
@@ -98,6 +102,7 @@ fn setup(router: impl FnOnce(Router) -> Router) -> Setup {
         discord,
         worker,
         clock,
+        metrics,
     }
 }
 
@@ -179,10 +184,19 @@ async fn the_error_handler_can_answer_or_propagate() {
 async fn a_crashing_handler_is_switched_off_for_a_while() {
     let setup = setup(|router| router.command("crash", crash));
     let clock = Arc::clone(&setup.clock);
-    for _ in 0..20 {
+    let circuit = || {
+        setup
+            .metrics
+            .value(metrics::HANDLER_CIRCUIT_OPEN, &["crash"])
+    };
+    for _ in 0..19 {
         let answer = setup.send(command(&*clock, "crash")).await;
         assert!(answer.contains("Something went wrong"), "{answer}");
     }
+    assert_eq!(circuit(), None, "never open yet");
+    let answer = setup.send(command(&*clock, "crash")).await;
+    assert!(answer.contains("Something went wrong"), "{answer}");
+    assert_eq!(circuit(), Some(1.0), "the 20th panic opens it");
     let off = setup.send(command(&*clock, "crash")).await;
     assert!(off.contains("temporarily unavailable"), "{off}");
     RealClock::new().sleep(Duration::from_secs(31)).await;
@@ -191,6 +205,7 @@ async fn a_crashing_handler_is_switched_off_for_a_while() {
         again.contains("Something went wrong"),
         "back on after the cooldown: {again}"
     );
+    assert_eq!(circuit(), Some(0.0), "closed again");
 }
 
 /// A registered command that answers with `answer`.

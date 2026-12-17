@@ -23,6 +23,43 @@ pub(super) struct ClientMetrics {
     fatal: AtomicBool,
     /// The event executor of the current run, for its queue gauges.
     executor: Mutex<Option<crate::executor::Executor>>,
+    /// The totals already added to the counters that follow counts kept
+    /// elsewhere: the cache's evictions and the recorder's dropped
+    /// entries.
+    #[cfg(any(feature = "cache", feature = "record"))]
+    mirrored: Mirrored,
+}
+
+/// The totals already added to counters that follow a count kept
+/// elsewhere (such as the cache's eviction counts), so each render adds
+/// only what the count grew by.
+#[cfg(any(feature = "cache", feature = "record"))]
+#[derive(Debug, Default)]
+struct Mirrored(Mutex<std::collections::HashMap<(&'static str, &'static str), u64>>);
+
+#[cfg(any(feature = "cache", feature = "record"))]
+impl Mirrored {
+    /// Adds to the counter `name` with `labels` (none or one) what
+    /// `total` grew by since the last call for the same series. A total
+    /// below the last one (a count that started over) is added whole.
+    fn advance(
+        &self,
+        registry: &Registry,
+        name: &'static str,
+        labels: &[&'static str],
+        total: u64,
+    ) {
+        let key = (name, labels.first().copied().unwrap_or(""));
+        let mut seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let last = seen.insert(key, total).unwrap_or(0);
+        let grown = total.checked_sub(last).unwrap_or(total);
+        if grown > 0 {
+            registry.add(name, labels, grown);
+        } else if last == 0 {
+            // Show the series at 0 before the count first grows.
+            registry.add(name, labels, 0);
+        }
+    }
 }
 
 impl ClientMetrics {
@@ -39,6 +76,8 @@ impl ClientMetrics {
             http: Mutex::new(None),
             fatal: AtomicBool::new(false),
             executor: Mutex::new(None),
+            #[cfg(any(feature = "cache", feature = "record"))]
+            mirrored: Mirrored::default(),
         }
     }
 
@@ -145,10 +184,12 @@ impl Client {
     ///
     /// The gauges that describe the client's state are read first: shard
     /// states, the degraded modes, the clock skew, the REST client's
-    /// invalid request count, the cached entities and the job queue
+    /// invalid request count, the open handler circuit breakers, the
+    /// cached entities and guilds per state, and the job queue
     /// (which reads the store, hence `async`; a store error leaves the
     /// job gauges at their last values). Counters and histograms are
-    /// recorded as things happen.
+    /// recorded as things happen, except `rda_cache_evictions_total`,
+    /// which is brought up to the cache's own counts here.
     pub async fn metrics_text(&self) -> String {
         collect(&self.inner).await;
         self.inner.metrics.registry.render()
@@ -192,16 +233,11 @@ async fn collect(inner: &Inner) {
     );
     #[cfg(feature = "record")]
     if let Some(recorder) = &inner.recorder {
-        registry.set(
-            metrics::RECORDING_ACTIVE,
-            &[],
-            f64::from(u8::from(recorder.is_active())),
-        );
-        #[allow(clippy::cast_precision_loss)]
-        registry.set(
-            metrics::RECORDING_DROPPED_TOTAL,
-            &[],
-            recorder.dropped() as f64,
+        collect_recording(
+            registry,
+            recorder.is_active(),
+            recorder.dropped(),
+            &inner.metrics.mirrored,
         );
     }
     if let Some(skew) = inner.clock_skew.estimate() {
@@ -232,9 +268,18 @@ async fn collect(inner: &Inner) {
         #[allow(clippy::cast_precision_loss)]
         registry.set(metrics::EXECUTOR_ACTIVE_KEYS, &[], stats.active_keys as f64);
     }
+    // A breaker closes when its cooldown is over, not on an event, so the
+    // gauge is read from the routes.
+    let circuits = inner.router.circuits(inner.clock.mono());
+    registry.replace_gauge(
+        metrics::HANDLER_CIRCUIT_OPEN,
+        circuits
+            .iter()
+            .map(|(handler, open)| (vec![handler.as_str()], f64::from(u8::from(*open)))),
+    );
     #[cfg(feature = "cache")]
     if let Some(cache) = &inner.cache {
-        collect_cache(registry, &cache.stats());
+        collect_cache(registry, cache, &inner.metrics.mirrored);
     }
     if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
         for queue in jobs.queue_names() {
@@ -265,10 +310,52 @@ fn state_name(readiness: ShardReadiness) -> &'static str {
     }
 }
 
-/// Sets `rda_cache_entities` per resource from the cache's counts and,
-/// with the `memstats` feature, `rda_cache_bytes_estimate` per resource.
+/// Sets `rda_recording_active` from whether the recorder still writes,
+/// and brings the counter `rda_recording_dropped_total` up to the
+/// recorder's `dropped` count.
+#[cfg(feature = "record")]
+fn collect_recording(registry: &Registry, active: bool, dropped: u64, mirrored: &Mirrored) {
+    registry.set(metrics::RECORDING_ACTIVE, &[], f64::from(u8::from(active)));
+    mirrored.advance(registry, metrics::RECORDING_DROPPED_TOTAL, &[], dropped);
+}
+
+/// Every guild cache state, as the `state` label of `rda_cache_guilds`.
 #[cfg(feature = "cache")]
-fn collect_cache(registry: &Registry, stats: &rda_cache::CacheStats) {
+const GUILD_STATES: [(rda_cache::GuildCacheState, &str); 6] = {
+    use rda_cache::GuildCacheState as S;
+    [
+        (S::Loading, "loading"),
+        (S::Ready, "ready"),
+        (S::Stale, "stale"),
+        (S::Suspect, "suspect"),
+        (S::Unavailable, "unavailable"),
+        (S::Partial, "partial"),
+    ]
+};
+
+/// Sets `rda_cache_entities` per resource from the cache's counts,
+/// `rda_cache_guilds` per guild state and, with the `memstats` feature,
+/// `rda_cache_bytes_estimate` per resource, and brings
+/// `rda_cache_evictions_total` up to the cache's eviction counts.
+#[cfg(feature = "cache")]
+fn collect_cache(registry: &Registry, cache: &rda_cache::Cache, evictions: &Mirrored) {
+    let stats = &cache.stats();
+    #[allow(clippy::cast_precision_loss)]
+    for (state, label) in GUILD_STATES {
+        registry.set(
+            metrics::CACHE_GUILDS,
+            &[label],
+            stats.guilds_in(state) as f64,
+        );
+    }
+    for resource in rda_cache::CacheResource::ALL {
+        evictions.advance(
+            registry,
+            metrics::CACHE_EVICTIONS_TOTAL,
+            &[resource_label(resource)],
+            cache.evictions(resource),
+        );
+    }
     #[cfg(feature = "memstats")]
     for (resource, bytes) in stats.bytes_by_resource() {
         #[allow(clippy::cast_precision_loss)]
@@ -310,7 +397,7 @@ fn collect_cache(registry: &Registry, stats: &rda_cache::CacheStats) {
 
 /// The `resource` label of a cache resource, as `rda_cache_entities` uses
 /// it (singular).
-#[cfg(feature = "memstats")]
+#[cfg(feature = "cache")]
 fn resource_label(resource: rda_cache::CacheResource) -> &'static str {
     use rda_cache::CacheResource as R;
     match resource {
@@ -353,7 +440,7 @@ mod tests {
         let mut data = br#"{"id":"1","unavailable":true}"#.to_vec();
         cache.apply(&DispatchEvent::from_json(EventKind::GuildCreate, &mut data).unwrap());
         let registry = Registry::new();
-        collect_cache(&registry, &cache.stats());
+        collect_cache(&registry, &cache, &Mirrored::default());
         assert_eq!(
             registry.value(metrics::CACHE_ENTITIES, &["guild"]),
             Some(1.0)
@@ -380,5 +467,90 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn create(id: u64) -> DispatchEvent {
+        let mut data = format!(
+            r#"{{"id":"{id}","channel_id":"2","type":0,"content":"Hallo","timestamp":"2017-07-11T17:27:07.299000+00:00","edited_timestamp":null,"flags":0,"tts":false,"mention_everyone":false,"mentions":[],"mention_roles":[],"attachments":[],"embeds":[],"components":[],"pinned":false,"author":{{"id":"3","username":"Mason","discriminator":"0","global_name":null,"avatar":null}}}}"#
+        )
+        .into_bytes();
+        DispatchEvent::from_json(EventKind::MessageCreate, &mut data).unwrap()
+    }
+
+    #[test]
+    fn cache_guilds_count_each_state() {
+        let cache = rda_cache::Cache::new();
+        let mut data = br#"{"id":"1","unavailable":true}"#.to_vec();
+        cache.apply(&DispatchEvent::from_json(EventKind::GuildCreate, &mut data).unwrap());
+        let registry = Registry::new();
+        let evictions = Mirrored::default();
+        collect_cache(&registry, &cache, &evictions);
+        let guilds = |state| registry.value(metrics::CACHE_GUILDS, &[state]);
+        assert_eq!(guilds("unavailable"), Some(1.0));
+        assert_eq!(guilds("suspect"), Some(0.0));
+        assert_eq!(guilds("partial"), Some(0.0));
+
+        // The gauge moves with the guild: it is set, not added to.
+        cache.mark_suspect(rda_model::id::GuildId::new(1).unwrap());
+        cache.mark_for_refetch(rda_model::id::GuildId::new(9).unwrap());
+        collect_cache(&registry, &cache, &evictions);
+        assert_eq!(guilds("unavailable"), Some(0.0));
+        assert_eq!(guilds("suspect"), Some(2.0));
+    }
+
+    #[test]
+    fn cache_evictions_add_only_what_is_new() {
+        let cache = rda_cache::Cache::with_policy(
+            rda_cache::CachePolicy::default().messages(rda_cache::MessagePolicy::lru(2)),
+        );
+        let registry = Registry::new();
+        let evictions = Mirrored::default();
+        let evicted = || registry.value(metrics::CACHE_EVICTIONS_TOTAL, &["message"]);
+        collect_cache(&registry, &cache, &evictions);
+        assert_eq!(evicted(), Some(0.0), "listed before the first eviction");
+        for id in 10..15 {
+            cache.apply(&create(id));
+        }
+        collect_cache(&registry, &cache, &evictions);
+        assert_eq!(evicted(), Some(3.0));
+        // A render without new evictions adds nothing.
+        collect_cache(&registry, &cache, &evictions);
+        assert_eq!(evicted(), Some(3.0));
+        cache.apply(&create(15));
+        collect_cache(&registry, &cache, &evictions);
+        assert_eq!(evicted(), Some(4.0));
+        assert_eq!(
+            registry.value(metrics::CACHE_EVICTIONS_TOTAL, &["member"]),
+            Some(0.0)
+        );
+    }
+}
+
+#[cfg(all(test, feature = "record"))]
+mod record_tests {
+    use super::*;
+
+    #[test]
+    fn dropped_recording_entries_are_exported_as_a_growing_counter() {
+        let registry = Registry::new();
+        let mirrored = Mirrored::default();
+        let dropped = || registry.value(metrics::RECORDING_DROPPED_TOTAL, &[]);
+        collect_recording(&registry, true, 0, &mirrored);
+        assert_eq!(dropped(), Some(0.0), "exported before the first drop");
+        assert_eq!(registry.value(metrics::RECORDING_ACTIVE, &[]), Some(1.0));
+        collect_recording(&registry, true, 5, &mirrored);
+        assert_eq!(dropped(), Some(5.0));
+        collect_recording(&registry, false, 5, &mirrored);
+        assert_eq!(dropped(), Some(5.0), "no growth, nothing added");
+        assert_eq!(registry.value(metrics::RECORDING_ACTIVE, &[]), Some(0.0));
+        collect_recording(&registry, false, 7, &mirrored);
+        assert_eq!(dropped(), Some(7.0));
+        assert!(
+            registry
+                .render()
+                .contains("rda_recording_dropped_total 7\n"),
+            "{}",
+            registry.render()
+        );
     }
 }

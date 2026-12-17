@@ -33,6 +33,9 @@ pub(crate) struct Enqueued<E> {
     /// The oldest events of the key, removed because its queue went over the
     /// per-key cap. The caller records them as abandoned.
     pub(crate) abandoned: Vec<E>,
+    /// The events the key has waiting now, the new one included (an event
+    /// its drain task already took out to run is not counted).
+    pub(crate) depth: usize,
 }
 
 struct Lane<E> {
@@ -84,7 +87,11 @@ impl<K: Hash + Eq + Clone, E: Weigh> Lanes<K, E> {
                 abandoned.push(oldest);
             }
         }
-        Enqueued { start, abandoned }
+        Enqueued {
+            start,
+            abandoned,
+            depth: lane.queue.len(),
+        }
     }
 
     /// The next event of `key`, or `None` after retiring its lane. Called
@@ -187,8 +194,10 @@ mod tests {
     #[test]
     fn the_first_event_of_a_key_starts_its_lane_and_the_rest_queue() {
         let lanes = lanes();
-        assert!(lanes.enqueue(1, Event(1, 10), 100).start);
-        assert!(!lanes.enqueue(1, Event(2, 10), 100).start);
+        let first = lanes.enqueue(1, Event(1, 10), 100);
+        assert!(first.start && first.depth == 1);
+        let second = lanes.enqueue(1, Event(2, 10), 100);
+        assert!(!second.start && second.depth == 2);
         assert!(lanes.enqueue(2, Event(3, 10), 100).start, "another key");
         assert_eq!((lanes.active_keys(), lanes.queued()), (2, 3));
         assert_eq!(lanes.pop_or_retire(&1), Some(Event(1, 10)));
@@ -205,11 +214,10 @@ mod tests {
         for n in 0..3 {
             assert!(lanes.enqueue(1, Event(n, 30), 100).abandoned.is_empty());
         }
-        // 4 × 30 bytes > 100: the oldest goes.
-        assert_eq!(
-            lanes.enqueue(1, Event(3, 30), 100).abandoned,
-            [Event(0, 30)]
-        );
+        // 4 × 30 bytes > 100: the oldest goes, and the depth is what is
+        // left.
+        let over = lanes.enqueue(1, Event(3, 30), 100);
+        assert_eq!((over.abandoned, over.depth), (vec![Event(0, 30)], 3));
         assert_eq!(
             lanes.enqueue(1, Event(4, 30), 100).abandoned,
             [Event(1, 30)]

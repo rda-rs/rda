@@ -1,6 +1,8 @@
 //! Sweepers: maintenance that removes what no event will ever remove, and
 //! cache statistics.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rda_base::time::{Wall, mins};
@@ -8,7 +10,7 @@ use rda_model::gateway::{InviteCreate, PresenceStatus};
 use rda_model::id::{ChannelId, EmojiId, ScheduledEventId, StageInstanceId, StickerId, UserId};
 use rda_model::scheduled_event::{AnyScheduledEvent, GuildScheduledEventStatus};
 
-use crate::guild::GuildCache;
+use crate::guild::{GuildCache, GuildCacheState};
 use crate::policy::MemberFacts;
 use crate::{Cache, CacheCommand, CacheResource};
 
@@ -252,8 +254,10 @@ impl Sweeper {
         }
     }
 
-    /// Removes the candidates in `ids` that still qualify. Runs on the
-    /// guild's writer.
+    /// Removes the candidates in `ids` that still qualify; returns how
+    /// many entities went (for
+    /// [`ArchivedThreadMembers`](Self::ArchivedThreadMembers), the
+    /// memberships in the removed lists). Runs on the guild's writer.
     pub(crate) fn remove(self, owner: &Cache, cache: &GuildCache, now: Wall, ids: &[u64]) -> usize {
         if self == Self::ExpiredInvites {
             let mut invites = cache.invites.write();
@@ -279,12 +283,16 @@ impl Sweeper {
                 }
             }
             Self::ArchivedThreadMembers => {
+                // The entities are the memberships, not the lists.
                 let mut threads = cache.threads.write();
+                let mut memberships = 0;
                 for &id in &qualified {
-                    threads
+                    memberships += threads
                         .members
-                        .remove(&ChannelId::new(id).expect("a cached ID is non-zero"));
+                        .remove(&ChannelId::new(id).expect("a cached ID is non-zero"))
+                        .map_or(0, |members| members.len());
                 }
+                return memberships;
             }
             Self::FinishedScheduledEvents => cache.update(|structure| {
                 for &id in &qualified {
@@ -435,6 +443,62 @@ pub struct CacheStats {
     /// [`CachePolicy::integrations`](crate::CachePolicy::integrations) is
     /// on).
     pub integrations: usize,
+    /// Guilds per [`GuildCacheState`], indexed by its number; read with
+    /// [`guilds_in`](Self::guilds_in).
+    pub(crate) guild_states: [usize; GuildCacheState::COUNT],
+}
+
+impl CacheStats {
+    /// How many of the cached guilds are in `state`. The counts of all
+    /// states add up to [`guilds`](Self::guilds).
+    ///
+    /// Each guild is counted in the state it had when
+    /// [`Cache::stats`] visited it; a guild that changes state during
+    /// the count is counted once, in one of its states.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::{Cache, GuildCacheState};
+    ///
+    /// let stats = Cache::new().stats();
+    /// assert_eq!(stats.guilds_in(GuildCacheState::Ready), 0);
+    /// ```
+    pub fn guilds_in(&self, state: GuildCacheState) -> usize {
+        self.guild_states[usize::from(state.to_u8())]
+    }
+}
+
+/// How many entities the cache removed by itself, per resource: by its
+/// sweepers, and by the limits of its policy (the message cache's byte
+/// budget and per-channel limit). Shared with the message store, whose
+/// evictions happen inside it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Evictions(Arc<[AtomicU64; CacheResource::ALL.len()]>);
+
+impl Evictions {
+    /// Counts `count` removed entities of `resource`.
+    pub(crate) fn add(&self, resource: CacheResource, count: usize) {
+        if count == 0 {
+            return;
+        }
+        if let Some(slot) = self.slot(resource) {
+            slot.fetch_add(count as u64, Ordering::Relaxed);
+        }
+    }
+
+    /// How many entities of `resource` were removed so far.
+    pub(crate) fn get(&self, resource: CacheResource) -> u64 {
+        self.slot(resource)
+            .map_or(0, |slot| slot.load(Ordering::Relaxed))
+    }
+
+    fn slot(&self, resource: CacheResource) -> Option<&AtomicU64> {
+        let index = CacheResource::ALL
+            .iter()
+            .position(|&known| known == resource)?;
+        self.0.get(index)
+    }
 }
 
 impl Cache {
@@ -493,6 +557,7 @@ impl Cache {
         for (_, cache) in self.guilds.pin().iter() {
             let structure = cache.structure();
             stats.guilds += 1;
+            stats.guild_states[usize::from(cache.state().to_u8())] += 1;
             stats.channels += structure.channels.len();
             stats.obfuscated_channels += structure
                 .channels
@@ -539,12 +604,26 @@ impl Cache {
     pub fn sweep(&self, sweeper: Sweeper, now: Wall) -> usize {
         match sweeper {
             Sweeper::ExpiredEntitlements => {
-                return self.sweep_expired_entitlements(now) + self.sweep_ended_subscriptions(now);
+                let entitlements = self.sweep_expired_entitlements(now);
+                let subscriptions = self.sweep_ended_subscriptions(now);
+                self.evictions
+                    .add(CacheResource::Entitlements, entitlements);
+                self.evictions
+                    .add(CacheResource::Subscriptions, subscriptions);
+                return entitlements + subscriptions;
             }
-            Sweeper::UnusedUsers => return crate::user::sweep_unused(&self.users),
+            Sweeper::UnusedUsers => {
+                let removed = crate::user::sweep_unused(&self.users);
+                self.evictions.add(CacheResource::Users, removed);
+                return removed;
+            }
             Sweeper::IdleDmChannels { idle_for } => {
-                return self.sweep_idle_dm_channels(idle_for, now);
+                let removed = self.sweep_idle_dm_channels(idle_for, now);
+                self.evictions.add(CacheResource::DmChannels, removed);
+                return removed;
             }
+            // Only drops the IDs of messages already evicted (and counted
+            // then), so nothing is counted here.
             Sweeper::Messages => return self.sweep_message_rings(),
             _ => {}
         }
@@ -567,5 +646,34 @@ impl Cache {
             }
         }
         queued
+    }
+
+    /// How many entities of `resource` the cache removed by itself since
+    /// it was created: those its [sweepers](Sweeper) removed, and those
+    /// the limits of its [`CachePolicy`](crate::CachePolicy) pushed out
+    /// (messages over the byte budget or over their channel's limit). The
+    /// number only grows.
+    ///
+    /// Removals that follow a Discord event (a deleted message, a member
+    /// who left, a guild the bot left) are not evictions and are not
+    /// counted. Neither are the IDs [`Sweeper::Messages`] drops from its
+    /// per-channel lists: the messages were counted when they were
+    /// evicted. [`Sweeper::ArchivedThreadMembers`] counts the thread
+    /// memberships it removes, and [`Sweeper::ExpiredEntitlements`]
+    /// counts entitlements and subscriptions under their own resources.
+    ///
+    /// A sweep of guild data is carried out by each guild's writer, so
+    /// its removals are counted once the writers ran, not when
+    /// [`sweep`](Self::sweep) returns.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::{Cache, CacheResource};
+    ///
+    /// assert_eq!(Cache::new().evictions(CacheResource::Messages), 0);
+    /// ```
+    pub fn evictions(&self, resource: CacheResource) -> u64 {
+        self.evictions.get(resource)
     }
 }

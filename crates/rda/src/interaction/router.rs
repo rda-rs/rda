@@ -418,6 +418,9 @@ struct Breaker {
     panics: VecDeque<Mono>,
     open_until: Option<Mono>,
     trips: u32,
+    /// The handler's `handler` metric label, from the first trip on: the
+    /// breaker reports `rda_handler_circuit_open` under it.
+    label: Option<String>,
 }
 
 impl Breaker {
@@ -425,7 +428,19 @@ impl Breaker {
         self.open_until.is_some_and(|until| now < until)
     }
 
-    fn record_panic(&mut self, now: Mono) {
+    /// Forgets a cooldown that is over; `true` if there was one, so the
+    /// breaker just closed.
+    fn close_if_over(&mut self, now: Mono) -> bool {
+        if self.open_until.is_some_and(|until| now >= until) {
+            self.open_until = None;
+            return true;
+        }
+        false
+    }
+
+    /// Records a panic of the handler labelled `label`; `true` if it
+    /// opened the breaker.
+    fn record_panic(&mut self, now: Mono, label: &str) -> bool {
         while self
             .panics
             .front()
@@ -441,7 +456,12 @@ impl Breaker {
                 .min(BREAKER_MAX);
             self.trips += 1;
             self.open_until = Some(now.saturating_add(cooldown));
+            if self.label.is_none() {
+                self.label = Some(label.to_owned());
+            }
+            return true;
         }
+        false
     }
 }
 
@@ -1064,6 +1084,34 @@ impl Router {
         label.unwrap_or_else(|| "unknown".to_owned())
     }
 
+    /// Whether each handler whose panic breaker ever opened has it open at
+    /// `now`, by the handler's metric label, for `rda_handler_circuit_open`.
+    /// A label shared by several routes (a command and its autocomplete)
+    /// is open while any of them is. Handlers whose breaker never opened
+    /// are left out.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn circuits(&self, now: Mono) -> Vec<(String, bool)> {
+        let routes = self
+            .commands
+            .values()
+            .chain(self.autocomplete.values())
+            .chain(self.components.iter().map(|(_, route)| route))
+            .chain(self.modals.iter().map(|(_, route)| route));
+        let mut circuits: Vec<(String, bool)> = Vec::new();
+        for route in routes {
+            let breaker = route.breaker.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(label) = &breaker.label else {
+                continue;
+            };
+            let open = breaker.is_open(now);
+            match circuits.iter_mut().find(|(known, _)| known == label) {
+                Some((_, known)) => *known |= open,
+                None => circuits.push((label.clone(), open)),
+            }
+        }
+        circuits
+    }
+
     fn find(&self, core: &InteractionCore) -> Option<Arc<Route>> {
         let by_prefix = |routes: &[(String, Arc<Route>)]| {
             let custom_id = core.custom_id.as_deref()?;
@@ -1150,6 +1198,9 @@ impl InteractionHandler for Router {
             let breaker = || route.breaker.lock().unwrap_or_else(PoisonError::into_inner);
             let autocomplete =
                 interaction.core.kind == InteractionType::ApplicationCommandAutocomplete;
+            if breaker().close_if_over(clock.mono()) {
+                crate::observe::handler_circuit(&http, &label, false);
+            }
             if breaker().is_open(clock.mono()) {
                 if autocomplete {
                     // Only choices can answer it; no suggestions it is.
@@ -1192,7 +1243,9 @@ impl InteractionHandler for Router {
                     },
                 )),
                 Some(Err(())) => {
-                    breaker().record_panic(clock.mono());
+                    if breaker().record_panic(clock.mono(), &label) {
+                        crate::observe::handler_circuit(&http, &label, true);
+                    }
                     crate::observe::handler_panic(&http, &label);
                     Err(Error::internal(format!(
                         "the handler for `{}` panicked",
@@ -1364,5 +1417,52 @@ fn invoke(
             }),
             Err(error) => Box::pin(async move { Err(error) }),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(secs: u64) -> Mono {
+        Mono::from_nanos(secs * 1_000_000_000)
+    }
+
+    #[test]
+    fn a_breaker_opens_on_the_twentieth_panic_and_closes_after_its_cooldown() {
+        let mut breaker = Breaker::default();
+        for _ in 1..BREAKER_PANICS {
+            assert!(!breaker.record_panic(at(1), "crash"));
+        }
+        assert!(breaker.label.is_none(), "not labelled before a trip");
+        assert!(breaker.record_panic(at(1), "crash"), "the 20th opens it");
+        assert!(breaker.is_open(at(30)));
+        assert!(!breaker.close_if_over(at(30)), "still cooling down");
+        assert!(breaker.close_if_over(at(31)));
+        assert!(!breaker.close_if_over(at(32)), "closed once");
+        assert_eq!(breaker.label.as_deref(), Some("crash"));
+    }
+
+    #[test]
+    #[cfg(feature = "gateway")]
+    fn circuits_list_the_handlers_whose_breaker_opened() {
+        async fn crash(_: IncomingInteraction) -> Result {
+            Ok(())
+        }
+        let clock: Arc<dyn Clock> = Arc::new(rda_rt::test::TestClock::new(
+            rda_base::time::Wall::from_unix_millis(0),
+        ));
+        let router = Router::new(clock)
+            .command("crash", crash)
+            .command("fine", crash)
+            .component("vote:", crash);
+        assert!(router.circuits(at(0)).is_empty());
+        let route = router.commands.get(&(None, "crash".to_owned())).unwrap();
+        for _ in 0..BREAKER_PANICS {
+            let _ = route.breaker.lock().unwrap().record_panic(at(1), "crash");
+        }
+        assert_eq!(router.circuits(at(2)), [("crash".to_owned(), true)]);
+        // Closed again, but still listed, so the gauge goes back to 0.
+        assert_eq!(router.circuits(at(60)), [("crash".to_owned(), false)]);
     }
 }

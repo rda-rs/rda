@@ -2808,7 +2808,10 @@ impl Client {
             inner.events.with_http(http.clone()),
             Arc::clone(&inner.clock),
             tracker.clone(),
-            ExecutorConfig::default(),
+            ExecutorConfig {
+                metrics: Some(inner.metrics.registry.clone() as _),
+                ..ExecutorConfig::default()
+            },
         );
         inner.metrics.set_executor(Some(events.clone()));
         let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> =

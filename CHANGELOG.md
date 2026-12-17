@@ -10,6 +10,19 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The bot client reports `rda_cache_guilds{state}` (the cached guilds per
+  state, `partial` included) and `rda_cache_evictions_total{resource}`
+  on each scrape. `Cache::evictions(resource)` counts what the cache
+  removed by itself: entities its sweepers removed, and messages its
+  byte budget or per-channel limit pushed out. `CacheStats::guilds_in(state)`
+  counts the guilds in one state.
+- The event executor reports `rda_executor_key_queue_depth` (per queued
+  event, how many events its key has waiting) and
+  `rda_executor_key_stuck_total` (handlers that held their key longer
+  than 3 seconds) to `ExecutorConfig::metrics`; the bot client passes its
+  registry. An interaction handler's panic breaker sets
+  `rda_handler_circuit_open{handler}` to `1` while it is open and back to
+  `0` once its cooldown is over.
 - A guild whose `GUILD_CREATE` is lost three times in a row on a shard
   (larger than the message limit, or not parsed) is reported loudly:
   the processing task logs one `error` with the shard, guild, event and
@@ -4026,6 +4039,9 @@ All crates in the workspace share one version and one changelog.
   an expired lease for a valid one. `boot` never goes backwards and is
   never behind `mono`; on other targets (wasm32 included) it still
   equals `mono`.
+- `rda_recording_dropped_total` is exported: it was written as a gauge,
+  which the metrics registry ignores for a counter, so the series never
+  appeared. It now grows with the recorder's dropped entries.
 - With persisted sessions, a shard whose session lease was lost (the
   store reports it taken over, or no renewal succeeded for three fifths
   of `Persistence::lease_ttl`) kept running, so another process could

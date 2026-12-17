@@ -126,6 +126,8 @@ pub struct Cache {
     dm_channels: dm::DmChannels,
     /// Messages, if the policy keeps them.
     messages: Option<message::Messages>,
+    /// What the sweepers and the policy's limits removed, per resource.
+    evictions: sweep::Evictions,
     policy: CachePolicy,
     /// Which guild a channel was last found in by `guild_of_channel`; a
     /// hint checked on every use, so a stale entry only costs a scan.
@@ -149,8 +151,13 @@ impl Cache {
 
     /// An empty cache that keeps what `policy` says.
     pub fn with_policy(policy: CachePolicy) -> Self {
+        let evictions = sweep::Evictions::default();
         Self {
-            messages: policy.messages.clone().map(message::Messages::new),
+            messages: policy
+                .messages
+                .clone()
+                .map(|messages| message::Messages::new(messages, evictions.clone())),
+            evictions,
             policy,
             ..Self::default()
         }
