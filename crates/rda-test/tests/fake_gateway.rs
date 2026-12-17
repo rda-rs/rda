@@ -547,3 +547,66 @@ async fn the_frame_tap_sees_every_dispatch_decompressed_and_in_order() {
     shard.cancel.cancel();
     timeout(LIMIT, shard.task).await.unwrap().unwrap();
 }
+
+#[tokio::test]
+async fn a_stopped_shard_ends_its_session_and_parks_nothing() {
+    use rda_gateway::persist::SessionPark;
+
+    let gateway = FakeGateway::start().await.unwrap();
+    let park = SessionPark::new();
+    let (handle, control) = control::channel();
+    let mut shard = spawn_options(&gateway, |options| {
+        options.park = Some(park.clone());
+        options.control = Some(control);
+    });
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    assert!(
+        next_dispatch(&mut shard.events)
+            .await
+            .contains(r#""t":"READY""#)
+    );
+
+    assert!(handle.stop(), "the shard was running");
+    assert_eq!(
+        timeout(LIMIT, connection.expect_close())
+            .await
+            .unwrap()
+            .unwrap(),
+        Some(1000),
+        "closed so that the session cannot be resumed"
+    );
+    assert_eq!(
+        timeout(LIMIT, shard.task).await.unwrap().unwrap(),
+        ShardExit::Stopped { epoch: 1 },
+        "stopped in its first session"
+    );
+    assert!(park.take().is_none(), "a stopped shard parks nothing");
+    assert!(handle.is_closed());
+    assert!(!handle.stop(), "nothing left to stop");
+}
+
+#[tokio::test]
+async fn a_shard_stopped_while_offline_exits_without_connecting() {
+    let gateway = FakeGateway::start().await.unwrap();
+    let (handle, control) = control::channel();
+    let shard = spawn_with(&gateway, Some(control));
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    // Discord ends the connection; the shard waits to reconnect.
+    connection.close(4000, "unknown error").await.unwrap();
+    handle.stop();
+    assert!(matches!(
+        timeout(LIMIT, shard.task).await.unwrap().unwrap(),
+        ShardExit::Stopped { .. }
+    ));
+}

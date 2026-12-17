@@ -282,6 +282,16 @@ pub enum ShardExit {
     Fatal(FatalReason),
     /// The event receiver was dropped.
     EventsClosed,
+    /// A [`ShardHandle::stop`](super::control::ShardHandle::stop) stopped
+    /// the shard: it closed its connection with 1000, ending the session,
+    /// and parked nothing.
+    Stopped {
+        /// The session epoch the shard counted its last session in. A shard
+        /// started in its place counts from above it (give it as
+        /// [`ShardOptions::epoch_base`]), so its events are not taken for
+        /// repeats of the stopped shard's.
+        epoch: u64,
+    },
 }
 
 /// Runs one shard until it is cancelled or fails for good.
@@ -314,6 +324,7 @@ pub async fn run(
         max_message: options.max_message,
         budget: options.budget,
         interactions: options.interactions,
+        stop: options.control.as_ref().map(ShardControl::stop_signal),
         control: options.control,
         outbox: Outbox::default(),
         watermark: Watermark::new(DEFAULT_RING_SLOTS),
@@ -351,7 +362,33 @@ pub async fn run(
             shard.watermark.resume_at(stored.epoch, 0);
         }
     }
-    let exit = supervise(&mut shard, &cancel).await;
+    // A stop from a handle cancels the shard like the caller's token
+    // would; the shard tells the two apart by the stop signal.
+    let local = cancel.child();
+    let stop = shard.stop.clone();
+    let exit = {
+        let stopping = async {
+            match &stop {
+                Some(stop) => stop.cancelled().await,
+                None => std::future::pending().await,
+            }
+            local.cancel();
+            std::future::pending::<ShardExit>().await
+        };
+        tokio::select! {
+            exit = supervise(&mut shard, &local) => exit,
+            exit = stopping => exit,
+        }
+    };
+    if exit == ShardExit::Cancelled && shard.stopping() {
+        tracing::info!(
+            shard = shard.number,
+            "the shard stopped on request; its session ended"
+        );
+        return ShardExit::Stopped {
+            epoch: shard.watermark.epoch(),
+        };
+    }
     if exit == ShardExit::Cancelled
         && let Some(park) = options.park
     {
@@ -481,6 +518,9 @@ struct Shard {
     tap: Option<Arc<dyn FrameTap>>,
     filter: Option<Arc<dyn FrameFilter>>,
     starts: Option<Arc<SessionStartGate>>,
+    /// Fires when a handle stops the shard; kept apart from `control`,
+    /// which is dropped once every handle is gone.
+    stop: Option<Cancellation>,
 }
 
 /// Why a shard could not send IDENTIFY.
@@ -618,6 +658,11 @@ fn reconnect_kind(failure: Failure, action: CloseAction) -> Option<&'static str>
 }
 
 impl Shard {
+    /// Whether a handle asked the shard to stop.
+    fn stopping(&self) -> bool {
+        self.stop.as_ref().is_some_and(Cancellation::is_cancelled)
+    }
+
     /// Waits offline, before connecting for a new session, until a session
     /// start is available: refreshes the count if due and, while no start
     /// is left, waits until the limit resets.
@@ -790,7 +835,11 @@ impl Shard {
             let step = tokio::select! {
                 biased;
                 () = cancel.cancelled() => {
-                    close(&*self.clock, &mut socket, 4000).await;
+                    // discord: discord-api-docs developers/events/gateway.mdx,
+                    // "Disconnecting": 1000 invalidates the session, any
+                    // other code keeps it resumable.
+                    let code = if self.stopping() { 1000 } else { 4000 };
+                    close(&*self.clock, &mut socket, code).await;
                     return Err(ShardExit::Cancelled);
                 }
                 result = async { identify.as_mut().expect("guarded").await }, if identify.is_some() => {

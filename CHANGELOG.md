@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ShardHandle::stop` stops one shard for good while the rest of the
+  process goes on: the shard closes its connection with close code 1000,
+  which ends its session so it cannot be resumed, parks nothing, and its
+  task returns the new `ShardExit::Stopped { epoch }` with the session
+  epoch it reached, to start a replacement shard above.
 - Typed test assertions in `rda-test`: `rda_test::sent::SentMessage`
   reads a sent message's text, embeds (as `MessageEmbed`), components
   (flattened to `SentComponent`s with custom ID, label, URL, text and

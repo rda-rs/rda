@@ -1,5 +1,5 @@
 //! Requests to a running shard from outside its task: a forced reconnect,
-//! a presence update or another gateway command.
+//! a stop, a presence update or another gateway command.
 //!
 //! [`channel`] makes a [`ShardHandle`], which any task can hold and clone,
 //! and a [`ShardControl`], which goes into
@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
+use rda_rt::tokio::Cancellation;
 use tokio::sync::{mpsc, oneshot};
 
 use super::command::{BotPresence, MemberRequest, VoiceStateRequest};
@@ -70,12 +71,18 @@ pub(crate) enum CommandKind {
 pub fn channel() -> (ShardHandle, ShardControl) {
     let (sender, receiver) = mpsc::unbounded_channel();
     let latency = Arc::new(AtomicU64::new(NO_LATENCY));
+    let stop = Cancellation::new();
     (
         ShardHandle {
             sender,
             latency: Arc::clone(&latency),
+            stop: stop.clone(),
         },
-        ShardControl { receiver, latency },
+        ShardControl {
+            receiver,
+            latency,
+            stop,
+        },
     )
 }
 
@@ -90,6 +97,10 @@ pub struct ShardHandle {
     /// The last heartbeat latency in nanoseconds, written by the shard
     /// task; [`NO_LATENCY`] until the first one.
     latency: Arc<AtomicU64>,
+    /// Fired by [`stop`](Self::stop). A token rather than a request in the
+    /// queue, so a stop is seen at once wherever the task waits, ahead of
+    /// queued commands.
+    stop: Cancellation,
 }
 
 impl ShardHandle {
@@ -123,6 +134,32 @@ impl ShardHandle {
     /// dropped without running it), so the request goes nowhere.
     pub fn reconnect(&self, how: Reconnect) -> bool {
         self.sender.send(Request::Reconnect(how)).is_ok()
+    }
+
+    /// Asks the shard to stop for good: it closes its connection with
+    /// close code 1000, which ends the session so that it can no longer be
+    /// resumed, and its task returns
+    /// [`ShardExit::Stopped`](super::task::ShardExit::Stopped) with the
+    /// session epoch it reached. Nothing is
+    /// left in its [`SessionPark`](crate::persist::SessionPark), even if it
+    /// has one.
+    ///
+    /// Use it when this process must stop working on the shard while the
+    /// rest of the process goes on, for example when it lost the lease
+    /// that made the shard its own: another process may take the shard
+    /// over, and two connections must not deliver the same events. To
+    /// stop a whole process, cancel the shards' cancellation instead,
+    /// which keeps their sessions resumable.
+    ///
+    /// The stop is seen at once wherever the shard is: connected, waiting
+    /// to reconnect or waiting for a session start. Requests sent after it
+    /// fail as the shard stops. Stopping a shard twice changes nothing.
+    ///
+    /// Returns `false` when the shard had already stopped (or its options
+    /// were dropped without running it).
+    pub fn stop(&self) -> bool {
+        self.stop.cancel();
+        !self.sender.is_closed()
     }
 
     /// Changes the bot's presence on this shard.
@@ -237,9 +274,16 @@ impl ShardHandle {
 pub struct ShardControl {
     receiver: mpsc::UnboundedReceiver<Request>,
     latency: Arc<AtomicU64>,
+    stop: Cancellation,
 }
 
 impl ShardControl {
+    /// Fires when a handle asks the shard to stop
+    /// ([`ShardHandle::stop`]).
+    pub(crate) fn stop_signal(&self) -> Cancellation {
+        self.stop.clone()
+    }
+
     /// Makes `latency` the value [`ShardHandle::latency`] reports.
     pub(crate) fn record_latency(&self, latency: Duration) {
         let nanos = u64::try_from(latency.as_nanos()).unwrap_or(NO_LATENCY - 1);
