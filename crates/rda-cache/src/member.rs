@@ -50,6 +50,37 @@ pub struct CachedMember {
     pub(crate) user: Arc<UserEntry>,
 }
 
+impl rda_model::guild::MemberData for CachedMember {
+    fn user_id(&self) -> UserId {
+        self.user_id
+    }
+
+    fn roles(&self) -> &[RoleId] {
+        &self.roles
+    }
+
+    fn nick(&self) -> Option<&str> {
+        self.nick.as_deref()
+    }
+
+    fn joined_at(&self) -> Option<Timestamp> {
+        self.joined_at
+    }
+
+    fn communication_disabled_until(&self) -> Option<Timestamp> {
+        self.communication_disabled_until
+    }
+
+    /// The nickname, borrowed; otherwise the user's display name or
+    /// username, copied from the shared user.
+    fn display_name(&self) -> std::borrow::Cow<'_, str> {
+        match &self.nick {
+            Some(nick) => std::borrow::Cow::Borrowed(nick),
+            None => std::borrow::Cow::Owned(self.user().display_name().to_owned()),
+        }
+    }
+}
+
 impl CachedMember {
     /// The member's mention, `<@id>`, by [`user_id`](Self::user_id).
     /// Discord shows it with the member's server nickname.

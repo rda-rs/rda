@@ -44,7 +44,9 @@ use std::sync::Arc;
 use rda_cache::{Cache, CacheCommand, CacheEntity, CachedMember, ExternalStore};
 use rda_http::client::Http;
 use rda_model::channel::{Channel, Thread};
-use rda_model::guild::{Emoji, Guild, GuildChannel, GuildMember, GuildRole, GuildSticker};
+use rda_model::guild::{
+    Emoji, Guild, GuildChannel, GuildMember, GuildRole, GuildSticker, MemberData,
+};
 use rda_model::id::{ChannelId, EmojiId, GuildId, RoleId, StickerId, UserId};
 use rda_model::voice::VoiceState;
 
@@ -104,18 +106,40 @@ pub struct Resolver {
     external: Option<Arc<dyn ExternalStore>>,
 }
 
-/// A member from [`Resolver::member`]: the local cache keeps its own
-/// compact form, the other sources return Discord's.
+/// A member from [`Resolver::member`], from whichever source had it: the
+/// local cache keeps its own compact form, the external store and REST
+/// return Discord's.
+///
+/// Read it through [`MemberData`] (in the prelude), which every member
+/// type implements, or match on the source. The methods below are the
+/// same as the trait's and work without importing it.
+///
+/// # Examples
+///
+/// ```no_run
+/// use rda::prelude::*;
+/// use rda::resolve::AnyMember;
+///
+/// # async fn run(ctx: EventCtx, guild: GuildId, user: UserId) -> Result {
+/// let member: AnyMember = ctx.resolve().member(guild, user).await?;
+/// println!("{} has {} roles", member.display_name(), member.roles().len());
+/// # Ok(()) }
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub enum ResolvedMember {
+pub enum AnyMember {
     /// From the local cache.
     Cached(Arc<CachedMember>),
     /// From the external store or REST.
     Fetched(Box<GuildMember>),
 }
 
-impl ResolvedMember {
+/// The former name of [`AnyMember`], which was easy to confuse with the
+/// interaction's `rda::model::interaction::ResolvedMember`.
+#[deprecated(note = "renamed to `AnyMember`")]
+pub type ResolvedMember = AnyMember;
+
+impl AnyMember {
     /// The member's user ID.
     pub fn user_id(&self) -> UserId {
         match self {
@@ -137,6 +161,41 @@ impl ResolvedMember {
         match self {
             Self::Cached(member) => member.nick.as_deref(),
             Self::Fetched(member) => member.nick.as_deref(),
+        }
+    }
+}
+
+impl MemberData for AnyMember {
+    fn user_id(&self) -> UserId {
+        AnyMember::user_id(self)
+    }
+
+    fn roles(&self) -> &[RoleId] {
+        AnyMember::roles(self)
+    }
+
+    fn nick(&self) -> Option<&str> {
+        AnyMember::nick(self)
+    }
+
+    fn joined_at(&self) -> Option<rda_model::timestamp::Timestamp> {
+        match self {
+            Self::Cached(member) => member.joined_at,
+            Self::Fetched(member) => member.joined_at,
+        }
+    }
+
+    fn communication_disabled_until(&self) -> Option<rda_model::timestamp::Timestamp> {
+        match self {
+            Self::Cached(member) => member.communication_disabled_until,
+            Self::Fetched(member) => member.communication_disabled_until,
+        }
+    }
+
+    fn display_name(&self) -> std::borrow::Cow<'_, str> {
+        match self {
+            Self::Cached(member) => member.display_name(),
+            Self::Fetched(member) => member.display_name(),
         }
     }
 }
@@ -275,15 +334,15 @@ impl Resolver {
     ///
     /// The REST error when no earlier source has the member and Discord's
     /// answer is an error (`404` when the user is not a member).
-    pub async fn member(&self, guild: GuildId, user: UserId) -> Result<ResolvedMember> {
+    pub async fn member(&self, guild: GuildId, user: UserId) -> Result<AnyMember> {
         if let Some(found) = self.local(guild, |cached| cached.member(user)) {
-            return Ok(ResolvedMember::Cached(found));
+            return Ok(AnyMember::Cached(found));
         }
         if let Some(found) = self.ask("member", |store| store.member(guild, user)).await {
-            return Ok(ResolvedMember::Fetched(Box::new(found)));
+            return Ok(AnyMember::Fetched(Box::new(found)));
         }
         let found = self.http.api().get_guild_member(guild, user).await?;
-        Ok(ResolvedMember::Fetched(Box::new(found)))
+        Ok(AnyMember::Fetched(Box::new(found)))
     }
 
     /// A thread, active or archived.
@@ -736,8 +795,15 @@ mod tests {
             .member(guild(), UserId::new(9).unwrap())
             .await
             .unwrap();
-        assert!(matches!(member, ResolvedMember::Fetched(_)));
+        assert!(matches!(member, AnyMember::Fetched(_)));
         assert_eq!((member.user_id().get(), member.nick()), (9, Some("rest")));
+        assert_eq!(member.display_name(), "rest");
+        assert!(member.joined_at().is_some());
+        #[allow(deprecated)]
+        {
+            let renamed: ResolvedMember = member;
+            assert!(matches!(renamed, ResolvedMember::Fetched(_)));
+        }
     }
 
     #[tokio::test]

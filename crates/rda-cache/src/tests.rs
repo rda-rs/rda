@@ -2593,3 +2593,32 @@ fn voice_updates_have_no_old_value_without_the_voice_state_policy() {
             .is_none()
     );
 }
+
+#[test]
+fn cached_members_read_like_every_other_member() {
+    use rda_model::guild::MemberData;
+
+    let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
+    cache.apply(&event(
+        EventKind::GuildCreate,
+        &format!(r#"{{"id":"{GUILD}","unavailable":true}}"#),
+    ));
+    cache.apply(&member_add(GUILD, 5, r#""Mia""#));
+    cache.apply(&member_add(GUILD, 6, "null"));
+    let guild = cache.guild(guild_id()).unwrap();
+    let named = guild.member(UserId::new(5).unwrap()).unwrap();
+    let unnamed = guild.member(UserId::new(6).unwrap()).unwrap();
+    fn describe(member: &impl MemberData) -> String {
+        format!(
+            "{} {} {:?} {}",
+            member.user_id(),
+            member.display_name(),
+            member.nick(),
+            member.joined_at().is_some()
+        )
+    }
+    assert_eq!(describe(&*named), r#"5 Mia Some("Mia") true"#);
+    assert_eq!(describe(&*unnamed), "6 u6 None true");
+    assert!(!named.has_role(RoleId::new(GUILD).unwrap()));
+    assert!(!named.is_timed_out(Wall::from_unix_millis(0)));
+}

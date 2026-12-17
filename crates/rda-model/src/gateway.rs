@@ -286,3 +286,6 @@ impl From<&AvailableGuild> for crate::guild::Guild {
         }
     }
 }
+
+// The member payloads read like every other member.
+crate::guild::member_data!(GuildMemberAdd, GuildMemberUpdate);

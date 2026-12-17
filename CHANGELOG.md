@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `MemberData` (in `rda_model::guild` and the prelude) reads any full
+  member the same way: `user_id()`, `roles()`, `nick()`, `joined_at()`,
+  `communication_disabled_until()`, `display_name()`, `has_role()` and
+  `is_timed_out(now)`. It is implemented for `GuildMember`, the gateway's
+  `GuildMemberAdd` and `GuildMemberUpdate` payloads, the cache's
+  `CachedMember`, the interaction's `Member` and the resolver's
+  `AnyMember`, so a helper taking `&impl MemberData` works with each.
 - `EventCtx::guild_config::<T>(guild_id)` reads a guild's `GuildConfig<T>`
   settings from the client's store in event handlers, which have no
   guild of their own: `ctx.guild_config::<Welcome>(member.guild_id)`
@@ -3162,6 +3169,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `rda::resolve::ResolvedMember`, the member `Resolver::member` returns,
+  is renamed to `AnyMember`, so it is no longer confused with the
+  interaction's `rda::model::interaction::ResolvedMember`. The old name
+  remains as a deprecated alias.
 - **Breaking:** `GuildMemberUpdate`, `GuildRoleUpdate` and
   `VoiceStateUpdate` are update events with public `old` and `new`
   fields instead of wrappers of the payload: they still deref to the
