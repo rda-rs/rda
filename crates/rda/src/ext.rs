@@ -57,7 +57,7 @@ use rda_http::api::{
 };
 use rda_http::builders::Reply;
 use rda_http::client::Http;
-use rda_http::paginate::AnswerVoters;
+use rda_http::paginate::{AnswerVoters, ChannelMessages};
 use rda_model::channel::{DmChannel, Thread};
 use rda_model::guild::GuildMember;
 use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, UserId};
@@ -77,11 +77,13 @@ use crate::middleware::{Chain, OutgoingKind, point};
 use crate::setup::IntoCommands;
 
 mod audit_log;
+mod channels;
 mod members;
 mod overwrites;
 mod positions;
 
 pub use audit_log::AuditLog;
+pub use channels::{CreateChannel, CreateThread, DeleteChannel, EditChannel, EditThread, Purge};
 pub use members::{Prune, PruneDryRun, SearchMembers};
 pub use overwrites::EditOverwrite;
 pub use positions::{SetChannelPosition, SetRolePosition};
@@ -606,6 +608,229 @@ pub trait ChannelIdExt {
             crate::helpers::overwrites::OverwriteEdit,
         ) -> crate::helpers::overwrites::OverwriteEdit,
     ) -> EditOverwrite;
+
+    /// The channel's messages, newest first, as a lazy pager that fetches
+    /// up to 100 per request while it is read. Bound it with
+    /// [`limit`](ChannelMessages::limit),
+    /// [`before`](ChannelMessages::before) and
+    /// [`after`](ChannelMessages::after), or walk
+    /// [`oldest_first`](ChannelMessages::oldest_first). Needs the View
+    /// Channel and Read Message History permissions.
+    ///
+    /// Low-level equivalent: [`Api::list_messages`](rda_http::client::Api::list_messages).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let last_50 = channel.messages(&ctx).limit(50).collect().await?;
+    /// let mut walk = channel.messages(&ctx);
+    /// while let Some(message) = walk.next().await {
+    ///     if message?.pinned {
+    ///         break;
+    ///     }
+    /// }
+    /// # let _ = last_50;
+    /// # Ok(()) }
+    /// ```
+    fn messages(self, via: &impl AsHttp) -> ChannelMessages;
+
+    /// Fetches the message `message` of the channel. Needs the View
+    /// Channel and Read Message History permissions.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it: an unknown message (Discord error 10008)
+    /// or missing permissions.
+    fn message(self, via: &impl AsHttp, message: MessageId) -> BoxFuture<'static, Result<Message>>;
+
+    /// Deletes the channel's `count` most recent messages, as a moderator's
+    /// purge command does. Set an audit log reason on the returned
+    /// [`Purge`], then await it for how many messages were deleted. Needs
+    /// the Manage Messages and Read Message History permissions.
+    ///
+    /// The messages are fetched newest first and deleted with Discord's
+    /// bulk endpoint, 100 per request (a single message with the normal
+    /// delete). Discord deletes nothing in bulk that is older than two
+    /// weeks, so the purge stops at the first message that old (by its
+    /// ID's creation time, on the client's clock) and leaves it and
+    /// everything older: deleting those one at a time could take a
+    /// request each. The count it returns says how many were deleted;
+    /// fewer than `count` means the channel ran out of recent messages.
+    /// To delete chosen messages, old ones included, use
+    /// [`bulk_delete`](Self::bulk_delete).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let deleted = channel.purge(&ctx, 50).reason("Spam wave").await?;
+    /// ctx.reply(format!("Deleted {deleted} messages.")).ephemeral().await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/message.mdx, "Bulk Delete Messages".
+    fn purge(self, via: &impl AsHttp, count: usize) -> Purge;
+
+    /// Shows "the bot is typing" in the channel for 10 seconds, or until
+    /// the bot sends a message. Use it before a reply that takes a few
+    /// seconds to compute; a slash command's
+    /// [`defer`](crate::interaction::ctx::Ctx::defer) does this for
+    /// interactions.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it, for example without the Send Messages
+    /// permission.
+    // discord: developers/resources/channel.mdx, "Trigger Typing Indicator"
+    // (expires after 10 seconds).
+    fn typing(self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
+
+    /// Creates a thread named `name` (1 to 100 characters) in the channel,
+    /// without a starter message: a public thread unless set
+    /// [`private`](CreateThread::private). Set its options and an audit
+    /// log reason on the returned [`CreateThread`], then await it for the
+    /// thread. Needs the Create Public Threads permission (Create Private
+    /// Threads for a private thread).
+    ///
+    /// To start a thread from a message, use
+    /// [`MessageExt::start_thread`]; for a post in a forum channel, use
+    /// [`Api::create_thread`](rda_http::client::Api::create_thread) with a
+    /// forum body.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::model::channel::ThreadAutoArchiveDuration;
+    /// use rda::prelude::*;
+    ///
+    /// let thread = channel
+    ///     .create_thread(&ctx, "ticket-1234")
+    ///     .private()
+    ///     .invitable(false)
+    ///     .auto_archive(ThreadAutoArchiveDuration::OneDay)
+    ///     .reason("Ticket opened")
+    ///     .await?;
+    /// thread.id.add_thread_member(&ctx, ctx.user_id()).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "Start Thread without
+    // Message".
+    fn create_thread(self, via: &impl AsHttp, name: impl Into<String>) -> CreateThread;
+
+    /// Archives the thread: it leaves the channel list and takes no edits
+    /// until it is unarchived; a member's new message unarchives it unless
+    /// it is also [locked](EditThread::locked). Chain more changes and an
+    /// audit log reason on the returned [`EditThread`], then await it.
+    /// Archiving a thread the bot did not create needs the Manage Threads
+    /// permission.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, thread: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// thread.archive(&ctx).locked(true).reason("Ticket closed").await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "Modify Channel", "JSON
+    // Params (Thread)".
+    fn archive(self, via: &impl AsHttp) -> EditThread;
+
+    /// Locks the thread: only members with the Manage Threads permission
+    /// can write in it or unarchive it. Needs that permission. Chain more
+    /// changes on the returned [`EditThread`], such as
+    /// [`archived`](EditThread::archived), then await it.
+    fn lock(self, via: &impl AsHttp) -> EditThread;
+
+    /// Unarchives the thread. Unarchiving a thread that is not locked
+    /// needs only the Send Messages In Threads permission; a locked one
+    /// needs Manage Threads. Chain more changes on the returned
+    /// [`EditThread`] (an archived thread takes changes only together with
+    /// unarchiving), then await it.
+    fn unarchive(self, via: &impl AsHttp) -> EditThread;
+
+    /// Changes the thread: chain what to change (name, slowmode,
+    /// auto-archive, archived, locked) on the returned [`EditThread`],
+    /// then await it. For a channel that is not a thread, use
+    /// [`edit`](Self::edit).
+    fn edit_thread(self, via: &impl AsHttp) -> EditThread;
+
+    /// Adds `user` to the thread, which for a private thread lets them see
+    /// it. The bot needs to be able to send messages in the thread, and
+    /// the thread must not be archived. Adding a member twice changes
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// A `MissingPermissions` user error when the preflight knows the bot
+    /// cannot send in the thread; otherwise when Discord rejects it, for
+    /// example for an archived thread.
+    // discord: developers/resources/channel.mdx, "Add Thread Member".
+    fn add_thread_member(self, via: &impl AsHttp, user: UserId) -> BoxFuture<'static, Result>;
+
+    /// Removes `user` from the thread. Needs the Manage Threads permission,
+    /// unless the bot created the private thread; the thread must not be
+    /// archived.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it, for example without that permission.
+    // discord: developers/resources/channel.mdx, "Remove Thread Member".
+    fn remove_thread_member(self, via: &impl AsHttp, user: UserId) -> BoxFuture<'static, Result>;
+
+    /// Changes the guild channel: chain what to change (name, topic, age
+    /// restriction, slowmode, category, position) and an audit log reason
+    /// on the returned [`EditChannel`], then await it. Needs the Manage
+    /// Channels permission. For threads, use [`edit_thread`](Self::edit_thread);
+    /// for permission overwrites, [`edit_overwrite`](Self::edit_overwrite).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// channel
+    ///     .edit(&ctx)
+    ///     .topic("Questions about the bot")
+    ///     .slowmode(secs(30))
+    ///     .reason("Too busy")
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    fn edit(self, via: &impl AsHttp) -> EditChannel;
+
+    /// Deletes the channel, or the thread. Deleting a category keeps its
+    /// channels, which move out of it. A deleted guild channel cannot be
+    /// restored. Set an audit log reason on the returned
+    /// [`DeleteChannel`], then await it. Needs the Manage Channels
+    /// permission (Manage Threads for a thread).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// channel.delete(&ctx).reason("Event is over").await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "Delete/Close Channel".
+    fn delete(self, via: &impl AsHttp) -> DeleteChannel;
+}
+
+/// The newest creation time, in Unix milliseconds on `http`'s clock, of a
+/// message too old to be deleted in bulk. A small margin keeps a message
+/// that ages during the request out of the batch.
+fn bulk_delete_cutoff(http: &Http) -> i64 {
+    http.clock().wall().as_unix_millis() - BULK_DELETE_MAX_AGE_MILLIS
+        + BULK_DELETE_AGE_MARGIN_MILLIS
 }
 
 // discord: developers/resources/message.mdx, "Bulk Delete Messages": 2 to
@@ -641,10 +866,8 @@ impl ChannelIdExt for ChannelId {
                 gate.channel(self, required)?;
             }
             // A bulk delete refuses messages older than two weeks; those
-            // are deleted one at a time instead. A small margin keeps a
-            // message that ages during the request out of the batch.
-            let cutoff = http.clock().wall().as_unix_millis() - BULK_DELETE_MAX_AGE_MILLIS
-                + BULK_DELETE_AGE_MARGIN_MILLIS;
+            // are deleted one at a time instead.
+            let cutoff = bulk_delete_cutoff(&http);
             let (recent, old): (Vec<MessageId>, Vec<MessageId>) = messages
                 .into_iter()
                 .partition(|id| id.created_at().as_unix_millis() > cutoff);
@@ -692,6 +915,68 @@ impl ChannelIdExt for ChannelId {
             target.into(),
             edit,
         )
+    }
+
+    fn messages(self, via: &impl AsHttp) -> ChannelMessages {
+        via.as_http().channel_messages(self)
+    }
+
+    fn message(self, via: &impl AsHttp, message: MessageId) -> BoxFuture<'static, Result<Message>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().get_message(self, message).await?) })
+    }
+
+    fn purge(self, via: &impl AsHttp, count: usize) -> Purge {
+        Purge::new(via.as_http().clone(), Gate::of(via), self, count)
+    }
+
+    fn typing(self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
+        let http = via.as_http().clone();
+        Box::pin(async move {
+            http.api().trigger_typing_indicator(self).await?;
+            Ok(())
+        })
+    }
+
+    fn create_thread(self, via: &impl AsHttp, name: impl Into<String>) -> CreateThread {
+        CreateThread::new(via.as_http().clone(), Gate::of(via), self, name.into())
+    }
+
+    fn archive(self, via: &impl AsHttp) -> EditThread {
+        self.edit_thread(via).archived(true)
+    }
+
+    fn lock(self, via: &impl AsHttp) -> EditThread {
+        self.edit_thread(via).locked(true)
+    }
+
+    fn unarchive(self, via: &impl AsHttp) -> EditThread {
+        self.edit_thread(via).archived(false)
+    }
+
+    fn edit_thread(self, via: &impl AsHttp) -> EditThread {
+        EditThread::new(via.as_http().clone(), Gate::of(via), self)
+    }
+
+    fn add_thread_member(self, via: &impl AsHttp, user: UserId) -> BoxFuture<'static, Result> {
+        let (http, gate) = (via.as_http().clone(), Gate::of(via));
+        Box::pin(async move {
+            gate.channel(self, ChannelAction::SendMessage)?;
+            Ok(http.api().add_thread_member(self, user).await?)
+        })
+    }
+
+    fn remove_thread_member(self, via: &impl AsHttp, user: UserId) -> BoxFuture<'static, Result> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().delete_thread_member(self, user).await?) })
+    }
+
+    fn edit(self, via: &impl AsHttp) -> EditChannel {
+        EditChannel::new(via.as_http().clone(), Gate::of(via), self)
+    }
+
+    fn delete(self, via: &impl AsHttp) -> DeleteChannel {
+        DeleteChannel::new(via.as_http().clone(), self)
     }
 }
 
@@ -1573,6 +1858,40 @@ pub trait GuildIdExt {
         role: rda_model::id::RoleId,
         placement: crate::helpers::positions::Placement<rda_model::id::marker::RoleMarker>,
     ) -> SetRolePosition;
+
+    /// Creates a channel named `name` (1 to 100 characters) in the guild:
+    /// a text channel unless another kind is set on the returned
+    /// [`CreateChannel`] ([`voice`](CreateChannel::voice),
+    /// [`category`](CreateChannel::category),
+    /// [`forum`](CreateChannel::forum), ...), with its category, topic,
+    /// permission overwrites and an audit log reason, then await it for
+    /// the channel. Needs the Manage Channels permission.
+    ///
+    /// Discord lowercases text channel names and replaces spaces with
+    /// dashes.
+    ///
+    /// Low-level equivalent: [`Api::create_guild_channel`](rda_http::client::Api::create_guild_channel).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, staff: rda::model::id::RoleId, support: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let guild = ctx.guild_id()?;
+    /// let channel = guild
+    ///     .create_channel(&ctx, "staff-room")
+    ///     .parent(support)
+    ///     .topic("Staff only")
+    ///     .overwrite(guild.everyone_role(), |p| p.deny(Permissions::VIEW_CHANNEL))
+    ///     .overwrite(staff, |p| p.allow(Permissions::VIEW_CHANNEL))
+    ///     .reason("Staff channel")
+    ///     .await?;
+    /// # let _ = channel;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Create Guild Channel".
+    fn create_channel(self, via: &impl AsHttp, name: impl Into<String>) -> CreateChannel;
 }
 
 impl GuildIdExt for GuildId {
@@ -1684,6 +2003,10 @@ impl GuildIdExt for GuildId {
         placement: crate::helpers::positions::Placement<rda_model::id::marker::RoleMarker>,
     ) -> SetRolePosition {
         SetRolePosition::new(via.as_http().clone(), Gate::of(via), self, role, placement)
+    }
+
+    fn create_channel(self, via: &impl AsHttp, name: impl Into<String>) -> CreateChannel {
+        CreateChannel::new(via.as_http().clone(), Gate::of(via), self, name.into())
     }
 }
 

@@ -10,6 +10,22 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Channel and thread helpers on `ChannelIdExt`: `messages` (the lazy
+  message pager), `message` (fetch one), `purge(n)` (delete the last `n`
+  messages in bulk, stopping at the first one older than two weeks,
+  returning how many were deleted), `typing`, `create_thread(name)`
+  (a public thread without a starter message, or `.private()`, with
+  `.invitable()`, `.auto_archive()`, `.slowmode()`), `archive`, `lock`,
+  `unarchive` and `edit_thread` (an `EditThread` with `.archived()`,
+  `.locked()`, `.name()`, ...), `add_thread_member`,
+  `remove_thread_member`, `edit` (name, topic, NSFW, slowmode, category,
+  position) and `delete`. `GuildIdExt::create_channel(name)` creates a
+  text channel or, with `.voice()`, `.category()`, `.forum()`, ...,
+  another kind, with its category, topic and permission overwrites
+  (`.overwrite(target, |p| p.deny(..))`). The builders take an audit log
+  reason, refuse names outside 1 to 100 characters and slowmodes over 6
+  hours as user errors, and run the permission preflight where the
+  needed permission is certain.
 - `rda_model::message::ReactionEmoji` names an emoji to react with: a
   Unicode emoji or a custom emoji by ID, converted from `&str`/`String`
   (`"👍"`, `"name:id"`, `"<:name:id>"`, `"<a:name:id>"`), a guild
