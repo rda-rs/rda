@@ -6,7 +6,7 @@
 //! `type`. Whether a message uses Components V2 follows from its components:
 //! the builder sets the flag (see [`Reply`](super::Reply)).
 
-use super::accessibility::{AccessibilityIssue, AccessibilityProblem, emoji_only};
+use super::accessibility::{AccessibilityIssue, AccessibilityProblem, emoji_only, missing_alt};
 use rda_model::channel::ChannelType;
 use rda_model::color::Color;
 use rda_model::component::{
@@ -180,7 +180,11 @@ pub fn validate_message(
 }
 
 /// Adds the accessibility problems of `components` to `issues`: emoji-only
-/// button and select option labels, and thumbnails without alt text.
+/// button and select option labels, and thumbnails and media gallery items
+/// without alt text. File components are left out: Discord gives them no
+/// description field.
+// discord: developers/components/reference.mdx, "Thumbnail" and "Media
+// Gallery Item": `description` is the alt text; "File" has none.
 pub(crate) fn accessibility(components: &[Component], issues: &mut Vec<AccessibilityIssue>) {
     fn visit(component: &Component, path: &str, issues: &mut Vec<AccessibilityIssue>) {
         match component {
@@ -218,19 +222,19 @@ pub(crate) fn accessibility(components: &[Component], issues: &mut Vec<Accessibi
                 }
             }
             Component::Thumbnail(thumbnail) => {
-                if thumbnail.description.is_none() {
+                if missing_alt(thumbnail.description.as_deref()) {
                     issues.push(AccessibilityIssue::new(
                         path,
-                        AccessibilityProblem::MissingAltText,
+                        AccessibilityProblem::MediaWithoutDescription,
                     ));
                 }
             }
             Component::MediaGallery(gallery) => {
                 for (index, item) in gallery.items.iter().enumerate() {
-                    if item.description.is_none() {
+                    if missing_alt(item.description.as_deref()) {
                         issues.push(AccessibilityIssue::new(
                             format!("{path}.items[{index}]"),
-                            AccessibilityProblem::MissingAltText,
+                            AccessibilityProblem::MediaWithoutDescription,
                         ));
                     }
                 }

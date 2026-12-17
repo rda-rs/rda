@@ -72,10 +72,13 @@ fn issues_are_found_in_files_rows_containers_sections_and_selects() {
     assert_eq!(
         found,
         [
-            ("files[0]".to_owned(), AccessibilityProblem::MissingAltText),
+            (
+                "files[0]".to_owned(),
+                AccessibilityProblem::ImageFileWithoutDescription
+            ),
             (
                 "components[0].components[0].accessory".to_owned(),
-                AccessibilityProblem::MissingAltText
+                AccessibilityProblem::MediaWithoutDescription
             ),
             (
                 "components[1].components[0]".to_owned(),

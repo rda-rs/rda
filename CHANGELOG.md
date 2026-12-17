@@ -2029,12 +2029,20 @@ All crates in the workspace share one version and one changelog.
   `rest.request` span.
 
 - Accessibility checks: before sending a reply, RDA logs a warning in
-  debug builds for attached images and thumbnails without alt text and
-  for button or select option labels made only of emoji.
+  debug builds for images without alt text and for button or select
+  option labels made only of emoji.
   `ClientBuilder::strict_accessibility` (or
   `HttpBuilder::strict_accessibility`) refuses such messages instead;
   `Reply::accessibility_issues` lists the problems and
-  `Reply::validate_for` runs every check as the send paths do.
+  `Reply::validate_for` runs every check as the send paths do. Each kind
+  of undescribed image has its own `AccessibilityProblem` variant, so
+  the advice names the fix: `ImageFileWithoutDescription` (attached
+  image files), `EmbedImageWithoutAlt` and `EmbedThumbnailWithoutAlt`
+  (embed images and thumbnails, fixed with `EmbedImage::alt`) and
+  `MediaWithoutDescription` (thumbnail components and media gallery
+  items); `AccessibilityProblem::is_missing_alt_text` groups them. Alt
+  text that is empty or only whitespace counts as missing. File
+  components are not checked: Discord gives them no description.
 
 - Plugins: `Plugin` and `App` (both in the prelude) package a feature's
   commands, components, modals, event handlers, middleware, state and

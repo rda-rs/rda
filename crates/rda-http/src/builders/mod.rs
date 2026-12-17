@@ -489,35 +489,86 @@ impl Reply {
         self.validate()
     }
 
-    /// The accessibility problems in the message: attached images and
-    /// thumbnails without alt text, and button or select option labels
-    /// with only emoji. Nothing here breaks a Discord limit; see the
-    /// [`accessibility`] module for why they matter.
+    /// The accessibility problems in the message, in message order:
+    ///
+    /// - attached image files without a description
+    ///   ([`ImageFileWithoutDescription`](accessibility::AccessibilityProblem::ImageFileWithoutDescription),
+    ///   path `files[i]`),
+    /// - embed images and thumbnails without alt text
+    ///   ([`EmbedImageWithoutAlt`](accessibility::AccessibilityProblem::EmbedImageWithoutAlt)
+    ///   and
+    ///   [`EmbedThumbnailWithoutAlt`](accessibility::AccessibilityProblem::EmbedThumbnailWithoutAlt),
+    ///   paths `embeds[i].image` and `embeds[i].thumbnail`),
+    /// - thumbnail components and media gallery items without a
+    ///   description
+    ///   ([`MediaWithoutDescription`](accessibility::AccessibilityProblem::MediaWithoutDescription)),
+    /// - button or select option labels with only emoji
+    ///   ([`EmojiOnlyLabel`](accessibility::AccessibilityProblem::EmojiOnlyLabel)).
+    ///
+    /// Alt text that is empty or only whitespace counts as missing. Nothing
+    /// here breaks a Discord limit; see the [`accessibility`] module for
+    /// why they matter.
     ///
     /// # Examples
     ///
     /// ```
-    /// use rda_http::builders::Reply;
     /// use rda_http::builders::accessibility::AccessibilityProblem;
     /// use rda_http::builders::component::{Button, Component};
+    /// use rda_http::builders::embed::EmbedImage;
     /// use rda_http::builders::upload::Upload;
+    /// use rda_http::builders::{Embed, Reply};
     ///
     /// let reply = Reply::new()
     ///     .file(Upload::bytes("chart.png", vec![0u8; 4]))
+    ///     .embed(
+    ///         Embed::new()
+    ///             .image(EmbedImage::new("https://example.com/map.png").alt("A map of the event area"))
+    ///             .thumbnail("https://example.com/logo.png"),
+    ///     )
     ///     .component(Component::row([Button::primary("👍", "like")]));
     /// let issues = reply.accessibility_issues();
     /// assert_eq!(issues[0].path, "files[0]");
-    /// assert_eq!(issues[0].problem, AccessibilityProblem::MissingAltText);
-    /// assert_eq!(issues[1].problem, AccessibilityProblem::EmojiOnlyLabel);
+    /// assert_eq!(issues[0].problem, AccessibilityProblem::ImageFileWithoutDescription);
+    /// assert_eq!(issues[1].path, "embeds[0].thumbnail");
+    /// assert_eq!(issues[1].problem, AccessibilityProblem::EmbedThumbnailWithoutAlt);
+    /// assert_eq!(issues[2].problem, AccessibilityProblem::EmojiOnlyLabel);
+    /// assert_eq!(issues.len(), 3);
     /// ```
     pub fn accessibility_issues(&self) -> Vec<accessibility::AccessibilityIssue> {
+        use accessibility::{AccessibilityIssue, AccessibilityProblem, missing_alt};
+
         let mut issues = Vec::new();
         for (index, file) in self.files.iter().enumerate() {
-            if !file.has_description() && accessibility::is_image(file.name()) {
-                issues.push(accessibility::AccessibilityIssue::new(
+            if missing_alt(file.description_text()) && accessibility::is_image(file.name()) {
+                issues.push(AccessibilityIssue::new(
                     format!("files[{index}]"),
-                    accessibility::AccessibilityProblem::MissingAltText,
+                    AccessibilityProblem::ImageFileWithoutDescription,
                 ));
+            }
+        }
+        // discord: developers/resources/message.mdx, "Embed Image
+        // Structure": `description` is the image's alt text; the spec's
+        // `RichEmbedThumbnail` has the same `description` field.
+        for (index, embed) in self.embeds.iter().enumerate() {
+            // The generated request type has no getters, so the embed is
+            // read from its JSON form; it always serializes.
+            let Ok(json) = serde_json::to_value(embed) else {
+                continue;
+            };
+            for (key, problem) in [
+                ("image", AccessibilityProblem::EmbedImageWithoutAlt),
+                ("thumbnail", AccessibilityProblem::EmbedThumbnailWithoutAlt),
+            ] {
+                let Some(image) = json.get(key).filter(|image| !image.is_null()) else {
+                    continue;
+                };
+                let alt = image.get("description").and_then(serde_json::Value::as_str);
+                if missing_alt(alt) {
+                    issues.push(AccessibilityIssue::new(
+                        format!("embeds[{index}].{key}"),
+                        problem,
+                    ));
+                }
             }
         }
         component::accessibility(&self.components, &mut issues);
@@ -902,6 +953,81 @@ impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embed_images_and_thumbnails_without_alt_text_are_reported() {
+        use accessibility::AccessibilityProblem;
+        use embed::EmbedImage;
+
+        let reply = Reply::new()
+            .embed(Embed::new().title("Text only"))
+            .embed(
+                Embed::new()
+                    .image("https://example.com/map.png")
+                    .thumbnail(EmbedImage::new("https://example.com/logo.png").alt("   ")),
+            )
+            .embed(
+                Embed::new()
+                    .image(EmbedImage::new("https://example.com/map.png").alt("A map"))
+                    .thumbnail(EmbedImage::new("attachment://logo.png").alt("The logo")),
+            );
+        let found: Vec<_> = reply
+            .accessibility_issues()
+            .into_iter()
+            .map(|issue| (issue.path, issue.problem))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (
+                    "embeds[1].image".to_owned(),
+                    AccessibilityProblem::EmbedImageWithoutAlt
+                ),
+                (
+                    "embeds[1].thumbnail".to_owned(),
+                    AccessibilityProblem::EmbedThumbnailWithoutAlt
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn media_and_files_with_blank_descriptions_are_reported() {
+        use accessibility::AccessibilityProblem;
+        use component::{MediaGallery, MediaItem};
+
+        let reply = Reply::new()
+            .file(upload::Upload::bytes("photo.jpg", vec![0u8; 4]).description(" "))
+            .file(upload::Upload::bytes("photo.webp", vec![0u8; 4]).description("A cat"))
+            .file(upload::Upload::bytes("game.zip", vec![0u8; 4]))
+            .component(Component::from(MediaGallery::new([
+                MediaItem::new("attachment://photo.webp").description("A cat"),
+                MediaItem::new("https://example.com/b.png").description(""),
+                MediaItem::new("https://example.com/c.png"),
+            ])));
+        let found: Vec<_> = reply
+            .accessibility_issues()
+            .into_iter()
+            .map(|issue| (issue.path, issue.problem))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (
+                    "files[0]".to_owned(),
+                    AccessibilityProblem::ImageFileWithoutDescription
+                ),
+                (
+                    "components[0].items[1]".to_owned(),
+                    AccessibilityProblem::MediaWithoutDescription
+                ),
+                (
+                    "components[0].items[2]".to_owned(),
+                    AccessibilityProblem::MediaWithoutDescription
+                ),
+            ]
+        );
+    }
 
     #[test]
     fn replacing_a_message_keeps_what_the_reply_sets() {
