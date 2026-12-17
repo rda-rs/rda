@@ -50,6 +50,11 @@ pub use super::guild_state::GuildState;
 /// The message for a guild-only operation used outside a guild.
 pub const GUILD_ONLY: &str = "This only works in a server.";
 
+/// The English text of the error for a user who is not in a voice
+/// channel, from [`Ctx::voice_channel`].
+#[cfg(feature = "cache")]
+const NOT_IN_VOICE: &str = "You are not in a voice channel.";
+
 /// Shared values provided with [`Router::state`](super::router::Router::state),
 /// one per type. Each is stored as an `Arc<T>`, so a lookup clones the
 /// `Arc` out of a borrow (an `Arc<dyn Any>` without `Send + Sync`, as on
@@ -669,6 +674,52 @@ impl Ctx {
             // the channel as whatever it is.
             _ => Ok(self.http().api().get_channel(channel).await?),
         }
+    }
+
+    /// The voice channel the user who used the command is in, in the
+    /// server it was used in: the channel a music or voice command joins.
+    ///
+    /// The user's voice state is looked up through
+    /// [`resolve`](Self::resolve): from the client's cache when it keeps
+    /// members' voice states (`CachePolicy::default().voice_states(true)`,
+    /// no request), else from the external store, else with a REST
+    /// request (`GET /guilds/{guild}/voice-states/{user}`), so it also
+    /// works with voice states not cached. A cached voice state is as
+    /// current as the gateway events the bot received.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Tells you where you are
+    /// #[command(guild_only)]
+    /// async fn where_am_i(ctx: Ctx) -> Result {
+    ///     // Answers "You are not in a voice channel." for users who are not.
+    ///     let channel = ctx.voice_channel().await?;
+    ///     ctx.reply(format!("You are in {}.", channel.mention())).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = where_am_i;
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// A user [`Error`] ("This only works in a server.") outside a
+    /// server, as for [`guild_id`](Self::guild_id); a user [`Error`]
+    /// ("You are not in a voice channel.", framework text
+    /// `rda-not-in-voice`, translated like the other framework texts)
+    /// when the user is in none, so `?` answers the user; otherwise as
+    /// for [`Resolver::voice_state`](crate::resolve::Resolver::voice_state),
+    /// such as a REST error when Discord refuses to tell (for example for
+    /// a channel the bot cannot see).
+    #[cfg(feature = "cache")]
+    pub async fn voice_channel(&self) -> Result<ChannelId> {
+        let guild = self.guild_id()?;
+        let state = self.resolve().voice_state(guild, self.user_id()).await?;
+        state
+            .and_then(|state| state.channel_id)
+            .ok_or_else(|| Error::user_text(super::messages::NOT_IN_VOICE, NOT_IN_VOICE))
     }
 
     // discord: developers/interactions/receiving-and-responding.mdx,

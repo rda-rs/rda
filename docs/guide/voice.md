@@ -40,22 +40,23 @@ let client = Client::from_env()?
 use rda_voice::input::Input;
 use rda_voice::Voice;
 
-/// Plays the intro in a voice channel
+/// Plays the intro in your voice channel
 #[command(guild_only)]
-async fn intro(
-    ctx: Ctx,
-    State(voice): State<Voice>,
-    #[option(desc = "The voice channel")] channel: ChannelId,
-) -> Result {
-    let guild = ctx.guild_id()?;
+async fn intro(ctx: Ctx, State(voice): State<Voice>) -> Result {
+    let channel = ctx.voice_channel().await?;
     ctx.defer().await?;
-    let call = voice.join(guild, channel).await?;
+    let call = voice.join(ctx.guild_id()?, channel).await?;
     call.play(Input::bytes(std::fs::read("intro.opus")?)?);
     ctx.reply("Playing the intro.").await?;
     Ok(())
 }
 ```
 
+- `ctx.voice_channel()` is the voice channel the user is in; users who
+  are in none get "You are not in a voice channel." and the handler
+  stops. It reads the cache when it keeps members' voice states
+  (`CachePolicy::default().voice_states(true)`), and otherwise asks
+  Discord.
 - `join` sends the voice state and returns once the voice connection is
   ready, in an end-to-end encrypted call once the bot has its key (see
   [End-to-end encryption](#end-to-end-encryption-dave)). It fails after the join timeout (10 seconds, see

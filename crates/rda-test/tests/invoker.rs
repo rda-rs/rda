@@ -270,3 +270,55 @@ async fn an_optional_guild_extractor_is_none_in_a_dm() {
     assert_eq!(content(&dm), "tester in a DM");
     assert_eq!(content(&guild), "tester in Discord Testers");
 }
+
+/// Says which voice channel you are in
+#[rda::command(guild_only)]
+async fn voice_here(ctx: Ctx) -> rda::Result {
+    let channel = ctx.voice_channel().await?;
+    ctx.reply(format!("You are in {channel}.")).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_users_voice_channel_is_looked_up_or_explained() {
+    const VOICE_STATE: &str = "/guilds/{guild_id}/voice-states/{user_id}";
+    let bot = TestBot::new(|router| router.register(voice_here));
+    bot.discord().respond(
+        Method::Get,
+        VOICE_STATE,
+        MockResponse::json(
+            200,
+            r#"{"guild_id": "500", "channel_id": "77", "user_id": "42", "session_id": "s",
+            "deaf": false, "mute": false, "self_deaf": false, "self_mute": false,
+            "self_video": false, "suppress": false, "request_to_speak_timestamp": null}"#,
+        ),
+    );
+    let out = bot.slash("voice_here").guild(GUILD).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("You are in 77."));
+    let asked = bot.discord().calls_to(Method::Get, VOICE_STATE);
+    assert_eq!(
+        asked[0].path_and_query,
+        "/api/v10/guilds/500/voice-states/42"
+    );
+
+    // discord: topics/opcodes-and-status-codes.mdx, JSON error code 10065
+    // ("Unknown voice state").
+    let unknown = || MockResponse::error(404, 10065, "Unknown Voice State");
+    bot.discord().respond(Method::Get, VOICE_STATE, unknown());
+    let out = bot.slash("voice_here").guild(GUILD).send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ You are not in a voice channel.")
+    );
+    bot.discord().respond(Method::Get, VOICE_STATE, unknown());
+    let out = bot
+        .slash("voice_here")
+        .guild(GUILD)
+        .locale("de")
+        .send()
+        .await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ Du bist in keinem Sprachkanal.")
+    );
+}

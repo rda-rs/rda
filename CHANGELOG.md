@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Ctx::voice_channel()` returns the voice channel the user who used
+  the command is in, looked up through the resolver (the cache when it
+  keeps voice states, else the external store, else Discord). A user in
+  no voice channel gets the user error "You are not in a voice
+  channel." (framework text `rda-not-in-voice`, built in in English and
+  German), so a music or voice command can join with
+  `lavalink.join(ctx.guild_id()?, ctx.voice_channel().await?)`.
 - `std::time::Duration` is a slash command option type: a text option
   read as a duration such as `30s`, `10m`, `2h`, `1d`, `1w` or `1h30m`,
   with the same syntax prefix commands already read. Text that does not
