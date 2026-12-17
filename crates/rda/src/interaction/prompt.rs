@@ -79,7 +79,7 @@ use rda_model::id::MessageId;
 
 use super::component::ComponentCtx;
 use super::ctx::Ctx;
-use super::reply::ReplyHandle;
+use super::reply::{ReplyBuilder, ReplyHandle, ReplyKind};
 use super::{IncomingInteraction, ResponseError};
 use crate::error::{Error, Result};
 use crate::messages::{self, Text, Translator, Value};
@@ -137,6 +137,7 @@ pub struct Confirm<'a> {
     danger: bool,
     timeout: Duration,
     ephemeral: bool,
+    in_place: bool,
 }
 
 impl fmt::Debug for Confirm<'_> {
@@ -148,6 +149,7 @@ impl fmt::Debug for Confirm<'_> {
             .field("danger", &self.danger)
             .field("timeout", &self.timeout)
             .field("ephemeral", &self.ephemeral)
+            .field("in_place", &self.in_place)
             .finish_non_exhaustive()
     }
 }
@@ -170,6 +172,7 @@ impl<'a> Confirm<'a> {
             danger: false,
             timeout: DEFAULT_CONFIRM_TIMEOUT,
             ephemeral: true,
+            in_place: false,
         }
     }
 
@@ -210,6 +213,46 @@ impl<'a> Confirm<'a> {
     /// filled in instead and keeps the visibility of the defer.
     pub fn ephemeral(mut self, ephemeral: bool) -> Self {
         self.ephemeral = ephemeral;
+        self
+    }
+
+    /// Asks in place: the question replaces the message whose component
+    /// was clicked, as the answer to that click, instead of arriving as a
+    /// new message. Use it in a component handler, so that a "Delete"
+    /// button turns into "Delete this? Yes / No" on the same message.
+    ///
+    /// The whole message is replaced: its text, embeds and components
+    /// give way to the question (with the [embed](Self::embed), if set)
+    /// and the two buttons, which are disabled once answered or timed out
+    /// as usual. The message keeps its visibility, so
+    /// [`ephemeral`](Self::ephemeral) has no effect. After the answer the
+    /// handler can show the outcome on the same message with
+    /// [`ComponentCtx::update`], or send a followup.
+    ///
+    /// It works when the click was not answered yet or was answered with
+    /// an update or [`ComponentCtx::defer_update`]. The default stays a
+    /// new message, because replacing a message removes what it showed.
+    /// A message laid out with Components V2 cannot take a plain question
+    /// in place; ask with a new message there.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// The "Clear" button under a list
+    /// #[component("list:clear")]
+    /// async fn clear(ctx: ComponentCtx) -> Result {
+    ///     if ctx.confirm("Clear the whole list?").danger().in_place().await? {
+    ///         // ... clear it ...
+    ///         ctx.update(Reply::new().content("The list is empty.").replace_message())
+    ///             .await?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn in_place(mut self) -> Self {
+        self.in_place = true;
         self
     }
 
@@ -262,7 +305,10 @@ impl<'a> Confirm<'a> {
     ///
     /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
     /// for a prefix command; as for [`Ctx::reply`] when the question cannot
-    /// be sent (such as a label over 80 characters); as for
+    /// be sent (such as a label over 80 characters), and with
+    /// [`in_place`](Self::in_place) as for [`ComponentCtx::update`] (an
+    /// interaction that is not a component click, or one answered with a
+    /// "thinking..." defer); as for
     /// [`Ctx::collect_components`] outside a gateway client or with too
     /// many open waits (the question's buttons are disabled again then).
     /// A failure to update the message after the answer or the timeout is
@@ -286,11 +332,14 @@ impl<'a> Confirm<'a> {
             question: self.question,
             embed: self.embed,
             danger: self.danger,
+            in_place: self.in_place,
         };
-        let handle = ctx
-            .reply(looks.render(ConfirmState::Open))
-            .ephemeral_if(self.ephemeral)
-            .await?;
+        let open = looks.render(ConfirmState::Open);
+        let handle = if self.in_place {
+            ReplyBuilder::ctx(ctx, ReplyKind::Update, open).await?
+        } else {
+            ctx.reply(open).ephemeral_if(self.ephemeral).await?
+        };
         let message = message_id(&handle).await?;
         let timeout = limit(ctx, self.timeout);
         let clicks = ctx
@@ -364,6 +413,8 @@ struct ConfirmLooks {
     yes_id: String,
     no_id: String,
     danger: bool,
+    /// Replaces the clicked message, so every render replaces all of it.
+    in_place: bool,
 }
 
 impl ConfirmLooks {
@@ -396,10 +447,15 @@ impl ConfirmLooks {
         if let Some(embed) = &self.embed {
             reply = reply.embed(embed.clone());
         }
-        reply.component(Component::row([
+        let reply = reply.component(Component::row([
             yes.disabled_if(!open),
             no.disabled_if(!open),
-        ]))
+        ]));
+        if self.in_place {
+            reply.replace_message()
+        } else {
+            reply
+        }
     }
 }
 
@@ -794,7 +850,8 @@ impl Ctx {
     ///
     /// The question is the command's answer, or a followup when the
     /// command was already answered; it is ephemeral by default
-    /// ([`Confirm::ephemeral`]). Only the invoking user can answer;
+    /// ([`Confirm::ephemeral`]). In a component handler,
+    /// [`Confirm::in_place`] asks on the clicked message instead. Only the invoking user can answer;
     /// others' clicks get an ephemeral "This menu isn't yours." note. It
     /// waits one minute by default ([`Confirm::timeout`]). After the
     /// answer or the timeout the buttons are disabled, so the message

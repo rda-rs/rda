@@ -67,7 +67,8 @@ struct Setup {
     clock: Arc<dyn Clock>,
 }
 
-/// A worker whose router runs `handler` for the command `run`.
+/// A worker whose router runs `handler` for the command `run` and for
+/// clicks on the button `ask`.
 fn setup<F, Fut>(handler: F) -> Setup
 where
     F: Fn(Ctx) -> Fut + Send + Sync + 'static,
@@ -91,11 +92,13 @@ where
     config.auto_defer = false;
     config.waiters = Some(Registry::new(Arc::clone(&clock)));
     let handler = Arc::new(handler);
-    let router =
-        Router::new(Arc::clone(&clock)).command("run", move |interaction: IncomingInteraction| {
-            let handler = Arc::clone(&handler);
-            async move { handler(Ctx::new(interaction)?).await }
-        });
+    let route = move |interaction: IncomingInteraction| {
+        let handler = Arc::clone(&handler);
+        async move { handler(Ctx::new(interaction)?).await }
+    };
+    let router = Router::new(Arc::clone(&clock))
+        .command("run", route.clone())
+        .component("ask", route);
     let worker = InteractionWorker::new(http, router, Arc::clone(&clock), tracker, config);
     Setup {
         discord,
@@ -268,6 +271,90 @@ async fn a_confirmation_awaited_directly_gives_a_bool() {
     setup.click(11, INVOKER, "rda:confirm:8:yes");
     settle().await;
     assert_eq!(*confirmed.lock().unwrap(), Some(true));
+}
+
+/// A worker whose command and `ask` button ask "Clear the list?" in place
+/// and record the result.
+fn in_place_setup() -> (Setup, Slot<rda::Result<Answer>>) {
+    let result: Slot<rda::Result<Answer>> = Slot::default();
+    let setup = setup({
+        let result = Arc::clone(&result);
+        move |ctx: Ctx| {
+            let result = Arc::clone(&result);
+            async move {
+                let given = ctx
+                    .confirm("Clear the list?")
+                    .timeout(Duration::from_secs(30))
+                    .in_place()
+                    .answer()
+                    .await;
+                *result.lock().unwrap() = Some(given);
+                Ok(())
+            }
+        }
+    });
+    (setup, result)
+}
+
+#[tokio::test(start_paused = true)]
+async fn in_place_asks_by_updating_the_clicked_message() {
+    let (setup, result) = in_place_setup();
+    setup.click(20, INVOKER, "ask");
+    settle().await;
+    let question = setup.answer(20);
+    assert!(question.contains(r#""type":7"#), "an update: {question}");
+    assert!(question.contains("Clear the list?"), "{question}");
+    assert!(question.contains(r#""embeds":[]"#), "replaced: {question}");
+    assert!(!question.contains(r#""flags":64"#), "{question}");
+    assert!(question.contains(r#""custom_id":"rda:confirm:20:yes""#));
+
+    setup.click(21, INVOKER, "rda:confirm:20:yes");
+    settle().await;
+    assert!(matches!(*result.lock().unwrap(), Some(Ok(Answer::Yes))));
+    let update = setup.answer(21);
+    assert!(update.contains(r#""type":7"#), "{update}");
+    assert!(update.contains(r#""disabled":true"#), "{update}");
+    assert!(update.contains("Clear the list?"), "{update}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn in_place_disables_the_buttons_on_the_clicked_message_after_a_timeout() {
+    let (setup, result) = in_place_setup();
+    setup.click(20, INVOKER, "ask");
+    settle().await;
+    RealClock::new().sleep(Duration::from_secs(31)).await;
+    settle().await;
+    assert!(matches!(
+        *result.lock().unwrap(),
+        Some(Ok(Answer::TimedOut))
+    ));
+    let edits: Vec<String> = setup
+        .discord
+        .calls_to(Method::Patch, ORIGINAL)
+        .iter()
+        .filter(|call| call.path_and_query.contains("/tok20/"))
+        .map(|call| String::from_utf8(call.body.to_vec()).unwrap())
+        .collect();
+    assert_eq!(edits.len(), 1, "{edits:?}");
+    assert!(edits[0].contains("No answer in time."), "{}", edits[0]);
+    assert!(edits[0].contains(r#""disabled":true"#), "{}", edits[0]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn in_place_needs_a_message_to_update() {
+    let (setup, result) = in_place_setup();
+    setup.run();
+    settle().await;
+    let result = result.lock().unwrap().take().expect("the handler ran");
+    let error = result.expect_err("a slash command has no message to update");
+    assert!(error.to_string().contains("message to update"), "{error}");
+    let answers = setup.answers(8);
+    assert!(
+        answers
+            .iter()
+            .all(|answer| !answer.contains("Clear the list?")),
+        "the question was not sent: {answers:?}"
+    );
 }
 
 /// A worker whose command shows `paginator()` and records when it ends.

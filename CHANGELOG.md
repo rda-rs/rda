@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Confirm::in_place()` asks a `ctx.confirm(..)` question on the
+  message whose button was clicked, as an update answering the click,
+  instead of sending a new message. The question replaces the whole
+  message; its buttons are disabled after the answer or the timeout as
+  before. Asking in place from an interaction without a message to
+  update is an error; the default is still a new message.
 - Embed images and thumbnails can carry alt text: `Embed::image` and
   `Embed::thumbnail` take a plain URL as before or an `EmbedImage`
   (`EmbedImage::new(url).alt(text)`), sent as the image's
