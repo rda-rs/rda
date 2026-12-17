@@ -34,6 +34,8 @@ async fn main() -> Result {
                     return Ok(());
                 };
                 let embed = Embed::new()
+                    // The member's display name and avatar at the top.
+                    .author(&member.user)
                     .title("Welcome!")
                     .description(format!(
                         "Glad to have you here, {}. Say hello and have a look around.",

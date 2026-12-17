@@ -6,8 +6,6 @@
 //! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_i18n
 //! ```
 
-use rda::i18n::Locales;
-use rda::model::user::Locale;
 use rda::prelude::*;
 
 // Reads `locales/cookbook/<locale>/*.ftl` at compile time and makes a
@@ -18,14 +16,12 @@ rda::i18n!("locales/cookbook");
 #[command]
 async fn greet(
     ctx: Ctx,
-    State(locales): State<Locales>,
     #[option(desc = "Visible to everyone in the channel")] public: Option<bool>,
 ) -> Result {
     let user = ctx.user_id().mention().to_string();
     if public.unwrap_or(false) {
         // Everyone reads it: in the server's language, not the user's.
-        let server = ctx.guild_locale().map(Locale::value);
-        ctx.reply(locales.translate(server, &msg::GreetingPublic { user: &user }))
+        ctx.reply(ctx.t_guild(msg::GreetingPublic { user: &user }))
             .await?;
     } else {
         // In the user's own language, falling back to English.

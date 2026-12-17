@@ -75,10 +75,8 @@ async fn open_ticket(ctx: ComponentCtx) -> Result {
 #[component("ticket-close:{opener}")]
 async fn close_ticket(ctx: ComponentCtx, opener: UserId) -> Result {
     let staff = ctx
-        .interaction()
         .member()
-        .and_then(|member| member.permissions)
-        .is_some_and(|granted| granted.contains(Permissions::MANAGE_THREADS));
+        .is_some_and(|member| member.has_permission(Permissions::MANAGE_THREADS));
     rda::ensure!(
         ctx.user_id() == opener || staff,
         "Only the member who opened this ticket or staff can close it."

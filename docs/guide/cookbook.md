@@ -76,6 +76,8 @@ async fn main() -> Result {
                     return Ok(());
                 };
                 let embed = Embed::new()
+                    // The member's display name and avatar at the top.
+                    .author(&member.user)
                     .title("Welcome!")
                     .description(format!(
                         "Glad to have you here, {}. Say hello and have a look around.",
@@ -347,10 +349,8 @@ async fn open_ticket(ctx: ComponentCtx) -> Result {
 #[component("ticket-close:{opener}")]
 async fn close_ticket(ctx: ComponentCtx, opener: UserId) -> Result {
     let staff = ctx
-        .interaction()
         .member()
-        .and_then(|member| member.permissions)
-        .is_some_and(|granted| granted.contains(Permissions::MANAGE_THREADS));
+        .is_some_and(|member| member.has_permission(Permissions::MANAGE_THREADS));
     rda::ensure!(
         ctx.user_id() == opener || staff,
         "Only the member who opened this ticket or staff can close it."
@@ -387,8 +387,9 @@ Notes:
   and "Close" carries the opener's user ID in its custom ID, so the check
   needs no stored state.
 - The staff check reads the clicker's permissions in the thread from the
-  click itself (`member.permissions`); Discord has already applied the
-  channel's overwrites.
+  click itself (`member.has_permission(..)`, which counts Administrator
+  as every permission); Discord has already applied the channel's
+  overwrites.
 - The ticket is not counted or remembered. To allow one open ticket per
   member, keep the open threads in a [store](settings.md#a-store) and look
   there before creating a new one.
@@ -1065,8 +1066,6 @@ greeting-public = Alle zusammen, sagt { $user } Hallo!
 //! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_i18n
 //! ```
 
-use rda::i18n::Locales;
-use rda::model::user::Locale;
 use rda::prelude::*;
 
 // Reads `locales/cookbook/<locale>/*.ftl` at compile time and makes a
@@ -1077,14 +1076,12 @@ rda::i18n!("locales/cookbook");
 #[command]
 async fn greet(
     ctx: Ctx,
-    State(locales): State<Locales>,
     #[option(desc = "Visible to everyone in the channel")] public: Option<bool>,
 ) -> Result {
     let user = ctx.user_id().mention().to_string();
     if public.unwrap_or(false) {
         // Everyone reads it: in the server's language, not the user's.
-        let server = ctx.guild_locale().map(Locale::value);
-        ctx.reply(locales.translate(server, &msg::GreetingPublic { user: &user }))
+        ctx.reply(ctx.t_guild(msg::GreetingPublic { user: &user }))
             .await?;
     } else {
         // In the user's own language, falling back to English.
@@ -1107,9 +1104,11 @@ async fn main() -> Result {
 
 Notes:
 
-- `ctx.t(..)` picks the user's language (`ctx.locale()`), falling back to
-  the default locale; `Locales::translate` takes any locale, here the
-  server's (`ctx.guild_locale()`), for messages everyone reads.
+- `ctx.t(..)` picks the user's language (`ctx.locale()`) and
+  `ctx.t_guild(..)` the server's (`ctx.guild_locale()`), for messages
+  everyone reads; both fall back to the default locale.
+  `Locales::translate` (take `State<Locales>`) translates into any
+  locale.
 - A misspelled message or a missing `$variable` does not compile: the
   `msg` structs come from the default locale's files. `rda i18n check`
   also checks the other languages, for CI.
