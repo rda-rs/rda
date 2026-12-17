@@ -3066,7 +3066,7 @@ impl Client {
                 () = &mut signal => break None,
                 () = cancel.cancelled() => break None,
                 exit = exited.recv(), if source.is_none() => match exit {
-                    Some((generation, ShardExit::Fatal(FatalReason::ShardingRequired)))
+                    Some((generation, _, ShardExit::Fatal(FatalReason::ShardingRequired)))
                         if generation == current && reshards =>
                     {
                         if preparing.is_some() {
@@ -3080,11 +3080,11 @@ impl Client {
                         }));
                     }
                     // A shard of the running or the preparing generation.
-                    Some((generation, ShardExit::Fatal(reason))) if generation >= current => {
+                    Some((generation, _, ShardExit::Fatal(reason))) if generation >= current => {
                         break Some(reason);
                     }
                     // A replaced generation's shards closing.
-                    Some((generation, _)) if generation != current => {}
+                    Some((generation, _, _)) if generation != current => {}
                     _ => break None,
                 },
                 generation = async { preparing.as_mut().expect("guarded").await },
