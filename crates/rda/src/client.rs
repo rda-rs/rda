@@ -738,10 +738,14 @@ impl ClientBuilder {
     /// Syncs the commands to this guild instead of globally in debug
     /// builds, where changes show at once. Release builds sync globally.
     ///
-    /// [`Client::from_env`] sets it from the `RDA_DEV_GUILD` environment
-    /// variable and refuses a value that is not a guild ID. Without either,
-    /// a debug build still falls back to `RDA_DEV_GUILD` when it starts,
-    /// but ignores a value that is not a guild ID.
+    /// This is one of three ways to set the dev guild, and the one that
+    /// wins: [`Client::from_env`] sets it from the `RDA_DEV_GUILD`
+    /// environment variable (and refuses a value that is not a guild ID),
+    /// and a [configuration](Self::config) supplies its `dev_guild`
+    /// setting when none is set in code. The builder itself never reads
+    /// the environment: a client started with [`Client::builder`] and no
+    /// configuration syncs globally unless this method is called, whatever
+    /// `RDA_DEV_GUILD` holds.
     ///
     /// Commands synced to the dev guild stay there after the bot moves to
     /// global commands, so the guild shows them twice; remove them once
@@ -1019,8 +1023,8 @@ impl ClientBuilder {
     /// From the configuration the client takes:
     ///
     /// - the [dev guild](Self::dev_guild), unless one is set in code (the
-    ///   code wins); with a configuration, `RDA_DEV_GUILD` is read only
-    ///   through it,
+    ///   code wins); the configuration's own sources (`rda.toml`,
+    ///   `RDA_DEV_GUILD`, `--dev-guild`) decide its value,
     /// - the [`ShardRange`](crate::config::ShardRange) to run, unless one is
     ///   set in code with [`shards`](Self::shards): a full range such as
     ///   `0..4/4` fixes the shard count instead of the count Discord
@@ -1368,10 +1372,13 @@ impl ClientBuilder {
             Some(config) => router.state(config.watch()),
             None => router,
         };
-        let dev_guild = match &config {
-            Some(config) => self.dev_guild.or_else(|| config.current().dev_guild()),
-            None => self.dev_guild.or_else(dev_guild_from_env),
-        };
+        // The builder never reads the environment for the dev guild:
+        // `Client::from_env` and the configuration have already done so.
+        let dev_guild = self.dev_guild.or_else(|| {
+            config
+                .as_ref()
+                .and_then(|config| config.current().dev_guild())
+        });
         #[cfg(feature = "cache")]
         let cache_intents = cache_intents(
             self.cache.as_ref(),
@@ -1868,7 +1875,12 @@ impl Client {
     /// read here.
     ///
     /// The environment is read once, here; nothing else on the builder
-    /// reads it afterwards for these settings.
+    /// reads it afterwards for these settings. In particular,
+    /// [`Client::builder`] never looks at `RDA_DEV_GUILD`: a bot that
+    /// takes its token from elsewhere and wants the variable honoured
+    /// reads it itself and passes the guild to
+    /// [`dev_guild`](ClientBuilder::dev_guild), or uses a
+    /// [configuration](ClientBuilder::config).
     ///
     /// # Errors
     ///
@@ -3307,8 +3319,6 @@ fn sync_guild(inner: &Inner) -> Option<GuildId> {
     inner.dev_guild.filter(|_| cfg!(debug_assertions))
 }
 
-/// The dev guild from `RDA_DEV_GUILD`, read only in debug builds (release
-/// builds always sync globally).
 /// The run mode from `RDA_MODE`, for a client without a configuration.
 fn mode_from_env() -> std::result::Result<Option<crate::config::Mode>, String> {
     let Ok(value) = std::env::var("RDA_MODE") else {
@@ -3321,13 +3331,6 @@ fn mode_from_env() -> std::result::Result<Option<crate::config::Mode>, String> {
             "RDA_MODE must be `live` or `dry-run`, found {value:?}"
         )),
     }
-}
-
-fn dev_guild_from_env() -> Option<GuildId> {
-    if !cfg!(debug_assertions) {
-        return None;
-    }
-    std::env::var("RDA_DEV_GUILD").ok()?.trim().parse().ok()
 }
 
 /// Completes on Ctrl-C, or on Unix also on SIGTERM, or when standard input
@@ -3459,6 +3462,35 @@ mod tests {
 
     fn builder() -> ClientBuilder {
         Client::builder(Token::new("token").unwrap())
+    }
+
+    #[test]
+    fn build_takes_the_dev_guild_from_code_or_config_only() {
+        // Without a dev guild in code or a configuration the client syncs
+        // globally; `build` has no environment lookup to fall back to.
+        let client = builder().build().unwrap();
+        assert_eq!(client.inner.dev_guild, None);
+
+        let guild = GuildId::new(81_384_788_765_712_384).unwrap();
+        let client = builder().dev_guild(guild).build().unwrap();
+        assert_eq!(client.inner.dev_guild, Some(guild));
+
+        let config = |value: &str| {
+            crate::config::Config::loader()
+                .without_file()
+                .env([("RDA_DEV_GUILD", value.to_owned())])
+                .args(Vec::<String>::new())
+                .load()
+                .unwrap()
+        };
+        let client = builder().config(config("5")).build().unwrap();
+        assert_eq!(client.inner.dev_guild, GuildId::new(5));
+        let client = builder()
+            .config(config("5"))
+            .dev_guild(guild)
+            .build()
+            .unwrap();
+        assert_eq!(client.inner.dev_guild, Some(guild), "the code wins");
     }
 
     #[test]

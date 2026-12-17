@@ -133,9 +133,11 @@ with what Discord has and changes only what differs: one request to read
 them, and one to overwrite them if anything changed. Unchanged commands
 cost nothing, and commands that stay keep their IDs.
 
-- **Debug builds with `dev_guild(..)`** (or the `RDA_DEV_GUILD`
-  environment variable) sync to that one server, where changes show at
-  once. Use a private test server. A server shows both its own and the
+- **Debug builds with a dev guild** sync to that one server, where
+  changes show at once. The dev guild comes from `.dev_guild(..)` in
+  code, from `RDA_DEV_GUILD` read by `Client::from_env`, or from a
+  configuration (`dev_guild` in `rda.toml`, `RDA_DEV_GUILD`,
+  `--dev-guild`). `Client::builder` alone never reads the environment. Use a private test server. A server shows both its own and the
   global commands, so if the bot also has global commands they appear
   twice there: RDA warns about it, and `.dev_mode(DevMode::ClearGlobal)`
   removes the global ones (only for a development application nobody

@@ -85,7 +85,7 @@ async fn numbers(ctx: Ctx) -> Result {
 
 #[rda::main]
 async fn main() -> Result {
-    Client::builder(Token::from_env()?)
+    Client::from_env()?
         .commands((clear, planets, numbers))
         .on(async |ready: Ready| {
             println!("Logged in as {}", ready.user.username);

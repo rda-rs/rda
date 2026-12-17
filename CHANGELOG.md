@@ -3048,6 +3048,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `ClientBuilder::build` no longer reads `RDA_DEV_GUILD`
+  itself. Before, a debug build without a dev guild fell back to the
+  variable and silently ignored a value that was not a guild ID; now a
+  bot started with `Client::builder(token)` and no configuration syncs
+  globally whatever the variable holds. Use `Client::from_env()`, which
+  reads and validates the variable, `.dev_guild(..)`, or a `Config`
+  (`dev_guild` in `rda.toml`, `RDA_DEV_GUILD`, `--dev-guild`).
 - The `minimal` and `standard` templates of `rda new` start the bot with
   `#[rda::main]` and `Client::from_env()`, so an invalid
   `RDA_DEV_GUILD` is reported at start-up, and the generated projects
