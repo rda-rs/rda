@@ -3991,6 +3991,12 @@ All crates in the workspace share one version and one changelog.
   proxy stops, and that shard's session is neither saved nor its lease
   released) only when Redis reports it lost or no renewal was confirmed
   for 18 s.
+- `rda-proxy gateway` no longer leaves a cache snapshot behind when the
+  session record that should point at it cannot be saved; it is deleted
+  instead of waiting for Redis to expire it. A saved session record is
+  now removed when the next start reads it, together with its snapshot,
+  so a crash later in that run identifies instead of trying a resume
+  from the old watermark.
 - `SnapshotStore::get` no longer reserves memory for the length a
   damaged manifest claims; a length larger than the manifest's chunks can
   hold fails with `StoreErrorKind::Corrupt` instead of aborting the

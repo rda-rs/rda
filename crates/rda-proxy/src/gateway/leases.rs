@@ -238,7 +238,7 @@ fn set(slots: &Slots, index: usize, value: Option<Held>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::atomic::{AtomicU8, Ordering};
 
     use rda_base::rt::BoxFuture;
@@ -250,15 +250,29 @@ mod tests {
 
     const TTL: Duration = Duration::from_secs(30);
 
-    /// What [`Unreliable`] answers to a renewal.
-    const RENEW: u8 = 0;
-    const UNAVAILABLE: u8 = 1;
-    const CONFLICT: u8 = 2;
+    /// What [`Unreliable`] answers: as the memory store does, that it is
+    /// unavailable, or (for a renewal) that the lease was lost.
+    pub(crate) const RENEW: u8 = 0;
+    pub(crate) const UNAVAILABLE: u8 = 1;
+    pub(crate) const CONFLICT: u8 = 2;
 
-    /// Leases in memory whose renewal fails on demand.
-    struct Unreliable {
-        inner: Arc<Memory>,
-        renew: AtomicU8,
+    /// Leases in memory whose renewal, and whose check of a fenced write
+    /// (`current`), fail on demand.
+    pub(crate) struct Unreliable {
+        pub(crate) inner: Arc<Memory>,
+        pub(crate) renew: AtomicU8,
+        pub(crate) current: AtomicU8,
+    }
+
+    impl Unreliable {
+        /// Leases in `memory` that work until told otherwise.
+        pub(crate) fn new(memory: Arc<Memory>) -> Self {
+            Self {
+                inner: memory,
+                renew: AtomicU8::new(RENEW),
+                current: AtomicU8::new(RENEW),
+            }
+        }
     }
 
     impl LeaseStore for Unreliable {
@@ -288,7 +302,10 @@ mod tests {
         }
 
         fn current<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
-            self.inner.current(key)
+            match self.current.load(Ordering::SeqCst) {
+                UNAVAILABLE => Box::pin(async { Err(StoreError::unavailable("down")) }),
+                _ => self.inner.current(key),
+            }
         }
     }
 
@@ -304,10 +321,7 @@ mod tests {
     async fn setup() -> Setup {
         let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
         let memory = Arc::new(Memory::new(Arc::new(clock.clone())));
-        let store = Arc::new(Unreliable {
-            inner: Arc::clone(&memory),
-            renew: AtomicU8::new(RENEW),
-        });
+        let store = Arc::new(Unreliable::new(Arc::clone(&memory)));
         let sessions = SessionStore::new(memory, store.clone());
         let leases = ShardLeases::start(sessions.clone(), TTL, Arc::new(clock.clone()));
         for shard in 0..2 {
@@ -329,7 +343,7 @@ mod tests {
 
     /// Lets `duration` pass a second at a time, so the renewal task runs
     /// in between as it would in real time.
-    async fn pass(clock: &TestClock, duration: Duration) {
+    pub(crate) async fn pass(clock: &TestClock, duration: Duration) {
         let mut left = duration;
         while !left.is_zero() {
             let step = left.min(Duration::from_secs(1));

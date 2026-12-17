@@ -159,12 +159,15 @@ pub(crate) async fn run(
             leases.release().await;
             return Stopped::Clean;
         };
-        leases.push(lease, asked);
+        leases.push(lease.clone(), asked);
         let shard = ShardId {
             number,
             total: shards.total,
         };
-        let stored = resumable(&sessions, &snapshots, &cache, shard, &config, &*clock).await;
+        let stored = resumable(
+            &sessions, &snapshots, &cache, shard, &lease, &config, &*clock,
+        )
+        .await;
         held.push((shard, stored, SessionPark::new()));
     }
     // Without GET /gateway/bot (`--gateway-url`) there is no limit to count.
@@ -488,11 +491,16 @@ async fn lease(
 /// is loaded into `cache` then. Without a loadable snapshot the session is
 /// not resumed: a resumed session gets no `GUILD_CREATE`, so the cache
 /// would stay without the shard's guilds.
+///
+/// The record and its snapshot are used at most once: both are deleted
+/// here (the record under `lease`), so a crash later in this run cannot
+/// resume from the old watermark and no snapshot stays behind.
 async fn resumable(
     sessions: &SessionStore,
     snapshots: &SnapshotStore,
     cache: &Arc<Cache>,
     shard: ShardId,
+    lease: &Lease,
     config: &GatewayConfig,
     clock: &dyn Clock,
 ) -> Option<StoredSession> {
@@ -503,14 +511,22 @@ async fn resumable(
             return None;
         }
     };
-    let eligible = resume_from(
-        &record,
-        shard,
-        config.intents,
-        &config.token,
-        clock.wall(),
-        DEFAULT_MAX_SESSION_AGE,
-    );
+    let removed = sessions.delete(shard.number, lease).await;
+    if let Err(error) = &removed {
+        tracing::warn!(%error, shard = shard.number, "cannot remove the saved session");
+    }
+    let eligible = match removed {
+        Ok(_) => resume_from(
+            &record,
+            shard,
+            config.intents,
+            &config.token,
+            clock.wall(),
+            DEFAULT_MAX_SESSION_AGE,
+        )
+        .map_err(|reason| reason.to_string()),
+        Err(_) => Err("the saved session could not be removed".to_owned()),
+    };
     let restored = match (&eligible, record.snapshot) {
         (Err(_), _) => Ok(()),
         (Ok(_), None) => Err("the session has no cache snapshot".to_owned()),
@@ -521,10 +537,7 @@ async fn resumable(
     {
         tracing::warn!(%error, shard = shard.number, "cannot delete the used cache snapshot");
     }
-    match eligible
-        .map_err(|reason| reason.to_string())
-        .and_then(|stored| restored.map(|()| stored))
-    {
+    match eligible.and_then(|stored| restored.map(|()| stored)) {
         Ok(stored) => {
             tracing::info!(
                 shard = shard.number,
@@ -618,7 +631,16 @@ async fn save(
                 watermark = record.watermark_seq,
                 "saved the session for the next start"
             ),
-            Err(error) => tracing::warn!(%error, shard = shard.number, "cannot save the session"),
+            Err(error) => {
+                tracing::warn!(%error, shard = shard.number, "cannot save the session");
+                // No record points at the snapshot: nothing would read or
+                // delete it before it expires.
+                if let Some(id) = record.snapshot
+                    && let Err(error) = snapshots.delete(shard.number, id).await
+                {
+                    tracing::warn!(%error, shard = shard.number, "cannot delete the unused cache snapshot");
+                }
+            }
         }
     }
 }

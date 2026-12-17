@@ -16,8 +16,19 @@ use rda_test::gateway::{Connection, FakeGateway};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
+use std::sync::atomic::Ordering;
+
+use rda_base::time::Clock as _;
+use rda_gateway::persist::{ParkedSession, SessionPark, StoredSession};
+use rda_gateway::pipeline::watermark::Watermark;
+use rda_gateway::shard::session::ShardId;
+use rda_store::session::{SessionStore, SnapshotStore};
+use rda_store::{Lease, Memory};
+
 use super::config::{GatewayConfig, Shards};
-use super::{GatewayStats, Stopped, run};
+use super::leases::ShardLeases;
+use super::leases::tests::{CONFLICT, RENEW, UNAVAILABLE, Unreliable};
+use super::{GatewayStats, SESSION_LEASE, Stopped, resumable, run, save};
 
 const LIMIT: Duration = Duration::from_secs(60);
 
@@ -52,6 +63,12 @@ pub(crate) async fn cleanup(url: &str, prefix: &str) {
 
 /// The settings of a proxy running shard 0 of 1 against `gateway`.
 pub(crate) fn config(url: &str, prefix: &str, gateway: &FakeGateway) -> GatewayConfig {
+    config_for(url, prefix, gateway.url())
+}
+
+/// The settings of a proxy running shard 0 of 1 against the gateway at
+/// `gateway_url`.
+fn config_for(url: &str, prefix: &str, gateway_url: &str) -> GatewayConfig {
     GatewayConfig {
         token: rda_model::secret::Token::new("test.token").unwrap(),
         intents: rda_model::gateway::Intents::GUILDS | rda_model::gateway::Intents::GUILD_MESSAGES,
@@ -67,7 +84,7 @@ pub(crate) fn config(url: &str, prefix: &str, gateway: &FakeGateway) -> GatewayC
         max_len: 10_000,
         keys: None,
         upstream: "http://127.0.0.1:1".to_owned(),
-        gateway_url: Some(gateway.url().to_owned()),
+        gateway_url: Some(gateway_url.to_owned()),
         max_concurrency: 1,
         shutdown_grace: Duration::from_secs(10),
         metrics_listen: std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -361,4 +378,170 @@ async fn the_cache_follows_the_published_events_across_a_restart() {
     connection.dispatch("RESUMED", "null").await.unwrap();
     stop(proxy, &mut connection).await;
     cleanup(&url, &prefix).await;
+}
+
+/// The stores and settings for saving and resuming shard 0 of 1 in
+/// memory, with leases whose answers the test controls.
+struct Saving {
+    clock: rda_rt::test::TestClock,
+    store: Arc<Unreliable>,
+    sessions: SessionStore,
+    snapshots: SnapshotStore,
+    cache: Arc<rda_cache::Cache>,
+    config: GatewayConfig,
+}
+
+const SHARD: ShardId = ShardId {
+    number: 0,
+    total: 1,
+};
+
+fn saving() -> Saving {
+    let clock =
+        rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(1_700_000_000_000));
+    let memory = Arc::new(Memory::new(Arc::new(clock.clone())));
+    let store = Arc::new(Unreliable::new(Arc::clone(&memory)));
+    Saving {
+        sessions: SessionStore::new(memory.clone(), store.clone()),
+        snapshots: SnapshotStore::new(memory),
+        store,
+        cache: Arc::new(rda_cache::Cache::with_policy(super::minimal_policy())),
+        config: config_for("redis://unused", "unused:", "ws://127.0.0.1:1"),
+        clock,
+    }
+}
+
+impl Saving {
+    /// The lease of shard 0, renewed by the returned leases.
+    async fn lease(&self) -> (ShardLeases, Lease) {
+        let leases = ShardLeases::start(
+            self.sessions.clone(),
+            SESSION_LEASE,
+            Arc::new(self.clock.clone()),
+        );
+        let lease = self
+            .sessions
+            .acquire(SHARD.number, "proxy", SESSION_LEASE)
+            .await
+            .unwrap()
+            .unwrap();
+        leases.push(lease.clone(), self.clock.mono());
+        (leases, lease)
+    }
+
+    /// Shard 0 with a parked session whose events up to `seq` are done.
+    fn parked(&self, seq: u64) -> [(ShardId, Option<StoredSession>, SessionPark); 1] {
+        let mut watermark = Watermark::new(64);
+        watermark.new_session();
+        for seq in 1..=seq {
+            drop(watermark.issue(seq, self.clock.mono()));
+        }
+        let park = SessionPark::new();
+        park.park(ParkedSession::new(
+            "session-a".to_owned(),
+            Some("wss://gateway-us-east1-b.discord.gg".to_owned()),
+            seq,
+            watermark,
+            self.clock.wall(),
+        ));
+        [(SHARD, None, park)]
+    }
+
+    /// The ID the next snapshot of shard 0 gets: the store time.
+    fn next_snapshot(&self) -> u64 {
+        u64::try_from(self.clock.wall().as_unix_millis()).unwrap()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_saved_session_and_its_snapshot_are_resumed_once() {
+    let saving = saving();
+    let (leases, _) = saving.lease().await;
+    let held = saving.parked(7);
+    let snapshot = saving.next_snapshot();
+    save(
+        &saving.sessions,
+        &saving.snapshots,
+        &saving.cache,
+        &leases,
+        &held,
+        &saving.config,
+        &saving.clock,
+    )
+    .await;
+    leases.release().await;
+    let record = saving.sessions.load(0).await.unwrap().expect("saved");
+    assert_eq!(record.watermark_seq, 7);
+    assert_eq!(record.snapshot, Some(snapshot));
+
+    let (leases, lease) = saving.lease().await;
+    let stored = resumable(
+        &saving.sessions,
+        &saving.snapshots,
+        &saving.cache,
+        SHARD,
+        &lease,
+        &saving.config,
+        &saving.clock,
+    )
+    .await
+    .expect("resumed");
+    assert_eq!(stored.seq, 7);
+    assert_eq!(
+        saving.sessions.load(0).await.unwrap(),
+        None,
+        "a crash later in the run must not resume the old watermark"
+    );
+    assert_eq!(saving.snapshots.get(0, snapshot).await.unwrap(), None);
+    leases.release().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_snapshot_whose_session_could_not_be_saved_is_deleted() {
+    let saving = saving();
+    let (leases, _) = saving.lease().await;
+    let held = saving.parked(3);
+    let snapshot = saving.next_snapshot();
+    // The snapshot is written, then the fenced save of the record fails.
+    saving.store.current.store(UNAVAILABLE, Ordering::SeqCst);
+    save(
+        &saving.sessions,
+        &saving.snapshots,
+        &saving.cache,
+        &leases,
+        &held,
+        &saving.config,
+        &saving.clock,
+    )
+    .await;
+    saving.store.current.store(RENEW, Ordering::SeqCst);
+    leases.release().await;
+    assert_eq!(saving.sessions.load(0).await.unwrap(), None);
+    assert_eq!(saving.snapshots.get(0, snapshot).await.unwrap(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_shard_whose_lease_was_given_up_is_not_saved() {
+    let saving = saving();
+    let (leases, _) = saving.lease().await;
+    let held = saving.parked(3);
+    let snapshot = saving.next_snapshot();
+    saving.store.renew.store(CONFLICT, Ordering::SeqCst);
+    save(
+        &saving.sessions,
+        &saving.snapshots,
+        &saving.cache,
+        &leases,
+        &held,
+        &saving.config,
+        &saving.clock,
+    )
+    .await;
+    leases.release().await;
+    assert_eq!(saving.sessions.load(0).await.unwrap(), None);
+    assert_eq!(
+        saving.snapshots.get(0, snapshot).await.unwrap(),
+        None,
+        "nothing is written without the lease"
+    );
 }
