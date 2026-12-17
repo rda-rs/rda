@@ -3338,6 +3338,27 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `RedisStore` records the format version of the data under its prefix
+  in the hash `<prefix>format` (with the rda-redis release that wrote
+  it) and checks it on connect. A new prefix, or one with data written
+  before the record existed, gets the current version 1; data in a
+  newer format makes `connect` fail with a `Corrupt` error that names
+  the release that wrote it and says to upgrade or use another prefix,
+  instead of misreading it. An ACL user for the store also needs
+  `TYPE`.
+- `PostgresStore` limits each of its statements to 30 seconds
+  (`DEFAULT_STATEMENT_TIMEOUT`), sent as `statement_timeout` in the
+  connections' startup options, so a statement stuck on a lock or an
+  overloaded server fails with `Unavailable` instead of holding up the
+  calls pipelined behind it. Change it with
+  `PostgresStoreBuilder::statement_timeout`, or pass `None` to keep the
+  server's setting (needed behind a pooler that rejects the `options`
+  startup parameter). A `statement_timeout` in the URL's `options` wins;
+  migrations at connect run without a limit.
+- Every `PostgresStore` connection, not only the one that listens for
+  new jobs, sends TCP keepalives after 30 seconds of silence (then every
+  10 seconds, giving up after 3), so a server that vanished is noticed
+  within about a minute. Keepalive settings in the URL take precedence.
 - At the invalid-request brake's `Warning` level (80 % of the limit),
   `Http` now also paces `Background` requests to half the global limit
   (25 per second by default) besides refusing `Bulk` ones. Each

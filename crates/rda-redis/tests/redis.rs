@@ -339,6 +339,118 @@ async fn two_connections_share_leases() {
     cleanup(&url, &prefix).await;
 }
 
+/// A plain connection of the test's own.
+async fn raw(url: &str) -> redis::aio::MultiplexedConnection {
+    let client = redis::Client::open(url).unwrap();
+    client.get_multiplexed_async_connection().await.unwrap()
+}
+
+/// The `version` and `writer` fields of the prefix's format record.
+async fn format_record(url: &str, prefix: &str) -> (Option<String>, Option<String>) {
+    redis::cmd("HMGET")
+        .arg(format!("{prefix}format"))
+        .arg("version")
+        .arg("writer")
+        .query_async(&mut raw(url).await)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_new_prefix_gets_the_current_format_version() {
+    let Some(url) = url() else { return };
+    let prefix = prefix("format_new");
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    let (version, writer) = format_record(&url, &prefix).await;
+    assert_eq!(version.as_deref(), Some("1"));
+    assert_eq!(writer.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    // Opening it again reads the record and leaves it as it is.
+    drop(store);
+    RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    assert_eq!(format_record(&url, &prefix).await.0.as_deref(), Some("1"));
+    cleanup(&url, &prefix).await;
+}
+
+#[tokio::test]
+async fn data_without_a_format_record_is_kept_and_gets_one() {
+    let Some(url) = url() else { return };
+    let prefix = prefix("format_old");
+    let connect = || RedisStore::builder(&url).prefix(&prefix).connect();
+    let store = connect().await.unwrap();
+    store
+        .put("guild:1", b"settings".to_vec(), None, Expect::Any)
+        .await
+        .unwrap();
+    // Data written before the format record existed.
+    let _: () = redis::cmd("DEL")
+        .arg(format!("{prefix}format"))
+        .query_async(&mut raw(&url).await)
+        .await
+        .unwrap();
+    drop(store);
+    let store = connect().await.unwrap();
+    assert_eq!(format_record(&url, &prefix).await.0.as_deref(), Some("1"));
+    let entry = store.get("guild:1").await.unwrap().unwrap();
+    assert_eq!(entry.value, b"settings");
+    cleanup(&url, &prefix).await;
+}
+
+#[tokio::test]
+async fn a_newer_format_is_refused() {
+    let Some(url) = url() else { return };
+    let prefix = prefix("format_newer");
+    let _: () = redis::cmd("HSET")
+        .arg(format!("{prefix}format"))
+        .arg("version")
+        .arg(2)
+        .arg("writer")
+        .arg("9.9.0")
+        .query_async(&mut raw(&url).await)
+        .await
+        .unwrap();
+    let error = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), rda_store::StoreErrorKind::Corrupt);
+    let message = error.to_string();
+    assert!(message.contains("format version 2"), "{message}");
+    assert!(message.contains("written by rda-redis 9.9.0"), "{message}");
+    assert!(message.contains("Upgrade"), "{message}");
+    // The record is left for the release that wrote it.
+    assert_eq!(format_record(&url, &prefix).await.0.as_deref(), Some("2"));
+    cleanup(&url, &prefix).await;
+}
+
+#[tokio::test]
+async fn a_foreign_format_key_is_refused() {
+    let Some(url) = url() else { return };
+    let prefix = prefix("format_foreign");
+    let _: () = redis::cmd("SET")
+        .arg(format!("{prefix}format"))
+        .arg("json")
+        .query_async(&mut raw(&url).await)
+        .await
+        .unwrap();
+    let error = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), rda_store::StoreErrorKind::Corrupt);
+    assert!(error.to_string().contains("another prefix"), "{error}");
+    cleanup(&url, &prefix).await;
+}
+
 #[tokio::test]
 async fn an_unreachable_server_is_unavailable() {
     // Port 1 is never a Redis server.

@@ -46,6 +46,13 @@ pub(crate) async fn migrate(
     apply: bool,
 ) -> Result<(), StoreError> {
     let transaction = client.transaction().await.map_err(error)?;
+    // Migrations may wait for another process that holds the lock below
+    // and may rewrite large tables: the store's statement timeout, meant
+    // for its short statements, does not apply to them.
+    transaction
+        .batch_execute("SET LOCAL statement_timeout = 0")
+        .await
+        .map_err(error)?;
     let lock_key = format!("rda-postgres:{name}");
     transaction
         .query_typed(

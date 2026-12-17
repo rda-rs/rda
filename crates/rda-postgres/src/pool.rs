@@ -72,6 +72,12 @@ impl Pool {
         &self.config
     }
 
+    /// How many connections the pool keeps.
+    #[cfg(test)]
+    pub(crate) fn slots(&self) -> usize {
+        self.slots.len()
+    }
+
     /// How connections are secured.
     pub(crate) fn tls(&self) -> &Tls {
         &self.tls

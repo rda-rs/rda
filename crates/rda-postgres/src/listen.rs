@@ -61,16 +61,10 @@ impl Signals {
         if stop.is_none() {
             let runtime = tokio::runtime::Handle::try_current().ok()?;
             let (sender, receiver) = oneshot::channel();
-            let mut config = config.clone();
-            // Notice a dead server on an idle connection within a minute
-            // or so, rather than the system default of two hours.
-            config
-                .keepalives(true)
-                .keepalives_idle(Duration::from_secs(30))
-                .keepalives_interval(Duration::from_secs(10))
-                .keepalives_retries(3);
             let task = Task {
-                config,
+                // With the store's keepalives, so a dead server is noticed
+                // on this mostly idle connection within about a minute.
+                config: config.clone(),
                 tls: tls.clone(),
                 prefix: format!("{schema}:"),
                 signals: self.signals.clone(),

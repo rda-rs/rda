@@ -145,6 +145,20 @@ use tokio_postgres::types::{ToSql, Type};
 
 use crate::pool::{Pool, Tls};
 
+/// How long a statement of the store may run by default; see
+/// [`PostgresStoreBuilder::statement_timeout`].
+pub const DEFAULT_STATEMENT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The idle time after which a connection's first TCP keepalive probe is
+/// sent, the time between probes and how many may go unanswered: a dead
+/// server or a dropped route is noticed within about a minute, instead of
+/// the system default of two hours.
+const KEEPALIVE: (Duration, Duration, u32) = (Duration::from_secs(30), Duration::from_secs(10), 3);
+
+/// tokio-postgres' default keepalive idle time, which a URL that sets
+/// none leaves in place.
+const DEFAULT_KEEPALIVES_IDLE: Duration = Duration::from_secs(2 * 60 * 60);
+
 /// A parameter of a statement with its Postgres type.
 type Param<'a> = (&'a (dyn ToSql + Sync), Type);
 
@@ -192,6 +206,7 @@ impl PostgresStore {
             schema: "rda".into(),
             connections: 4,
             migrate: true,
+            statement_timeout: Some(DEFAULT_STATEMENT_TIMEOUT),
             clock: None,
         }
     }
@@ -329,6 +344,7 @@ pub struct PostgresStoreBuilder {
     schema: Box<str>,
     connections: usize,
     migrate: bool,
+    statement_timeout: Option<Duration>,
     clock: Option<Arc<dyn Clock>>,
 }
 
@@ -368,6 +384,39 @@ impl PostgresStoreBuilder {
         self
     }
 
+    /// How long one statement of the store may run before the server
+    /// cancels it (default [`DEFAULT_STATEMENT_TIMEOUT`], 30 seconds);
+    /// `None` leaves the server's setting (the role's or database's
+    /// `statement_timeout`, else no limit).
+    ///
+    /// Every statement of the store touches a few rows by index and
+    /// normally takes milliseconds; one that runs for half a minute waits
+    /// for a lock or a server that is overloaded. Statements share their
+    /// connection (they are pipelined), so a stuck one would also hold up
+    /// the calls queued behind it; with the limit the call fails with
+    /// `Unavailable` instead, and the caller retries as with any other
+    /// outage. The longest statements are purges of many expired entries
+    /// or dead jobs and an enqueue that waits for another open
+    /// transaction holding the same unique key; raise the limit if yours
+    /// legitimately take longer. Migrations at connect are exempt: they
+    /// may wait for another process that migrates, and run without a
+    /// limit.
+    ///
+    /// The limit is sent as `-c statement_timeout=<ms>` in the connection's
+    /// `options` startup parameter, so it applies to every connection of
+    /// the store from its start and never leaks to other sessions. It
+    /// replaces a `statement_timeout` set for the role or database, but
+    /// one set in the URL's own `options` wins. A connection pooler that
+    /// does not accept the `options` startup parameter refuses the
+    /// connection; with such a pooler use `None` and set the limit on the
+    /// role (`ALTER ROLE bot SET statement_timeout = '30s'`). A zero
+    /// duration turns the limit off. [`transactional`](PostgresStore::transactional)
+    /// runs on your own connection and is not affected.
+    pub fn statement_timeout(mut self, timeout: Option<Duration>) -> Self {
+        self.statement_timeout = timeout;
+        self
+    }
+
     /// Takes the store's time from `clock` instead of the server's
     /// `now()`.
     ///
@@ -382,6 +431,16 @@ impl PostgresStoreBuilder {
     /// Connects, and creates or upgrades the tables (see
     /// [`migrate`](Self::migrate)). A connection attempt gives up after
     /// 5 seconds unless the URL sets `connect_timeout`.
+    ///
+    /// Every connection of the store (the pool and the one that listens
+    /// for new jobs) has TCP keepalives on, with a first probe after
+    /// 30 seconds without traffic, then every 10 seconds, and gives up
+    /// after 3 unanswered ones, so a server that went away without
+    /// closing the connection is noticed within about a minute rather than
+    /// the system default of two hours, and the connection is replaced.
+    /// The URL's own `keepalives_idle` (and `keepalives=0`) takes
+    /// precedence. Statements are limited by
+    /// [`statement_timeout`](Self::statement_timeout).
     ///
     /// # Errors
     ///
@@ -399,6 +458,10 @@ impl PostgresStoreBuilder {
         }
         if config.get_application_name().is_none() {
             config.application_name("rda");
+        }
+        keepalive(&mut config);
+        if let Some(timeout) = self.statement_timeout {
+            statement_timeout(&mut config, timeout);
         }
         let tls = tls(&mut config)?;
         let mut first = pool::connect(&config, &tls).await?;
@@ -423,8 +486,47 @@ impl fmt::Debug for PostgresStoreBuilder {
             .field("schema", &self.schema)
             .field("connections", &self.connections)
             .field("migrate", &self.migrate)
+            .field("statement_timeout", &self.statement_timeout)
             .finish_non_exhaustive()
     }
+}
+
+/// Turns on TCP keepalives with [`KEEPALIVE`], unless the URL set its
+/// own idle time or turned them off.
+fn keepalive(config: &mut tokio_postgres::Config) {
+    if !config.get_keepalives() || config.get_keepalives_idle() != DEFAULT_KEEPALIVES_IDLE {
+        return;
+    }
+    let (idle, interval, retries) = KEEPALIVE;
+    config.keepalives_idle(idle);
+    if config.get_keepalives_interval().is_none() {
+        config.keepalives_interval(interval);
+    }
+    if config.get_keepalives_retries().is_none() {
+        config.keepalives_retries(retries);
+    }
+}
+
+/// Adds `statement_timeout` to the startup options of `config`, unless
+/// the URL's options already set it.
+fn statement_timeout(config: &mut tokio_postgres::Config, timeout: Duration) {
+    let options = config.get_options().unwrap_or_default();
+    if options.contains("statement_timeout") {
+        return;
+    }
+    // Postgres reads a bare number as milliseconds; a nonzero duration
+    // below one millisecond is rounded up so it does not turn the limit off.
+    let mut millis = millis(timeout);
+    if millis == 0 && !timeout.is_zero() {
+        millis = 1;
+    }
+    let setting = format!("-c statement_timeout={millis}");
+    let options = if options.trim().is_empty() {
+        setting
+    } else {
+        format!("{options} {setting}")
+    };
+    config.options(options);
 }
 
 /// How to secure connections with `config`: TLS for `sslmode=require`
@@ -523,6 +625,139 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.kind(), rda_store::StoreErrorKind::Unavailable);
         assert!(!error.to_string().contains("hunter2"), "{error}");
+    }
+
+    #[test]
+    fn the_statement_timeout_joins_the_url_options() {
+        let mut config: tokio_postgres::Config = "postgres://localhost/db".parse().unwrap();
+        statement_timeout(&mut config, Duration::from_secs(30));
+        assert_eq!(config.get_options(), Some("-c statement_timeout=30000"));
+
+        let mut config: tokio_postgres::Config =
+            "postgres://localhost/db?options=-c%20search_path%3Dx"
+                .parse()
+                .unwrap();
+        statement_timeout(&mut config, Duration::from_micros(10));
+        assert_eq!(
+            config.get_options(),
+            Some("-c search_path=x -c statement_timeout=1")
+        );
+
+        // The URL's own setting wins.
+        let mut config: tokio_postgres::Config =
+            "postgres://localhost/db?options=-c%20statement_timeout%3D5s"
+                .parse()
+                .unwrap();
+        statement_timeout(&mut config, Duration::from_secs(30));
+        assert_eq!(config.get_options(), Some("-c statement_timeout=5s"));
+    }
+
+    #[test]
+    fn keepalives_are_shortened_unless_the_url_sets_them() {
+        let mut config: tokio_postgres::Config = "postgres://localhost/db".parse().unwrap();
+        keepalive(&mut config);
+        assert!(config.get_keepalives());
+        assert_eq!(config.get_keepalives_idle(), Duration::from_secs(30));
+        assert_eq!(
+            config.get_keepalives_interval(),
+            Some(Duration::from_secs(10))
+        );
+        assert_eq!(config.get_keepalives_retries(), Some(3));
+
+        let mut config: tokio_postgres::Config = "postgres://localhost/db?keepalives_idle=600"
+            .parse()
+            .unwrap();
+        keepalive(&mut config);
+        assert_eq!(config.get_keepalives_idle(), Duration::from_secs(600));
+
+        let mut config: tokio_postgres::Config =
+            "postgres://localhost/db?keepalives=0".parse().unwrap();
+        keepalive(&mut config);
+        assert!(!config.get_keepalives());
+        assert_eq!(config.get_keepalives_interval(), None);
+    }
+
+    /// A store on the test server in a schema of its own, or `None` when
+    /// `RDA_TEST_POSTGRES_URL` is not set.
+    async fn test_store(
+        name: &str,
+        timeout: Option<Option<Duration>>,
+    ) -> Option<(PostgresStore, String)> {
+        let url = std::env::var("RDA_TEST_POSTGRES_URL").ok()?;
+        #[expect(clippy::disallowed_methods, reason = "a unique schema name per run")]
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let schema = format!("rda_test_{name}_{nanos}");
+        let mut builder = PostgresStore::builder(&url).schema(&schema);
+        if let Some(timeout) = timeout {
+            builder = builder.statement_timeout(timeout);
+        }
+        Some((builder.connect().await.unwrap(), schema))
+    }
+
+    /// The `statement_timeout` of every pool connection, and drops the
+    /// test's schema.
+    async fn settings(store: &PostgresStore, schema: &str) -> Vec<String> {
+        let mut settings = Vec::new();
+        for _ in 0..store.inner.pool.slots() {
+            let client = store.inner.pool.get().await.unwrap();
+            let row = client
+                .query_one("SHOW statement_timeout", &[])
+                .await
+                .unwrap();
+            settings.push(row.get(0));
+        }
+        let client = store.inner.pool.get().await.unwrap();
+        client
+            .batch_execute(&format!("DROP SCHEMA \"{schema}\" CASCADE"))
+            .await
+            .unwrap();
+        settings
+    }
+
+    #[tokio::test]
+    async fn pool_connections_have_the_default_statement_timeout() {
+        let Some((store, schema)) = test_store("timeout_default", None).await else {
+            return;
+        };
+        assert_eq!(settings(&store, &schema).await, ["30s"; 4]);
+    }
+
+    #[tokio::test]
+    async fn the_statement_timeout_can_be_changed_or_left_to_the_server() {
+        let Some((store, schema)) =
+            test_store("timeout_set", Some(Some(Duration::from_millis(1500)))).await
+        else {
+            return;
+        };
+        let client = store.inner.pool.get().await.unwrap();
+        let error = client
+            .query_one("SELECT pg_sleep(3)", &[])
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.code(),
+            Some(&tokio_postgres::error::SqlState::QUERY_CANCELED)
+        );
+        assert_eq!(settings(&store, &schema).await, ["1500ms"; 4]);
+
+        // Without a limit of the store's, connections have the server's.
+        let Some((store, schema)) = test_store("timeout_none", Some(None)).await else {
+            return;
+        };
+        let url = std::env::var("RDA_TEST_POSTGRES_URL").unwrap();
+        let (plain, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(connection);
+        let server: String = plain
+            .query_one("SHOW statement_timeout", &[])
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(settings(&store, &schema).await, [server.as_str(); 4]);
     }
 
     #[cfg(not(feature = "tls"))]

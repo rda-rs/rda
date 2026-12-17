@@ -51,6 +51,18 @@
 //!   every process run new jobs at once. While that connection is down,
 //!   it reconnects with backoff and the workers poll.
 //!
+//! # Format version
+//!
+//! The hash `<prefix>format` records the format version of the keys and
+//! records under the prefix, and the rda-redis release that wrote it.
+//! [`connect`](RedisStoreBuilder::connect) checks it before anything
+//! else: on a new prefix, or one written before the record existed, it
+//! writes the current version (version 1); data in a newer format, from a
+//! later release, makes it fail with a `Corrupt` error that names that
+//! release, instead of misreading the data. Upgrade the bot to that
+//! release or later, or use another prefix. Data in an older format is
+//! brought up to date at connect once a later release changes the format.
+//!
 //! # Requirements and limits
 //!
 //! The scripts need Redis 6.2 or later, or Valkey.
@@ -66,7 +78,7 @@
 //! connect with an error that says so.
 //!
 //! The account needs the commands the scripts use (`EVALSHA`, `EVAL`,
-//! `TIME`, `PUBLISH`, `SUBSCRIBE` and the hash, sorted set, list and
+//! `TIME`, `TYPE`, `PUBLISH`, `SUBSCRIBE` and the hash, sorted set, list and
 //! string commands on the prefix), so an ACL user can be limited to them,
 //! to the keys `~rda:*` and to the channel `&rda:queues`.
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -75,6 +87,7 @@
 pub mod broker;
 #[cfg(feature = "ratelimit")]
 mod buckets;
+mod format;
 mod identify;
 mod kv;
 mod lease;
@@ -138,7 +151,9 @@ impl RedisStore {
     /// # Errors
     ///
     /// [`StoreError`] (`Unavailable`) when the URL is invalid or the server
-    /// cannot be reached.
+    /// cannot be reached; (`Corrupt`) when the data under the prefix was
+    /// written in a newer format (see
+    /// [`RedisStoreBuilder::connect`]).
     pub async fn connect(url: &str) -> Result<Self, StoreError> {
         Self::builder(url).connect().await
     }
@@ -263,15 +278,19 @@ impl RedisStoreBuilder {
         self
     }
 
-    /// Connects. The connection reconnects by itself after a failure;
-    /// calls made while the server is unreachable fail with
-    /// `Unavailable`. A connection attempt gives up after 5 seconds (and is
-    /// tried up to 4 times), a call after 2 seconds without a reply.
+    /// Connects and checks the format of the data under the prefix (see
+    /// [Format version](crate#format-version)). The connection reconnects
+    /// by itself after a failure; calls made while the server is
+    /// unreachable fail with `Unavailable`. A connection attempt gives up
+    /// after 5 seconds (and is tried up to 4 times), a call after 2 seconds
+    /// without a reply.
     ///
     /// # Errors
     ///
     /// [`StoreError`] (`Unavailable`) when the URL is invalid or the server
-    /// cannot be reached.
+    /// cannot be reached; (`Corrupt`) when the data under the prefix was
+    /// written in a newer format by a later release of rda-redis (the
+    /// message names it), or its format record is damaged.
     pub async fn connect(self) -> Result<RedisStore, StoreError> {
         let client = redis::Client::open(self.url.as_str()).map_err(unavailable)?;
         let config = ConnectionManagerConfig::new()
@@ -283,7 +302,7 @@ impl RedisStoreBuilder {
             .get_connection_manager_with_config(config)
             .await
             .map_err(unavailable)?;
-        Ok(RedisStore {
+        let store = RedisStore {
             inner: Arc::new(Inner {
                 client,
                 connection,
@@ -291,7 +310,9 @@ impl RedisStoreBuilder {
                 clock: self.clock,
                 signals: listen::Signals::new(),
             }),
-        })
+        };
+        store.check_format().await?;
+        Ok(store)
     }
 }
 
