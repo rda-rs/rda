@@ -7,6 +7,7 @@ pub use crate::generated::guild::*;
 use std::fmt;
 
 use crate::cdn::CdnUrl;
+use crate::format::Mention;
 use crate::id::GuildId;
 
 impl From<GuildWithCounts> for Guild {
@@ -373,6 +374,70 @@ impl fmt::Display for InvalidRoleColor {
 }
 
 impl std::error::Error for InvalidRoleColor {}
+
+impl GuildMember {
+    /// The member's mention, `<@id>`, by the member's
+    /// [user](Self::user) ID. Discord shows it with the member's server
+    /// nickname.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::guild::GuildMember;
+    ///
+    /// fn joined(member: &GuildMember) -> String {
+    ///     format!("{} joined the server.", member.mention())
+    /// }
+    /// # let _ = joined;
+    /// ```
+    pub fn mention(&self) -> Mention {
+        self.user.id.mention()
+    }
+}
+
+impl GuildRole {
+    /// The role's mention, `<@&id>`: the same as [`RoleId::mention`](crate::id::RoleId::mention) on
+    /// [`id`](Self::id).
+    ///
+    /// Mentioning the @everyone role this way (its ID is the guild's ID)
+    /// shows `@@everyone` rather than pinging; write the literal text
+    /// `@everyone` for that.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::guild::GuildRole;
+    ///
+    /// fn granted(role: &GuildRole) -> String {
+    ///     format!("You now have {}.", role.mention())
+    /// }
+    /// # let _ = granted;
+    /// ```
+    // discord: developers/reference.mdx, "Message Formatting" (`<@&ROLE_ID>`;
+    // `@everyone` and `@here` are plain text, not role mentions).
+    pub fn mention(&self) -> Mention {
+        self.id.mention()
+    }
+}
+
+impl GuildChannel {
+    /// The channel's mention, `<#id>`: a link to the channel. The same as
+    /// [`ChannelId::mention`](crate::id::ChannelId::mention) on [`id`](Self::id).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::guild::GuildChannel;
+    ///
+    /// fn moved(channel: &GuildChannel) -> String {
+    ///     format!("Let's continue in {}.", channel.mention())
+    /// }
+    /// # let _ = moved;
+    /// ```
+    pub fn mention(&self) -> Mention {
+        self.id.mention()
+    }
+}
 
 #[cfg(test)]
 mod role_color_tests {

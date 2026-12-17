@@ -18,4 +18,24 @@ pub use self::data::{
 };
 pub use self::details::{AuthorizingIntegrationOwners, InteractionDetails};
 pub use self::resolved::{Parsed, ResolvedChannel, ResolvedData, ResolvedMember};
+use crate::format::Mention;
 pub use crate::generated::interaction::*;
+
+impl ResolvedChannel {
+    /// The channel's mention, `<#id>`: a link to the channel. The same as
+    /// [`ChannelId::mention`](crate::id::ChannelId::mention) on [`id`](Self::id).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::interaction::ResolvedChannel;
+    ///
+    /// fn chosen(channel: &ResolvedChannel) -> String {
+    ///     format!("Logs go to {} now.", channel.mention())
+    /// }
+    /// # let _ = chosen;
+    /// ```
+    pub fn mention(&self) -> Mention {
+        self.id.mention()
+    }
+}

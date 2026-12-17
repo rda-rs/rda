@@ -5,6 +5,7 @@
 pub use crate::generated::user::*;
 
 use crate::cdn::{CdnUrl, default_avatar_index};
+use crate::format::Mention;
 
 impl User {
     /// The URL of the user's avatar, or `None` if they have not set one (see
@@ -69,5 +70,28 @@ impl UserPrimaryGuild {
         let guild = self.identity_guild_id?;
         let hash = self.badge.as_ref()?;
         Some(CdnUrl::guild_tag_badge(guild, hash))
+    }
+}
+
+impl User {
+    /// The user's mention, `<@id>`: the same as
+    /// [`UserId::mention`](crate::id::UserId::mention) on [`id`](Self::id).
+    ///
+    /// A mention in a message's text pings no one by default: messages sent
+    /// by RDA allow no mentions unless their `mentions` setting says
+    /// otherwise.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::user::User;
+    ///
+    /// fn greeting(user: &User) -> String {
+    ///     format!("Welcome, {}!", user.mention())
+    /// }
+    /// # let _ = greeting;
+    /// ```
+    pub fn mention(&self) -> Mention {
+        self.id.mention()
     }
 }
