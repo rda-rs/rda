@@ -6,13 +6,9 @@
 //! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_reminders
 //! ```
 
-use std::sync::Arc;
-
 use rda::jobs::Jobs;
 use rda::prelude::*;
 use rda::store::Store;
-use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
-use rda_store::LocalStore;
 
 /// What a reminder job needs. It is saved in the store, so keep its form
 /// compatible: give fields added later `#[serde(default)]`.
@@ -68,12 +64,9 @@ async fn remind_me(
 
 #[rda::main]
 async fn main() -> Result {
-    // The store: one file on disk, opened by one process at a time.
-    let clock = Arc::new(RealClock::new());
-    let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
-    let backend = LocalStore::open("data/reminders.redb", clock.clone(), runtime)?;
     Client::from_env()?
-        .store(Store::new(backend, clock))
+        // The store: one file on disk, opened by one process at a time.
+        .store(Store::local("data/reminders.redb")?)
         // The client runs the jobs in the store, including those saved
         // before a restart.
         .jobs(remind)

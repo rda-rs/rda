@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Store::in_memory()` builds a memory store on the system clock, without
+  a clock argument, and `Store::local(path)` (new feature `local-store`)
+  opens a store file on disk in one call; neither needs `rda-rt` or
+  `rda-store` as direct dependencies. `Store::memory(clock)` stays for
+  tests on a test clock.
 - `now()` on `Ctx`, `EventCtx`, `TaskCtx` and `JobCtx`: the current time
   as a `Timestamp`, from the client's clock (so tests on a test clock see
   their own time), for embed timestamps and `<t:..>` mentions.
