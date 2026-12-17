@@ -1148,6 +1148,8 @@ What the bot exports, and where each value comes from:
 | | `rda_jobs_due{queue}`, `rda_jobs_running{queue}`, `rda_jobs_dead{queue}` | from the store on each scrape |
 | Tasks | `rda_task_runs_total{task,outcome}`, `rda_task_overruns_total{task}` | per run or tick |
 | Cache | `rda_cache_entities{resource}`; with the `memstats` feature `rda_cache_bytes_estimate{resource}` | on each scrape |
+| | `rda_cache_guilds{state}` | on each scrape: the cached guilds in each [state](events.md#cache-states-and-repairs) (`loading`, `ready`, `stale`, `suspect`, `unavailable`, `partial`) |
+| | `rda_cache_evictions_total{resource}` | brought up to date on each scrape: entities the cache's sweepers removed and messages its byte budget or per-channel limit pushed out; removals that follow a Discord event are not counted |
 | | `rda_cache_refresh_total{outcome}` | per REST refresh of a [suspect guild](events.md#cache-states-and-repairs) (`fetched`, `failed`, or `gone` when the bot is no longer in the guild and it was removed) |
 
 The `handler` label is the command name, or the registered custom ID

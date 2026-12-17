@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The bot client reports `rda_cache_guilds{state}` (the cached guilds per
+  state, `partial` included) and `rda_cache_evictions_total{resource}`
+  on each scrape. `Cache::evictions(resource)` counts what the cache
+  removed by itself: entities its sweepers removed, and messages its
+  byte budget or per-channel limit pushed out. `CacheStats::guilds_in(state)`
+  counts the guilds in one state.
 - A guild whose `GUILD_CREATE` is lost three times in a row on a shard
   (larger than the message limit, or not parsed) is reported loudly:
   the processing task logs one `error` with the shard, guild, event and

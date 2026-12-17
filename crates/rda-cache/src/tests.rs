@@ -614,6 +614,9 @@ fn a_guild_whose_create_was_lost_is_suspect_even_if_it_was_unknown() {
     let mut suspect = cache.guilds_in_state(GuildCacheState::Suspect);
     suspect.sort_unstable();
     assert_eq!(suspect, vec![new, guild_id()]);
+    let stats = cache.stats();
+    assert_eq!(stats.guilds_in(GuildCacheState::Suspect), 2);
+    assert_eq!(stats.guilds_in(GuildCacheState::Ready), 0);
 }
 
 #[test]
@@ -1199,11 +1202,18 @@ fn sweeps_remove_only_what_still_qualifies_when_the_writer_runs() {
         "not old enough"
     );
     assert_eq!(cache.sweep(sweeper, far_future()), 2);
+    // Removals are counted when the writer runs, not when queued.
+    assert_eq!(cache.evictions(CacheResource::Threads), 0);
     // Unarchived after the sweep was queued: the writer keeps it.
     cache.apply(&event(EventKind::ThreadUpdate, &thread_json(55, 11, false)));
     cache.run_commands(0);
     assert!(guild.thread(ChannelId::new(54).unwrap()).is_none());
     assert!(guild.thread(ChannelId::new(55).unwrap()).is_some());
+    assert_eq!(
+        cache.evictions(CacheResource::Threads),
+        1,
+        "only the one removed"
+    );
 
     // A voice state whose channel was deleted.
     cache.apply(&voice_update(BOT, Some(VOICE), false));
@@ -1211,6 +1221,8 @@ fn sweeps_remove_only_what_still_qualifies_when_the_writer_runs() {
     assert_eq!(cache.sweep(Sweeper::OrphanVoiceStates, far_future()), 1);
     cache.run_commands(0);
     assert!(guild.voice_state(UserId::new(BOT).unwrap()).is_none());
+    assert_eq!(cache.evictions(CacheResource::VoiceStates), 1);
+    assert_eq!(cache.evictions(CacheResource::Members), 0);
     assert_eq!(Sweeper::defaults().len(), 7);
 }
 
@@ -1722,6 +1734,7 @@ fn entitlements_follow_their_events_and_expire() {
     assert_eq!(cache.sweep(Sweeper::ExpiredEntitlements, before_end), 0);
     assert_eq!(cache.sweep(Sweeper::ExpiredEntitlements, far_future()), 2);
     assert_eq!(cache.entitlement_count(), 0);
+    assert_eq!(cache.evictions(CacheResource::Entitlements), 2);
 
     // Deleted ones go, by event or by flag.
     cache.apply(&event(
@@ -2119,6 +2132,7 @@ fn the_users_sweeper_collects_only_unreferenced_users() {
         .insert(stray.id, crate::user::UserEntry::detached(&stray));
     assert_eq!(cache.user_count(), 2);
     assert_eq!(cache.sweep(Sweeper::UnusedUsers, far_future()), 1);
+    assert_eq!(cache.evictions(CacheResource::Users), 1);
     assert!(
         cache.user(UserId::new(BOT).unwrap()).is_some(),
         "still a member"
@@ -2180,6 +2194,8 @@ fn thread_members_follow_updates_and_archived_threads_lose_them() {
     cache.run_commands(0);
     assert!(guild.thread_members(thread).is_empty());
     assert!(guild.thread(thread).is_some());
+    // The membership in the list is the entity counted, not the list.
+    assert_eq!(cache.evictions(CacheResource::ThreadMembers), 1);
     assert!(
         cache
             .sweepers()

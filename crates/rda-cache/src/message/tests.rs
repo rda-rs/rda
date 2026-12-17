@@ -146,6 +146,23 @@ fn kept_messages_are_exempt_from_the_channel_limit() {
 }
 
 #[test]
+fn the_per_channel_limit_counts_as_evictions_but_deletes_do_not() {
+    let cache = messages(Lru(2));
+    for message in 1..=5 {
+        create(&cache, message, TEXT);
+    }
+    assert_eq!(ids(&cache.channel_messages(channel(TEXT), 10)), [5, 4]);
+    assert_eq!(cache.evictions(CacheResource::Messages), 3);
+    cache.apply(&event(
+        EventKind::MessageDelete,
+        &format!(r#"{{"id":"5","channel_id":"{TEXT}","guild_id":"{GUILD}"}}"#),
+    ));
+    assert!(cache.message(id(5)).is_none());
+    assert_eq!(cache.evictions(CacheResource::Messages), 3);
+    assert_eq!(cache.evictions(CacheResource::Channels), 0);
+}
+
+#[test]
 fn the_byte_budget_evicts_across_channels() {
     let budget = 64 * 1024;
     let cache = messages(Lru(10_000).max_bytes(budget));
@@ -164,6 +181,11 @@ fn the_byte_budget_evicts_across_channels() {
     // Evicted IDs are misses; the channel lists only what is left.
     let missing = (1..=2_000).filter(|&message| cache.message(id(message)).is_none());
     assert_eq!(missing.count(), 2_000 - count);
+    // Every message that went was pushed out by the budget.
+    assert_eq!(
+        cache.evictions(CacheResource::Messages),
+        (2_000 - count) as u64
+    );
     let listed = cache.channel_messages(channel(TEXT), 10_000).len()
         + cache.channel_messages(channel(OTHER), 10_000).len();
     assert_eq!(listed, count);
@@ -482,10 +504,14 @@ fn the_sweeper_drops_evicted_ids_and_idle_channel_rings() {
         .count();
 
     let now = rda_base::time::Wall::from_unix_millis(0);
+    let evicted = cache.evictions(CacheResource::Messages);
+    assert_eq!(evicted, (1_000 - before.messages) as u64);
     assert_eq!(
         cache.sweep(crate::Sweeper::Messages, now),
         1_000 - before.messages
     );
+    // Dropping the IDs of evicted messages evicts nothing more.
+    assert_eq!(cache.evictions(CacheResource::Messages), evicted);
     let after = cache.stats();
     assert_eq!(after.message_channels, 1 + lone_left, "idle rings went");
     assert_eq!(after.messages, before.messages);

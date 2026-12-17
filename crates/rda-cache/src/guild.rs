@@ -112,7 +112,11 @@ impl GuildCacheState {
         matches!(self, Self::Ready | Self::Partial)
     }
 
-    const fn to_u8(self) -> u8 {
+    /// How many states there are: one past the largest
+    /// [`to_u8`](Self::to_u8).
+    pub(crate) const COUNT: usize = 6;
+
+    pub(crate) const fn to_u8(self) -> u8 {
         match self {
             Self::Loading => 0,
             Self::Ready => 1,

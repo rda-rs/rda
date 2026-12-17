@@ -21,8 +21,9 @@ use rda_model::message::{
 use rda_model::timestamp::Timestamp;
 use rda_model::user::User;
 
-use crate::Cache;
+use crate::sweep::Evictions;
 use crate::user::UserEntry;
+use crate::{Cache, CacheResource};
 
 /// Which messages the cache keeps; see [`CachePolicy::messages`].
 ///
@@ -455,15 +456,22 @@ impl quick_cache::Weighter<MessageId, Arc<CachedMessage>> for ByWeight {
     }
 }
 
-/// Pins the messages the policy's `keep` exempts.
-#[derive(Copy, Clone, Debug)]
-struct KeepExempt;
+/// Pins the messages the policy's `keep` exempts, and counts the messages
+/// the byte budget evicts.
+#[derive(Clone, Debug)]
+struct KeepExempt(Evictions);
 
 impl quick_cache::Lifecycle<MessageId, Arc<CachedMessage>> for KeepExempt {
     type RequestState = ();
 
     fn is_pinned(&self, _: &MessageId, message: &Arc<CachedMessage>) -> bool {
         message.kept
+    }
+
+    // Also called for a message too large to be stored at all, which is
+    // pushed out by the budget as well.
+    fn on_evict(&self, _: &mut (), _: MessageId, _: Arc<CachedMessage>) {
+        self.0.add(CacheResource::Messages, 1);
     }
 }
 
@@ -537,10 +545,15 @@ pub(crate) struct Messages {
     store: Store,
     rings: papaya::HashMap<ChannelId, Arc<Mutex<Ring>>>,
     policy: MessagePolicy,
+    /// Counts the messages the per-channel limit and the byte budget push
+    /// out.
+    evictions: Evictions,
 }
 
 impl Messages {
-    pub(crate) fn new(policy: MessagePolicy) -> Self {
+    /// A message cache that counts what its limits push out in
+    /// `evictions`.
+    pub(crate) fn new(policy: MessagePolicy, evictions: Evictions) -> Self {
         // An average message is about 320 bytes; the estimate only sizes
         // the store's tables.
         let items = usize::try_from(policy.max_bytes / 320).unwrap_or(usize::MAX);
@@ -553,9 +566,15 @@ impl Messages {
             .build()
             .expect("the weight capacity is set");
         Self {
-            store: Store::with_options(options, ByWeight, Default::default(), KeepExempt),
+            store: Store::with_options(
+                options,
+                ByWeight,
+                Default::default(),
+                KeepExempt(evictions.clone()),
+            ),
             rings: papaya::HashMap::default(),
             policy,
+            evictions,
         }
     }
 
@@ -588,8 +607,12 @@ impl Messages {
             }
             locked.insert(id, kept);
             while locked.ids.len() > self.policy.per_channel {
-                if let Some(oldest) = locked.ids.pop_front() {
-                    self.store.remove(&oldest);
+                // An ID whose message the byte budget already evicted was
+                // counted then.
+                if let Some(oldest) = locked.ids.pop_front()
+                    && self.store.remove(&oldest).is_some()
+                {
+                    self.evictions.add(CacheResource::Messages, 1);
                 }
             }
             return;
