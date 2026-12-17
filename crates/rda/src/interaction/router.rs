@@ -581,6 +581,8 @@ impl Router {
                 states.insert(super::guild_state::GuildValues::default());
                 states.insert(Catalog::default());
                 states.insert(super::background::Background::default());
+                #[cfg(feature = "cache")]
+                states.insert(crate::resolve::RestMemo::default());
                 states
             },
         }
@@ -625,6 +627,21 @@ impl Router {
     #[cfg(feature = "cache")]
     pub fn external_store(self, store: impl rda_cache::ExternalStore) -> Self {
         self.state(crate::resolve::ExternalSource(Arc::new(store)))
+    }
+
+    /// Replaces the [`RestMemo`](crate::resolve::RestMemo) in which every
+    /// handler context's `resolve()` (and `Resolver` parameter) remembers
+    /// the guilds, channels and threads it had to fetch over REST because
+    /// neither the local cache nor the external store had them. The
+    /// default keeps them for 10 seconds, at most 1000 of each kind; when
+    /// the gateway runs, the client also forgets a value as soon as an
+    /// event changes it. Pass [`RestMemo::disabled`](crate::resolve::RestMemo::disabled)
+    /// to ask Discord every time, or a shorter or longer time to trade
+    /// requests against how old permissions computed from REST data can
+    /// be.
+    #[cfg(feature = "cache")]
+    pub fn resolver_memo(self, memo: crate::resolve::RestMemo) -> Self {
+        self.state(memo)
     }
 
     /// Registers `command`: routes its uses and its autocomplete requests

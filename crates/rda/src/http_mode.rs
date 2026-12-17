@@ -280,6 +280,17 @@ impl HttpBotBuilder {
         self
     }
 
+    /// Replaces the memo in which the resolver chain keeps guilds,
+    /// channels and threads it fetched over REST; see
+    /// [`Router::resolver_memo`]. HTTP mode receives no gateway events,
+    /// so a remembered value is only forgotten when its time is up (10
+    /// seconds by default).
+    #[cfg(feature = "cache")]
+    pub fn resolver_memo(mut self, memo: crate::resolve::RestMemo) -> Self {
+        self.router = self.router.resolver_memo(memo);
+        self
+    }
+
     /// Sets the global error handler; see [`Router::on_error`].
     pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
         self.router = self.router.on_error(handler);

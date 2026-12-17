@@ -488,6 +488,17 @@ impl ClientBuilder {
         self
     }
 
+    /// Replaces the memo in which the resolver chain keeps guilds,
+    /// channels and threads it fetched over REST (10 seconds and 1000 of
+    /// each kind by default); see [`Router::resolver_memo`] and
+    /// [`RestMemo`](crate::resolve::RestMemo). Gateway events that change
+    /// a remembered value make the client forget it.
+    #[cfg(feature = "cache")]
+    pub fn resolver_memo(mut self, memo: crate::resolve::RestMemo) -> Self {
+        self.change_router(|router| router.resolver_memo(memo));
+        self
+    }
+
     /// Gives the bot a durable [`Store`](crate::store::Store), which
     /// features that keep state use, such as
     /// [`GuildConfig`](crate::config::GuildConfig) and plugin toggles.
@@ -2824,6 +2835,20 @@ impl Client {
                 {
                     Ok(values) => Arc::new(crate::interaction::guild_state::GuildStateEviction {
                         values,
+                        inner: inner_dispatch,
+                    }),
+                    Err(_) => inner_dispatch,
+                }
+            },
+        );
+        // Guilds, channels and threads the resolver fetched over REST are
+        // forgotten when an event changes them.
+        #[cfg(feature = "cache")]
+        let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> = executor.map(
+            |inner_dispatch| -> Arc<dyn rda_gateway::dispatch::Dispatch> {
+                match inner.router.states().get::<crate::resolve::RestMemo>() {
+                    Ok(memo) => Arc::new(crate::resolve::MemoInvalidation {
+                        memo: memo.0,
                         inner: inner_dispatch,
                     }),
                     Err(_) => inner_dispatch,

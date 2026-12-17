@@ -10,6 +10,19 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The resolver chain remembers guilds, channels and threads it had to
+  fetch over REST in a short-lived `RestMemo` (10 seconds and 1000 of
+  each kind by default), so lookups and `permissions_in` checks in a
+  guild the cache does not hold (no `GUILDS` intent, HTTP mode, cache
+  turned off, a policy that skips guild structure) no longer cost a
+  `GET /guilds/{id}` and `GET /channels/{id}` every time. Roles are
+  answered from a remembered guild. With the gateway running,
+  `GUILD_UPDATE`, `GUILD_ROLE_*`, `GUILD_DELETE`, `CHANNEL_UPDATE`,
+  `CHANNEL_DELETE`, `THREAD_UPDATE` and `THREAD_DELETE` make the memo
+  forget what they change. Configure it with `resolver_memo` on the
+  client builder, the HTTP-mode builder or the router
+  (`RestMemo::disabled()` turns it off), or `Resolver::memo` for a
+  resolver built by hand.
 - `ShardHandle::stop` stops one shard for good while the rest of the
   process goes on: the shard closes its connection with close code 1000,
   which ends its session so it cannot be resumed, parks nothing, and its

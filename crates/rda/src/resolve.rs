@@ -61,6 +61,12 @@ use crate::interaction::ctx::State;
 
 use rda_http::error::codes::UNKNOWN_VOICE_STATE;
 
+mod memo;
+
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub(crate) use memo::MemoInvalidation;
+pub use memo::RestMemo;
+
 /// The external store given to the client, kept among its shared values
 /// so every handler context can build a [`Resolver`] with it.
 #[cfg(feature = "framework")]
@@ -80,12 +86,17 @@ pub(crate) struct ExternalSource(pub(crate) Arc<dyn ExternalStore>);
 /// - The **external store**, if one is set, answers next. A miss or an
 ///   error there (a store that cannot be reached) goes on to REST; errors
 ///   are logged at `debug`.
+/// - The **REST memo** ([`RestMemo`]) answers guilds, channels and
+///   threads (and roles, from a remembered guild) that REST returned in
+///   the last few seconds (10 by default), so a guild the local cache does
+///   not hold does not cost a request on every lookup.
 /// - **REST** answers last. A guild channel, thread or role fetched there
 ///   is offered to the local cache (`CacheCommand::FillIfAbsent`), which
-///   takes it only if it has the guild and no newer data. Members, emojis,
-///   stickers and voice states fetched there are not: which of them the
-///   cache keeps is its policy's decision, and emojis and stickers come
-///   complete with the guild and its events.
+///   takes it only if it has the guild and no newer data; guilds,
+///   channels and threads are also put in the REST memo. Members, emojis,
+///   stickers and voice states fetched there are not kept: which of them
+///   the cache keeps is its policy's decision, and emojis and stickers
+///   come complete with the guild and its events.
 ///
 /// Values from the external store or REST can be as old as the time the
 /// store took to write them or the request took to come back; they are the
@@ -109,6 +120,7 @@ pub struct Resolver {
     http: Http,
     cache: Option<Arc<Cache>>,
     external: Option<Arc<dyn ExternalStore>>,
+    memo: Arc<RestMemo>,
 }
 
 /// A member from [`Resolver::member`], from whichever source had it: the
@@ -208,12 +220,15 @@ impl MemberData for AnyMember {
 impl Resolver {
     /// A resolver that asks Discord through `http`; add the local cache
     /// with [`cache`](Self::cache) and a store with
-    /// [`external`](Self::external).
+    /// [`external`](Self::external). It remembers REST answers in a
+    /// default [`RestMemo`] of its own, shared by its clones; see
+    /// [`memo`](Self::memo).
     pub fn new(http: Http) -> Self {
         Self {
             http,
             cache: None,
             external: None,
+            memo: Arc::new(RestMemo::default()),
         }
     }
 
@@ -231,18 +246,30 @@ impl Resolver {
         self
     }
 
-    /// The resolver of a handler context: `http`, plus the client's cache
-    /// and external store when the context's shared values hold them.
+    /// Remembers REST answers in `memo`, which other resolvers can share,
+    /// instead of this resolver's own. Expiry is measured on the clock of
+    /// the REST client.
+    #[must_use]
+    pub fn memo(mut self, memo: Arc<RestMemo>) -> Self {
+        self.memo = memo;
+        self
+    }
+
+    /// The resolver of a handler context: `http`, plus the client's cache,
+    /// external store and REST memo when the context's shared values hold
+    /// them.
     #[cfg(feature = "framework")]
     pub(crate) fn from_context(
         http: Http,
         cache: Option<State<Arc<Cache>>>,
         external: Option<State<ExternalSource>>,
+        memo: Option<State<RestMemo>>,
     ) -> Self {
         Self {
             http,
             cache: cache.map(|cache| Arc::clone(&*cache)),
             external: external.map(|source| Arc::clone(&source.0.0)),
+            memo: memo.map_or_else(|| Arc::new(RestMemo::default()), |memo| memo.0),
         }
     }
 
@@ -265,6 +292,10 @@ impl Resolver {
         if let Some(found) = self.ask("guild", |store| store.guild(guild)).await {
             return Ok(Arc::new(found));
         }
+        if let Some(found) = self.memo.guild(guild, self.now()) {
+            return Ok(found);
+        }
+        let ticket = self.memo.start();
         let fetched = self.http.api().get_guild(guild).await?;
         // `GET /guilds/{id}` answers with the guild and optional counts; the
         // guild's fields are the same.
@@ -274,7 +305,10 @@ impl Resolver {
         let found: Guild = rda_model::json::from_slice(&mut json).map_err(|error| {
             Error::internal(format!("cannot read a fetched guild as a guild: {error}"))
         })?;
-        Ok(Arc::new(found))
+        let found = Arc::new(found);
+        self.memo
+            .remember_guild(ticket, Arc::clone(&found), self.now());
+        Ok(found)
     }
 
     /// A guild channel (not a thread or DM channel).
@@ -298,12 +332,9 @@ impl Resolver {
         if let Some(found) = self.ask("channel", |store| store.channel(channel)).await {
             return Ok(Arc::new(found));
         }
-        match self.http.api().get_channel(channel).await? {
-            Channel::Guild(found) => {
-                self.fill(CacheEntity::Channel(Box::new(found.clone())));
-                Ok(Arc::new(found))
-            }
-            _ => Err(Error::internal(format!(
+        match self.fetch_place(channel).await? {
+            Place::Channel(found) => Ok(found),
+            Place::Thread(_) => Err(Error::internal(format!(
                 "channel {channel} is not a guild channel"
             ))),
         }
@@ -320,6 +351,13 @@ impl Resolver {
             return Ok(found);
         }
         if let Some(found) = self.ask("role", |store| store.role(guild, role)).await {
+            return Ok(Arc::new(found));
+        }
+        if let Some(found) = self
+            .memo
+            .guild(guild, self.now())
+            .and_then(|found| found.roles.iter().find(|found| found.id == role).cloned())
+        {
             return Ok(Arc::new(found));
         }
         let found = self.http.api().get_guild_role(guild, role).await?;
@@ -373,12 +411,9 @@ impl Resolver {
         if let Some(found) = self.ask("thread", |store| store.thread(thread)).await {
             return Ok(Arc::new(found));
         }
-        match self.http.api().get_channel(thread).await? {
-            Channel::Thread(found) => {
-                self.fill(CacheEntity::Thread(Box::new(found.clone())));
-                Ok(Arc::new(found))
-            }
-            _ => Err(Error::internal(format!("channel {thread} is not a thread"))),
+        match self.fetch_place(thread).await? {
+            Place::Thread(found) => Ok(found),
+            Place::Channel(_) => Err(Error::internal(format!("channel {thread} is not a thread"))),
         }
     }
 
@@ -651,19 +686,39 @@ impl Resolver {
         if let Some(found) = self.ask("thread", |store| store.thread(channel)).await {
             return Ok(Place::Thread(Arc::new(found)));
         }
-        match self.http.api().get_channel(channel).await? {
+        self.fetch_place(channel).await
+    }
+
+    /// Channel or thread `channel` from the REST memo, else from Discord:
+    /// a fetched one is offered to the local cache and remembered.
+    async fn fetch_place(&self, channel: ChannelId) -> Result<Place> {
+        if let Some(found) = self.memo.place(channel, self.now()) {
+            return Ok(found);
+        }
+        let ticket = self.memo.start();
+        let found = match self.http.api().get_channel(channel).await? {
             Channel::Guild(found) => {
                 self.fill(CacheEntity::Channel(Box::new(found.clone())));
-                Ok(Place::Channel(Arc::new(found)))
+                Place::Channel(Arc::new(found))
             }
             Channel::Thread(found) => {
                 self.fill(CacheEntity::Thread(Box::new(found.clone())));
-                Ok(Place::Thread(Arc::new(found)))
+                Place::Thread(Arc::new(found))
             }
-            _ => Err(Error::internal(format!(
-                "channel {channel} is not a guild channel or thread"
-            ))),
-        }
+            _ => {
+                return Err(Error::internal(format!(
+                    "channel {channel} is not a guild channel or thread"
+                )));
+            }
+        };
+        self.memo
+            .remember_place(ticket, channel, found.clone(), self.now());
+        Ok(found)
+    }
+
+    /// Now on the REST client's clock, for the REST memo.
+    fn now(&self) -> rda_base::time::Mono {
+        self.http.clock().mono()
     }
 
     /// Whether `user` joined thread `thread`, asked of Discord.
@@ -736,12 +791,21 @@ impl Resolver {
 }
 
 /// A channel or a thread, from [`Resolver::place`].
+#[derive(Clone)]
 enum Place {
     Channel(Arc<GuildChannel>),
     Thread(Arc<Thread>),
 }
 
 impl Place {
+    /// The guild of the channel or thread.
+    fn guild_id(&self) -> GuildId {
+        match self {
+            Self::Channel(found) => found.guild_id,
+            Self::Thread(found) => found.guild_id,
+        }
+    }
+
     fn is_voice(&self) -> bool {
         matches!(self, Self::Channel(channel) if is_voice(channel.kind))
     }
@@ -827,6 +891,7 @@ impl fmt::Debug for Resolver {
         f.debug_struct("Resolver")
             .field("cache", &self.cache.is_some())
             .field("external", &self.external.is_some())
+            .field("memo", &self.memo)
             .finish_non_exhaustive()
     }
 }
@@ -1444,5 +1509,170 @@ mod tests {
             .unwrap();
         assert_eq!(thread.guild_id, guild());
         assert!(discord.paths.lock().unwrap().is_empty(), "no REST request");
+    }
+
+    /// A resolver with no local cache, asking a mock Discord that knows the
+    /// guild (roles @everyone and 7), the text channel and every member,
+    /// on a test clock.
+    fn uncached() -> (
+        Resolver,
+        rda_test::mock::MockDiscord,
+        rda_rt::test::TestClock,
+    ) {
+        use rda_http::route::Method;
+        use rda_test::mock::{MockDiscord, MockResponse};
+
+        let discord = MockDiscord::new();
+        discord.respond_always(
+            Method::Get,
+            "/guilds/{guild_id}",
+            MockResponse::json(200, guild_json()),
+        );
+        discord.respond_always(
+            Method::Get,
+            "/channels/{channel_id}",
+            MockResponse::json(
+                200,
+                format!(
+                    r#"{{"id":"{TEXT}","guild_id":"{GUILD}","type":0,"name":"general","position":0,"flags":0,"permission_overwrites":[],"nsfw":false,"parent_id":null,"topic":null,"rate_limit_per_user":0,"last_message_id":null}}"#
+                ),
+            ),
+        );
+        discord.respond_always(
+            Method::Get,
+            "/guilds/{guild_id}/members/{user_id}",
+            MockResponse::json(200, member_with(5, &[7], None)),
+        );
+        let clock = rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(0));
+        let runtime = rda_rt::tokio::TokioRuntime::new(rda_rt::tokio::TaskTracker::new());
+        let (http, _limiter) = Http::builder(rda_model::secret::Token::new("token").unwrap())
+            .transport(discord.transport())
+            .build(&runtime, Arc::new(clock.clone()))
+            .unwrap();
+        (Resolver::new(http), discord, clock)
+    }
+
+    fn requests(discord: &rda_test::mock::MockDiscord, template: &str) -> usize {
+        discord
+            .calls_to(rda_http::route::Method::Get, template)
+            .len()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_uncached_guild_is_fetched_once_until_its_time_is_up() {
+        let (resolver, discord, clock) = uncached();
+        let first = resolver.guild(guild()).await.unwrap();
+        let second = resolver.guild(guild()).await.unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+        assert_eq!(requests(&discord, "/guilds/{guild_id}"), 1);
+        // A role of the remembered guild needs no request either.
+        let role = resolver
+            .role(guild(), RoleId::new(7).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(role.name.as_ref(), "r7");
+        assert!(
+            discord
+                .calls()
+                .iter()
+                .all(|call| !call.route().contains("roles"))
+        );
+
+        clock.advance(RestMemo::DEFAULT_TTL).await;
+        resolver.guild(guild()).await.unwrap();
+        assert_eq!(requests(&discord, "/guilds/{guild_id}"), 2, "expired");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn permission_checks_in_an_uncached_guild_reuse_the_guild_and_channel() {
+        let (resolver, discord, _clock) = uncached();
+        let text = ChannelId::new(TEXT).unwrap();
+        for _ in 0..3 {
+            resolver
+                .permissions_in(guild(), UserId::new(5).unwrap(), text)
+                .await
+                .unwrap();
+        }
+        assert_eq!(requests(&discord, "/guilds/{guild_id}"), 1);
+        assert_eq!(requests(&discord, "/channels/{channel_id}"), 1);
+        // Members are not remembered.
+        assert_eq!(
+            requests(&discord, "/guilds/{guild_id}/members/{user_id}"),
+            3
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_disabled_memo_asks_discord_every_time() {
+        let (resolver, discord, _clock) = uncached();
+        let resolver = resolver.memo(Arc::new(RestMemo::disabled()));
+        resolver.guild(guild()).await.unwrap();
+        resolver.guild(guild()).await.unwrap();
+        assert_eq!(requests(&discord, "/guilds/{guild_id}"), 2);
+    }
+
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    #[tokio::test(start_paused = true)]
+    async fn role_and_channel_events_make_the_memo_forget() {
+        use rda_base::time::Mono;
+        use rda_gateway::dispatch::{Dispatch, Envelope, Overflow, Payload};
+
+        /// Takes every event.
+        struct Accept;
+
+        impl Dispatch for Accept {
+            fn try_dispatch(&self, _: Envelope) -> std::result::Result<(), Overflow> {
+                Ok(())
+            }
+        }
+
+        let (resolver, discord, _clock) = uncached();
+        let memo = Arc::new(RestMemo::default());
+        let resolver = resolver.memo(Arc::clone(&memo));
+        let invalidation = MemoInvalidation {
+            memo,
+            inner: Arc::new(Accept),
+        };
+        let dispatch = |kind, json: String| {
+            let event = DispatchEvent::from_json(kind, &mut json.into_bytes()).unwrap();
+            invalidation
+                .try_dispatch(Envelope::new(0, Mono::ZERO, Payload::Event(event)))
+                .unwrap();
+        };
+        let text = ChannelId::new(TEXT).unwrap();
+        resolver.guild(guild()).await.unwrap();
+        resolver.channel(text).await.unwrap();
+
+        dispatch(
+            EventKind::GuildRoleUpdate,
+            format!(r#"{{"guild_id":"{GUILD}","role":{}}}"#, role_json(7)),
+        );
+        resolver.guild(guild()).await.unwrap();
+        resolver.channel(text).await.unwrap();
+        assert_eq!(requests(&discord, "/guilds/{guild_id}"), 2, "role changed");
+        assert_eq!(
+            requests(&discord, "/channels/{channel_id}"),
+            1,
+            "the channel stays"
+        );
+
+        dispatch(
+            EventKind::ChannelUpdate,
+            format!(
+                r#"{{"id":"{TEXT}","guild_id":"{GUILD}","type":0,"name":"renamed","position":0,"flags":0,"permission_overwrites":[],"nsfw":false,"parent_id":null,"topic":null,"rate_limit_per_user":0,"last_message_id":null}}"#
+            ),
+        );
+        resolver.channel(text).await.unwrap();
+        assert_eq!(
+            requests(&discord, "/channels/{channel_id}"),
+            2,
+            "channel changed"
+        );
+        resolver.guild(guild()).await.unwrap();
+        assert_eq!(
+            requests(&discord, "/guilds/{guild_id}"),
+            2,
+            "the guild stays"
+        );
     }
 }

@@ -192,6 +192,7 @@ pub trait Context: sealed::Sealed + MaybeSend + MaybeSync + 'static {
             self.http()?.clone(),
             self.state().ok(),
             self.state().ok(),
+            self.state().ok(),
         ))
     }
 }
@@ -496,6 +497,7 @@ macro_rules! resolver {
                     <$type>::http(self).clone(),
                     <$type>::state(self).ok(),
                     <$type>::state(self).ok(),
+                    <$type>::state(self).ok(),
                 )
             }
         }
@@ -513,6 +515,7 @@ macro_rules! resolver {
             pub fn resolve(&self) -> Result<crate::resolve::Resolver> {
                 Ok(crate::resolve::Resolver::from_context(
                     <$type>::http(self)?.clone(),
+                    <$type>::state(self).ok(),
                     <$type>::state(self).ok(),
                     <$type>::state(self).ok(),
                 ))
