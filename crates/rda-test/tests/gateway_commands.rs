@@ -3,8 +3,9 @@
 mod support;
 
 use rda::client::{BotActivity, BotPresence, Client, GatewayCommandError, Reconnect};
-use rda::event::Ready;
+use rda::event::{EventCtx, Ready};
 use rda::members::{ChunkError, MemberRequest, MemberRequestError};
+use rda::tasks::{TaskCtx, TaskOptions, Tasks};
 use rda_model::id::GuildId;
 use rda_model::secret::Token;
 use support::{LIMIT, connected};
@@ -83,6 +84,72 @@ async fn presences_go_out_with_identify_and_on_request() {
         .await
         .unwrap();
     running.connection = connection;
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn event_handlers_set_the_presence() {
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(|_: Ready, ctx: EventCtx| async move {
+            ctx.set_presence(BotPresence::idle().watching("the logs"))
+                .await
+        })
+        .build()
+        .unwrap();
+    let mut running = connected(&client).await;
+    let update = timeout(LIMIT, running.connection.expect_op(3))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        update.contains(r#""status":"idle""#)
+            && update.contains(r#""name":"the logs""#)
+            && update.contains(r#""type":3"#),
+        "{update}"
+    );
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn tasks_set_the_presence_from_their_first_run() {
+    let tasks = Tasks::new().add(
+        "status",
+        TaskOptions::every(std::time::Duration::from_secs(300)),
+        |ctx: TaskCtx| async move {
+            ctx.set_presence(BotPresence::dnd().custom_status("Wartung"))
+                .await
+        },
+    );
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .tasks(tasks)
+        .build()
+        .unwrap();
+    let gateway = rda_test::gateway::FakeGateway::start().await.unwrap();
+    let mut running = support::start(&client, gateway).await;
+    running.connection.hello(45_000).await.unwrap();
+    let identify = timeout(LIMIT, running.connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    // The first run may come before the shard identifies (which then
+    // carries the presence) or after it (an update follows).
+    let sent = if identify.contains("Wartung") {
+        identify
+    } else {
+        running
+            .connection
+            .ready("session-1", running.gateway.url())
+            .await
+            .unwrap();
+        timeout(LIMIT, running.connection.expect_op(3))
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    assert!(
+        sent.contains(r#""status":"dnd""#) && sent.contains(r#""state":"Wartung""#),
+        "{sent}"
+    );
     running.stop_within(LIMIT).await;
 }
 

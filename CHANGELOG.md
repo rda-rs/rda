@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `set_presence` on `Ctx` (and so `ComponentCtx` and `ModalCtx`),
+  `EventCtx`, `TaskCtx` and `JobCtx` changes the bot's presence on every
+  shard of the process, as `Client::set_presence` does, so a command, an
+  event handler or a recurring task can update the status. Tasks now
+  start once the shards are set up, so a task's first run can already set
+  it. `BotPresence::idle()`, `dnd()` and `invisible()` join `online()`,
+  and `playing`, `watching`, `listening`, `competing`, `streaming` and
+  `custom_status` add an activity in one call
+  (`BotPresence::online().watching("the logs")`).
 - `Deliveries::reserve` (unstable event source API) waits for room for
   one delivery in a way that can be abandoned without dropping (and so
   acknowledging) a delivery, for sources that must stop handing out
