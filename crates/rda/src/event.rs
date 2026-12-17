@@ -1138,14 +1138,22 @@ updates! {
     /// is the member as the cache had it before the change, only with the
     /// `cache` feature and when [`CachePolicy::members`] keeps the member
     /// (by default only the bot's own membership is kept). Compare the two
-    /// with [`added_roles`](Self::added_roles),
-    /// [`removed_roles`](Self::removed_roles),
-    /// [`nick_changed`](Self::nick_changed),
-    /// [`timeout_started`](Self::timeout_started) and
-    /// [`timeout_ended`](Self::timeout_ended).
+    /// with [`added_roles`], [`removed_roles`], [`nick_changed`],
+    /// [`timeout_started`] and [`timeout_ended`] (all need the `cache`
+    /// feature).
     ///
     #[cfg_attr(feature = "cache", doc = "[`CachePolicy::members`]: crate::cache::CachePolicy::members")]
     #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::members`]: crate#feature-flags")]
+    #[cfg_attr(feature = "cache", doc = "[`added_roles`]: Self::added_roles")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`added_roles`]: crate#feature-flags")]
+    #[cfg_attr(feature = "cache", doc = "[`removed_roles`]: Self::removed_roles")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`removed_roles`]: crate#feature-flags")]
+    #[cfg_attr(feature = "cache", doc = "[`nick_changed`]: Self::nick_changed")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`nick_changed`]: crate#feature-flags")]
+    #[cfg_attr(feature = "cache", doc = "[`timeout_started`]: Self::timeout_started")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`timeout_started`]: crate#feature-flags")]
+    #[cfg_attr(feature = "cache", doc = "[`timeout_ended`]: Self::timeout_ended")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`timeout_ended`]: crate#feature-flags")]
     GuildMemberUpdate => GuildMemberUpdate(rda_model::gateway::GuildMemberUpdate),
         #[cfg(feature = "cache")] old Member(rda_cache::CachedMember);
     /// A role was changed (`GUILD_ROLE_UPDATE`). `old` is the role as the
