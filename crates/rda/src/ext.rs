@@ -60,8 +60,8 @@ use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_http::paginate::{AnswerVoters, ChannelMessages};
 use rda_model::channel::{DmChannel, Thread};
-use rda_model::guild::GuildMember;
-use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, UserId};
+use rda_model::guild::{Emoji, GuildMember};
+use rda_model::id::{ChannelId, EmojiId, GuildId, MessageId, RoleId, UserId};
 use rda_model::message::{Message, MessageFlags, MessageReferenceType, ReactionEmoji};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::{ChannelAction, MemberAction, RoleAction};
@@ -79,6 +79,8 @@ use crate::setup::IntoCommands;
 
 mod audit_log;
 mod channels;
+pub(crate) mod emojis;
+mod image;
 mod members;
 mod message_ref;
 mod overwrites;
@@ -89,6 +91,7 @@ pub use audit_log::AuditLog;
 pub use channels::{
     CreateChannel, CreatePost, CreateThread, DeleteChannel, EditChannel, EditThread, Purge,
 };
+pub use emojis::{CreateEmoji, DeleteEmoji, EditEmoji};
 pub use members::{Prune, PruneDryRun, SearchMembers};
 pub use message_ref::{AsMessage, MessageRef, PollState};
 pub use overwrites::EditOverwrite;
@@ -1220,8 +1223,7 @@ pub trait MessageExt {
 
     /// Reacts to the message with `emoji`: a Unicode emoji such as `"👍"`,
     /// a custom one as `"name:id"` or `"<:name:id>"`, a guild
-    /// [`Emoji`](rda_model::guild::Emoji), an
-    /// [`EmojiId`](rda_model::id::EmojiId) (with its name as
+    /// [`Emoji`], an [`EmojiId`] (with its name as
     /// `(id, "name")`) or a received reaction's emoji; see
     /// [`ReactionEmoji`].
     ///
@@ -2100,6 +2102,97 @@ pub trait GuildIdExt {
     /// ```
     // discord: developers/resources/guild.mdx, "Delete Guild Role".
     fn delete_role(self, via: &impl AsHttp, role: RoleId) -> DeleteRole;
+
+    /// Fetches the guild's custom emojis. Each emoji's
+    /// [`user`](Emoji::user), who uploaded it, is filled in only when the
+    /// bot has the Create Expressions or Manage Expressions permission.
+    ///
+    /// Low-level equivalent: [`Api::list_guild_emojis`](rda_http::client::Api::list_guild_emojis).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example when the bot is not
+    /// in the guild.
+    // discord: developers/resources/emoji.mdx, "List Guild Emojis".
+    fn fetch_emojis(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Emoji>>>;
+
+    /// Uploads `image`, the bytes of a PNG, JPEG, GIF, WebP or AVIF file
+    /// of at most 256 KiB (128x128 pixels shows best; a GIF makes an
+    /// animated emoji), as a custom emoji named `name` (2 to 32
+    /// characters, the text between the colons in `:name:`). Limit it to
+    /// some roles and set an audit log reason on the returned
+    /// [`CreateEmoji`], then await it for the emoji. Needs the Create
+    /// Expressions permission.
+    ///
+    /// The image's type is read from its first bytes, so the file name
+    /// does not matter. Emoji routes have a per-guild rate limit of their
+    /// own, stricter than the usual one.
+    ///
+    /// Low-level equivalent: [`Api::create_guild_emoji`](rda_http::client::Api::create_guild_emoji).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let image = std::fs::read("assets/party.png")?;
+    /// let emoji = ctx
+    ///     .guild_id()?
+    ///     .create_emoji(&ctx, "party", image)
+    ///     .reason("Event emoji")
+    ///     .await?;
+    /// ctx.reply(format!("Added <:{}:{}>", emoji.name, emoji.id)).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/emoji.mdx, "Create Guild Emoji"
+    // (CREATE_GUILD_EXPRESSIONS, 256 KiB, X-Audit-Log-Reason) and "Emoji
+    // Object" (a per-guild rate limit for emoji routes).
+    fn create_emoji(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        image: impl Into<Vec<u8>>,
+    ) -> CreateEmoji;
+
+    /// Changes the custom emoji `emoji`: rename it or change which roles
+    /// can use it on the returned [`EditEmoji`], with an audit log reason,
+    /// then await it for the emoji as it is afterwards. The image cannot
+    /// be changed. Needs the Manage Expressions permission, or Create
+    /// Expressions for an emoji the bot uploaded itself.
+    ///
+    /// Low-level equivalent: [`Api::update_guild_emoji`](rda_http::client::Api::update_guild_emoji).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, emoji: rda::model::id::EmojiId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?.edit_emoji(&ctx, emoji).name("celebrate").await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/emoji.mdx, "Modify Guild Emoji".
+    fn edit_emoji(self, via: &impl AsHttp, emoji: EmojiId) -> EditEmoji;
+
+    /// Deletes the custom emoji `emoji`. Needs the Manage Expressions
+    /// permission, or Create Expressions for an emoji the bot uploaded
+    /// itself. Set an audit log reason on the returned [`DeleteEmoji`],
+    /// then await it.
+    ///
+    /// Low-level equivalent: [`Api::delete_guild_emoji`](rda_http::client::Api::delete_guild_emoji).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, emoji: rda::model::id::EmojiId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?.delete_emoji(&ctx, emoji).reason("Event over").await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/emoji.mdx, "Delete Guild Emoji".
+    fn delete_emoji(self, via: &impl AsHttp, emoji: EmojiId) -> DeleteEmoji;
 }
 
 impl GuildIdExt for GuildId {
@@ -2227,6 +2320,28 @@ impl GuildIdExt for GuildId {
 
     fn delete_role(self, via: &impl AsHttp, role: RoleId) -> DeleteRole {
         DeleteRole::new(via.as_http().clone(), Gate::of(via), self, role)
+    }
+
+    fn fetch_emojis(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Emoji>>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().list_guild_emojis(self).await?) })
+    }
+
+    fn create_emoji(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        image: impl Into<Vec<u8>>,
+    ) -> CreateEmoji {
+        CreateEmoji::new(via.as_http().clone(), self, name.into(), image.into())
+    }
+
+    fn edit_emoji(self, via: &impl AsHttp, emoji: EmojiId) -> EditEmoji {
+        EditEmoji::new(via.as_http().clone(), self, emoji)
+    }
+
+    fn delete_emoji(self, via: &impl AsHttp, emoji: EmojiId) -> DeleteEmoji {
+        DeleteEmoji::new(via.as_http().clone(), self, emoji)
     }
 }
 

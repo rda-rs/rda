@@ -23,6 +23,9 @@
 //! feature); [`EntitlementEvents`] merges both into one stream that
 //! delivers each change once.
 //!
+//! [`ApplicationIdExt`] also manages the application's own emojis, which
+//! the bot can use anywhere, for example on buttons.
+//!
 //! # Consumables
 //!
 //! A consumable SKU (a pack of coins, a potion) can be bought again only
@@ -49,11 +52,13 @@ pub use self::reconcile::{DEFAULT_RECONCILE_INTERVAL, Reconciled};
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
-use rda_model::id::{ApplicationId, EntitlementId, SkuId};
+use rda_model::guild::Emoji;
+use rda_model::id::{ApplicationId, EmojiId, EntitlementId, SkuId};
 use rda_model::timestamp::Timestamp;
 
 use crate::error::{Error, Result};
 use crate::ext::AsHttp;
+use crate::ext::emojis::{create_application_emoji, rename_application_emoji};
 use crate::interaction::ctx::Ctx;
 
 pub use rda_http::monetization::EntitlementOwner;
@@ -197,9 +202,9 @@ impl EntitlementExt for Entitlement {
     }
 }
 
-/// Monetization requests of an application: its entitlements, its SKUs
-/// and test entitlements. The [prelude](crate::prelude) brings it into
-/// scope.
+/// Requests of an application: its entitlements, its SKUs and test
+/// entitlements, and its own emojis. The [prelude](crate::prelude) brings
+/// it into scope.
 ///
 /// In a handler, the application ID is the interaction's
 /// (`interaction.core.application_id`, from [`Ctx::interaction`](crate::interaction::ctx::Ctx::interaction));
@@ -278,6 +283,86 @@ pub trait ApplicationIdExt {
         via: &impl AsHttp,
         entitlement: EntitlementId,
     ) -> BoxFuture<'static, Result>;
+
+    /// Fetches the application's own emojis. An application emoji can be
+    /// used by the bot everywhere (in messages, reactions and on buttons)
+    /// without the Use External Emojis permission, but by nobody else.
+    ///
+    /// Low-level equivalent: [`Api::list_application_emojis`](rda_http::client::Api::list_application_emojis).
+    ///
+    /// # Errors
+    ///
+    /// When Discord refuses the request.
+    // discord: developers/resources/emoji.mdx, "Application-Owned Emoji"
+    // and "List Application Emojis".
+    fn fetch_emojis(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Emoji>>>;
+
+    /// Uploads `image`, the bytes of a PNG, JPEG, GIF, WebP or AVIF file
+    /// of at most 256 KiB (128x128 pixels shows best; a GIF makes an
+    /// animated emoji), as an application emoji named `name` (2 to 32
+    /// characters). An application has up to 2000 emojis. Application
+    /// emojis need no audit log reason and no permission.
+    ///
+    /// Low-level equivalent: [`Api::create_application_emoji`](rda_http::client::Api::create_application_emoji).
+    ///
+    /// # Errors
+    ///
+    /// A user error, before anything is sent, for a name outside 2 to 32
+    /// characters, an image larger than 256 KiB or one that is not a PNG,
+    /// JPEG, GIF, WebP or AVIF file; otherwise when Discord refuses it,
+    /// for example for a name already in use or at the emoji limit.
+    ///
+    /// # Examples
+    ///
+    /// An emoji for a button, uploaded once at start-up:
+    ///
+    /// ```no_run
+    /// # async fn run(http: rda::prelude::Http, app: rda::model::id::ApplicationId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let emojis = app.fetch_emojis(&http).await?;
+    /// let check = match emojis.into_iter().find(|emoji| &*emoji.name == "check") {
+    ///     Some(emoji) => emoji,
+    ///     None => app.create_emoji(&http, "check", std::fs::read("assets/check.png")?).await?,
+    /// };
+    /// # let _ = check;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/emoji.mdx, "Create Application Emoji".
+    fn create_emoji(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        image: impl Into<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<Emoji>>;
+
+    /// Renames the application emoji `emoji` to `name` (2 to 32
+    /// characters). The image cannot be changed.
+    ///
+    /// Low-level equivalent: [`Api::update_application_emoji`](rda_http::client::Api::update_application_emoji).
+    ///
+    /// # Errors
+    ///
+    /// A user error, before anything is sent, for a name outside 2 to 32
+    /// characters; otherwise when Discord refuses it, for example for an
+    /// unknown emoji.
+    // discord: developers/resources/emoji.mdx, "Modify Application Emoji".
+    fn rename_emoji(
+        self,
+        via: &impl AsHttp,
+        emoji: EmojiId,
+        name: impl Into<String>,
+    ) -> BoxFuture<'static, Result<Emoji>>;
+
+    /// Deletes the application emoji `emoji`.
+    ///
+    /// Low-level equivalent: [`Api::delete_application_emoji`](rda_http::client::Api::delete_application_emoji).
+    ///
+    /// # Errors
+    ///
+    /// When Discord refuses it, for example for an unknown emoji.
+    // discord: developers/resources/emoji.mdx, "Delete Application Emoji".
+    fn delete_emoji(self, via: &impl AsHttp, emoji: EmojiId) -> BoxFuture<'static, Result>;
 }
 
 impl ApplicationIdExt for ApplicationId {
@@ -307,6 +392,44 @@ impl ApplicationIdExt for ApplicationId {
     ) -> BoxFuture<'static, Result> {
         let http = via.as_http().clone();
         Box::pin(async move { Ok(http.delete_test_entitlement(self, entitlement).await?) })
+    }
+
+    fn fetch_emojis(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Emoji>>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().list_application_emojis(self).await?.items) })
+    }
+
+    fn create_emoji(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        image: impl Into<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<Emoji>> {
+        let http = via.as_http().clone();
+        Box::pin(create_application_emoji(
+            http,
+            self,
+            name.into(),
+            image.into(),
+        ))
+    }
+
+    fn rename_emoji(
+        self,
+        via: &impl AsHttp,
+        emoji: EmojiId,
+        name: impl Into<String>,
+    ) -> BoxFuture<'static, Result<Emoji>> {
+        let http = via.as_http().clone();
+        Box::pin(rename_application_emoji(http, self, emoji, name.into()))
+    }
+
+    fn delete_emoji(self, via: &impl AsHttp, emoji: EmojiId) -> BoxFuture<'static, Result> {
+        let http = via.as_http().clone();
+        Box::pin(async move {
+            http.api().delete_application_emoji(self, emoji).await?;
+            Ok(())
+        })
     }
 }
 
