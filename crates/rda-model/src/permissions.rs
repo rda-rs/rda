@@ -8,12 +8,14 @@
 use std::fmt;
 
 mod compute;
+pub mod moderation;
 pub mod preflight;
 
 pub use compute::{
     ChannelPermissions, ChannelView, GuildView, MemberView, UnknownReason, VisibleChannel,
     guild_permissions, permissions_in,
 };
+pub use moderation::{ModerationAction, ModerationBlock};
 pub use preflight::{Preflight, RoleView};
 
 // discord: developers/topics/permissions.mdx, "Bitwise Permission Flags"

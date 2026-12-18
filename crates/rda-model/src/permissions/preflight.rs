@@ -253,7 +253,7 @@ pub struct RoleName {
 }
 
 impl RoleName {
-    fn of(role: &RoleView<'_>) -> Self {
+    pub(super) fn of(role: &RoleView<'_>) -> Self {
         Self {
             id: role.id,
             name: role.name.to_owned(),
@@ -680,7 +680,7 @@ fn role_obstacle(
 /// and deny a request that would work. For a target, unknown roles
 /// (usually deleted roles still listed on the member) are skipped, which
 /// can only make the target look lower and let a request through.
-fn highest_role<'g>(
+pub(super) fn highest_role<'g>(
     guild: &'g impl GuildView,
     roles: &[RoleId],
     strict: bool,
@@ -704,7 +704,7 @@ fn highest_role<'g>(
 // greatest position is highest, @everyone starts at 0) and "Role Object"
 // (roles with the same position are sorted by ID; the lower ID ranks
 // higher, as the clients order them)
-fn outranks(guild: &impl GuildView, a: &RoleView<'_>, b: &RoleView<'_>) -> bool {
+pub(super) fn outranks(guild: &impl GuildView, a: &RoleView<'_>, b: &RoleView<'_>) -> bool {
     let everyone = guild.id().get();
     let rank = |role: &RoleView<'_>| (role.id.get() != everyone, role.position, Reverse(role.id));
     rank(a) > rank(b)

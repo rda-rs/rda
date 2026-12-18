@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_model::permissions::moderation`: `check_moderation(guild, actor,
+  target, action, now)` answers whether a member (the bot or a
+  moderator) may kick, ban, time out or manage another member, with the
+  self, owner, permission, Administrator-timeout and role hierarchy
+  rules (position, then ID on ties; the same highest role blocks). A
+  refusal is a typed `ModerationBlock` (`TargetIsSelf`, `TargetIsOwner`,
+  `MissingPermission(Permissions)`, `TargetIsAdministrator`,
+  `RoleHierarchy { target_role, actor_role }`) that reads as a sentence.
 - `#[view]` on an inherent impl block makes the type a `View`: its
   `render` moves into the impl, and each `#[action] async fn` becomes a
   variant of a generated `{Type}Action` enum whose custom ID text is the
