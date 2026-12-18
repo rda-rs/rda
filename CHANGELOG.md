@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda skus pull` writes the application's SKUs into `skus.lock` for
+  `include_skus!`, keeping the names already in the file, adding new SKUs
+  and removing deleted ones (subscription groups are left out).
+  `--check` writes nothing and exits with 1 while the file is missing or
+  names a SKU that no longer exists or changed its kind, for CI;
+  `--file` picks another path.
 - Voice messages: `Reply::voice_message(VoiceMessage)` attaches a
   recording with its duration and waveform (`rda::builders::voice`) and
   sets the voice message flag. The recording is uploaded with an

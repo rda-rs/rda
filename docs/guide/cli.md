@@ -3,8 +3,8 @@
 The `rda-cli` crate builds a binary named `rda` with tools for working on
 a bot: creating a project, a fast edit-and-restart loop, syncing and
 checking commands, permission values and invite links, linked role
-metadata, test entitlements, translation checks and managing the bot's
-background jobs.
+metadata, test entitlements, the SKU lock file, translation checks and
+managing the bot's background jobs.
 
 > `rda-cli` is not on crates.io yet. Until it is, install it from a
 > checkout of the repository:
@@ -213,6 +213,29 @@ owns the SKU, without an end date; reload the Discord client to see it.
 It prints the entitlement's ID, which `--delete` takes to remove it
 again. See [monetization](monetization.md) for how the bot sees
 entitlements.
+
+## `rda skus pull`: the SKU lock file
+
+```sh
+rda skus pull            # write skus.lock from Discord's SKU list
+rda skus pull --check    # in CI: fail while skus.lock is stale
+```
+
+Writes the application's SKUs into `skus.lock` (or `--file <FILE>`), one
+`NAME = ID KIND` line each, which `rda::include_skus!` turns into
+constants such as `skus::PRO` (see [monetization](monetization.md)).
+Subscription groups are left out; use the subscription SKU itself.
+
+Pulling again keeps the names already in the file, so rename a SKU's
+constant by editing its line. New SKUs get a name made from their
+Discord name (`"100 Coins"` becomes `SKU_100_COINS`), SKUs Discord no
+longer lists are removed, and the command prints what it added (`+`),
+removed (`-`) and what changed its kind (`~`). A malformed file is never
+overwritten: fix or delete it first.
+
+`--check` writes nothing. It exits with `1` when the file is missing or
+names a SKU that no longer exists or changed its kind, and lists SKUs
+the file does not name as notes, which do not fail the check.
 
 ## `rda perms`: permission values
 
