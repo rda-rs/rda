@@ -35,25 +35,26 @@ async fn main() -> Result {
             Ok(())
         })
         // The closure's first parameter selects the event; the others are
-        // filled from the context: here the cache and the REST client.
+        // filled from the context: here the cache and the event context, which
+        // sends through the client so its outgoing middleware apply.
         .on(
-            async |member: GuildMemberAdd, cache: Arc<Cache>, http: Http| {
+            async |member: GuildMemberAdd, cache: Arc<Cache>, ctx: EventCtx| {
                 let Some(channel) = system_channel(&cache, member.guild_id) else {
                     return Ok(());
                 };
                 // Outgoing messages ping nobody by default, so the mention
                 // shows the name without a notification.
                 channel
-                    .send(&http, format!("Welcome, {}!", member.user.id.mention()))
+                    .send(&ctx, format!("Welcome, {}!", member.user.id.mention()))
                     .await?;
                 Ok(())
             },
         )
         .on(
-            async |member: GuildMemberRemove, cache: Arc<Cache>, http: Http| {
+            async |member: GuildMemberRemove, cache: Arc<Cache>, ctx: EventCtx| {
                 if let Some(channel) = system_channel(&cache, member.guild_id) {
                     channel
-                        .send(&http, format!("Goodbye, {}.", member.user.username))
+                        .send(&ctx, format!("Goodbye, {}.", member.user.username))
                         .await?;
                 }
                 Ok(())

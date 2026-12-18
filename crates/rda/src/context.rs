@@ -118,6 +118,12 @@ mod sealed {
 pub trait Context: sealed::Sealed + MaybeSend + MaybeSync + 'static {
     /// The REST client.
     ///
+    /// It is raw: messages sent with it directly skip the client's
+    /// outgoing middleware (and its `allowed_mentions` default), and the
+    /// message helpers called with it skip the permission preflight. Pass
+    /// the context itself to the helpers (`channel.send(&ctx, ..)`) to
+    /// keep both.
+    ///
     /// Most contexts always have one, and their inherent `http()` returns
     /// it directly; `TaskCtx` and `JobCtx` have none when their runner or
     /// worker was started by hand without one, so the common form is a

@@ -1457,9 +1457,15 @@ pub struct EventCtx {
 
 impl EventCtx {
     /// The REST client, for Discord calls the context has no helper for.
-    /// Messages sent with it directly do not pass the outgoing middleware;
-    /// pass the context to the message helpers instead
-    /// (`channel.send(&ctx, ..)`, see [`ext`](crate::ext)).
+    ///
+    /// The client is the raw transport layer: it knows nothing of the
+    /// client that runs this handler. Messages sent with it directly
+    /// (`channel.send(ctx.http(), ..)` or `ctx.http().api()`) skip the
+    /// client's outgoing middleware and with it the client-wide
+    /// `allowed_mentions` default, so they ping nobody unless the message
+    /// itself allows it; and the helpers called with it skip the
+    /// permission preflight. Pass the context to the helpers instead
+    /// (`channel.send(&ctx, ..)`, see [`ext`](crate::ext)) to keep both.
     pub fn http(&self) -> &Http {
         &self.http
     }

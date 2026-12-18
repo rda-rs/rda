@@ -25,7 +25,7 @@ struct Reminder {
 /// Sends a reminder.
 #[rda::job(max_attempts = 5, timeout = secs(30))]
 async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
-    reminder.channel.send(ctx.http()?, reminder.text).await?;
+    reminder.channel.send(&ctx, reminder.text).await?;
     Ok(())
 }
 ```
@@ -279,7 +279,7 @@ async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
     if ctx.late_by() > mins(5) {
         text.push_str(" (sorry, this reminder is late)");
     }
-    reminder.channel.send(ctx.http()?, text).await?;
+    reminder.channel.send(&ctx, text).await?;
     Ok(())
 }
 ```

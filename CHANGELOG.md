@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The guide's "Messages" page explains what a message sent through
+  the bare `Http` client (`ctx.http()`) skips compared with one sent
+  through a context: the outgoing middleware, the client's
+  `allowed_mentions` default and the permission preflight. The
+  `http()` accessors of every context say the same.
 - The guide's "Commands" chapter documents error handlers per command,
   group and plugin (`on_error`, `App::on_error`) and the order the
   error chain runs in.

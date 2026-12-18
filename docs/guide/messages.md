@@ -81,11 +81,6 @@ if let Err(error) = ctx.user_id().send(&ctx, "Here is your invite code.").await 
 }
 ```
 
-Pass the context rather than `ctx.http()` when you have one: messages
-sent through a context pass the client's outgoing middleware (and its
-`allowed_mentions` default and permission preflight); messages sent
-through the bare `Http` client do not.
-
 To answer a message the bot received, reply to it. The reply is linked
 to the original and, unless you add `.ping_reply()`, does not ping its
 author:
@@ -101,6 +96,28 @@ author:
 
 `channel.typing(&ctx)` shows "the bot is typing" for ten seconds or until
 the bot sends a message, for a reply that takes a few seconds to compute.
+
+### The context or the bare client
+
+**Pass the context (`&ctx`), not `ctx.http()`, whenever you have one.**
+The two reach the same Discord endpoint, but only the context brings
+the client's settings along:
+
+| Sent through | Outgoing middleware | Client `allowed_mentions` default | Permission preflight |
+|---|---|---|---|
+| `&ctx` (any handler, task or job context) | yes | yes | yes, when on |
+| `ctx.http()`, an `Http` value | no | no: pings nobody unless the message allows it | no |
+| `ctx.http().api()...` (the raw endpoints) | no | no | no |
+
+`Http` is the transport layer and works without a client, so it knows
+nothing of the client's middleware, mention policy or cache. That makes
+it the right tool for code that must run exactly as written (a script,
+a test, an endpoint RDA has no helper for) and the wrong one for
+everyday messages. A `Reply` with no `.mentions(..)` or `.ping(..)`
+pings nobody wherever it is sent, bare client included. A request body
+you build yourself for `ctx.http().api()` is sent exactly as written:
+leave out its `allowed_mentions` and Discord's own default applies,
+which in a channel message pings everyone written in the text.
 
 ## Reading, editing and deleting
 
@@ -321,7 +338,8 @@ Client::from_env()?
 
 The client default applies to messages sent through a context, which
 pass the outgoing middleware; calls on the bare `Http` client keep the
-per-message default of nobody.
+per-message default of nobody (see
+[The context or the bare client](#the-context-or-the-bare-client)).
 
 ## Webhooks
 

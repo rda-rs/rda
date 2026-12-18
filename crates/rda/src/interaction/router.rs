@@ -172,6 +172,8 @@ impl ErrorCtx {
     }
 
     /// The REST client, for Discord calls the context has no helper for.
+    /// Raw like [`Ctx::http`]: messages sent with it skip the client's
+    /// outgoing middleware and its `allowed_mentions` default.
     pub fn http(&self) -> &rda_http::client::Http {
         match &self.source {
             ErrorSource::Interaction { responder, .. } => responder.http(),

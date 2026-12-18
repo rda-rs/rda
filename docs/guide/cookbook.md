@@ -67,7 +67,7 @@ async fn main() -> Result {
         .on(
             async |member: GuildMemberAdd,
                    cache: Arc<Cache>,
-                   http: Http,
+                   ctx: EventCtx,
                    State(welcome): State<WelcomeChannel>| {
                 // The server's system channel, where Discord posts its own
                 // join messages, comes from the cache.
@@ -84,7 +84,7 @@ async fn main() -> Result {
                         member.user.id.mention()
                     ))
                     .color(Color::GREEN);
-                channel.send(&http, embed).await?;
+                channel.send(&ctx, embed).await?;
                 Ok(())
             },
         )

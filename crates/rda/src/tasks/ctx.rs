@@ -160,6 +160,11 @@ impl TaskCtx {
 
     /// The REST client.
     ///
+    /// Messages sent with it directly skip the client's outgoing
+    /// middleware (and its `allowed_mentions` default), and the helpers
+    /// called with it skip the permission preflight; pass the context
+    /// itself to the helpers (`channel.send(&ctx, ..)`) to keep both.
+    ///
     /// # Errors
     ///
     /// An error when the runner has none (a [`Runner`](super::Runner)

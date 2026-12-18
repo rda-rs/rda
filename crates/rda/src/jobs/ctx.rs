@@ -194,6 +194,11 @@ impl JobCtx {
 
     /// The REST client of the bot.
     ///
+    /// Messages sent with it directly skip the client's outgoing
+    /// middleware (and its `allowed_mentions` default), and the helpers
+    /// called with it skip the permission preflight; pass the context
+    /// itself to the helpers (`channel.send(&ctx, ..)`) to keep both.
+    ///
     /// # Errors
     ///
     /// An internal [`Error`] when the worker was started without one

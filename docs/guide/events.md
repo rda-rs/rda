@@ -57,12 +57,12 @@ After the event, a handler can take up to six more values filled from the
 context: `EventCtx`, `State<T>`, `Arc<Cache>` and `Http`.
 
 ```rust
-.on(async |member: GuildMemberAdd, cache: Arc<Cache>, http: Http| {
+.on(async |member: GuildMemberAdd, cache: Arc<Cache>, ctx: EventCtx| {
     let Some(channel) = system_channel(&cache, member.guild_id) else {
         return Ok(());
     };
     channel
-        .send(&http, format!("Welcome, {}!", member.user.id.mention()))
+        .send(&ctx, format!("Welcome, {}!", member.user.id.mention()))
         .await?;
     Ok(())
 })
@@ -92,12 +92,12 @@ with the question, the vote totals and the winning answer (`None` for a
 tie):
 
 ```rust
-.on(async |poll: PollEnded, http: Http| {
+.on(async |poll: PollEnded, ctx: EventCtx| {
     let text = match &poll.winner {
         Some(winner) => format!("\"{}\" won.", winner.text.as_deref().unwrap_or("?")),
         None => "It's a tie.".to_owned(),
     };
-    poll.channel_id.send(&http, format!("{} {text}", poll.question)).await?;
+    poll.channel_id.send(&ctx, format!("{} {text}", poll.question)).await?;
     Ok(())
 })
 ```
