@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The guide's "Commands" chapter documents error handlers per command,
+  group and plugin (`on_error`, `App::on_error`) and the order the
+  error chain runs in.
 - The guide's "Coming from another library" page
   (`docs/guide/coming-from.md`): discord.js, discord.py, Serenity and
   Poise concepts mapped to their RDA counterparts.
