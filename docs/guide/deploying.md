@@ -1331,8 +1331,12 @@ Plan around these limits:
   a [gateway proxy](#several-processes-the-gateway-proxy-and-workers)
   with workers. The cache of a process holds only the servers of its
   shards or partitions. Without a REST proxy, each process has its own
-  rate limiter, so give each a share of the global limit
-  (`HttpBuilder::global_limit`).
+  rate limiter, so give each a share of the global limit:
+  `HttpBuilder::global_limit_split(n)` for `n` processes lets each send
+  `1/n` of it (with `global_limit` for a bot Discord gave a higher
+  limit), and the client runs with that REST client through
+  `Client::run_with_http`. The split is static: an idle process's share
+  stays unused, which a REST proxy avoids.
 - **Interactions over HTTP are basic.** The `http-mode` feature receives
   interactions on an Interactions Endpoint URL (see
   [HTTP interactions and webhook events](http-interactions.md)), but

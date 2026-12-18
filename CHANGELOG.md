@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `HttpBuilder::global_limit_split(processes)` shares the bot's global
+  limit evenly between processes that each run their own rate limiter
+  with the same token: each allows `global_limit / processes` requests
+  per second (at least 1), whichever order `global_limit` and the split
+  are set in.
 - `rda new --template plugin` creates a plugin as a library crate: a
   `Plugin` that registers a command and its settings as state, refusing
   invalid settings at `build()`, with tests that set it up on a client

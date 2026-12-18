@@ -370,6 +370,8 @@ pub struct HttpBuilder {
     token: Option<Token>,
     base_url: String,
     global_per_second: u32,
+    /// How many processes share the global limit; at least 1.
+    global_split: u32,
     transport: Option<Arc<dyn Transport>>,
     user_agent_suffix: Option<String>,
     invalid_request_limit: u32,
@@ -511,9 +513,53 @@ impl HttpBuilder {
 
     /// The global limit in requests per second (50 unless Discord raised it
     /// for the bot).
+    ///
+    /// This is the bot's whole limit; when several processes send requests
+    /// with the same bot token without a [REST proxy](Self::rest_proxy),
+    /// give each its share with
+    /// [`global_limit_split`](Self::global_limit_split).
     pub fn global_limit(mut self, per_second: u32) -> Self {
         self.global_per_second = per_second;
         self
+    }
+
+    /// Shares the [global limit](Self::global_limit) evenly between
+    /// `processes` processes that send requests with the same bot token,
+    /// each with its own rate limiter: this client allows
+    /// `global_limit / processes` requests per second (rounded down, at
+    /// least 1). `0` counts as 1, the default.
+    ///
+    /// Discord counts the global limit per bot, not per connection, so
+    /// processes that each allowed the whole limit would together exceed
+    /// it and be answered with global 429s. A static split never exceeds
+    /// it, but leaves a busy process unable to use the share of an idle
+    /// one; a [REST proxy](Self::rest_proxy) shares the limit as needed
+    /// instead, and owns it: requests sent through the proxy do not pass
+    /// this client's limiter, so the split only applies to the requests
+    /// this client sends itself.
+    ///
+    /// The order of the two calls does not matter: the split applies to
+    /// whatever global limit the builder ends up with.
+    ///
+    /// ```
+    /// # fn run(token: rda_model::secret::Token) {
+    /// use rda_http::client::Http;
+    ///
+    /// // One of four shard processes of a bot with the default limit of
+    /// // 50: this one sends at most 12 requests per second.
+    /// let builder = Http::builder(token).global_limit_split(4);
+    /// # let _ = builder; }
+    /// ```
+    // discord: developers/topics/rate-limits.mdx, "Global Rate Limit":
+    // 50 requests per second per bot, independent of the route.
+    pub fn global_limit_split(mut self, processes: u32) -> Self {
+        self.global_split = processes.max(1);
+        self
+    }
+
+    /// This client's share of the global limit, in requests per second.
+    fn global_share(&self) -> u32 {
+        (self.global_per_second / self.global_split.max(1)).max(1)
     }
 
     /// Sends requests through `transport` instead of the default
@@ -542,6 +588,7 @@ impl HttpBuilder {
         runtime: &dyn Runtime,
         clock: Arc<dyn Clock>,
     ) -> Result<(Http, TaskHandle), TransportError> {
+        let global_share = self.global_share();
         let transport = match self.transport {
             Some(transport) => transport,
             None => default_transport()?,
@@ -592,10 +639,9 @@ impl HttpBuilder {
             }
             None => None,
         };
-        let (limiter, task) =
-            RateLimiter::spawn(runtime, Arc::clone(&clock), self.global_per_second);
+        let (limiter, task) = RateLimiter::spawn(runtime, Arc::clone(&clock), global_share);
         let inner = Inner {
-            background_spacing: background_spacing(self.global_per_second),
+            background_spacing: background_spacing(global_share),
             proxy,
             base_url: self.base_url,
             authorization,
@@ -1079,6 +1125,7 @@ impl Http {
             token,
             base_url: DEFAULT_BASE_URL.to_owned(),
             global_per_second: DEFAULT_GLOBAL_PER_SECOND,
+            global_split: 1,
             transport: None,
             user_agent_suffix: None,
             invalid_request_limit: INVALID_REQUEST_LIMIT,
@@ -2176,6 +2223,31 @@ mod tests {
                 .strict_accessibility()
                 .strict_accessibility_if(false)
                 .strict_accessibility
+        );
+    }
+
+    #[test]
+    fn a_split_global_limit_is_the_share_of_one_process() {
+        let share = |builder: HttpBuilder| builder.global_share();
+        assert_eq!(share(Http::builder_with(None)), DEFAULT_GLOBAL_PER_SECOND);
+        assert_eq!(share(Http::builder_with(None).global_limit_split(0)), 50);
+        assert_eq!(share(Http::builder_with(None).global_limit_split(4)), 12);
+        // Either order; never below one request per second.
+        assert_eq!(
+            share(
+                Http::builder_with(None)
+                    .global_limit_split(3)
+                    .global_limit(1200)
+            ),
+            400
+        );
+        assert_eq!(
+            share(
+                Http::builder_with(None)
+                    .global_limit(50)
+                    .global_limit_split(64)
+            ),
+            1
         );
     }
 }
