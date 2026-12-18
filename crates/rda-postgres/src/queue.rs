@@ -71,7 +71,8 @@ const ENQUEUE: &str = "SELECT created, id FROM {s}.enqueue($1, $2, $3, $4, $5, $
 /// `jobs_claim_order` index), skipping rows other claims lock. The lapse
 /// saturates at the largest bigint. The attempt counts on from 0 when a
 /// hand-edited row holds a negative one, and stops at the largest integer.
-const CLAIM: &str = "
+const CLAIM: &str = concat!(
+    "
 WITH t AS (
     SELECT coalesce($5, {s}.now_ms()) AS now,
         least(coalesce($5, {s}.now_ms())::numeric + $4, 9223372036854775807)::bigint AS lapse
@@ -90,7 +91,9 @@ SET attempt = least(greatest(j.attempt, 0), 2147483646) + 1, claim = nextval('{s
 FROM picked, t
 WHERE j.id = picked.id
 RETURNING j.id, j.attempt, j.priority, j.claim, j.locked_until, picked.due_at, j.payload,
-    j.checkpoint";
+    j.checkpoint, ",
+    errors!()
+);
 
 /// `$1` id, `$2` queue, `$3` claim, `$4` visibility in ms, `$5` now or
 /// NULL. Returns the new lapse, saturated at the largest bigint.
@@ -431,7 +434,8 @@ impl QueueStore for PostgresStore {
                     )
                     .attempt(attempt(row, 1, get(row, 0, what)?, what)?)
                     .priority(priority(row, 2, what)?)
-                    .checkpoint(get(row, 7, what)?))
+                    .checkpoint(get(row, 7, what)?)
+                    .last_error(attempt_errors(row, 8, get(row, 0, what)?, what)?.pop()))
                 })
                 .collect::<Result<Vec<_>, StoreError>>()?;
             // `RETURNING` keeps no order: hand the jobs out in claim order.

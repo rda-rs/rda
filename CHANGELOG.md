@@ -17,6 +17,11 @@ All crates in the workspace share one version and one changelog.
   recorded by `Worker` and `Drain`. Runners without a REST client sink
   now record their job metrics in the sink given to
   `Jobs::attach_metrics`.
+- `rda_store::queue::ClaimedJob::last_error`: a claim carries the job's
+  newest recorded error (from `QueueStore::fail`), which stays the
+  newest across releases and claims until another failure is recorded.
+  `Memory`, `LocalStore`, `RedisStore` and `PostgresStore` fill it in;
+  `conformance::dead_jobs` checks it.
 - `ChannelDelete` of a channel the bot could not see carries the
   channel's obfuscated record as the cache kept it (ID, type, position
   and parent) in the new `old_obfuscated` field (with the `cache`

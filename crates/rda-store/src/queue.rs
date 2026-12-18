@@ -187,13 +187,20 @@ pub struct ClaimedJob {
     /// whose earlier claim lapsed, the time the claim lapsed. The claim
     /// time minus this is how late the job was picked up.
     pub due_at: Wall,
+    /// The newest error recorded for the job ([`QueueStore::fail`]), or
+    /// `None` when it has none or the backend keeps no errors. It stays
+    /// the newest until a later `fail` records another, whatever
+    /// releases and claims come between, so a runner can carry a note
+    /// from one claim of a job to the next in it.
+    pub last_error: Option<AttemptError>,
 }
 
 impl ClaimedJob {
     /// Claim `claim` of job `id` on `queue`, with `payload`, valid until
     /// `locked_until` for a job that became due at `due_at` (store
     /// times). It is the first attempt, has [`Normal`](JobPriority::Normal)
-    /// priority and no checkpoint until the setters say otherwise.
+    /// priority, no checkpoint and no last error until the setters say
+    /// otherwise.
     pub fn new(
         id: JobId,
         queue: impl Into<Box<str>>,
@@ -212,6 +219,7 @@ impl ClaimedJob {
             claim,
             locked_until,
             due_at,
+            last_error: None,
         }
     }
 
@@ -233,6 +241,13 @@ impl ClaimedJob {
     #[must_use]
     pub fn checkpoint(mut self, checkpoint: Option<Vec<u8>>) -> Self {
         self.checkpoint = checkpoint;
+        self
+    }
+
+    /// Sets the job's [`last_error`](Self::last_error), `None` for none.
+    #[must_use]
+    pub fn last_error(mut self, error: Option<AttemptError>) -> Self {
+        self.last_error = error;
         self
     }
 }

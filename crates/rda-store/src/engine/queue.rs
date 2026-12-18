@@ -365,6 +365,7 @@ pub(crate) fn claim(
             due_at: old_due,
             checkpoint: record.checkpoint,
             payload: record.payload,
+            last_error: record.errors.pop(),
         });
     }
     Ok(Claimed {

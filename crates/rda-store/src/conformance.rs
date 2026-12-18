@@ -37,8 +37,8 @@ use rda_base::time::{Wall, secs};
 use crate::kv::{Expect, Kv};
 use crate::lease::LeaseStore;
 use crate::queue::{
-    Enqueued, JobId, JobPriority, JobState, MAX_ERROR_LEN, MAX_ERRORS, NewJob, QueueStats,
-    QueueStore, Retry,
+    ClaimedJob, Enqueued, JobId, JobPriority, JobState, MAX_ERROR_LEN, MAX_ERRORS, NewJob,
+    QueueStats, QueueStore, Retry,
 };
 use crate::{StoreError, StoreErrorKind};
 
@@ -641,7 +641,8 @@ where
 
 /// Tests the dead set of [`QueueStore`]: [`bury`](QueueStore::bury) keeps
 /// a job's payload, checkpoint and newest errors, frees its unique key, and
-/// the job can be listed, retried, deleted and purged.
+/// the job can be listed, retried, deleted and purged; a claim carries the
+/// newest error ([`ClaimedJob::last_error`]), also after releases.
 ///
 /// # Panics
 ///
@@ -668,9 +669,30 @@ where
     let first = claim_one().await;
     ok(store.checkpoint(&first, b"cp".to_vec()).await, "checkpoint");
     let now = due_now(store, q).await;
+    assert_eq!(first.last_error, None, "a new job has no errors");
     ok(store.fail(&first, Retry::at(now), "e1").await, "fail");
+    let released = claim_one().await;
+    let last = |job: &ClaimedJob| {
+        job.last_error
+            .as_ref()
+            .map(|error| (error.attempt, error.message.to_string()))
+    };
+    assert_eq!(
+        last(&released),
+        Some((1, "e1".to_owned())),
+        "a claim carries the newest error"
+    );
+    ok(
+        store.release(&released, Retry::at(now).refund()).await,
+        "release",
+    );
     let second = claim_one().await;
     assert_eq!(second.attempt, 2);
+    assert_eq!(
+        last(&second),
+        Some((1, "e1".to_owned())),
+        "a release keeps the newest error"
+    );
     ok(store.bury(&second, "gave_up", Some("e2")).await, "bury");
     conflict(store.complete(&second).await, "completing a buried job");
     conflict(
@@ -734,6 +756,11 @@ where
         (1, &b"data"[..])
     );
     assert_eq!(retried.checkpoint.as_deref(), Some(&b"cp"[..]));
+    assert_eq!(
+        last(&retried),
+        Some((2, "e2".to_owned())),
+        "a retried job keeps its errors"
+    );
 
     // Only the newest errors are kept, each cut to the maximum length.
     let mut job = retried;

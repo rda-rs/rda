@@ -220,7 +220,8 @@ return {1, tonumber(id)}
 
 /// `ARGV[2]` worker, `[3]` max, `[4]` visibility ms, `[5]` aging ms per
 /// level. Returns `{jobs, quarantined}`: `{id, attempt, level, claim,
-/// lapse, due, payload, checkpoint}` per claimed job, and the IDs of the
+/// lapse, due, payload, checkpoint, last error}` per claimed job (the last
+/// error as a list of none or one), and the IDs of the
 /// unreadable jobs it quarantined on the way.
 static CLAIM: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
@@ -273,7 +274,8 @@ for i = 1, math.min(max, #candidates) do
   redis.call('ZADD', b .. ':due:' .. c[3], score(lapse), pad(c[1]))
   redis.call('ZADD', b .. ':claimed', score(lapse), pad(c[1]))
   local h = redis.call('HMGET', job(c[1]), 'd', 'cp')
-  table.insert(out, {c[1], attempt, c[3], claim, lapse, due, h[1], h[2]})
+  local last = redis.call('LRANGE', errors(c[1]), -1, -1)
+  table.insert(out, {c[1], attempt, c[3], claim, lapse, due, h[1], h[2], last})
 end
 return {out, quarantined}
 ",
@@ -825,8 +827,17 @@ impl QueueStore for RedisStore {
             reply::array(jobs, what)?
                 .into_iter()
                 .map(|job| {
-                    let [id, attempt, level, claim, lapse, due, payload, checkpoint] =
-                        fields(job, what)?;
+                    let [
+                        id,
+                        attempt,
+                        level,
+                        claim,
+                        lapse,
+                        due,
+                        payload,
+                        checkpoint,
+                        last,
+                    ] = fields(job, what)?;
                     Ok(ClaimedJob::new(
                         JobId(number(&id, what)?),
                         queue,
@@ -837,7 +848,8 @@ impl QueueStore for RedisStore {
                     )
                     .attempt(number(&attempt, what)?)
                     .priority(priority(&level, what)?)
-                    .checkpoint(reply::optional_bytes(checkpoint, what)?))
+                    .checkpoint(reply::optional_bytes(checkpoint, what)?)
+                    .last_error(attempt_errors(last)?.pop()))
                 })
                 .collect()
         })
