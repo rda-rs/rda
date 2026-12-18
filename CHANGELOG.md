@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ClientBuilder::views_secret_from_env("VIEW_SECRET")`: the custom ID
+  signer for persistent Views and flows in one call, from the variable
+  or the file `VIEW_SECRET_FILE` names. A missing, empty, unreadable or
+  too short secret makes `build()` fail with a message naming the
+  variable.
 - `#[command(permissions = BAN_MEMBERS)]` (also on `#[group]`) and
   `CommandBuilder::permissions` / `GroupBuilder::permissions`: the
   default member permissions, the user's and the bot's requirement in

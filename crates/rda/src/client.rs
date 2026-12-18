@@ -156,6 +156,10 @@ pub struct ClientBuilder {
     recorder: Option<crate::record::Recorder>,
     /// Refuses changing REST calls, when asked for in code.
     dry_run: Option<DryRun>,
+    /// The custom ID signing key read by `views_secret_from_env`, or why
+    /// it could not be read; made into a signer with the final clock.
+    #[cfg(any(feature = "gateway", feature = "flows"))]
+    views_secret: Option<std::result::Result<rda_rt::crypto::SigningKey, String>>,
 }
 
 /// Makes the event source of a worker's run.
@@ -222,6 +226,49 @@ impl ClientBuilder {
     #[cfg(any(feature = "gateway", feature = "flows"))]
     pub fn custom_id_signer(self, signer: rda_rt::crypto::CustomIdSigner) -> Self {
         self.state(signer)
+    }
+
+    /// Signs the custom IDs of persistent Views and flows with a key read
+    /// from the environment variable `variable`, the one-line form of
+    /// [`custom_id_signer`](Self::custom_id_signer).
+    ///
+    /// The secret comes from `variable` itself or, following the `*_FILE`
+    /// rule for secrets, from the file named by `{variable}_FILE` (for
+    /// Docker and Kubernetes secrets); surrounding whitespace is removed
+    /// either way. It must have at least
+    /// [`MIN_SECRET_LEN`](rda_rt::crypto::MIN_SECRET_LEN) (32) bytes from
+    /// a secure random source, such as the output of
+    /// `openssl rand -base64 48`, and stay the same across restarts and
+    /// for every process of the bot, or open Views and flows stop working.
+    ///
+    /// The variable is read now, the signer is made by
+    /// [`build`](Self::build) with the client's clock. A missing, empty,
+    /// unreadable or too short secret, or both variables set, makes
+    /// `build` fail with a message naming the variable (never the secret),
+    /// so the bot does not start with Views it cannot sign. To rotate keys,
+    /// build a [`CustomIdSigner`](rda_rt::crypto::CustomIdSigner) with
+    /// [`with_previous`](rda_rt::crypto::CustomIdSigner::with_previous)
+    /// and pass it to `custom_id_signer` instead; giving both is an error.
+    ///
+    /// Lower-level equivalent: `custom_id_signer(CustomIdSigner::new(
+    /// SigningKey::new('A', secret)?, clock))`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// # fn run() -> rda::Result {
+    /// // VIEW_SECRET (or VIEW_SECRET_FILE) holds at least 32 random bytes.
+    /// let client = Client::from_env()?.views_secret_from_env("VIEW_SECRET").build()?;
+    /// # let _ = client;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[cfg(any(feature = "gateway", feature = "flows"))]
+    pub fn views_secret_from_env(mut self, variable: &str) -> Self {
+        self.views_secret = Some(views_key_from(variable, |name| std::env::var(name).ok()));
+        self
     }
 
     /// Registers `flow`, so handlers can start it and the answers to its
@@ -1335,6 +1382,8 @@ impl ClientBuilder {
         check_prefixes("component", &self.components, &mut problems);
         check_prefixes("modal", &self.modals, &mut problems);
         check_view_prefixes(&self.router, &mut problems);
+        #[cfg(any(feature = "gateway", feature = "flows"))]
+        self.add_views_signer(&mut problems);
         #[cfg(feature = "gateway")]
         crate::interaction::persistent::check(&self.router, &self.components, &mut problems);
         #[cfg(feature = "flows")]
@@ -1775,6 +1824,28 @@ impl ClientBuilder {
         self.add_state(tasks.add_to(known));
     }
 
+    /// Makes the signer of [`views_secret_from_env`](Self::views_secret_from_env)
+    /// with the final clock, or records why it cannot.
+    #[cfg(any(feature = "gateway", feature = "flows"))]
+    fn add_views_signer(&mut self, problems: &mut Vec<String>) {
+        use rda_rt::crypto::CustomIdSigner;
+        match self.views_secret.take() {
+            None => {}
+            Some(Err(problem)) => problems.push(problem),
+            Some(Ok(_)) if self.router.states().get::<CustomIdSigner>().is_ok() => {
+                problems.push(
+                    "both `custom_id_signer` and `views_secret_from_env` set the custom ID \
+                     signer; keep one"
+                        .to_owned(),
+                );
+            }
+            Some(Ok(key)) => {
+                let signer = CustomIdSigner::new(key, Arc::clone(&self.clock));
+                self.add_state(signer);
+            }
+        }
+    }
+
     pub(crate) fn add_state<T: Send + Sync + 'static>(&mut self, value: T) {
         self.change_router(|router| router.state(value));
     }
@@ -1984,6 +2055,8 @@ impl Client {
             #[cfg(feature = "record")]
             recorder: None,
             dry_run: None,
+            #[cfg(any(feature = "gateway", feature = "flows"))]
+            views_secret: None,
         }
     }
 
@@ -3554,6 +3627,52 @@ pub enum DevMode {
 
 /// Why `total` shards do not work for a bot whose large bot sharding
 /// number is `multiple`.
+/// The signing key in the environment variable `variable` or the file
+/// `{variable}_FILE` names, read through `lookup`; the error says what to
+/// set and never contains the secret.
+#[cfg(any(feature = "gateway", feature = "flows"))]
+fn views_key_from(
+    variable: &str,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> std::result::Result<rda_rt::crypto::SigningKey, String> {
+    use rda_rt::crypto::{MIN_SECRET_LEN, SigningKey};
+    let file_variable = format!("{variable}_FILE");
+    let present = |name: &str| lookup(name).filter(|value| !value.trim().is_empty());
+    let (secret, source) = match (present(variable), present(&file_variable)) {
+        (Some(_), Some(_)) => {
+            return Err(format!(
+                "both {variable} and {file_variable} are set; keep one of them for the \
+                 persistent View signing key"
+            ));
+        }
+        (Some(secret), None) => (secret.trim().to_owned(), variable.to_owned()),
+        (None, Some(path)) => {
+            let path = path.trim();
+            let text = std::fs::read_to_string(path).map_err(|error| {
+                format!("cannot read the persistent View signing key file {path} ({file_variable}): {error}")
+            })?;
+            (
+                text.trim().to_owned(),
+                format!("the file in {file_variable}"),
+            )
+        }
+        (None, None) => {
+            return Err(format!(
+                "no signing key for persistent Views and flows: set {variable} (or \
+                 {file_variable}, naming a file) to at least {MIN_SECRET_LEN} random bytes, \
+                 such as the output of `openssl rand -base64 48`"
+            ));
+        }
+    };
+    SigningKey::new('A', secret.as_bytes()).map_err(|_| {
+        format!(
+            "the persistent View signing key in {source} has {} bytes; use at least \
+             {MIN_SECRET_LEN} random bytes, such as the output of `openssl rand -base64 48`",
+            secret.len()
+        )
+    })
+}
+
 fn shard_multiple_problem(total: u32, multiple: u32) -> String {
     // discord: events/gateway.mdx, "Sharding for Large Bots": the shard
     // count must be a multiple of the assigned number, else close 4010.
@@ -3689,6 +3808,88 @@ mod tests {
             "{message}"
         );
         assert_eq!(error.culprit(), rda_base::error::Culprit::Config);
+    }
+
+    #[test]
+    fn views_secrets_come_from_the_variable_or_its_file() {
+        let secret = "s".repeat(40);
+        let lookup = |pairs: Vec<(&'static str, String)>| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| value.clone())
+            }
+        };
+        let key = views_key_from("VIEW_SECRET", lookup(vec![("VIEW_SECRET", secret.clone())]));
+        assert!(key.is_ok());
+
+        let missing =
+            views_key_from("VIEW_SECRET", lookup(vec![("VIEW_SECRET", "  ".into())])).unwrap_err();
+        assert!(
+            missing.contains("set VIEW_SECRET (or VIEW_SECRET_FILE"),
+            "{missing}"
+        );
+        let short = views_key_from("VIEW_SECRET", lookup(vec![("VIEW_SECRET", "short".into())]))
+            .unwrap_err();
+        assert!(short.contains("has 5 bytes; use at least 32"), "{short}");
+        assert!(
+            !short.contains("short has"),
+            "never shows the secret: {short}"
+        );
+        let both = views_key_from(
+            "VIEW_SECRET",
+            lookup(vec![
+                ("VIEW_SECRET", secret.clone()),
+                ("VIEW_SECRET_FILE", "/run/secrets/view".into()),
+            ]),
+        )
+        .unwrap_err();
+        assert!(
+            both.contains("both VIEW_SECRET and VIEW_SECRET_FILE"),
+            "{both}"
+        );
+
+        let path = std::env::temp_dir().join(format!("rda-view-secret-{}", std::process::id()));
+        std::fs::write(&path, format!("{secret}\n")).unwrap();
+        let file = path.to_string_lossy().into_owned();
+        let from_file = views_key_from("VIEW_SECRET", lookup(vec![("VIEW_SECRET_FILE", file)]));
+        std::fs::remove_file(&path).unwrap();
+        assert!(from_file.is_ok());
+        let unreadable = views_key_from(
+            "VIEW_SECRET",
+            lookup(vec![(
+                "VIEW_SECRET_FILE",
+                path.to_string_lossy().into_owned(),
+            )]),
+        )
+        .unwrap_err();
+        assert!(unreadable.contains("(VIEW_SECRET_FILE)"), "{unreadable}");
+    }
+
+    #[test]
+    fn a_views_secret_becomes_the_signer_or_a_build_problem() {
+        use rda_rt::crypto::{CustomIdSigner, SigningKey};
+        let key = || SigningKey::new('A', &[7; 32]).unwrap();
+        let mut with_key = Client::builder(Token::new("token").unwrap());
+        with_key.views_secret = Some(Ok(key()));
+        let client = with_key.build().unwrap();
+        assert!(client.inner.router.states().get::<CustomIdSigner>().is_ok());
+
+        let mut broken = Client::builder(Token::new("token").unwrap());
+        broken.views_secret = Some(Err("no signing key for persistent Views".to_owned()));
+        let error = broken.build().unwrap_err().to_string();
+        assert!(
+            error.contains("no signing key for persistent Views"),
+            "{error}"
+        );
+
+        let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+        let mut twice = Client::builder(Token::new("token").unwrap())
+            .custom_id_signer(CustomIdSigner::new(key(), clock));
+        twice.views_secret = Some(Ok(key()));
+        let error = twice.build().unwrap_err().to_string();
+        assert!(error.contains("keep one"), "{error}");
     }
 
     #[cfg(feature = "cache")]

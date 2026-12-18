@@ -374,13 +374,21 @@ async fn tally(ctx: Ctx) -> Result {
     Ok(())
 }
 
-let key = SigningKey::new('A', std::env::var("VIEW_SECRET")?.as_bytes())?;
 Client::from_env()?
     .commands(tally)
     .view::<Tally>()
-    .custom_id_signer(CustomIdSigner::new(key, clock))
+    // The signing key: VIEW_SECRET, or a file named by VIEW_SECRET_FILE.
+    .views_secret_from_env("VIEW_SECRET")
     .store(store) // for states too large for a custom ID
 ```
+
+`views_secret_from_env("VIEW_SECRET")` reads the key from the variable,
+or from the file `VIEW_SECRET_FILE` names (for Docker and Kubernetes
+secrets). Use at least 32 random bytes, such as the output of
+`openssl rand -base64 48`, and the same value in every process of the
+bot. When it is missing, empty, unreadable or too short, `build()` fails
+with a message naming the variable, so the bot does not start with
+buttons it cannot sign. The same key signs [flows](flows.md).
 
 The block is the same as for an in-memory View; `#[view(persistent)]`
 also implements `PersistentView`, whose keys are `name` (the type's name
@@ -402,9 +410,10 @@ ID carries only the record's key.
 - `ctx.reply_persistent_view` makes the View the invoking user's; others
   get "This menu isn't yours.". `ctx.persistent_views()?.render(&view,
   None)` makes one anyone may click.
-- To rotate the key, sign with the new key and keep the old one for
-  verifying: `CustomIdSigner::new(new_key, clock).with_previous(old_key,
-  retire_at)`.
+- To rotate the key, build the signer yourself instead of
+  `views_secret_from_env`: sign with the new key and keep the old one
+  for verifying, `.custom_id_signer(CustomIdSigner::new(new_key,
+  clock).with_previous(old_key, retire_at))`.
 - To update a View's message without a click (from a task, say), use
   `PersistentViews::edit_message`, which edits it by its message ID with
   the bot token; this works long after the 15-minute interaction token

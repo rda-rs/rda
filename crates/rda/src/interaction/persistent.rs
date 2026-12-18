@@ -13,9 +13,11 @@
 //! A persistent View needs:
 //!
 //! - a [`CustomIdSigner`] on the client
-//!   ([`ClientBuilder::custom_id_signer`](crate::client::ClientBuilder::custom_id_signer)):
-//!   keep its key secret and the same across restarts, or every open View
-//!   stops working;
+//!   ([`ClientBuilder::views_secret_from_env`](crate::client::ClientBuilder::views_secret_from_env)
+//!   makes one from an environment variable,
+//!   [`ClientBuilder::custom_id_signer`](crate::client::ClientBuilder::custom_id_signer)
+//!   takes one you built): keep its key secret and the same across
+//!   restarts, or every open View stops working;
 //! - its type registered with
 //!   [`ClientBuilder::view`](crate::client::ClientBuilder::view) (or
 //!   [`Router::view`]), so clicks find it;
@@ -625,7 +627,8 @@ pub(crate) fn check(router: &Router, components: &[&'static str], problems: &mut
     if states.get::<CustomIdSigner>().is_err() {
         problems.push(
             "persistent Views are registered but there is no custom ID signer to sign their \
-             components; give the client one with `ClientBuilder::custom_id_signer`"
+             components; give the client one with `ClientBuilder::views_secret_from_env` or \
+             `ClientBuilder::custom_id_signer`"
                 .to_owned(),
         );
     }
