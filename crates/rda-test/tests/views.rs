@@ -23,13 +23,15 @@ struct Counter {
 }
 
 impl View for Counter {
-    fn render(&self, ui: &mut Ui) {
+    type Action = String;
+
+    fn render(&self, ui: &mut Ui<Self>) {
         ui.content(format!("Count: {}", self.count));
         ui.buttons([("+1", "inc"), ("Fail", "fail")]);
     }
 
-    async fn on_action(&mut self, ctx: ComponentCtx, action: &str) -> rda::Result {
-        match action {
+    async fn on_action(&mut self, ctx: ComponentCtx, action: String) -> rda::Result {
+        match action.as_str() {
             "inc" => self.count += 1,
             _ => rda::bail!("The counter refused."),
         }

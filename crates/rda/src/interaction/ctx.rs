@@ -1138,10 +1138,11 @@ impl Ctx {
     ///
     /// # Errors
     ///
-    /// As for [`views`](Self::views).
+    /// As for [`views`](Self::views), and an internal error when the
+    /// render names an action that is not the View's.
     pub fn open_view(&self, view: impl super::view::View) -> Result<Reply> {
         let views = self.views()?;
-        Ok(views.open_with_states(view, Some(self.user_id()), Some(self.states().clone())))
+        views.open_with_states(view, Some(self.user_id()), Some(self.states().clone()))
     }
 
     /// Opens `view` as with [`open_view`](Self::open_view) and answers
@@ -1157,7 +1158,8 @@ impl Ctx {
     /// click it.
     pub async fn reply_view(&self, view: impl super::view::View) -> Result<ReplyHandle> {
         let views = self.views()?;
-        let (id, reply) = views.open_slot(view, Some(self.user_id()), Some(self.states().clone()));
+        let (id, reply) =
+            views.open_slot(view, Some(self.user_id()), Some(self.states().clone()))?;
         let sent = self.reply(reply).await;
         if sent.is_err() {
             views.close(id);

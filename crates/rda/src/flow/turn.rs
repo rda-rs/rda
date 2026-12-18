@@ -368,9 +368,9 @@ impl Turn {
         {
             return Err(error);
         }
+        let reply = ui.finish()?;
         self.save().await?;
         self.schedule_timeout(turn, deadline).await;
-        let reply = ui.into_reply();
         // discord: developers/interactions/receiving-and-responding.mdx,
         // "Interaction Callback Type": UPDATE_MESSAGE answers components
         // and modals opened from one; others get a new message.

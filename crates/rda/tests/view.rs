@@ -23,13 +23,15 @@ const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callb
 struct Counter(u32, Arc<std::sync::Mutex<String>>);
 
 impl View for Counter {
-    fn render(&self, ui: &mut Ui) {
+    type Action = String;
+
+    fn render(&self, ui: &mut Ui<Self>) {
         *self.1.lock().unwrap() = ui.custom_id("inc");
         ui.content(format!("count: {}", self.0));
         ui.buttons([("+1", "inc")]);
     }
 
-    async fn on_action(&mut self, _: ComponentCtx, action: &str) -> rda::Result {
+    async fn on_action(&mut self, _: ComponentCtx, action: String) -> rda::Result {
         if action == "inc" {
             self.0 += 1;
         }
@@ -81,10 +83,12 @@ async fn a_view_updates_its_message_checks_its_owner_and_expires() {
     );
 
     let seen = Arc::new(std::sync::Mutex::new(String::new()));
-    let _first = views.open(
-        Counter(0, Arc::clone(&seen)),
-        Some(UserId::new(42).unwrap()),
-    );
+    let _first = views
+        .open(
+            Counter(0, Arc::clone(&seen)),
+            Some(UserId::new(42).unwrap()),
+        )
+        .unwrap();
     let custom_id = seen.lock().unwrap().clone();
     assert!(
         custom_id.starts_with("v:") && custom_id.ends_with(":inc"),

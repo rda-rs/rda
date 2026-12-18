@@ -36,13 +36,15 @@
 //! }
 //!
 //! impl View for Counter {
-//!     fn render(&self, ui: &mut Ui) {
+//!     type Action = String;
+//!
+//!     fn render(&self, ui: &mut Ui<Self>) {
 //!         ui.content(format!("Count: **{}**", self.count));
 //!         ui.buttons([("+1", "inc"), ("-1", "dec")]);
 //!     }
 //!
-//!     async fn on_action(&mut self, _ctx: ComponentCtx, action: &str) -> Result {
-//!         match action {
+//!     async fn on_action(&mut self, _ctx: ComponentCtx, action: String) -> Result {
+//!         match action.as_str() {
 //!             "inc" => self.count += 1,
 //!             "dec" => self.count -= 1,
 //!             _ => {}
@@ -122,7 +124,7 @@ use super::component::ComponentCtx;
 use super::ctx::{Ctx, States};
 use super::reply::ReplyHandle;
 use super::router::Router;
-use super::view::{Ui, View};
+use super::view::{Ui, View, ViewAction};
 use crate::base64url::{decode, encode};
 use crate::error::{Error, Result};
 use crate::jobs::{JobCtx, JobHandler, JobOptions, Jobs};
@@ -450,7 +452,7 @@ impl PersistentViews {
         let payload = payload.to_owned();
         let ttl = view.ttl();
         let failed = Arc::clone(&failure);
-        let mut ui = Ui::with_ids(move |action| {
+        let mut ui = Ui::<T>::with_ids(move |action| {
             let result = if action.is_empty() || action.contains(':') {
                 Err(Failure::Action(action.to_owned()))
             } else {
@@ -477,7 +479,7 @@ impl PersistentViews {
             .take();
         match failure {
             Some(failure) => Err(failure),
-            None => Ok(ui.into_reply()),
+            None => ui.finish().map_err(Failure::Render),
         }
     }
 }
@@ -490,6 +492,8 @@ enum Failure {
     Action(String),
     /// Another signing error (an expiry out of range).
     Sign(String),
+    /// The render named an action that is not the View's.
+    Render(Error),
 }
 
 impl Failure {
@@ -503,6 +507,7 @@ impl Failure {
                  and must not contain `:`"
             ),
             Self::Sign(error) => format!("a persistent View's custom ID cannot be signed: {error}"),
+            Self::Render(error) => return error,
         })
     }
 }
@@ -684,6 +689,11 @@ async fn click<T: PersistentView>(
     }
     let responder = interaction.responder.clone();
     let (channel, message) = (interaction.core.channel_id, interaction.core.message_id);
+    let Some(action) = T::Action::parse(action) else {
+        // An action this version of the type no longer has.
+        note(&interaction, messages::COMPONENT_INVALID, INVALID).await;
+        return Ok(());
+    };
     let ctx = ComponentCtx::new(Ctx::new(interaction)?)?;
     view.on_action(ctx, action).await?;
     let reply = views.render_with(&view, owner, record).await?;
@@ -943,12 +953,14 @@ mod tests {
     }
 
     impl View for LongAction {
-        fn render(&self, ui: &mut Ui) {
+        type Action = String;
+
+        fn render(&self, ui: &mut Ui<Self>) {
             ui.content(format!("Count: {}", self.count));
             ui.buttons([("+1", "x".repeat(120).as_str())]);
         }
 
-        async fn on_action(&mut self, _ctx: ComponentCtx, _action: &str) -> Result {
+        async fn on_action(&mut self, _ctx: ComponentCtx, _action: String) -> Result {
             Ok(())
         }
     }

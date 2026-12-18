@@ -28,13 +28,15 @@
 //! }
 //!
 //! impl View for Counter {
-//!     fn render(&self, ui: &mut Ui) {
+//!     type Action = String;
+//!
+//!     fn render(&self, ui: &mut Ui<Self>) {
 //!         ui.content(format!("Count: **{}**", self.count));
 //!         ui.buttons([("+1", "inc"), ("-1", "dec")]);
 //!     }
 //!
-//!     async fn on_action(&mut self, _ctx: ComponentCtx, action: &str) -> Result {
-//!         match action {
+//!     async fn on_action(&mut self, _ctx: ComponentCtx, action: String) -> Result {
+//!         match action.as_str() {
 //!             "inc" => self.count += 1,
 //!             "dec" => self.count -= 1,
 //!             _ => {}
@@ -66,6 +68,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -80,7 +83,7 @@ use rda_model::id::UserId;
 use super::IncomingInteraction;
 use super::component::ComponentCtx;
 use super::ctx::{Ctx, States};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::sync::SharedFn;
 
 /// The prefix of the custom IDs of View components.
@@ -91,22 +94,30 @@ pub const DEFAULT_VIEW_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 const NOT_YOURS: &str = "This menu isn't yours.";
 const EXPIRED: &str = "This menu expired.";
+const INVALID: &str = "This button is no longer valid.";
 
 /// A message whose components drive a state: implement it on the state
 /// struct.
 ///
-/// Write [`on_action`](Self::on_action) as an `async fn`. The same trait
-/// drives in-memory Views (opened with
+/// The components name typed [`Action`](Self::Action)s: an enum whose
+/// variants are what the buttons and selects do. Write
+/// [`on_action`](Self::on_action) as an `async fn`. The same trait drives
+/// in-memory Views (opened with
 /// [`Ctx::reply_view`](super::ctx::Ctx::reply_view)) and, together with
 /// `PersistentView` (feature `persistent-views`), Views whose state is
 /// kept in the message.
 pub trait View: MaybeSend + Sized + 'static {
+    /// What the View's components do: usually an enum with one variant
+    /// per button or select. Its [`ViewAction`] text is part of the
+    /// components' custom IDs, and a click is read back into it.
+    type Action: ViewAction;
+
     /// Builds the message for the current state. Name each interactive
     /// component's action through `ui`.
-    fn render(&self, ui: &mut Ui);
+    fn render(&self, ui: &mut Ui<Self>);
 
-    /// Handles a click on the component with `action`. Answer through
-    /// `ctx` only to send something besides the new render (such as an
+    /// Handles a click on a component with `action`. Answer through `ctx`
+    /// only to send something besides the new render (such as an
     /// ephemeral note with `ctx.reply(..).ephemeral()`): if the action
     /// sends nothing, the View's message is updated to the new render;
     /// if it did answer, the message is edited to the new render by its
@@ -117,36 +128,184 @@ pub trait View: MaybeSend + Sized + 'static {
     ///
     /// # Errors
     ///
-    /// Any [`Error`](crate::Error): it goes to the router's error handlers
+    /// Any [`Error`]: it goes to the router's error handlers
     /// as a command's error would, and the message keeps its old render.
     fn on_action(
         &mut self,
         ctx: ComponentCtx,
-        action: &str,
+        action: Self::Action,
     ) -> impl Future<Output = Result> + MaybeSend;
+}
+
+/// An action of a [`View`]: written into its components' custom IDs and
+/// read back from a click.
+///
+/// Derive it for a fieldless enum with `#[derive(ViewAction)]`, which
+/// names each variant in `snake_case`; `#[view]` generates one from the
+/// `#[action]` methods. Implement it by hand for actions that carry data,
+/// such as a page number. `String` is an action too: the text itself.
+///
+/// ```
+/// use rda::interaction::view::ViewAction;
+///
+/// #[derive(Debug, PartialEq)]
+/// enum Pager {
+///     Page(u32),
+///     Close,
+/// }
+///
+/// impl ViewAction for Pager {
+///     fn write(&self, out: &mut String) {
+///         match self {
+///             Self::Page(page) => out.push_str(&format!("page.{page}")),
+///             Self::Close => out.push_str("close"),
+///         }
+///     }
+///
+///     fn parse(text: &str) -> Option<Self> {
+///         match text.split_once('.') {
+///             Some(("page", page)) => page.parse().ok().map(Self::Page),
+///             _ => (text == "close").then_some(Self::Close),
+///         }
+///     }
+/// }
+///
+/// let mut text = String::new();
+/// Pager::Page(3).write(&mut text);
+/// assert_eq!(Pager::parse(&text), Some(Pager::Page(3)));
+/// ```
+pub trait ViewAction: Sized + MaybeSend + 'static {
+    /// Appends the action's text to a custom ID. Keep it short (a custom
+    /// ID holds at most 100 characters, and a persistent View's state
+    /// shares them), non-empty and free of `:`.
+    fn write(&self, out: &mut String);
+
+    /// Reads an action back from the text [`write`](Self::write) made;
+    /// `None` when the text names none, such as one from an older version
+    /// of the bot. Such a click gets "This button is no longer valid."
+    fn parse(text: &str) -> Option<Self>;
+}
+
+impl ViewAction for String {
+    fn write(&self, out: &mut String) {
+        out.push_str(self);
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        Some(text.to_owned())
+    }
+}
+
+/// What a [`Ui`] names actions for: every [`View`] (its
+/// [`Action`](View::Action)), and [`NamedActions`] for prompts that are
+/// not Views. Implemented by the library; there is no need to implement it.
+pub trait ViewActions {
+    /// The action type the [`Ui`]'s components name.
+    type Action: ViewAction;
+}
+
+impl<V: View> ViewActions for V {
+    type Action = V::Action;
+}
+
+/// The actions of a [`Ui`] that belongs to no [`View`], such as a flow's
+/// prompt: plain names (`String`), given as `&str`.
+#[derive(Clone, Copy, Debug)]
+pub struct NamedActions;
+
+impl ViewActions for NamedActions {
+    type Action = String;
+}
+
+/// Something a [`Ui`] method accepts as the action of `V`: a value of
+/// `V`'s action type, or a name (`&str`) when the actions are `String`s.
+///
+/// The second parameter only tells the implementations apart; it is
+/// inferred.
+pub trait IntoAction<V: ViewActions, M> {
+    /// The action.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when the value names no action
+    /// of `V`.
+    fn into_action(self) -> Result<V::Action>;
+}
+
+/// The marker types of the [`IntoAction`] implementations.
+pub mod marker {
+    /// An action given as a value of the View's action type.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Value;
+
+    /// An action given by its name.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Name;
+}
+
+impl<V: ViewActions<Action = A>, A: ViewAction> IntoAction<V, marker::Value> for A {
+    fn into_action(self) -> Result<A> {
+        Ok(self)
+    }
+}
+
+impl<V: ViewActions<Action = String>> IntoAction<V, marker::Name> for &str {
+    fn into_action(self) -> Result<String> {
+        Ok(self.to_owned())
+    }
 }
 
 /// [`View`] as a trait object, for the store of open Views.
 trait ErasedView: MaybeSend {
-    fn render(&self, ui: &mut Ui);
+    fn render(&self, prefix: String) -> Result<Reply>;
 
-    fn on_action<'a>(&'a mut self, ctx: ComponentCtx, action: &'a str) -> BoxFuture<'a, Result>;
+    /// The action's work, or `None` when `action` names no action.
+    fn on_action<'a>(
+        &'a mut self,
+        ctx: ComponentCtx,
+        action: &str,
+    ) -> Option<BoxFuture<'a, Result>>;
 }
 
 impl<V: View> ErasedView for V {
-    fn render(&self, ui: &mut Ui) {
-        View::render(self, ui);
+    fn render(&self, prefix: String) -> Result<Reply> {
+        let mut ui = Ui::new(Ids::Prefix(prefix));
+        View::render(self, &mut ui);
+        ui.finish()
     }
 
-    fn on_action<'a>(&'a mut self, ctx: ComponentCtx, action: &'a str) -> BoxFuture<'a, Result> {
-        Box::pin(View::on_action(self, ctx, action))
+    fn on_action<'a>(
+        &'a mut self,
+        ctx: ComponentCtx,
+        action: &str,
+    ) -> Option<BoxFuture<'a, Result>> {
+        let action = V::Action::parse(action)?;
+        Some(Box::pin(View::on_action(self, ctx, action)))
     }
 }
 
-/// Collects a View's message while it renders.
-pub struct Ui {
+// discord: developers/components/reference.mdx, "Action Row": an action
+// row holds up to 5 buttons, or a single select menu.
+const BUTTONS_PER_ROW: usize = 5;
+
+/// Collects a View's message while it renders: its text and its
+/// components, whose custom IDs name `V`'s actions.
+///
+/// Buttons added one by one with [`button`](Self::button) share a row
+/// until it holds five or another component comes; a select gets a row
+/// of its own.
+///
+/// An action the `Ui` cannot name (such as a method that is not one of
+/// the View's actions) fails the render: the reply or the click it was for
+/// gets the error.
+pub struct Ui<V: ViewActions = NamedActions> {
     ids: Ids,
     reply: Reply,
+    /// Buttons waiting for the end of their row.
+    row: Vec<Component>,
+    /// The first action that could not be named.
+    failure: Option<Error>,
+    actions: PhantomData<fn() -> V>,
 }
 
 /// How a [`Ui`] makes the custom ID of an action.
@@ -161,7 +320,7 @@ enum Ids {
     Custom(Box<dyn for<'a> SharedFn<&'a str, String>>),
 }
 
-impl fmt::Debug for Ui {
+impl<V: ViewActions> fmt::Debug for Ui<V> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Ui")
             .field("reply", &self.reply)
@@ -169,61 +328,128 @@ impl fmt::Debug for Ui {
     }
 }
 
-impl Ui {
-    /// A `Ui` whose custom IDs `ids` makes from the action names.
+impl<V: ViewActions> Ui<V> {
+    fn new(ids: Ids) -> Self {
+        Self {
+            ids,
+            reply: Reply::new(),
+            row: Vec::new(),
+            failure: None,
+            actions: PhantomData,
+        }
+    }
+
+    /// A `Ui` whose custom IDs `ids` makes from the action texts.
     #[cfg_attr(
         not(any(feature = "persistent-views", feature = "flows")),
         allow(dead_code)
     )]
     pub(crate) fn with_ids(ids: impl Fn(&str) -> String + MaybeSend + MaybeSync + 'static) -> Self {
-        Self {
-            ids: Ids::Custom(Box::new(ids)),
-            reply: Reply::new(),
+        Self::new(Ids::Custom(Box::new(ids)))
+    }
+
+    /// The message rendered, or the first action that could not be named.
+    pub(crate) fn finish(mut self) -> Result<Reply> {
+        self.end_row();
+        match self.failure {
+            Some(error) => Err(error),
+            None => Ok(self.reply),
         }
     }
 
-    /// The message rendered so far.
-    #[cfg_attr(
-        not(any(feature = "persistent-views", feature = "flows")),
-        allow(dead_code)
-    )]
-    pub(crate) fn into_reply(self) -> Reply {
-        self.reply
-    }
-
-    /// The custom ID for `action` of this View.
-    pub fn custom_id(&self, action: &str) -> String {
-        match &self.ids {
-            Ids::Prefix(prefix) => format!("{prefix}{action}"),
-            Ids::Custom(ids) => ids(action),
+    /// The custom ID for `action` of this View, for a component built by
+    /// hand and added with [`component`](Self::component).
+    ///
+    /// An action that names none of the View's fails the render, and the
+    /// ID returned is empty.
+    pub fn custom_id<M>(&mut self, action: impl IntoAction<V, M>) -> String {
+        match action.into_action() {
+            Ok(action) => {
+                let mut text = String::new();
+                action.write(&mut text);
+                match &self.ids {
+                    Ids::Prefix(prefix) => format!("{prefix}{text}"),
+                    Ids::Custom(ids) => ids(&text),
+                }
+            }
+            Err(error) => {
+                self.failure.get_or_insert(error);
+                String::new()
+            }
         }
     }
 
     /// Sets the message text.
-    pub fn content(&mut self, content: impl Into<rda_model::str::Str>) {
+    pub fn content(&mut self, content: impl Into<rda_model::str::Str>) -> &mut Self {
         self.reply = std::mem::take(&mut self.reply).content(content);
+        self
     }
 
     /// Adds a component as is (for components that name no action, or
-    /// whose custom IDs came from [`custom_id`](Self::custom_id)).
-    pub fn component(&mut self, component: impl Into<Component>) {
+    /// whose custom IDs came from [`custom_id`](Self::custom_id)). It
+    /// ends the current row of buttons.
+    pub fn component(&mut self, component: impl Into<Component>) -> &mut Self {
+        self.end_row();
         self.reply = std::mem::take(&mut self.reply).component(component);
+        self
     }
 
-    /// Adds a row of buttons, each `(label, action)` a primary button.
-    pub fn buttons<'a>(&mut self, buttons: impl IntoIterator<Item = (&'a str, &'a str)>) {
-        let row: Vec<Component> = buttons
-            .into_iter()
-            .map(|(label, action)| Button::primary(label, self.custom_id(action)).into())
-            .collect();
-        self.component(Component::ActionRow(row));
+    /// Adds a primary button labelled `label` for `action`, in the same
+    /// row as the buttons added just before it (up to five).
+    pub fn button<M>(&mut self, label: &str, action: impl IntoAction<V, M>) -> &mut Self {
+        self.button_with(action, |custom_id| Button::primary(label, custom_id))
     }
 
-    /// Adds a select menu built by `select` from the custom ID of `action`,
-    /// alone in its row.
-    pub fn select(&mut self, action: &str, select: impl FnOnce(String) -> Select) {
+    /// Adds the button `button` builds from the custom ID of `action`,
+    /// for another style, an emoji or a disabled button:
+    /// `ui.button_with(Action::Delete, |id| Button::danger("Delete", id))`.
+    /// It shares a row as [`button`](Self::button) does.
+    pub fn button_with<M>(
+        &mut self,
+        action: impl IntoAction<V, M>,
+        button: impl FnOnce(String) -> Button,
+    ) -> &mut Self {
+        let button = button(self.custom_id(action));
+        self.row.push(button.into());
+        if self.row.len() == BUTTONS_PER_ROW {
+            self.end_row();
+        }
+        self
+    }
+
+    /// Adds a row of primary buttons, each `(label, action)`.
+    pub fn buttons<'a, M, A: IntoAction<V, M>>(
+        &mut self,
+        buttons: impl IntoIterator<Item = (&'a str, A)>,
+    ) -> &mut Self {
+        self.end_row();
+        for (label, action) in buttons {
+            self.button(label, action);
+        }
+        self.end_row();
+        self
+    }
+
+    /// Adds a select menu built by `select` from the custom ID of
+    /// `action`, alone in its row. Read the chosen values in the action
+    /// with [`ComponentCtx::values`].
+    pub fn select<M>(
+        &mut self,
+        action: impl IntoAction<V, M>,
+        select: impl FnOnce(String) -> Select,
+    ) -> &mut Self {
         let select = select(self.custom_id(action));
-        self.component(Component::row([select]));
+        self.component(Component::row([select]))
+    }
+
+    /// Ends the current row of buttons, so the next button starts a new
+    /// one.
+    pub fn end_row(&mut self) -> &mut Self {
+        if !self.row.is_empty() {
+            let row = std::mem::take(&mut self.row);
+            self.reply = std::mem::take(&mut self.reply).component(Component::ActionRow(row));
+        }
+        self
     }
 }
 
@@ -301,7 +527,12 @@ impl Views {
     /// Actions of a View opened here see no shared values
     /// ([`ComponentCtx::state`] fails); open it with
     /// [`Ctx::open_view`](super::ctx::Ctx::open_view) for that.
-    pub fn open(&self, view: impl View, owner: Option<UserId>) -> Reply {
+    ///
+    /// # Errors
+    ///
+    /// An internal error when the render names an action that is not the
+    /// View's; the View is not opened then.
+    pub fn open(&self, view: impl View, owner: Option<UserId>) -> Result<Reply> {
         self.open_with_states(view, owner, None)
     }
 
@@ -312,8 +543,8 @@ impl Views {
         view: impl View,
         owner: Option<UserId>,
         states: Option<States>,
-    ) -> Reply {
-        self.open_slot(view, owner, states).1
+    ) -> Result<Reply> {
+        Ok(self.open_slot(view, owner, states)?.1)
     }
 
     /// [`open_with_states`](Self::open_with_states), also returning the
@@ -323,9 +554,9 @@ impl Views {
         view: impl View,
         owner: Option<UserId>,
         states: Option<States>,
-    ) -> (u64, Reply) {
+    ) -> Result<(u64, Reply)> {
         let id = self.inner.next.fetch_add(1, Ordering::Relaxed);
-        let reply = render(&view, id);
+        let reply = render(&view, id)?;
         let deadline = self.inner.clock.mono().saturating_add(self.inner.timeout);
         let slot = Arc::new(Slot {
             view: crate::sync::Mutex::new(Box::new(view)),
@@ -337,7 +568,7 @@ impl Views {
         });
         self.slots().insert(id, Arc::clone(&slot));
         self.expire_later(id, slot);
-        (id, reply)
+        Ok((id, reply))
     }
 
     /// Closes View `id` at once, such as one whose render could not be
@@ -410,11 +641,21 @@ impl Views {
         if let Some(timer) = &*slot.timer.lock().unwrap_or_else(PoisonError::into_inner) {
             timer.reset(rda_rt::timer::Deadline::Mono(deadline));
         }
+        let translator =
+            super::messages::Translator::new(&interaction.states, &interaction.payload);
         let ctx = ComponentCtx::new(Ctx::new(interaction)?)?;
         // One click at a time per View.
         let mut view = slot.view.lock().await;
-        view.on_action(ctx, &action).await?;
-        let reply = render(&**view, id);
+        let Some(work) = view.on_action(ctx, &action) else {
+            drop(view);
+            let text = translator.show_key(super::messages::COMPONENT_INVALID, INVALID);
+            responder
+                .reply(Reply::new().content(text).ephemeral())
+                .await?;
+            return Ok(());
+        };
+        work.await?;
+        let reply = render(&**view, id)?;
         drop(view);
         // Pending: the update is the click's answer. If the action answered
         // already, the responder edits the View's message by its ID instead
@@ -498,13 +739,12 @@ fn random_start(clock: &dyn Clock) -> u64 {
 }
 
 /// Renders `view` with the custom IDs of View `id`.
-fn render(view: &dyn ErasedView, id: u64) -> Reply {
-    let mut ui = Ui {
-        ids: Ids::Prefix(format!("{VIEW_PREFIX}{id:x}:")),
-        reply: Reply::new(),
-    };
-    view.render(&mut ui);
-    ui.reply
+///
+/// # Errors
+///
+/// An action the render could not name.
+fn render(view: &dyn ErasedView, id: u64) -> Result<Reply> {
+    view.render(format!("{VIEW_PREFIX}{id:x}:"))
 }
 
 /// Splits `v:{id}:{action}` into the View ID and the action.
@@ -530,6 +770,75 @@ mod tests {
             second.inner.next.load(Ordering::Relaxed),
             "same clock, same process, different starts"
         );
+    }
+
+    /// A pager whose actions carry data.
+    struct Pages {
+        page: u32,
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum PageAction {
+        Go(u32),
+        Close,
+    }
+
+    impl ViewAction for PageAction {
+        fn write(&self, out: &mut String) {
+            match self {
+                Self::Go(page) => out.push_str(&format!("go.{page}")),
+                Self::Close => out.push_str("close"),
+            }
+        }
+
+        fn parse(text: &str) -> Option<Self> {
+            match text.split_once('.') {
+                Some(("go", page)) => page.parse().ok().map(Self::Go),
+                _ => (text == "close").then_some(Self::Close),
+            }
+        }
+    }
+
+    impl View for Pages {
+        type Action = PageAction;
+
+        fn render(&self, ui: &mut Ui<Self>) {
+            ui.content(format!("Page {}", self.page));
+            for page in 1..=6 {
+                ui.button(&page.to_string(), PageAction::Go(page));
+            }
+            ui.select(PageAction::Close, |id| {
+                Select::string(id).options([rda_http::builders::component::SelectOption::new(
+                    "Close", "close",
+                )])
+            });
+        }
+
+        async fn on_action(&mut self, _ctx: ComponentCtx, action: PageAction) -> Result {
+            if let PageAction::Go(page) = action {
+                self.page = page;
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn typed_actions_fill_rows_of_five_and_round_trip() {
+        let reply = ErasedView::render(&Pages { page: 1 }, "v:1:".to_owned()).unwrap();
+        let request = rda_http::api::IncomingWebhookInteractionRequest::from(reply);
+        let body = serde_json::to_value(&request).unwrap();
+        let json = body.to_string();
+        let rows = body["components"].as_array().unwrap();
+        assert_eq!(
+            rows.len(),
+            3,
+            "five buttons, one button, the select: {json}"
+        );
+        assert_eq!(rows[0]["components"].as_array().unwrap().len(), 5);
+        assert_eq!(rows[1]["components"][0]["custom_id"], "v:1:go.6");
+        assert_eq!(rows[2]["components"][0]["custom_id"], "v:1:close");
+        assert_eq!(PageAction::parse("go.6"), Some(PageAction::Go(6)));
+        assert_eq!(PageAction::parse("go.x"), None);
     }
 
     #[test]

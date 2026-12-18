@@ -3645,6 +3645,21 @@ All crates in the workspace share one version and one changelog.
   error, and the interaction worker runs View clicks through the new
   `InteractionHandler::handle_view`, so `TestBot` waits for them like
   any other handler.
+- **Breaking:** View actions are typed. `View` has an associated
+  `type Action: ViewAction`, `on_action` receives a `Self::Action` and
+  `render` takes a `Ui<Self>`. `ViewAction` writes an action into a
+  custom ID and parses it back from a click; it is implemented for
+  `String`, so `type Action = String` keeps string actions, and by hand
+  for actions that carry data (`Page(u32)`). A click whose action no
+  longer parses gets "This button is no longer valid.". `Ui` methods
+  take the action type (or a `&str` name when the actions are
+  `String`s) and chain: `ui.button(label, action)` adds a primary button
+  that shares a row with the next ones (up to five),
+  `ui.button_with(action, |id| Button::danger(..))` any other button,
+  `ui.end_row()` starts a new row. `Ui::custom_id` takes `&mut self`.
+  `Views::open` and `Ctx::open_view` return `Result`, since a render can
+  name an action that is not the View's. Flow prompts use `Ui` with
+  `NamedActions`, so `flow.ask(..)` is unchanged.
 - **Breaking:** the `Section` and `File` variants of
   `rda_model::component::MessageComponent` and `ContainerChild` hold
   their component in a `Box` (`Section(Box<SectionComponent>)`). They

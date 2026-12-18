@@ -36,12 +36,14 @@ struct Counter {
 }
 
 impl View for Counter {
-    fn render(&self, ui: &mut Ui) {
+    type Action = String;
+
+    fn render(&self, ui: &mut Ui<Self>) {
         ui.content(format!("Count: {}", self.count));
         ui.buttons([("+1", "inc")]);
     }
 
-    async fn on_action(&mut self, _ctx: ComponentCtx, action: &str) -> rda::Result {
+    async fn on_action(&mut self, _ctx: ComponentCtx, action: String) -> rda::Result {
         if action == "inc" {
             self.count += 1;
         }
@@ -64,12 +66,14 @@ struct Tally {
 }
 
 impl View for Tally {
-    fn render(&self, ui: &mut Ui) {
+    type Action = String;
+
+    fn render(&self, ui: &mut Ui<Self>) {
         ui.content(format!("Tally: {}", self.count));
         ui.buttons([("+1", "inc")]);
     }
 
-    async fn on_action(&mut self, _ctx: ComponentCtx, _action: &str) -> rda::Result {
+    async fn on_action(&mut self, _ctx: ComponentCtx, _action: String) -> rda::Result {
         self.count += 1;
         Ok(())
     }
@@ -98,12 +102,14 @@ struct Notes {
 }
 
 impl View for Notes {
-    fn render(&self, ui: &mut Ui) {
+    type Action = String;
+
+    fn render(&self, ui: &mut Ui<Self>) {
         ui.content(self.lines.join("\n"));
         ui.buttons([("Add", "add")]);
     }
 
-    async fn on_action(&mut self, _ctx: ComponentCtx, _action: &str) -> rda::Result {
+    async fn on_action(&mut self, _ctx: ComponentCtx, _action: String) -> rda::Result {
         self.lines.push(format!("line {}", self.lines.len() + 1));
         Ok(())
     }
