@@ -165,6 +165,25 @@ pub fn generate(
             .or_default()
             .push((def, info.users.clone()));
     }
+    let boxed: Vec<String> = union_modules
+        .values()
+        .flatten()
+        .flat_map(|(def, _)| {
+            def.variants
+                .iter()
+                .filter(|variant| variant.boxed)
+                .map(|variant| format!("{}.{}", def.name, variant.name))
+        })
+        .collect();
+    if let Some(entry) = overrides
+        .boxed_variant
+        .iter()
+        .find(|entry| !boxed.contains(entry))
+    {
+        return Err(format!(
+            "[boxed_variant] `{entry}` is not a variant of a generated union"
+        ));
+    }
 
     let mut files = BTreeMap::new();
     let output = PathBuf::from(MODEL_OUTPUT);

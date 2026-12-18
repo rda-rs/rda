@@ -3214,11 +3214,11 @@ pub enum ContainerChild {
     /// `type` 1.
     ActionRow(crate::component::ActionRowComponent),
     /// `type` 13.
-    File(crate::component::FileComponent),
+    File(Box<crate::component::FileComponent>),
     /// `type` 12.
     MediaGallery(crate::component::MediaGalleryComponent),
     /// `type` 9.
-    Section(crate::component::SectionComponent),
+    Section(Box<crate::component::SectionComponent>),
     /// `type` 14.
     Separator(crate::component::SeparatorComponent),
     /// `type` 10.
@@ -3383,22 +3383,24 @@ impl<'de> serde_core::Deserialize<'de> for ContainerChild {
                             })
                         }
                         1u16 => {
-                            ContainerChild::File(crate::component::FileComponent {
-                                file: field_3
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "file",
-                                    ))?,
-                                id: field_1
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_4,
-                                size: field_5,
-                                spoiler: field_6
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "spoiler",
-                                    ))?,
-                                kind: tag,
-                                extra: crate::de::extra(other),
-                            })
+                            ContainerChild::File(
+                                Box::new(crate::component::FileComponent {
+                                    file: field_3
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "file",
+                                        ))?,
+                                    id: field_1
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    name: field_4,
+                                    size: field_5,
+                                    spoiler: field_6
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "spoiler",
+                                        ))?,
+                                    kind: tag,
+                                    extra: crate::de::extra(other),
+                                }),
+                            )
                         }
                         2u16 => {
                             ContainerChild::MediaGallery(crate::component::MediaGalleryComponent {
@@ -3413,23 +3415,25 @@ impl<'de> serde_core::Deserialize<'de> for ContainerChild {
                             })
                         }
                         3u16 => {
-                            ContainerChild::Section(crate::component::SectionComponent {
-                                accessory: field_8
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "accessory",
-                                    ))?,
-                                components: crate::de::from_raw::<
-                                    Vec<crate::component::TextDisplayComponent>,
-                                    A::Error,
-                                >(field_0)?
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "components",
-                                    ))?,
-                                id: field_1
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                kind: tag,
-                                extra: crate::de::extra(other),
-                            })
+                            ContainerChild::Section(
+                                Box::new(crate::component::SectionComponent {
+                                    accessory: field_8
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "accessory",
+                                        ))?,
+                                    components: crate::de::from_raw::<
+                                        Vec<crate::component::TextDisplayComponent>,
+                                        A::Error,
+                                    >(field_0)?
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "components",
+                                        ))?,
+                                    id: field_1
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    kind: tag,
+                                    extra: crate::de::extra(other),
+                                }),
+                            )
                         }
                         4u16 => {
                             ContainerChild::Separator(crate::component::SeparatorComponent {
@@ -3706,11 +3710,11 @@ pub enum MessageComponent {
     /// `type` 17.
     Container(crate::component::ContainerComponent),
     /// `type` 13.
-    File(crate::component::FileComponent),
+    File(Box<crate::component::FileComponent>),
     /// `type` 12.
     MediaGallery(crate::component::MediaGalleryComponent),
     /// `type` 9.
-    Section(crate::component::SectionComponent),
+    Section(Box<crate::component::SectionComponent>),
     /// `type` 14.
     Separator(crate::component::SeparatorComponent),
     /// `type` 10.
@@ -3902,22 +3906,24 @@ impl<'de> serde_core::Deserialize<'de> for MessageComponent {
                             })
                         }
                         2u16 => {
-                            MessageComponent::File(crate::component::FileComponent {
-                                file: field_5
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "file",
-                                    ))?,
-                                id: field_1
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_6,
-                                size: field_7,
-                                spoiler: field_4
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "spoiler",
-                                    ))?,
-                                kind: tag,
-                                extra: crate::de::extra(other),
-                            })
+                            MessageComponent::File(
+                                Box::new(crate::component::FileComponent {
+                                    file: field_5
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "file",
+                                        ))?,
+                                    id: field_1
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    name: field_6,
+                                    size: field_7,
+                                    spoiler: field_4
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "spoiler",
+                                        ))?,
+                                    kind: tag,
+                                    extra: crate::de::extra(other),
+                                }),
+                            )
                         }
                         3u16 => {
                             MessageComponent::MediaGallery(crate::component::MediaGalleryComponent {
@@ -3932,23 +3938,25 @@ impl<'de> serde_core::Deserialize<'de> for MessageComponent {
                             })
                         }
                         4u16 => {
-                            MessageComponent::Section(crate::component::SectionComponent {
-                                accessory: field_9
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "accessory",
-                                    ))?,
-                                components: crate::de::from_raw::<
-                                    Vec<crate::component::TextDisplayComponent>,
-                                    A::Error,
-                                >(field_0)?
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "components",
-                                    ))?,
-                                id: field_1
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                kind: tag,
-                                extra: crate::de::extra(other),
-                            })
+                            MessageComponent::Section(
+                                Box::new(crate::component::SectionComponent {
+                                    accessory: field_9
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "accessory",
+                                        ))?,
+                                    components: crate::de::from_raw::<
+                                        Vec<crate::component::TextDisplayComponent>,
+                                        A::Error,
+                                    >(field_0)?
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "components",
+                                        ))?,
+                                    id: field_1
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    kind: tag,
+                                    extra: crate::de::extra(other),
+                                }),
+                            )
                         }
                         5u16 => {
                             MessageComponent::Separator(crate::component::SeparatorComponent {

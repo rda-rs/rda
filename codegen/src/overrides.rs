@@ -22,6 +22,11 @@ pub struct Overrides {
     /// Names of property unions, keyed by one `Schema.field` that uses them.
     #[serde(default)]
     pub union: BTreeMap<String, String>,
+    /// Union variants that hold their struct in a `Box`, as
+    /// `Union.Variant` (Rust names), so a large rare variant does not set
+    /// the size of every value of the union.
+    #[serde(default)]
+    pub boxed_variant: Vec<String>,
     /// Request unions, keyed by one `Schema.field` that uses them (or an
     /// operation ID for a whole request body). The value is either the name
     /// of the enum to generate in `rda_http::api`, or a path starting with

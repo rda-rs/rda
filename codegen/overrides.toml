@@ -174,6 +174,18 @@ tolerant = [
 # Channel", "JSON Params (Guild channel)": `parent_id` is `?snowflake`).
 patch_body = ["UpdateGuildChannelRequestPartial"]
 
+# Union variants (`Union.Variant`) that hold their struct in a `Box`. A
+# value of a union is as large as its largest variant, so one large, rarely
+# sent variant makes every element of a component list that large: a
+# section (with its accessory) or a file is about 300 bytes, while an
+# action row, the common case, is under 60.
+boxed_variant = [
+    "ContainerChild.File",
+    "ContainerChild.Section",
+    "MessageComponent.File",
+    "MessageComponent.Section",
+]
+
 # Operations rda-http implements by hand: the interaction callback takes the
 # hand-written `InteractionResponse` and also has a `with_response` form; the
 # role connection metadata update validates the records before sending; the

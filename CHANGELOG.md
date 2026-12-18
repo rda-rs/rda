@@ -3628,6 +3628,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** the `Section` and `File` variants of
+  `rda_model::component::MessageComponent` and `ContainerChild` hold
+  their component in a `Box` (`Section(Box<SectionComponent>)`). They
+  are about 300 bytes while the other components are under 80, and a
+  list of components took the size of its largest variant for every
+  element: a `MessageComponent` is now 80 bytes instead of 328, a
+  `ContainerChild` 64 instead of 328. Matching and field access work as
+  before; code that builds these variants wraps the component in
+  `Box::new`.
 - The timeouts of in-memory Views share one coarse `TimerService` per
   View store on native targets instead of running a task per open View,
   so many open Views cost a timer slot each rather than a task. A View
