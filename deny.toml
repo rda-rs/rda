@@ -6,6 +6,24 @@ all-features = true
 
 [advisories]
 yanked = "deny"
+# Advisories in transitive dependencies that no compatible release fixes
+# yet. Each entry names the path into the graph; remove it once the
+# upstream crate moves to a fixed version.
+ignore = [
+    # libcrux 0.0.x via hpke-rs 0.6 <- openmls_rust_crypto 0.5 <- davey 0.2,
+    # behind the opt-in `dave` voice feature. hpke-rs 0.6 pins the affected
+    # libcrux versions.
+    { id = "RUSTSEC-2026-0207", reason = "libcrux-sha3 via davey; no compatible fix, opt-in voice feature" },
+    { id = "RUSTSEC-2026-0208", reason = "libcrux-sha3 via davey; no compatible fix, opt-in voice feature" },
+    { id = "RUSTSEC-2026-0212", reason = "libcrux-secrets via davey; no compatible fix, opt-in voice feature" },
+    # crypto-bigint 0.5 via elliptic-curve 0.13 <- p256 0.13 <- davey 0.2;
+    # the fix is only in crypto-bigint 0.7.
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 via p256/davey; fix only in 0.7, opt-in voice feature" },
+    # curve25519-dalek 4.1 via ed25519-dalek <- nkeys <- async-nats, behind
+    # the opt-in NATS broker. 4.x is affected only when built with nightly
+    # and run on AVX-512 hardware.
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1 via async-nats; affects nightly AVX-512 builds only" },
+]
 
 [licenses]
 # Licenses compatible with distributing RDA under MIT OR Apache-2.0.
@@ -24,6 +42,9 @@ unused-allowed-license = "allow"
 # published under a permissive data license. Allowed for that crate only.
 exceptions = [
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
+    # xxhash-rust, used by the redis client. BSL-1.0 is a permissive,
+    # OSI-approved license with no conditions on binary distribution.
+    { allow = ["BSL-1.0"], crate = "xxhash-rust" },
     # HPKE for the MLS stack behind rda-voice's `dave` feature. MPL-2.0 is a
     # file-level copyleft: used unmodified from crates.io, it places no
     # obligation on RDA's own code. Allowed for these crates only.
