@@ -2415,10 +2415,9 @@ All crates in the workspace share one version and one changelog.
   (privileged intents, interactions endpoint, user installs, event webhook
   status), as read when the client started.
 
-- Contributor documents: a Contributor License Agreement (accepted by opening
-  a pull request and confirmed with a checkbox, checked in CI), an entity
-  CLA, governance, trademark and code of conduct policies, and a pull request
-  template. Community documents now live in `.github/`.
+- Contributor documents: contributions are accepted under the project's
+  license (MIT OR Apache-2.0); governance, name use and code of conduct
+  policies, and a pull request template. Community documents now live in `.github/`.
 - `THIRD-PARTY-NOTICES.md` in the crates with generated code, carrying the
   MIT notice of Discord's OpenAPI specification they are derived from.
 - `cargo xtask publish-check` also verifies that every published crate ships

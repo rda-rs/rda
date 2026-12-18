@@ -1,7 +1,6 @@
 <!--
 Thank you for contributing to RDA. Please describe the change below and
-complete the checklist. Pull requests without the CLA confirmation are not
-merged.
+complete the checklist.
 -->
 
 ## Summary
@@ -14,7 +13,7 @@ merged.
 
 ## Checklist
 
-- [ ] I accept the [Contributor License Agreement](https://github.com/rda-rs/rda/blob/main/.github/CLA.md) for this contribution.
+- [ ] I submit this contribution under the project's license (MIT OR Apache-2.0).
 - [ ] No code is copied from other Discord libraries, and any third-party code is identified with its source and license.
 - [ ] I understand every line of this change, including any AI-assisted parts, and can explain it in review.
 - [ ] `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.

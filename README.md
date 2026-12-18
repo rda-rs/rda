@@ -109,9 +109,13 @@ Parts of the generated code are derived from Discord's OpenAPI specification,
 which is MIT-licensed; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 RDA will always be available under an open source license approved by the
-Open Source Initiative. Contributions are accepted under the
-[Contributor License Agreement](.github/CLA.md); see [CONTRIBUTING.md](.github/CONTRIBUTING.md)
-for what it means and why it exists. The project's governance is described in
+Open Source Initiative.
+
+Unless you explicitly state otherwise, any contribution intentionally
+submitted for inclusion in RDA by you, as defined in the Apache-2.0 license,
+shall be dual licensed as above, without any additional terms or conditions.
+See [CONTRIBUTING.md](.github/CONTRIBUTING.md) for how to contribute. The
+project's governance is described in
 [GOVERNANCE.md](.github/GOVERNANCE.md), the use of the RDA name in
 [TRADEMARKS.md](.github/TRADEMARKS.md), and the code of conduct in
 [CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md).

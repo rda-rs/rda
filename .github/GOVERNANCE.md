@@ -16,11 +16,10 @@ revisited as the project and its group of maintainers grow.
 
 - **Contributors** are everyone who opens issues, takes part in discussions,
   reviews code or sends pull requests. Code contributions are made under the
-  [Contributor License Agreement](CLA.md).
+  project's license, MIT OR Apache-2.0 (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 - **Maintainers** review and merge pull requests, triage issues and help
   shape the design in the areas they look after. The Project Owner appoints
-  them. On joining, a maintainer accepts the
-  [Contributor License Agreement](CLA.md) for all their contributions.
+  them.
 - **The Project Owner** leads the project, appoints and removes maintainers,
   and holds the project's assets (see below).
 
@@ -54,19 +53,18 @@ The Project Owner holds:
 - the `rda-rs` GitHub organization and its repositories;
 - the `rda` and `rda-*` crate names on crates.io;
 - the project's domains, accounts and secrets;
-- the RDA name and logo (see [TRADEMARKS.md](TRADEMARKS.md)); and
-- the rights granted under the Contributor License Agreements.
+- the RDA name and logo (see [TRADEMARKS.md](TRADEMARKS.md)).
 
 For continuity, the organization will have a trusted second owner, crates
 are owned by a team rather than one person, and no secret is tied to a single
 person. If the owner role passes to someone else, or the project moves to a
-foundation or company, these assets and rights pass with it.
+foundation or company, these assets pass with it.
 
 ## Open source commitment
 
 RDA will always be available under at least one license approved by the
-Open Source Initiative. The Contributor License Agreement makes this a
-binding commitment for every contribution.
+Open Source Initiative. Every contribution is made under MIT OR
+Apache-2.0, and published versions stay available under those licenses.
 
 ## Code of conduct
 

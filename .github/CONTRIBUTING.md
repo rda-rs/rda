@@ -77,38 +77,6 @@ submit: you must understand it, be able to explain it in review, and make sure
 it passes the checks above. Respect the AI policies of other projects when
 contributing to them.
 
-## Contributor License Agreement
-
-All contributions are made under the
-[Contributor License Agreement](CLA.md) (CLA). There is nothing to sign:
-**by opening a pull request, you accept the CLA** for your contribution, and
-you confirm this by ticking the CLA box in the pull request description. A
-pull request without that confirmation is not merged. If you contribute as
-part of your job, make sure your employer allows it; organizations can also
-sign the [Entity CLA](CLA-ENTITY.md).
-
-**What it means for you**
-
-- You keep the copyright in your contribution and may use it anywhere else.
-- You give the project a broad license to it, including the right to offer
-  RDA under other or additional licenses in the future, and a patent license.
-- You confirm that the work is yours to give, that it does not copy other
-  Discord libraries, and that you stand behind any AI-assisted parts.
-
-**Why RDA uses a CLA**
-
-A CLA lets the project change its license when needed, offer additional
-licenses, or move to a foundation, without having to reach every past
-contributor. Without one, a single contributor who cannot be reached can
-block such a change.
-
-**What it does not allow**
-
-The CLA contains a binding commitment: every contribution stays available
-under an [OSI-approved](https://opensource.org/licenses) open source license,
-and always under the license RDA used when it was contributed. RDA cannot be
-turned into closed-source software.
-
 ## Code of conduct and governance
 
 Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). How
@@ -119,5 +87,13 @@ decisions are made, and how to become a maintainer, is described in
 ## License
 
 RDA is licensed under either of the MIT and Apache-2.0 licenses, at your
-option, as described in the [README](../README.md#license). Contributions are
-accepted under the terms of the [CLA](CLA.md).
+option, as described in the [README](../README.md#license).
+
+Unless you explicitly state otherwise, any contribution intentionally
+submitted for inclusion in RDA by you, as defined in the Apache-2.0 license,
+shall be dual licensed as above, without any additional terms or conditions.
+
+When you open a pull request, you also confirm that the work is yours to
+give, that it does not copy code from other Discord libraries, and that any
+third-party material is identified with its source and license. If you
+contribute as part of your job, make sure your employer allows it.

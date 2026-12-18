@@ -1,12 +1,13 @@
-# Trademarks
+# Use of the RDA name
 
 RDA's code is free to use under its open source licenses. The **RDA name and
 logo** are different: they tell people that something comes from the RDA
 project. This policy explains how they may be used, so that users are never
 confused about what is official.
 
-The RDA name and logo are trademarks of the Project Owner (see
-[GOVERNANCE.md](GOVERNANCE.md)).
+The RDA name and logo identify the official project, which the Project Owner
+leads (see [GOVERNANCE.md](GOVERNANCE.md)). They are not registered
+trademarks; this policy describes how we ask everyone to use them.
 
 ## Allowed without asking
 
