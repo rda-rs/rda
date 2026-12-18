@@ -96,6 +96,7 @@ pub use client::{ExchangeCode, OAuth, OAuthBuilder, TokenError, TokenRequest};
 pub(crate) use client::{REVOKE, TOKEN};
 pub use linked_roles::{LinkedRolesError, RoleConnection, RoleConnectionMetadata};
 
+pub(crate) use pkce::base64;
 pub use pkce::{
     CODE_VERIFIER_RANDOM_BYTES, CodeVerifier, InvalidCodeVerifier, state_from_random_bytes,
 };

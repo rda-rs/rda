@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Voice messages: `Reply::voice_message(VoiceMessage)` attaches a
+  recording with its duration and waveform (`rda::builders::voice`) and
+  sets the voice message flag. The recording is uploaded with an
+  `audio/` content type (`audio/ogg` unless `content_type` says
+  otherwise) and the waveform is base64-encoded. `validate` enforces
+  Discord's rules (one recording and nothing else, an audio content
+  type, at most 300 waveform samples) and `validate_edit` refuses voice
+  messages, which cannot be edited. With the permission preflight on,
+  `channel.send` checks Send Voice Messages.
 - `Reply::sticker` and `Reply::stickers` add up to 3 stickers to a
   message (`MAX_STICKERS`), sent with new channel messages, replies to
   received messages and forum posts. A sticker-only reply is not

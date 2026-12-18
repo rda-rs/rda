@@ -1212,8 +1212,9 @@ impl IntoFuture for SendMessage {
     /// [`MissingPermissions`](crate::error::ErrorKind::MissingPermissions)
     /// user error when the [preflight](self#permission-preflight) knows the
     /// bot cannot send in the channel (View Channel and Send Messages, or
-    /// Send Messages In Threads in a thread, and Send Polls for a message
-    /// with a [poll](Reply::poll)); otherwise when Discord
+    /// Send Messages In Threads in a thread, Send Polls for a message
+    /// with a [poll](Reply::poll), and Send Voice Messages for a
+    /// [voice message](Reply::voice_message)); otherwise when Discord
     /// rejects it:
     /// missing permissions in the channel, or a user who does not accept
     /// DMs.
@@ -1233,6 +1234,12 @@ impl IntoFuture for SendMessage {
                         // discord: developers/topics/permissions.mdx,
                         // "Bitwise Permission Flags" (SEND_POLLS).
                         let required = ChannelAction::Require(Permissions::SEND_POLLS);
+                        self.gate.channel(channel, required)?;
+                    }
+                    if reply.is_voice_message() {
+                        // discord: developers/topics/permissions.mdx,
+                        // "Bitwise Permission Flags" (SEND_VOICE_MESSAGES).
+                        let required = ChannelAction::Require(Permissions::SEND_VOICE_MESSAGES);
                         self.gate.channel(channel, required)?;
                     }
                     channel

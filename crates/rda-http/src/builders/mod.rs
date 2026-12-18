@@ -4,7 +4,8 @@
 //! response can take (initial response, followup, edit, and component
 //! update); [`component`] has the components it can carry, [`embed`] the
 //! embeds, [`poll`] the poll it can carry, [`modal`] the popup forms, [`role`] the role
-//! colors of role create and edit requests, and [`AllowedMentions`] who a
+//! colors of role create and edit requests, [`upload`] the files a message
+//! attaches, [`voice`] voice messages, and [`AllowedMentions`] who a
 //! message may ping.
 
 pub mod accessibility;
@@ -15,6 +16,7 @@ pub mod modal;
 pub mod poll;
 pub mod role;
 pub mod upload;
+pub mod voice;
 
 use std::fmt;
 
@@ -288,6 +290,88 @@ impl Reply {
         &self.stickers
     }
 
+    /// Makes the message a voice message playing `voice`: attaches the
+    /// recording as the message's only file, replacing files attached
+    /// before, and adds the [`MessageFlags::IS_VOICE_MESSAGE`] flag.
+    ///
+    /// A voice message carries nothing else, so
+    /// [`validate`](Self::validate) refuses it with text, embeds,
+    /// components, a poll, stickers or more files; see
+    /// [`VoiceMessage`](voice::VoiceMessage) for the rules and where voice
+    /// messages can be sent.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use rda_http::builders::Reply;
+    /// use rda_http::builders::voice::VoiceMessage;
+    ///
+    /// # let (recording, samples): (Vec<u8>, Vec<u8>) = (vec![1; 64], vec![30; 32]);
+    /// let voice = VoiceMessage::new(recording, Duration::from_secs(5), samples);
+    /// let reply = Reply::new().voice_message(voice);
+    /// assert_eq!(reply.files().len(), 1);
+    ///
+    /// // Text is not allowed next to the recording.
+    /// assert!(reply.content("Listen!").validate().is_err());
+    /// ```
+    pub fn voice_message(mut self, voice: voice::VoiceMessage) -> Self {
+        self.files = vec![voice.into_upload()];
+        self.flags |= MessageFlags::IS_VOICE_MESSAGE;
+        self
+    }
+
+    /// Whether the message is a voice message: it has the
+    /// [`MessageFlags::IS_VOICE_MESSAGE`] flag, usually from
+    /// [`voice_message`](Self::voice_message).
+    pub fn is_voice_message(&self) -> bool {
+        self.flags.contains(MessageFlags::IS_VOICE_MESSAGE)
+    }
+
+    /// Checks the rules of a voice message: one recording with its
+    /// metadata, and nothing else.
+    // discord: developers/resources/message.mdx, "Voice Messages", and
+    // topics/opcodes-and-status-codes.mdx, codes 50159 to 50161.
+    fn validate_voice(&self) -> Result<(), ValidationError> {
+        for (index, file) in self.files.iter().enumerate() {
+            if let Some(voice) = file.voice_metadata() {
+                voice.validate(&format!("attachments[{index}]"), file.len())?;
+            }
+        }
+        if !self.is_voice_message() {
+            return Ok(());
+        }
+        let one_recording = matches!(
+            self.files.as_slice(),
+            [recording] if recording.voice_metadata().is_some()
+        );
+        if !one_recording {
+            return Err(ValidationError::invalid(
+                "attachments",
+                "a voice message has exactly one file, the recording; \
+                 attach it with `Reply::voice_message`",
+            ));
+        }
+        let extra = [
+            (
+                "content",
+                self.content.as_ref().is_some_and(|text| !text.is_empty()),
+            ),
+            ("embeds", !self.embeds.is_empty()),
+            ("components", !self.components.is_empty()),
+            ("poll", self.poll.is_some()),
+            ("sticker_ids", !self.stickers.is_empty()),
+        ];
+        if let Some((path, _)) = extra.into_iter().find(|(_, present)| *present) {
+            return Err(ValidationError::invalid(
+                path,
+                "a voice message carries only its recording; send this in another message",
+            ));
+        }
+        Ok(())
+    }
+
     /// Whether the message has nothing to show: no text (or only empty
     /// text), no embeds, no components, no files, no poll and no
     /// stickers. Discord
@@ -456,8 +540,9 @@ impl Reply {
     /// embeds, an embed text over its limit or more than 6000 embed
     /// characters in all (see [`embed`]), more than [`MAX_STICKERS`]
     /// stickers, content, embeds, a poll or stickers in a Components V2
-    /// message, a poll rule (see [`Poll::validate`](poll::Poll::validate)), or a component
-    /// rule (see [`component::validate_message`]).
+    /// message, a poll rule (see [`Poll::validate`](poll::Poll::validate)), a voice
+    /// message rule (see [`VoiceMessage`](voice::VoiceMessage)), or a
+    /// component rule (see [`component::validate_message`]).
     pub fn validate(&self) -> Result<(), ValidationError> {
         if let Some(content) = &self.content {
             let chars = content.chars().count();
@@ -506,6 +591,7 @@ impl Reply {
             ));
         }
         embed::validate_all(&self.embeds)?;
+        self.validate_voice()?;
         if self.stickers.len() > MAX_STICKERS {
             return Err(ValidationError::new(
                 "sticker_ids",
@@ -568,7 +654,8 @@ impl Reply {
     /// What [`validate`](Self::validate) finds, and a poll: Discord does
     /// not allow adding a poll to, or changing the poll of, a sent message.
     /// Send the poll as a new message instead.
-    /// Stickers too: an edit cannot add them.
+    /// Stickers too: an edit cannot add them; and a voice message, which
+    /// cannot be edited.
     pub fn validate_edit(&self) -> Result<(), ValidationError> {
         // discord: developers/resources/poll.mdx, "Poll Endpoints": a poll
         // message cannot be edited; resources/webhook.mdx, "Edit Webhook
@@ -589,6 +676,18 @@ impl Reply {
                 "stickers in an edit of a sent message (send them as a new message)",
                 0,
                 self.stickers.len(),
+            ));
+        }
+        // discord: developers/resources/message.mdx, "Voice Messages":
+        // they cannot be edited (error 50162).
+        let voice_file = self
+            .files
+            .iter()
+            .any(|file| file.voice_metadata().is_some());
+        if self.is_voice_message() || voice_file {
+            return Err(ValidationError::invalid(
+                "flags",
+                "a voice message cannot be edited or made by an edit; send it as a new message",
             ));
         }
         self.validate()

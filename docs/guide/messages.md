@@ -3,8 +3,9 @@
 Most of what a bot shows people is a message: a command's answer, a
 welcome text, a log line in a moderators' channel. This chapter covers
 everything around them: sending, editing and deleting, embeds and files,
-reactions, formatting, who a message pings, webhooks, threads and forum
-posts, and checking permissions before you try.
+stickers and voice messages, reactions, formatting, who a message
+pings, webhooks, threads and forum posts, and checking permissions
+before you try.
 
 All examples below assume `use rda::prelude::*;`.
 
@@ -33,7 +34,8 @@ everywhere a `Reply` is taken.
 | `.file(..)` | Attaches an `Upload`. |
 | `.component(..)` | Adds buttons and menus; see [Components and modals](components-and-modals.md). |
 | `.poll(..)` | Attaches a `Poll` to a new message; see [Polls](commands.md#polls). |
-| `.sticker(..)`, `.stickers(..)` | Adds up to 3 stickers (`StickerId`s) to a new channel message or forum post; interaction and webhook messages leave them out. |
+| `.sticker(..)`, `.stickers(..)` | Adds up to 3 stickers (`StickerId`s); see [Stickers and voice messages](#stickers-and-voice-messages). |
+| `.voice_message(..)` | Makes the message a voice message; see [Stickers and voice messages](#stickers-and-voice-messages). |
 | `.ephemeral()`, `.ephemeral_if(..)` | Only the user of an interaction sees it. Ignored for channel messages. |
 | `.flags(..)` | Message flags such as `MessageFlags::SUPPRESS_EMBEDS` or `SUPPRESS_NOTIFICATIONS`. |
 | `.ping(..)`, `.mentions(..)` | Who may be pinged; see [Mentions and pings](#mentions-and-pings). |
@@ -239,6 +241,43 @@ channel.send(&ctx, Reply::new().content("The log:").file(log)).await?;
   largest file the reply may attach (`attachment_size_limit`).
 - Files a user sends to a command arrive as an `Attachment` option; see
   [Options](commands.md#options).
+
+## Stickers and voice messages
+
+A message can carry up to three stickers, alone or next to text. Only
+new channel messages and forum posts take them; interaction responses
+and webhook messages leave them out, and an edit cannot add them.
+
+```rust
+channel.send(&ctx, Reply::new().content("Welcome!").sticker(wave)).await?;
+```
+
+A voice message is a recording Discord shows as a playable clip with a
+waveform. Build a `VoiceMessage` from the audio file's bytes, its length
+and its waveform, and send it with `Reply::voice_message`:
+
+```rust
+use rda::builders::voice::VoiceMessage;
+
+// `samples`: one byte (0 to 255) per point of the waveform preview.
+let voice = VoiceMessage::new(ogg_bytes, secs(12), samples);
+channel.send(&ctx, Reply::new().voice_message(voice)).await?;
+```
+
+- RDA does not decode audio: the duration and the waveform come from
+  you, as your recorder or audio library reports them. Discord's own
+  clients sample the waveform at most every 100 ms, with at most 256
+  samples; up to 300 are accepted.
+- The file is sent as `audio/ogg` (Opus in OGG, what Discord's clients
+  record); `.content_type("audio/mpeg")` changes that. It must start
+  with `audio/`.
+- A voice message holds the recording and nothing else: no text,
+  embeds, components, poll, stickers or other files. It cannot be
+  edited. These rules are checked before sending.
+- Voice messages work as channel messages and as a command's first
+  answer (`ctx.reply(Reply::new().voice_message(voice))`), not as
+  followups or webhook messages. In a server they need the Send Voice
+  Messages permission, which the preflight checks.
 
 ## Reactions
 

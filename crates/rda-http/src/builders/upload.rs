@@ -45,6 +45,8 @@ pub struct Upload {
     data: Bytes,
     description: Option<String>,
     spoiler: bool,
+    /// Set for the recording of a voice message.
+    voice: Option<super::voice::VoiceMetadata>,
 }
 
 impl Upload {
@@ -60,6 +62,7 @@ impl Upload {
             data: data.into(),
             description: None,
             spoiler: false,
+            voice: None,
         }
     }
 
@@ -99,6 +102,17 @@ impl Upload {
         self
     }
 
+    /// Makes the file the recording of a voice message.
+    pub(crate) fn voice(mut self, metadata: super::voice::VoiceMetadata) -> Self {
+        self.voice = Some(metadata);
+        self
+    }
+
+    /// The voice message metadata, for the recording of one.
+    pub(crate) fn voice_metadata(&self) -> Option<&super::voice::VoiceMetadata> {
+        self.voice.as_ref()
+    }
+
     /// The description (alt text), if one is set.
     pub(crate) fn description_text(&self) -> Option<&str> {
         self.description.as_deref()
@@ -127,6 +141,7 @@ impl fmt::Debug for Upload {
             .field("len", &self.data.len())
             .field("description", &self.description)
             .field("spoiler", &self.spoiler)
+            .field("voice", &self.voice.is_some())
             .finish()
     }
 }
@@ -189,6 +204,11 @@ pub(crate) fn multipart(payload: &[u8], files: &[Upload], inside: Option<&str>) 
             if file.spoiler {
                 attachment["is_spoiler"] = true.into();
             }
+            if let Some(voice) = &file.voice {
+                for (key, value) in voice.attachment_fields() {
+                    attachment[key] = value;
+                }
+            }
             attachment
         })
         .collect::<Vec<_>>();
@@ -222,7 +242,9 @@ pub(crate) fn multipart(payload: &[u8], files: &[Upload], inside: Option<&str>) 
             boundary,
             &name,
             Some(&file.name),
-            "application/octet-stream",
+            file.voice
+                .as_ref()
+                .map_or("application/octet-stream", |voice| voice.content_type()),
             &file.data,
         );
     }

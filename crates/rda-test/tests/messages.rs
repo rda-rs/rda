@@ -202,3 +202,47 @@ async fn stickers_go_with_new_channel_messages_only() {
     assert!(error.to_string().contains("sticker"), "{error}");
     assert!(discord.calls_to(Method::Patch, ONE).is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn voice_messages_upload_one_recording_with_its_metadata() {
+    use std::time::Duration;
+
+    use rda::ext::ChannelIdExt as _;
+    use rda_http::builders::Reply;
+    use rda_http::builders::voice::VoiceMessage;
+
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Post,
+        MESSAGES,
+        MockResponse::json(200, message_json(30, 20, "")),
+    );
+    let http = client(&discord);
+    let channel = ChannelId::new(20).unwrap();
+    let voice = || VoiceMessage::new("OggS recording", Duration::from_secs(4), [10u8, 200, 90]);
+
+    channel
+        .send(&http, Reply::new().voice_message(voice()))
+        .await
+        .unwrap();
+    let calls = discord.calls_to(Method::Post, MESSAGES);
+    let body = String::from_utf8_lossy(&calls[0].body);
+    assert!(body.contains(r#""flags":8192"#), "{body}");
+    assert!(body.contains(r#""duration_secs":4.0"#), "{body}");
+    assert!(body.contains(r#""waveform":"Csha""#), "{body}");
+    assert!(
+        body.contains("Content-Type: audio/ogg\r\n\r\nOggS recording"),
+        "{body}"
+    );
+
+    // Text next to the recording is refused before sending.
+    let error = channel
+        .send(
+            &http,
+            Reply::new().voice_message(voice()).content("Hear this"),
+        )
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("only its recording"), "{error}");
+    assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 1);
+}
