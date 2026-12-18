@@ -67,6 +67,7 @@
 //! | `record` | Recording a running bot's traffic for replay in tests |
 //! | `unstable-event-source` | Events from an external source (workers of a split deployment); may change in a minor release |
 //! | `unstable-broker`, `unstable-nats`, `unstable-kafka` | Workers fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`; may change in a minor release |
+//! | `anyhow` | Downcasting through `anyhow::Error`, and `From<rda::Error> for anyhow::Error` |
 //! | `test-util` | Test helpers (never in production builds) |
 //!
 #![cfg_attr(feature = "gateway", doc = "[`Client`]: client::Client")]

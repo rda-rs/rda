@@ -66,6 +66,7 @@ Fields Discord adds later do not break parsing.
 | `record` | no | `rda::record` and `ClientBuilder::record`: write a redacted recording of the bot's gateway dispatches and REST calls, for replay with the `replay` feature of `rda-test`. See [Recording, replay and dry runs](debugging.md). |
 | `unstable-event-source` | no | `ClientBuilder::source`: events from an external source instead of the client's own shards (workers of a split deployment). Unstable: may change in a minor release. |
 | `unstable-broker`, `unstable-nats`, `unstable-kafka` | no | `rda::broker`: workers fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`. Unstable like `unstable-event-source`. See [Deploying](deploying.md#several-processes-the-gateway-proxy-and-workers). |
+| `anyhow` | no | Interop with `anyhow` 1.x: `rda::Error::downcast_ref` sees through an `anyhow::Error` to the error it was made from, and `From<rda::Error> for anyhow::Error` lets helpers returning `anyhow::Result` use `?` on RDA's results, keeping user errors user errors. An `anyhow::Error` converts into `rda::Error` with `?` without this feature. |
 | `test-util` | no | Test helpers such as a controllable clock. Never enable it in production builds. |
 
 Features are additive: enabling one never removes or changes anything

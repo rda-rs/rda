@@ -97,10 +97,16 @@ unstable-kafka = ["unstable-event-source", "dep:rda-kafka"]
 # Record a running bot's gateway dispatches and REST exchanges, redacted,
 # to a file (`rda::record`, `ClientBuilder::record`), for replay in tests.
 record = ["gateway", "dep:serde_json", "dep:bytes", "dep:http"]
+# Interop with `anyhow` 1.x: `rda::Error` downcasts through an
+# `anyhow::Error` to its original error, and `From<rda::Error> for
+# anyhow::Error` (native targets) lets anyhow-based helpers use `?` on
+# RDA's results. An `anyhow::Error` converts into `rda::Error` without it.
+anyhow = ["dep:anyhow"]
 test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]
 rda-base = { workspace = true }
+anyhow = { workspace = true, optional = true }
 # The framework's locks and notifications (`framework`), on every target.
 async-lock = { workspace = true, optional = true }
 event-listener = { workspace = true, optional = true }
@@ -140,6 +146,7 @@ worker = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync"] }
 
 [dev-dependencies]
+anyhow = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 bytes = { workspace = true }

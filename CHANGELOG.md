@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The `anyhow` feature of `rda`: `rda::Error::downcast_ref` sees through
+  an `anyhow::Error` to the error it was made from, and
+  `From<rda::Error> for anyhow::Error` (native targets) lets helpers that
+  return `anyhow::Result` use `?` on RDA's results; an RDA error that goes
+  through `anyhow` and back keeps its kind, so a user error is still
+  shown to the user.
 - Internal handler errors are visible without a logger: when no
   `tracing` subscriber is installed, an error that shows the user
   "Something went wrong (ref ...)" is also written to standard error,
@@ -3639,6 +3645,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `rda::Error` converts from anything that converts into
+  `Box<dyn std::error::Error + Send + Sync>` (on wasm32,
+  `Box<dyn std::error::Error>`), not only from `std::error::Error`
+  types: `anyhow::Error`, boxed errors, `String` and `&str` now work with
+  `?` too, as internal errors.
 - **Breaking:** the `Section` and `File` variants of
   `rda_model::component::MessageComponent` and `ContainerChild` hold
   their component in a `Box` (`Section(Box<SectionComponent>)`). They

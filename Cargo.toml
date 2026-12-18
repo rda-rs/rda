@@ -36,6 +36,9 @@ rda-rt = { path = "crates/rda-rt", version = "=0.1.0" }
 rda-store = { path = "crates/rda-store", version = "=0.1.0" }
 
 # External dependencies, shared versions for the whole workspace.
+# `From` conversions between `rda::Error` and `anyhow::Error` (the `anyhow`
+# feature of `rda`); never used by the library itself.
+anyhow = { version = "1.0.105", default-features = false, features = ["std"] }
 bitflags = "2.13.2"
 bytes = "1.12.2"
 # Cron patterns with time zones (the `cron` feature of `rda`).
