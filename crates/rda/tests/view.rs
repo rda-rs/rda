@@ -110,11 +110,18 @@ async fn a_view_updates_its_message_checks_its_owner_and_expires() {
         sent[1]
     );
 
-    RealClock::new().sleep(Duration::from_secs(61)).await;
+    // A click restarts the timeout.
+    RealClock::new().sleep(Duration::from_secs(40)).await;
+    worker.accept(click(&*clock, &custom_id, 42));
+    RealClock::new().sleep(Duration::from_secs(30)).await;
+    assert_eq!(views.len(), 1, "open past the first deadline");
+    assert!(bodies(&discord)[2].contains("count: 2"));
+
+    RealClock::new().sleep(Duration::from_secs(31)).await;
     assert!(views.is_empty(), "closed after the timeout");
     worker.accept(click(&*clock, &custom_id, 42));
     RealClock::new().sleep(Duration::from_millis(10)).await;
-    assert!(bodies(&discord)[2].contains("expired"));
+    assert!(bodies(&discord)[3].contains("expired"));
 }
 
 #[tokio::test(start_paused = true)]

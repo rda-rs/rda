@@ -3616,6 +3616,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The timeouts of in-memory Views share one coarse `TimerService` per
+  View store on native targets instead of running a task per open View,
+  so many open Views cost a timer slot each rather than a task. A View
+  now closes up to a quarter of a second after its deadline.
 - A coalesced `GET` (identical requests in flight at once, sent once)
   goes with the most urgent priority of the callers that joined it, not
   only the first caller's: a handler that joins a background job's

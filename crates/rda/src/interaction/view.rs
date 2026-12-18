@@ -9,8 +9,11 @@
 //! the action answered itself.
 //!
 //! A View closes after five minutes without clicks (the time restarts on
-//! every click). Views do not survive a restart: a click on a View that is
-//! gone gets an ephemeral "expired" answer.
+//! every click), give or take a quarter of a second: on native targets the
+//! deadlines of all open Views share a coarse
+//! [`TimerService`](rda_rt::timer::TimerService) instead of a task each.
+//! Views do not survive a restart: a click on a View that is gone gets an
+//! ephemeral "expired" answer.
 //!
 //! Every interaction worker, and so every [`Client`],
 //! has a View store. Open a View from a handler with
@@ -195,6 +198,10 @@ struct Slot {
     states: Option<States>,
     /// Nanoseconds of the `Mono` deadline, moved forward on every click.
     deadline: AtomicU64,
+    /// The timer that closes the View at its deadline; `None` until it is
+    /// set, just after the View opens.
+    #[cfg(not(target_arch = "wasm32"))]
+    timer: Mutex<Option<rda_rt::timer::TimerHandle>>,
 }
 
 /// The open in-memory Views of a client. Cloning gives another handle to
@@ -210,6 +217,11 @@ struct Inner {
     clock: Arc<dyn Clock>,
     tracker: TaskTracker,
     timeout: Duration,
+    /// The coarse timers of the Views' deadlines, started with the first
+    /// View: starting them spawns tasks, which needs a runtime that
+    /// [`Views::new`] may be called without.
+    #[cfg(not(target_arch = "wasm32"))]
+    timers: std::sync::OnceLock<rda_rt::timer::TimerService>,
 }
 
 impl fmt::Debug for Views {
@@ -229,6 +241,8 @@ impl Views {
                 clock,
                 tracker,
                 timeout,
+                #[cfg(not(target_arch = "wasm32"))]
+                timers: std::sync::OnceLock::new(),
             }),
         }
     }
@@ -280,6 +294,8 @@ impl Views {
             owner,
             states,
             deadline: AtomicU64::new(deadline.as_nanos()),
+            #[cfg(not(target_arch = "wasm32"))]
+            timer: Mutex::new(None),
         });
         self.slots().insert(id, Arc::clone(&slot));
         self.expire_later(id, slot);
@@ -287,7 +303,8 @@ impl Views {
     }
 
     /// Closes View `id` at once, such as one whose render could not be
-    /// sent. Its expiry task ends at its deadline without effect.
+    /// sent. Its expiry timer is cancelled with it (on wasm32 its expiry
+    /// task ends at its deadline without effect).
     pub(crate) fn close(&self, id: u64) {
         self.slots().remove(&id);
     }
@@ -341,6 +358,10 @@ impl Views {
         }
         let deadline = self.inner.clock.mono().saturating_add(self.inner.timeout);
         slot.deadline.store(deadline.as_nanos(), Ordering::Relaxed);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(timer) = &*slot.timer.lock().unwrap_or_else(PoisonError::into_inner) {
+            timer.reset(rda_rt::timer::Deadline::Mono(deadline));
+        }
         // One click at a time per View.
         let mut view = slot.view.lock().await;
         view.on_action(&action, &interaction).await;
@@ -361,8 +382,33 @@ impl Views {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Closes the View when its deadline passes; a click moves the timer.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn expire_later(&self, id: u64, slot: Arc<Slot>) {
+        let timers = self.inner.timers.get_or_init(|| {
+            rda_rt::timer::TimerService::new(Arc::clone(&self.inner.clock), &self.inner.tracker)
+        });
+        let deadline = Mono::from_nanos(slot.deadline.load(Ordering::Relaxed));
+        // Weak, so an open View does not keep its store alive.
+        let inner = Arc::downgrade(&self.inner);
+        let timer = timers.insert(rda_rt::timer::Deadline::Mono(deadline), move || {
+            if let Some(inner) = inner.upgrade() {
+                // Dropped outside the lock: it may hold the last reference
+                // to the View.
+                let closed = inner
+                    .slots
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(&id);
+                drop(closed);
+            }
+        });
+        *slot.timer.lock().unwrap_or_else(PoisonError::into_inner) = Some(timer);
+    }
+
     /// Closes the View when its deadline passes, waiting again whenever a
     /// click moved the deadline.
+    #[cfg(target_arch = "wasm32")]
     fn expire_later(&self, id: u64, slot: Arc<Slot>) {
         let inner = Arc::clone(&self.inner);
         let cancel = inner.tracker.cancellation().clone();
