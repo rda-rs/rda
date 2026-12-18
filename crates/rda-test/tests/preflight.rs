@@ -577,3 +577,32 @@ async fn soundboard_sounds_need_create_expressions_and_use_soundboard() {
     );
     assert!(discord.calls().is_empty(), "nothing reached Discord");
 }
+
+#[tokio::test(start_paused = true)]
+async fn onboarding_and_the_welcome_screen_need_manage_guild() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let guild = GuildId::new(GUILD).unwrap();
+
+    let error = guild
+        .edit_onboarding(&via)
+        .enabled(false)
+        .await
+        .unwrap_err();
+    let missing = error.user_message().unwrap();
+    assert!(
+        missing.contains("Manage Guild") && missing.contains("Manage Roles"),
+        "{missing}"
+    );
+    let error = guild
+        .edit_welcome_screen(&via)
+        .enabled(false)
+        .await
+        .unwrap_err();
+    assert!(
+        error.user_message().unwrap().contains("Manage Guild"),
+        "{:?}",
+        error.user_message()
+    );
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}

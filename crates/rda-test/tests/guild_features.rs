@@ -5,11 +5,15 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda::ext::{AutoModAction, AutoModTrigger, ChannelIdExt as _, EventLocation, GuildIdExt as _};
+use rda::ext::{
+    AutoModAction, AutoModTrigger, ChannelIdExt as _, EventLocation, GuildIdExt as _, PromptDraft,
+    PromptOptionDraft, WelcomeChannel,
+};
 use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_model::automod::AutomodKeywordPresetType;
+use rda_model::guild::GuildOnboardingMode;
 use rda_model::id::{
     AutoModerationRuleId, ChannelId, EmojiId, GuildId, RoleId, ScheduledEventId, SoundboardSoundId,
     UserId,
@@ -32,6 +36,8 @@ const SOUNDS: &str = "/guilds/{guild_id}/soundboard-sounds";
 const SOUND: &str = "/guilds/{guild_id}/soundboard-sounds/{sound_id}";
 const DEFAULT_SOUNDS: &str = "/soundboard-default-sounds";
 const SEND_SOUND: &str = "/channels/{channel_id}/send-soundboard-sound";
+const ONBOARDING: &str = "/guilds/{guild_id}/onboarding";
+const WELCOME_SCREEN: &str = "/guilds/{guild_id}/welcome-screen";
 /// The first bytes of an MP3 file with an ID3 tag.
 const MP3: &[u8] = b"ID3\x04";
 /// The first bytes of a PNG file, enough for its type to be recognized.
@@ -790,6 +796,199 @@ async fn bad_soundboard_sounds_are_refused_before_sending() {
         guild
             .edit_soundboard_sound(&http, sound)
             .name("x".repeat(33))
+            .await
+            .unwrap_err(),
+    ] {
+        assert!(error.is_user(), "{error}");
+    }
+    assert!(discord.calls().is_empty());
+}
+
+fn onboarding_json() -> String {
+    json!({
+        "guild_id": "9", "default_channel_ids": ["70"], "enabled": true, "mode": 0,
+        "prompts": [{
+            "id": "80", "type": 0, "title": "Pick a team", "single_select": true,
+            "required": false, "in_onboarding": true,
+            "options": [{
+                "id": "81", "title": "Red", "description": null, "channel_ids": ["71"],
+                "role_ids": ["5"], "emoji": {"id": "7", "name": "red", "animated": false}
+            }]
+        }]
+    })
+    .to_string()
+}
+
+#[tokio::test(start_paused = true)]
+async fn onboarding_is_fetched_and_replaced_keeping_existing_prompts() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Get,
+        ONBOARDING,
+        MockResponse::json(200, onboarding_json()),
+    );
+    discord.respond_always(
+        Method::Put,
+        ONBOARDING,
+        MockResponse::json(200, onboarding_json()),
+    );
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let (gaming, news) = (ChannelId::new(72).unwrap(), ChannelId::new(73).unwrap());
+
+    let current = guild.fetch_onboarding(&http).await.unwrap();
+    let mut prompts: Vec<PromptDraft> = current.prompts.iter().map(PromptDraft::from).collect();
+    prompts.push(
+        PromptDraft::new("What do you play?")
+            .dropdown()
+            .required(true)
+            .option(
+                PromptOptionDraft::new("Games")
+                    .description("Every game channel")
+                    .emoji("🎮")
+                    .channels([gaming, gaming])
+                    .roles([RoleId::new(6).unwrap()]),
+            ),
+    );
+    guild
+        .edit_onboarding(&http)
+        .prompts(prompts)
+        .default_channels([news])
+        .mode(GuildOnboardingMode::OnboardingAdvanced)
+        .enabled(true)
+        .reason("New prompt")
+        .await
+        .unwrap();
+
+    let puts = discord.calls_to(Method::Put, ONBOARDING);
+    assert_eq!(puts[0].path_and_query, "/api/v10/guilds/9/onboarding");
+    assert_eq!(
+        body(&puts[0]),
+        json!({
+            "prompts": [
+                {
+                    "id": "80", "title": "Pick a team", "type": 0, "single_select": true,
+                    "required": false, "in_onboarding": true,
+                    "options": [{
+                        "id": "81", "title": "Red", "channel_ids": ["71"], "role_ids": ["5"],
+                        "emoji_id": "7", "emoji_name": "red", "emoji_animated": false
+                    }]
+                },
+                {
+                    "id": "2", "title": "What do you play?", "type": 1, "required": true,
+                    "options": [{
+                        "title": "Games", "description": "Every game channel",
+                        "channel_ids": ["72"], "role_ids": ["6"], "emoji_name": "🎮"
+                    }]
+                }
+            ],
+            "default_channel_ids": ["73"], "enabled": true, "mode": 1
+        })
+    );
+    assert_eq!(puts[0].headers["x-audit-log-reason"], "New%20prompt");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_welcome_screen_is_fetched_and_edited() {
+    let discord = MockDiscord::new();
+    let screen = json!({
+        "description": "A place for Rust bots",
+        "welcome_channels": [{"channel_id": "70", "description": "Read the rules",
+            "emoji_id": null, "emoji_name": "📜"}]
+    })
+    .to_string();
+    discord.respond(
+        Method::Get,
+        WELCOME_SCREEN,
+        MockResponse::json(200, screen.clone()),
+    );
+    discord.respond_always(
+        Method::Patch,
+        WELCOME_SCREEN,
+        MockResponse::json(200, screen),
+    );
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let rules = ChannelId::new(70).unwrap();
+
+    let fetched = guild.fetch_welcome_screen(&http).await.unwrap();
+    guild
+        .edit_welcome_screen(&http)
+        .enabled(true)
+        .description("A place for Rust bots")
+        .channels([
+            WelcomeChannel::new(rules, "Read the rules").emoji("📜"),
+            WelcomeChannel::new(ChannelId::new(71).unwrap(), "Say hello")
+                .custom_emoji(EmojiId::new(7).unwrap(), "wave"),
+        ])
+        .reason("Welcome")
+        .await
+        .unwrap();
+    guild
+        .edit_welcome_screen(&http)
+        .clear_description()
+        .await
+        .unwrap();
+
+    assert_eq!(fetched.welcome_channels.len(), 1);
+    let edits = discord.calls_to(Method::Patch, WELCOME_SCREEN);
+    assert_eq!(
+        body(&edits[0]),
+        json!({
+            "description": "A place for Rust bots", "enabled": true,
+            "welcome_channels": [
+                {"channel_id": "70", "description": "Read the rules", "emoji_name": "📜"},
+                {"channel_id": "71", "description": "Say hello", "emoji_id": "7",
+                    "emoji_name": "wave"}
+            ]
+        })
+    );
+    assert_eq!(edits[0].headers["x-audit-log-reason"], "Welcome");
+    assert_eq!(body(&edits[1]), json!({"description": null}));
+}
+
+#[tokio::test(start_paused = true)]
+async fn bad_onboarding_and_welcome_screens_are_refused_before_sending() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let channel = ChannelId::new(70).unwrap();
+    let option = || PromptOptionDraft::new("Red");
+
+    for error in [
+        guild
+            .edit_onboarding(&http)
+            .prompts([PromptDraft::new("No options")])
+            .await
+            .unwrap_err(),
+        guild
+            .edit_onboarding(&http)
+            .prompts([PromptDraft::new("").option(option())])
+            .await
+            .unwrap_err(),
+        guild
+            .edit_onboarding(&http)
+            .prompts([PromptDraft::new("Team").option(PromptOptionDraft::new("x".repeat(51)))])
+            .await
+            .unwrap_err(),
+        guild
+            .edit_onboarding(&http)
+            .prompts((0..16).map(|_| PromptDraft::new("Team").option(option())))
+            .await
+            .unwrap_err(),
+        guild
+            .edit_welcome_screen(&http)
+            .description("x".repeat(141))
+            .await
+            .unwrap_err(),
+        guild
+            .edit_welcome_screen(&http)
+            .channels((0..6).map(|_| WelcomeChannel::new(channel, "Rules")))
+            .await
+            .unwrap_err(),
+        guild
+            .edit_welcome_screen(&http)
+            .channels([WelcomeChannel::new(channel, "")])
             .await
             .unwrap_err(),
     ] {

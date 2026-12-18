@@ -10,6 +10,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Onboarding and welcome screen helpers on `GuildIdExt`:
+  `fetch_onboarding`, `edit_onboarding` (`EditOnboarding`, with
+  `enabled`, `mode`, `default_channels`, `prompts` and `reason`),
+  `fetch_welcome_screen` and `edit_welcome_screen` (`EditWelcomeScreen`,
+  with `enabled`, `description`, `clear_description`, `channels` and
+  `reason`). Prompts are written as `PromptDraft` and
+  `PromptOptionDraft`; fetched prompts convert with `From` so they can
+  be kept when the list is replaced, and new prompts get placeholder IDs.
+  Welcome screen channels are `WelcomeChannel`s. Titles, descriptions
+  and list sizes outside their limits fail with a user error before
+  anything is sent; with the permission preflight on, Manage Guild (and
+  Manage Roles for onboarding) is checked first.
 - Soundboard helpers. On `GuildIdExt`: `fetch_soundboard_sounds`,
   `fetch_soundboard_sound`, `create_soundboard_sound(name, sound)`
   (`CreateSoundboardSound`, with `volume`, `emoji`, `custom_emoji` and

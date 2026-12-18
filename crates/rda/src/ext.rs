@@ -61,7 +61,7 @@ use rda_http::client::Http;
 use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEventUsers};
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{DmChannel, StageInstance, Thread};
-use rda_model::guild::{Emoji, GuildMember, SoundboardSound};
+use rda_model::guild::{Emoji, GuildMember, GuildWelcomeScreen, SoundboardSound};
 use rda_model::id::{
     AutoModerationRuleId, ChannelId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId,
     SoundboardSoundId, UserId,
@@ -71,6 +71,7 @@ use rda_model::message::{Message, MessageFlags, MessageReferenceType, ReactionEm
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::{ChannelAction, MemberAction, RoleAction};
 use rda_model::timestamp::Timestamp;
+use rda_model::user::UserGuildOnboarding;
 use rda_model::webhook::Webhook;
 
 use crate::error::{Error, Result};
@@ -91,6 +92,7 @@ mod image;
 mod invites;
 mod members;
 mod message_ref;
+mod onboarding;
 mod overwrites;
 mod positions;
 mod roles;
@@ -110,6 +112,9 @@ pub use emojis::{CreateEmoji, DeleteEmoji, EditEmoji};
 pub use invites::{CreateInvite, DeleteInvite};
 pub use members::{Prune, PruneDryRun, SearchMembers};
 pub use message_ref::{AsMessage, MessageRef, PollState};
+pub use onboarding::{
+    EditOnboarding, EditWelcomeScreen, PromptDraft, PromptOptionDraft, WelcomeChannel,
+};
 pub use overwrites::EditOverwrite;
 pub use positions::{SetChannelPosition, SetRolePosition};
 pub use roles::{CreateRole, DeleteRole, EditRole};
@@ -2888,6 +2893,92 @@ pub trait GuildIdExt {
         via: &impl AsHttp,
         sound: SoundboardSoundId,
     ) -> DeleteSoundboardSound;
+
+    /// Fetches the guild's onboarding: its prompts, default channels,
+    /// mode and whether it is on.
+    ///
+    /// Low-level equivalent: [`Api::get_guilds_onboarding`](rda_http::client::Api::get_guilds_onboarding).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request.
+    // discord: developers/resources/guild.mdx, "Get Guild Onboarding".
+    fn fetch_onboarding(self, via: &impl AsHttp)
+    -> BoxFuture<'static, Result<UserGuildOnboarding>>;
+
+    /// Changes the guild's onboarding: turn it on or off, set its mode,
+    /// default channels and prompts on the returned [`EditOnboarding`],
+    /// then await it for the onboarding as it is afterwards. Prompts are
+    /// replaced as a whole: fetch them first and pass the ones to keep
+    /// through [`PromptDraft::from`]. Needs the Manage Guild and Manage
+    /// Roles permissions (checked by the preflight).
+    ///
+    /// Low-level equivalent: [`Api::put_guilds_onboarding`](rda_http::client::Api::put_guilds_onboarding).
+    ///
+    /// # Examples
+    ///
+    /// Adding a prompt and keeping the existing ones:
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, gaming: rda::model::id::ChannelId,
+    /// # gamer: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::ext::{PromptDraft, PromptOptionDraft};
+    /// use rda::prelude::*;
+    ///
+    /// let guild = ctx.guild_id()?;
+    /// let current = guild.fetch_onboarding(&ctx).await?;
+    /// let mut prompts: Vec<PromptDraft> = current.prompts.iter().map(PromptDraft::from).collect();
+    /// prompts.push(
+    ///     PromptDraft::new("What do you play?").option(
+    ///         PromptOptionDraft::new("Games").emoji("🎮").channels([gaming]).roles([gamer]),
+    ///     ),
+    /// );
+    /// guild.edit_onboarding(&ctx).prompts(prompts).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Modify Guild Onboarding".
+    fn edit_onboarding(self, via: &impl AsHttp) -> EditOnboarding;
+
+    /// Fetches the guild's welcome screen. When it is off, this needs the
+    /// Manage Guild permission.
+    ///
+    /// Low-level equivalent: [`Api::get_guild_welcome_screen`](rda_http::client::Api::get_guild_welcome_screen).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request.
+    // discord: developers/resources/guild.mdx, "Get Guild Welcome Screen".
+    fn fetch_welcome_screen(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<GuildWelcomeScreen>>;
+
+    /// Changes the guild's welcome screen, shown to new members of a
+    /// Community guild: turn it on or off, set its description and up to
+    /// 5 [channels](WelcomeChannel) on the returned [`EditWelcomeScreen`],
+    /// then await it for the welcome screen as it is afterwards. Needs the
+    /// Manage Guild permission (checked by the preflight).
+    ///
+    /// Low-level equivalent: [`Api::update_guild_welcome_screen`](rda_http::client::Api::update_guild_welcome_screen).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, rules: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::ext::WelcomeChannel;
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .edit_welcome_screen(&ctx)
+    ///     .enabled(true)
+    ///     .description("A place for Rust bots")
+    ///     .channels([WelcomeChannel::new(rules, "Read the rules").emoji("📜")])
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Modify Guild Welcome
+    // Screen".
+    fn edit_welcome_screen(self, via: &impl AsHttp) -> EditWelcomeScreen;
 }
 
 impl GuildIdExt for GuildId {
@@ -3215,6 +3306,30 @@ impl GuildIdExt for GuildId {
         sound: SoundboardSoundId,
     ) -> DeleteSoundboardSound {
         DeleteSoundboardSound::new(via.as_http().clone(), self, sound)
+    }
+
+    fn fetch_onboarding(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<UserGuildOnboarding>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().get_guilds_onboarding(self).await?) })
+    }
+
+    fn edit_onboarding(self, via: &impl AsHttp) -> EditOnboarding {
+        EditOnboarding::new(via.as_http().clone(), Gate::of(via), self)
+    }
+
+    fn fetch_welcome_screen(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<GuildWelcomeScreen>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().get_guild_welcome_screen(self).await?) })
+    }
+
+    fn edit_welcome_screen(self, via: &impl AsHttp) -> EditWelcomeScreen {
+        EditWelcomeScreen::new(via.as_http().clone(), Gate::of(via), self)
     }
 }
 
