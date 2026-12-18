@@ -13,6 +13,10 @@ pub struct ArgMarker;
 pub struct OptionalMarker;
 /// Marks extractor parameters ([`HybridExtract`]).
 pub struct ExtractMarker;
+/// Marks parameters that name a Discord object (a user, a member or a
+/// role), looked up by mention, ID or name; `Option` of one too.
+#[cfg(feature = "cache")]
+pub struct ObjectMarker;
 
 /// A parameter of a prefix command. The compiler picks the one impl that
 /// applies, which the macro cannot do from tokens.
@@ -21,9 +25,10 @@ pub struct ExtractMarker;
     label = "not readable from a message",
     note = "a `prefix` command reads its options from the message text: use a type implementing \
             `FromArg` that is also a slash option (String, integers, f64, bool, UserId, \
-            ChannelId, RoleId) or `Option` of one, or an extractor implementing \
-            `HybridExtract`; objects such as `User` or `Member`, `#[derive(Args)]` groups, \
-            modals and interaction-only extractors need an interaction"
+            ChannelId, RoleId, MessageLink) or `Option` of one, `User`, `Member` or \
+            `GuildRole` (with the `cache` feature) or `Option` of one, or an extractor \
+            implementing `HybridExtract`; channel objects, attachments, `#[derive(Args)]` \
+            groups, modals and interaction-only extractors need an interaction"
 )]
 pub trait PrefixParam<M>: Sized {
     /// Reads the parameter for one use.
@@ -31,25 +36,25 @@ pub trait PrefixParam<M>: Sized {
     /// # Errors
     ///
     /// A user error for text that does not parse; the extractor's error.
-    fn prefix_read<'a>(ctx: &'a Ctx, args: &mut Args<'_>) -> BoxFuture<'a, Result<Self>>;
+    fn prefix_read<'a>(ctx: &'a Ctx, args: &'a mut Args<'_>) -> BoxFuture<'a, Result<Self>>;
 }
 
 impl<T: FromArg + MaybeSend + 'static> PrefixParam<ArgMarker> for T {
-    fn prefix_read<'a>(_: &'a Ctx, args: &mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
+    fn prefix_read<'a>(_: &'a Ctx, args: &'a mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
         let value = args.parse::<T>().map_err(arg_error);
         Box::pin(async move { value })
     }
 }
 
 impl<T: FromArg + MaybeSend + 'static> PrefixParam<OptionalMarker> for Option<T> {
-    fn prefix_read<'a>(_: &'a Ctx, args: &mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
+    fn prefix_read<'a>(_: &'a Ctx, args: &'a mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
         let value = args.optional::<T>().map_err(arg_error);
         Box::pin(async move { value })
     }
 }
 
 impl<T: HybridExtract + MaybeSend + 'static> PrefixParam<ExtractMarker> for T {
-    fn prefix_read<'a>(ctx: &'a Ctx, _: &mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
+    fn prefix_read<'a>(ctx: &'a Ctx, _: &'a mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
         Box::pin(T::extract(ctx))
     }
 }

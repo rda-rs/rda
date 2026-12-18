@@ -96,10 +96,32 @@ Option types must work both ways: strings, integers, `f64`, `bool`,
 and `MessageLink`: a link such as
 `https://discord.com/channels/<server>/<channel>/<message>` (also from
 the `canary.` and `ptb.` clients, with `@me` for DMs, or wrapped in
-`<..>`), read as its three IDs. Types that need
-the objects Discord resolves for interactions (`User`, `Member`,
-`Attachment`, ...) and `#[derive(Args)]` groups don't compile in a
-`prefix` command. Extractors must implement `HybridExtract` (`State<T>`,
+`<..>`), read as its three IDs.
+
+`User`, `Member` and `GuildRole` (and `Option` of them) work too, with
+the `cache` feature (on by default). From a message they are looked up
+in this order:
+
+1. A mention (`<@id>`, `<@!id>`, `<@&id>` for roles) or a raw ID: the
+   object is fetched (the invoking user and member come from the
+   message; roles from the cache, else from Discord). An ID that names
+   nothing is an error.
+2. Otherwise a name, compared without case: for users and members their
+   username, display name or server nickname, found with Discord's
+   member search (one request per lookup, so mentions are cheaper); for
+   roles the role name, from the cache or else from Discord. Only exact
+   names count: `ale` does not find `alex`. A name several members or
+   roles share is refused with "use a mention or an ID".
+
+`Member` and `GuildRole` need a server: in a DM a required one answers
+"This only works in a server.", an optional one reads as `None`. In a DM
+a `User` name matches only the author. An optional parameter whose name
+matches nothing reads as `None` and leaves the word for the next option,
+like other optional options.
+
+Channel objects (`ResolvedChannel`, `TextChannel`, ...), `Attachment`
+and `#[derive(Args)]` groups don't compile in a `prefix` command; take a
+`ChannelId` (a mention or an ID) instead of a channel. Extractors must implement `HybridExtract` (`State<T>`,
 `Http` and the cache do); an interaction-only extractor such as
 `Target<User>` is a compile error, and the first parameter must be `Ctx`.
 

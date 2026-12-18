@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Prefix commands accept `User`, `Member` and `GuildRole` parameters
+  (and `Option` of them; feature `cache`), so hybrid commands can take
+  the same objects as slash commands. A mention or ID is fetched; any
+  other word is looked up by name, ignoring case: users and members by
+  username, display name or nickname through Discord's member search,
+  roles by name from the cache or Discord. Unknown IDs, names that match
+  nothing and names several objects share are answered with a clear
+  argument error; an optional parameter whose name matches nothing reads
+  as `None` and leaves the word for the next option.
 - `rda_model::utils::args::MessageLink`: a message link
   (`https://discord.com/channels/{server}/{channel}/{message}`, also on
   the `canary.`, `ptb.`, `www.` and legacy `discordapp.com` hosts, with

@@ -776,6 +776,156 @@ async fn role_checks_read_the_roles_of_the_message() {
     running.stop_within(LIMIT).await;
 }
 
+/// Shows a member
+#[command(prefix)]
+async fn whois(ctx: Ctx, member: Member) -> Result {
+    ctx.reply(format!(
+        "member {} {}",
+        member.user.id,
+        member.display_name()
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Shows a user
+#[command(prefix)]
+async fn user_info(ctx: Ctx, user: User, #[option(rest)] note: Option<String>) -> Result {
+    ctx.reply(format!("user {} {}", user.id, note.unwrap_or_default()))
+        .await?;
+    Ok(())
+}
+
+/// Greets someone
+#[command(prefix)]
+async fn greet(ctx: Ctx, member: Option<Member>, #[option(rest)] text: Option<String>) -> Result {
+    let text = text.unwrap_or_default();
+    let name = member.map_or("nobody".to_owned(), |member| {
+        member.user.username.to_string()
+    });
+    ctx.reply(format!("{name}: {text}")).await?;
+    Ok(())
+}
+
+/// Shows a role
+#[command(prefix)]
+async fn role_info(ctx: Ctx, role: GuildRole) -> Result {
+    ctx.reply(format!("role {} {}", role.id, role.name)).await?;
+    Ok(())
+}
+
+const SEARCH: &str = "/guilds/{guild_id}/members/search";
+const MEMBER: &str = "/guilds/{guild_id}/members/{user_id}";
+
+/// A guild member with `user`'s ID and `name` as username.
+fn member_json(id: u64, name: &str, nick: &str) -> String {
+    format!(
+        r#"{{"user": {{"id": "{id}", "username": "{name}", "discriminator": "0", "avatar": null}},
+            "nick": {nick}, "roles": [], "joined_at": "2026-01-02T03:04:05.678+00:00",
+            "deaf": false, "mute": false, "flags": 0}}"#
+    )
+}
+
+#[tokio::test]
+async fn objects_are_read_by_mention_id_or_name() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands((whois, user_info, greet, role_info))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    let guild = FIXTURE.replacen(
+        "\n  \"roles\": [],",
+        r#"
+  "roles": [{"id":"30","name":"Moderators","color":0,
+    "colors":{"primary_color":0,"secondary_color":null,"tertiary_color":null},"hoist":false,"position":1,
+    "permissions":"0","managed":false,"mentionable":false,"flags":0}],"#,
+        1,
+    );
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild)
+        .await
+        .unwrap();
+    let alex = member_json(80_351_110_224_678_912, "alex", r#""Mod Alex""#);
+    let alexa = member_json(80_351_110_224_678_913, "alexa", "null");
+    running
+        .discord
+        .respond_always(Method::Get, MEMBER, MockResponse::json(200, alex.clone()));
+    running.discord.respond_always(
+        Method::Get,
+        SEARCH,
+        MockResponse::json(200, format!("[{alex}, {alexa}]")),
+    );
+    let here = in_guild(&[]);
+    send(&mut running, 100, 40, "!whois <@!80351110224678912>", &here).await;
+    send(&mut running, 101, 40, "!whois \\\"mod alex\\\"", &here).await;
+    send(&mut running, 102, 40, "!whois ale", &here).await;
+    send(&mut running, 103, 40, "!user_info ALEX hi", &here).await;
+    send(&mut running, 104, 40, "!greet bob is here", &here).await;
+    send(&mut running, 105, 40, "!greet alexa hello", &here).await;
+    send(&mut running, 106, 40, "!role_info moderators", &here).await;
+    send(&mut running, 107, 40, "!role_info admins", &here).await;
+    send(&mut running, 108, 40, "!whois alex", "").await;
+    send(&mut running, 109, 40, "!greet alex hi", "").await;
+    let bodies = posted(&running, 10).await;
+    assert_eq!(
+        reply_to(&bodies, "100"),
+        "member 80351110224678912 Mod Alex"
+    );
+    assert_eq!(
+        reply_to(&bodies, "101"),
+        "member 80351110224678912 Mod Alex"
+    );
+    let none = reply_to(&bodies, "102");
+    assert!(
+        none.starts_with("❌ Argument 1: expected a member mention, ID or name, got `ale`"),
+        "only exact names count: {none}"
+    );
+    assert_eq!(reply_to(&bodies, "103"), "user 80351110224678912 hi");
+    assert_eq!(
+        reply_to(&bodies, "104"),
+        "nobody: bob is here",
+        "an unknown name is left for the next option"
+    );
+    assert_eq!(reply_to(&bodies, "105"), "alexa: hello");
+    assert_eq!(reply_to(&bodies, "106"), "role 30 Moderators");
+    assert!(
+        reply_to(&bodies, "107").contains("no role has that name"),
+        "{}",
+        reply_to(&bodies, "107")
+    );
+    assert_eq!(reply_to(&bodies, "108"), "❌ This only works in a server.");
+    assert_eq!(
+        reply_to(&bodies, "109"),
+        "nobody: alex hi",
+        "outside a server an optional member is absent"
+    );
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn names_several_members_share_are_refused() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(whois)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    let one = member_json(80_351_110_224_678_912, "sam", "null");
+    let two = member_json(80_351_110_224_678_913, "other", r#""Sam""#);
+    running.discord.respond_always(
+        Method::Get,
+        SEARCH,
+        MockResponse::json(200, format!("[{one}, {two}]")),
+    );
+    send(&mut running, 100, 40, "!whois sam", &in_guild(&[])).await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(
+        reply_to(&bodies, "100"),
+        "❌ Argument 1: 2 members are named `sam`; use a mention or an ID."
+    );
+    running.stop_within(LIMIT).await;
+}
+
 #[test]
 fn names_used_twice_do_not_build() {
     /// Rolls two dice

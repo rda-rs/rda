@@ -68,6 +68,8 @@
 // still built so commands register the same way in every build.
 #[cfg_attr(not(feature = "gateway"), allow(dead_code, unused_imports))]
 mod dispatch;
+#[cfg(feature = "cache")]
+mod object;
 #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
 mod overwrites;
 pub(crate) mod param;
