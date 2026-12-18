@@ -1271,3 +1271,178 @@ The commit hash the suite ran on."""
 The app's name."""
 "GithubCheckPullRequest.number" = """
 The pull request's number."""
+
+# ---------------------------------------------------------------------------
+# Application commands
+# discord: discord-api-docs developers/interactions/application-commands.mdx,
+# "Application Command Naming", "Application Command Structure",
+# "Application Command Types", "Application Command Option Structure",
+# "Application Command Option Type", "Application Command Option Choice
+# Structure", "Entry Point Command Handler Types", "Permissions",
+# "Application Command Permissions Object", "Using Default Permissions",
+# "Edit Application Command Permissions", "Localization";
+# interactions/receiving-and-responding.mdx, "Interaction Context Types";
+# resources/application.mdx, "Application Integration Types".
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.name" = """
+The command name, 1 to 32 characters. Slash command names may only use
+lowercase letters (where a letter has a lowercase form), digits, `-` and
+`_`; user and message command names may use mixed case and spaces."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.name_localizations" = """
+The name in other languages, keyed by Discord locale (such as `de`). Each
+value follows the same rules as the name."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.description" = """
+What the command does, 1 to 100 characters, shown in the command picker.
+Required for slash and entry point commands; user and message commands
+use an empty description."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.description_localizations" = """
+The description in other languages, keyed by Discord locale. Each value
+follows the same rules as the description."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.options" = """
+The command's parameters or subcommands, at most 25; only slash commands
+have options. Required options must come before optional ones, and names
+must be unique within the list."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.default_member_permissions" = """
+The permissions a member needs to see and use the command by default.
+`0` hides it from everyone but administrators."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.dm_permission" = """
+Whether a global command can be used in DMs with the bot. Deprecated: use
+[`contexts`](Self::contexts) instead."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.integration_types" = """
+Where a global command is available: in guilds the app is installed in,
+for users who installed the app, or both. Unset uses the installation
+contexts configured for the app."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.contexts" = """
+Where a global command can be run: in guilds, in DMs with the bot, and in
+other DMs and group DMs. Guild commands cannot use the bot DM context."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.handler" = """
+Who handles a primary entry point command: the app itself, or Discord,
+which launches the Activity and posts a message without asking the app.
+Only for entry point commands of apps with an Activity (the `EMBEDDED`
+flag)."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest}.type" = """
+The kind of command: slash command, user context menu, message context
+menu or primary entry point. Discord creates a slash command when it is
+unset."""
+"ApplicationCommandUpdateRequest.id" = """
+The ID of the existing command this entry stands for."""
+"{ApplicationCommandAttachmentOption,ApplicationCommandBooleanOption,ApplicationCommandChannelOption,ApplicationCommandIntegerOption,ApplicationCommandMentionableOption,ApplicationCommandNumberOption,ApplicationCommandRoleOption,ApplicationCommandStringOption,ApplicationCommandSubcommandGroupOption,ApplicationCommandSubcommandOption,ApplicationCommandUserOption}.type" = """
+The option type. Each option struct accepts only its own type."""
+"{ApplicationCommandAttachmentOption,ApplicationCommandBooleanOption,ApplicationCommandChannelOption,ApplicationCommandIntegerOption,ApplicationCommandMentionableOption,ApplicationCommandNumberOption,ApplicationCommandRoleOption,ApplicationCommandStringOption,ApplicationCommandSubcommandGroupOption,ApplicationCommandSubcommandOption,ApplicationCommandUserOption}.name" = """
+The option name, 1 to 32 characters, following the slash command name
+rules. Unique within its list."""
+"{ApplicationCommandAttachmentOption,ApplicationCommandBooleanOption,ApplicationCommandChannelOption,ApplicationCommandIntegerOption,ApplicationCommandMentionableOption,ApplicationCommandNumberOption,ApplicationCommandRoleOption,ApplicationCommandStringOption,ApplicationCommandSubcommandGroupOption,ApplicationCommandSubcommandOption,ApplicationCommandUserOption}.name_localizations" = """
+The option name in other languages, keyed by Discord locale."""
+"{ApplicationCommandAttachmentOption,ApplicationCommandBooleanOption,ApplicationCommandChannelOption,ApplicationCommandIntegerOption,ApplicationCommandMentionableOption,ApplicationCommandNumberOption,ApplicationCommandRoleOption,ApplicationCommandStringOption,ApplicationCommandSubcommandGroupOption,ApplicationCommandSubcommandOption,ApplicationCommandUserOption}.description" = """
+What the option is for, 1 to 100 characters."""
+"{ApplicationCommandAttachmentOption,ApplicationCommandBooleanOption,ApplicationCommandChannelOption,ApplicationCommandIntegerOption,ApplicationCommandMentionableOption,ApplicationCommandNumberOption,ApplicationCommandRoleOption,ApplicationCommandStringOption,ApplicationCommandSubcommandGroupOption,ApplicationCommandSubcommandOption,ApplicationCommandUserOption}.description_localizations" = """
+The option description in other languages, keyed by Discord locale."""
+"{ApplicationCommandAttachmentOption,ApplicationCommandBooleanOption,ApplicationCommandChannelOption,ApplicationCommandIntegerOption,ApplicationCommandMentionableOption,ApplicationCommandNumberOption,ApplicationCommandRoleOption,ApplicationCommandStringOption,ApplicationCommandUserOption}.required" = """
+Whether the user must fill in the option. Optional by default; required
+options must come before optional ones."""
+"{ApplicationCommandSubcommandGroupOption,ApplicationCommandSubcommandOption}.required" = """
+Listed in the request schema, but Discord does not use `required` for
+subcommands and subcommand groups."""
+"ApplicationCommandSubcommandGroupOption.options" = """
+The subcommands in the group, at most 25."""
+"ApplicationCommandSubcommandOption.options" = """
+The subcommand's parameters, at most 25. Subcommands cannot nest further."""
+"{ApplicationCommandIntegerOption,ApplicationCommandNumberOption,ApplicationCommandStringOption}.choices" = """
+Fixed values to pick from, at most 25; when set, they are the only values
+a user can send. Cannot be combined with
+[`autocomplete`](Self::autocomplete)."""
+"{ApplicationCommandIntegerOption,ApplicationCommandNumberOption,ApplicationCommandStringOption}.autocomplete" = """
+Whether the bot suggests values while the user types (through
+autocomplete interactions). The user may still send a value that was not
+suggested. Cannot be combined with [`choices`](Self::choices)."""
+"ApplicationCommandIntegerOption.min_value" = """
+The smallest allowed value. Integer options accept values between
+-2^53+1 and 2^53-1."""
+"ApplicationCommandIntegerOption.max_value" = """
+The largest allowed value. Integer options accept values between -2^53+1
+and 2^53-1."""
+"ApplicationCommandNumberOption.min_value" = """
+The smallest allowed value. Number options accept values between -2^53
+and 2^53."""
+"ApplicationCommandNumberOption.max_value" = """
+The largest allowed value. Number options accept values between -2^53 and
+2^53."""
+"ApplicationCommandStringOption.min_length" = """
+The shortest allowed input, 0 to 6000 characters."""
+"ApplicationCommandStringOption.max_length" = """
+The longest allowed input, 1 to 6000 characters."""
+"ApplicationCommandChannelOption.channel_types" = """
+The channel types the user can pick from. Unset allows every channel
+type, categories included."""
+"ApplicationCommandAttachmentOption.file_types" = """
+The kinds of file the picker offers, at most 10: `image`, `video`,
+`audio`, or a file extension with its dot such as `.pdf`. Only the file
+extension is checked."""
+"{ApplicationCommandOptionIntegerChoice,ApplicationCommandOptionNumberChoice,ApplicationCommandOptionStringChoice}.name" = """
+The text the user sees for the choice, 1 to 100 characters."""
+"{ApplicationCommandOptionIntegerChoice,ApplicationCommandOptionNumberChoice,ApplicationCommandOptionStringChoice}.name_localizations" = """
+The choice text in other languages, keyed by Discord locale."""
+"ApplicationCommandOptionIntegerChoice.value" = """
+The value the bot receives when this choice is picked."""
+"ApplicationCommandOptionNumberChoice.value" = """
+The value the bot receives when this choice is picked."""
+"ApplicationCommandOptionStringChoice.value" = """
+The value the bot receives when this choice is picked. Discord documents
+a limit of 100 characters; the request schema allows 6000."""
+"set_guild_application_command_permissions.permissions" = """
+The command's permission overwrites in the guild, at most 100; the list
+replaces all current overwrites. Only an OAuth2 Bearer token with the
+`applications.commands.permissions.update` scope can set them (a bot
+token is rejected), and the authorizing user needs `MANAGE_GUILD`,
+`MANAGE_ROLES` and access to the command."""
+"ApplicationCommandPermission.id" = """
+The role, user or channel the overwrite is for. The guild ID stands for
+`@everyone`, and the guild ID minus 1 for all channels."""
+"ApplicationCommandPermission.type" = """
+Whether `id` names a role, a user or a channel."""
+"ApplicationCommandPermission.permission" = """
+`true` allows the command for the target, `false` denies it."""
+
+# ---------------------------------------------------------------------------
+# Interaction responses
+# discord: discord-api-docs developers/interactions/receiving-and-
+# responding.mdx, "Interaction Callback Type", "Interaction Callback Data
+# Structure" (Autocomplete, Modal); spec schemas
+# SocialLayerSKUPurchaseEligibilityInteractionCallbackRequest and
+# SocialLayerSKUPurchaseEligibilityCallbackData.
+"PongInteractionCallbackRequest.type" = """
+Always the pong callback type: the answer to a ping interaction."""
+"LaunchActivityInteractionCallbackRequest.type" = """
+Always the launch activity callback type: opens the app's Activity. Only
+for apps with Activities enabled."""
+"ApplicationCommandAutocompleteCallbackRequest.type" = """
+Always the autocomplete result callback type."""
+"ApplicationCommandAutocompleteCallbackRequest.data" = """
+The suggested choices."""
+"{InteractionApplicationCommandAutocompleteCallbackIntegerData,InteractionApplicationCommandAutocompleteCallbackNumberData,InteractionApplicationCommandAutocompleteCallbackStringData}.choices" = """
+The suggestions to show, at most 25."""
+"ModalInteractionCallbackRequest.type" = """
+Always the modal callback type. Modals cannot answer a modal submit or a
+ping."""
+"ModalInteractionCallbackRequest.data" = """
+The modal to show."""
+"ModalInteractionCallbackRequestData.custom_id" = """
+An ID of the bot's choice, 1 to 100 characters, sent back with the modal
+submit interaction."""
+"ModalInteractionCallbackRequestData.title" = """
+The title at the top of the modal, 1 to 45 characters."""
+"ModalInteractionCallbackRequestData.components" = """
+The modal's components. Discord's response documentation allows 1 to 5;
+the request schema allows up to 40."""
+"SocialLayerSKUPurchaseEligibilityInteractionCallbackRequest.type" = """
+Always the SKU purchase eligibility callback type, used by the Social
+SDK. Discord's API reference does not describe it beyond the request
+schema."""
+"SocialLayerSKUPurchaseEligibilityInteractionCallbackRequest.data" = """
+The eligibility answer."""
+"SocialLayerSKUPurchaseEligibilityCallbackData.eligible" = """
+Whether the user may purchase the SKU."""
+"SocialLayerSKUPurchaseEligibilityCallbackData.ineligible_reason" = """
+Why the user may not purchase it, when `eligible` is `false`."""
+"SocialLayerSKUPurchaseEligibilityCallbackData.ineligible_reason_description" = """
+A text explaining why the user may not purchase it, up to 255
+characters."""

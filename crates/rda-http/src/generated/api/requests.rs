@@ -284,6 +284,13 @@ pub struct ApplicationCommandAttachmentOption {
 }
 impl ApplicationCommandAttachmentOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -300,7 +307,7 @@ impl ApplicationCommandAttachmentOption {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -311,7 +318,9 @@ impl ApplicationCommandAttachmentOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `file_types` field.
+    /// The kinds of file the picker offers, at most 10: `image`, `video`,
+    /// `audio`, or a file extension with its dot such as `.pdf`. Only the file
+    /// extension is checked.
     pub fn file_types(
         mut self,
         file_types: impl IntoIterator<Item = rda_model::str::Str>,
@@ -319,7 +328,7 @@ impl ApplicationCommandAttachmentOption {
         self.file_types = Some(file_types.into_iter().collect());
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -330,7 +339,8 @@ impl ApplicationCommandAttachmentOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -370,6 +380,11 @@ pub struct ApplicationCommandAutocompleteCallbackRequest {
 }
 impl ApplicationCommandAutocompleteCallbackRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `data`: The suggested choices.
+    /// - `kind`: Always the autocomplete result callback type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         data: impl Into<crate::api::AutocompleteCallbackData>,
@@ -407,6 +422,13 @@ pub struct ApplicationCommandBooleanOption {
 }
 impl ApplicationCommandBooleanOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -422,7 +444,7 @@ impl ApplicationCommandBooleanOption {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -433,7 +455,7 @@ impl ApplicationCommandBooleanOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -444,7 +466,8 @@ impl ApplicationCommandBooleanOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -490,6 +513,13 @@ pub struct ApplicationCommandChannelOption {
 }
 impl ApplicationCommandChannelOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -506,7 +536,8 @@ impl ApplicationCommandChannelOption {
             kind,
         }
     }
-    /// The `channel_types` field.
+    /// The channel types the user can pick from. Unset allows every channel
+    /// type, categories included.
     pub fn channel_types(
         mut self,
         channel_types: impl IntoIterator<Item = rda_model::channel::ChannelType>,
@@ -514,7 +545,7 @@ impl ApplicationCommandChannelOption {
         self.channel_types = Some(channel_types.into_iter().collect());
         self
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -525,7 +556,7 @@ impl ApplicationCommandChannelOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -536,7 +567,8 @@ impl ApplicationCommandChannelOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -589,6 +621,12 @@ pub struct ApplicationCommandCreateRequest {
 }
 impl ApplicationCommandCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The command name, 1 to 32 characters. Slash command names may only use
+    ///   lowercase letters (where a letter has a lowercase form), digits, `-` and
+    ///   `_`; user and message command names may use mixed case and spaces.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -605,7 +643,8 @@ impl ApplicationCommandCreateRequest {
             kind: None,
         }
     }
-    /// The `contexts` field.
+    /// Where a global command can be run: in guilds, in DMs with the bot, and in
+    /// other DMs and group DMs. Guild commands cannot use the bot DM context.
     pub fn contexts(
         mut self,
         contexts: impl IntoIterator<
@@ -615,7 +654,8 @@ impl ApplicationCommandCreateRequest {
         self.contexts = Some(contexts.into_iter().collect());
         self
     }
-    /// The `default_member_permissions` field.
+    /// The permissions a member needs to see and use the command by default.
+    /// `0` hides it from everyone but administrators.
     pub fn default_member_permissions(
         mut self,
         default_member_permissions: rda_model::permissions::Permissions,
@@ -623,12 +663,15 @@ impl ApplicationCommandCreateRequest {
         self.default_member_permissions = Some(default_member_permissions);
         self
     }
-    /// The `description` field.
+    /// What the command does, 1 to 100 characters, shown in the command picker.
+    /// Required for slash and entry point commands; user and message commands
+    /// use an empty description.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `description_localizations` field.
+    /// The description in other languages, keyed by Discord locale. Each value
+    /// follows the same rules as the description.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -639,12 +682,16 @@ impl ApplicationCommandCreateRequest {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `dm_permission` field.
+    /// Whether a global command can be used in DMs with the bot. Deprecated: use
+    /// [`contexts`](Self::contexts) instead.
     pub fn dm_permission(mut self, dm_permission: bool) -> Self {
         self.dm_permission = Some(dm_permission);
         self
     }
-    /// The `handler` field.
+    /// Who handles a primary entry point command: the app itself, or Discord,
+    /// which launches the Activity and posts a message without asking the app.
+    /// Only for entry point commands of apps with an Activity (the `EMBEDDED`
+    /// flag).
     pub fn handler(
         mut self,
         handler: rda_model::interaction::ApplicationCommandHandler,
@@ -652,7 +699,9 @@ impl ApplicationCommandCreateRequest {
         self.handler = Some(handler);
         self
     }
-    /// The `integration_types` field.
+    /// Where a global command is available: in guilds the app is installed in,
+    /// for users who installed the app, or both. Unset uses the installation
+    /// contexts configured for the app.
     pub fn integration_types(
         mut self,
         integration_types: impl IntoIterator<
@@ -662,7 +711,8 @@ impl ApplicationCommandCreateRequest {
         self.integration_types = Some(integration_types.into_iter().collect());
         self
     }
-    /// The `name_localizations` field.
+    /// The name in other languages, keyed by Discord locale (such as `de`). Each
+    /// value follows the same rules as the name.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -673,7 +723,9 @@ impl ApplicationCommandCreateRequest {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `options` field.
+    /// The command's parameters or subcommands, at most 25; only slash commands
+    /// have options. Required options must come before optional ones, and names
+    /// must be unique within the list.
     pub fn options(
         mut self,
         options: impl IntoIterator<
@@ -683,7 +735,9 @@ impl ApplicationCommandCreateRequest {
         self.options = Some(options.into_iter().map(Into::into).collect());
         self
     }
-    /// The `type` field.
+    /// The kind of command: slash command, user context menu, message context
+    /// menu or primary entry point. Discord creates a slash command when it is
+    /// unset.
     pub fn kind(mut self, kind: rda_model::interaction::ApplicationCommandType) -> Self {
         self.kind = Some(kind);
         self
@@ -751,6 +805,13 @@ pub struct ApplicationCommandIntegerOption {
 }
 impl ApplicationCommandIntegerOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -770,12 +831,16 @@ impl ApplicationCommandIntegerOption {
             kind,
         }
     }
-    /// The `autocomplete` field.
+    /// Whether the bot suggests values while the user types (through
+    /// autocomplete interactions). The user may still send a value that was not
+    /// suggested. Cannot be combined with [`choices`](Self::choices).
     pub fn autocomplete(mut self, autocomplete: bool) -> Self {
         self.autocomplete = Some(autocomplete);
         self
     }
-    /// The `choices` field.
+    /// Fixed values to pick from, at most 25; when set, they are the only values
+    /// a user can send. Cannot be combined with
+    /// [`autocomplete`](Self::autocomplete).
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
@@ -785,7 +850,7 @@ impl ApplicationCommandIntegerOption {
         self.choices = Some(choices.into_iter().collect());
         self
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -796,17 +861,19 @@ impl ApplicationCommandIntegerOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `max_value` field.
+    /// The largest allowed value. Integer options accept values between -2^53+1
+    /// and 2^53-1.
     pub fn max_value(mut self, max_value: i64) -> Self {
         self.max_value = Some(max_value);
         self
     }
-    /// The `min_value` field.
+    /// The smallest allowed value. Integer options accept values between
+    /// -2^53+1 and 2^53-1.
     pub fn min_value(mut self, min_value: i64) -> Self {
         self.min_value = Some(min_value);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -817,7 +884,8 @@ impl ApplicationCommandIntegerOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -874,6 +942,13 @@ pub struct ApplicationCommandMentionableOption {
 }
 impl ApplicationCommandMentionableOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -889,7 +964,7 @@ impl ApplicationCommandMentionableOption {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -900,7 +975,7 @@ impl ApplicationCommandMentionableOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -911,7 +986,8 @@ impl ApplicationCommandMentionableOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -960,6 +1036,13 @@ pub struct ApplicationCommandNumberOption {
 }
 impl ApplicationCommandNumberOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -979,12 +1062,16 @@ impl ApplicationCommandNumberOption {
             kind,
         }
     }
-    /// The `autocomplete` field.
+    /// Whether the bot suggests values while the user types (through
+    /// autocomplete interactions). The user may still send a value that was not
+    /// suggested. Cannot be combined with [`choices`](Self::choices).
     pub fn autocomplete(mut self, autocomplete: bool) -> Self {
         self.autocomplete = Some(autocomplete);
         self
     }
-    /// The `choices` field.
+    /// Fixed values to pick from, at most 25; when set, they are the only values
+    /// a user can send. Cannot be combined with
+    /// [`autocomplete`](Self::autocomplete).
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
@@ -994,7 +1081,7 @@ impl ApplicationCommandNumberOption {
         self.choices = Some(choices.into_iter().collect());
         self
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -1005,17 +1092,19 @@ impl ApplicationCommandNumberOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `max_value` field.
+    /// The largest allowed value. Number options accept values between -2^53 and
+    /// 2^53.
     pub fn max_value(mut self, max_value: f64) -> Self {
         self.max_value = Some(max_value);
         self
     }
-    /// The `min_value` field.
+    /// The smallest allowed value. Number options accept values between -2^53
+    /// and 2^53.
     pub fn min_value(mut self, min_value: f64) -> Self {
         self.min_value = Some(min_value);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1026,7 +1115,8 @@ impl ApplicationCommandNumberOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -1078,6 +1168,11 @@ pub struct ApplicationCommandOptionIntegerChoice {
 }
 impl ApplicationCommandOptionIntegerChoice {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The text the user sees for the choice, 1 to 100 characters.
+    /// - `value`: The value the bot receives when this choice is picked.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>, value: i64) -> Self {
         Self {
@@ -1086,7 +1181,7 @@ impl ApplicationCommandOptionIntegerChoice {
             value,
         }
     }
-    /// The `name_localizations` field.
+    /// The choice text in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1125,6 +1220,11 @@ pub struct ApplicationCommandOptionNumberChoice {
 }
 impl ApplicationCommandOptionNumberChoice {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The text the user sees for the choice, 1 to 100 characters.
+    /// - `value`: The value the bot receives when this choice is picked.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>, value: f64) -> Self {
         Self {
@@ -1133,7 +1233,7 @@ impl ApplicationCommandOptionNumberChoice {
             value,
         }
     }
-    /// The `name_localizations` field.
+    /// The choice text in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1172,6 +1272,12 @@ pub struct ApplicationCommandOptionStringChoice {
 }
 impl ApplicationCommandOptionStringChoice {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The text the user sees for the choice, 1 to 100 characters.
+    /// - `value`: The value the bot receives when this choice is picked. Discord documents
+    ///   a limit of 100 characters; the request schema allows 6000.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         name: impl Into<rda_model::str::Str>,
@@ -1183,7 +1289,7 @@ impl ApplicationCommandOptionStringChoice {
             value: value.into(),
         }
     }
-    /// The `name_localizations` field.
+    /// The choice text in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1252,7 +1358,8 @@ impl ApplicationCommandPatchRequestPartial {
             options: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `contexts` field.
+    /// Where a global command can be run: in guilds, in DMs with the bot, and in
+    /// other DMs and group DMs. Guild commands cannot use the bot DM context.
     pub fn contexts(
         mut self,
         contexts: impl IntoIterator<
@@ -1268,7 +1375,8 @@ impl ApplicationCommandPatchRequestPartial {
         self.contexts = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_member_permissions` field.
+    /// The permissions a member needs to see and use the command by default.
+    /// `0` hides it from everyone but administrators.
     pub fn default_member_permissions(
         mut self,
         default_member_permissions: rda_model::permissions::Permissions,
@@ -1284,7 +1392,9 @@ impl ApplicationCommandPatchRequestPartial {
         self.default_member_permissions = rda_model::patch::Patch::Null;
         self
     }
-    /// The `description` field.
+    /// What the command does, 1 to 100 characters, shown in the command picker.
+    /// Required for slash and entry point commands; user and message commands
+    /// use an empty description.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = rda_model::patch::Patch::Set(description.into());
         self
@@ -1295,7 +1405,8 @@ impl ApplicationCommandPatchRequestPartial {
         self.description = rda_model::patch::Patch::Null;
         self
     }
-    /// The `description_localizations` field.
+    /// The description in other languages, keyed by Discord locale. Each value
+    /// follows the same rules as the description.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -1314,7 +1425,8 @@ impl ApplicationCommandPatchRequestPartial {
         self.description_localizations = rda_model::patch::Patch::Null;
         self
     }
-    /// The `dm_permission` field.
+    /// Whether a global command can be used in DMs with the bot. Deprecated: use
+    /// [`contexts`](Self::contexts) instead.
     pub fn dm_permission(mut self, dm_permission: bool) -> Self {
         self.dm_permission = rda_model::patch::Patch::Set(dm_permission);
         self
@@ -1325,7 +1437,10 @@ impl ApplicationCommandPatchRequestPartial {
         self.dm_permission = rda_model::patch::Patch::Null;
         self
     }
-    /// The `handler` field.
+    /// Who handles a primary entry point command: the app itself, or Discord,
+    /// which launches the Activity and posts a message without asking the app.
+    /// Only for entry point commands of apps with an Activity (the `EMBEDDED`
+    /// flag).
     pub fn handler(
         mut self,
         handler: rda_model::interaction::ApplicationCommandHandler,
@@ -1339,7 +1454,9 @@ impl ApplicationCommandPatchRequestPartial {
         self.handler = rda_model::patch::Patch::Null;
         self
     }
-    /// The `integration_types` field.
+    /// Where a global command is available: in guilds the app is installed in,
+    /// for users who installed the app, or both. Unset uses the installation
+    /// contexts configured for the app.
     pub fn integration_types(
         mut self,
         integration_types: impl IntoIterator<
@@ -1357,12 +1474,15 @@ impl ApplicationCommandPatchRequestPartial {
         self.integration_types = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The command name, 1 to 32 characters. Slash command names may only use
+    /// lowercase letters (where a letter has a lowercase form), digits, `-` and
+    /// `_`; user and message command names may use mixed case and spaces.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `name_localizations` field.
+    /// The name in other languages, keyed by Discord locale (such as `de`). Each
+    /// value follows the same rules as the name.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1379,7 +1499,9 @@ impl ApplicationCommandPatchRequestPartial {
         self.name_localizations = rda_model::patch::Patch::Null;
         self
     }
-    /// The `options` field.
+    /// The command's parameters or subcommands, at most 25; only slash commands
+    /// have options. Required options must come before optional ones, and names
+    /// must be unique within the list.
     pub fn options(
         mut self,
         options: impl IntoIterator<
@@ -1461,6 +1583,13 @@ pub struct ApplicationCommandPermission {
 }
 impl ApplicationCommandPermission {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The role, user or channel the overwrite is for. The guild ID stands for
+    ///   `@everyone`, and the guild ID minus 1 for all channels.
+    /// - `permission`: `true` allows the command for the target, `false` denies it.
+    /// - `kind`: Whether `id` names a role, a user or a channel.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -1500,6 +1629,13 @@ pub struct ApplicationCommandRoleOption {
 }
 impl ApplicationCommandRoleOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -1515,7 +1651,7 @@ impl ApplicationCommandRoleOption {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -1526,7 +1662,7 @@ impl ApplicationCommandRoleOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1537,7 +1673,8 @@ impl ApplicationCommandRoleOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -1586,6 +1723,13 @@ pub struct ApplicationCommandStringOption {
 }
 impl ApplicationCommandStringOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -1605,12 +1749,16 @@ impl ApplicationCommandStringOption {
             kind,
         }
     }
-    /// The `autocomplete` field.
+    /// Whether the bot suggests values while the user types (through
+    /// autocomplete interactions). The user may still send a value that was not
+    /// suggested. Cannot be combined with [`choices`](Self::choices).
     pub fn autocomplete(mut self, autocomplete: bool) -> Self {
         self.autocomplete = Some(autocomplete);
         self
     }
-    /// The `choices` field.
+    /// Fixed values to pick from, at most 25; when set, they are the only values
+    /// a user can send. Cannot be combined with
+    /// [`autocomplete`](Self::autocomplete).
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
@@ -1620,7 +1768,7 @@ impl ApplicationCommandStringOption {
         self.choices = Some(choices.into_iter().collect());
         self
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -1631,17 +1779,17 @@ impl ApplicationCommandStringOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `max_length` field.
+    /// The longest allowed input, 1 to 6000 characters.
     pub fn max_length(mut self, max_length: i64) -> Self {
         self.max_length = Some(max_length);
         self
     }
-    /// The `min_length` field.
+    /// The shortest allowed input, 0 to 6000 characters.
     pub fn min_length(mut self, min_length: i64) -> Self {
         self.min_length = Some(min_length);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1652,7 +1800,8 @@ impl ApplicationCommandStringOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -1710,6 +1859,13 @@ pub struct ApplicationCommandSubcommandGroupOption {
 }
 impl ApplicationCommandSubcommandGroupOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -1726,7 +1882,7 @@ impl ApplicationCommandSubcommandGroupOption {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -1737,7 +1893,7 @@ impl ApplicationCommandSubcommandGroupOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1748,7 +1904,7 @@ impl ApplicationCommandSubcommandGroupOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `options` field.
+    /// The subcommands in the group, at most 25.
     pub fn options(
         mut self,
         options: impl IntoIterator<Item = crate::api::ApplicationCommandSubcommandOption>,
@@ -1756,7 +1912,8 @@ impl ApplicationCommandSubcommandGroupOption {
         self.options = Some(options.into_iter().collect());
         self
     }
-    /// The `required` field.
+    /// Listed in the request schema, but Discord does not use `required` for
+    /// subcommands and subcommand groups.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -1805,6 +1962,13 @@ pub struct ApplicationCommandSubcommandOption {
 }
 impl ApplicationCommandSubcommandOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -1821,7 +1985,7 @@ impl ApplicationCommandSubcommandOption {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -1832,7 +1996,7 @@ impl ApplicationCommandSubcommandOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1843,7 +2007,7 @@ impl ApplicationCommandSubcommandOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `options` field.
+    /// The subcommand's parameters, at most 25. Subcommands cannot nest further.
     pub fn options(
         mut self,
         options: impl IntoIterator<Item = impl Into<crate::api::SubcommandOptionRequest>>,
@@ -1851,7 +2015,8 @@ impl ApplicationCommandSubcommandOption {
         self.options = Some(options.into_iter().map(Into::into).collect());
         self
     }
-    /// The `required` field.
+    /// Listed in the request schema, but Discord does not use `required` for
+    /// subcommands and subcommand groups.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -1905,6 +2070,12 @@ pub struct ApplicationCommandUpdateRequest {
 }
 impl ApplicationCommandUpdateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The command name, 1 to 32 characters. Slash command names may only use
+    ///   lowercase letters (where a letter has a lowercase form), digits, `-` and
+    ///   `_`; user and message command names may use mixed case and spaces.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -1922,7 +2093,8 @@ impl ApplicationCommandUpdateRequest {
             kind: None,
         }
     }
-    /// The `contexts` field.
+    /// Where a global command can be run: in guilds, in DMs with the bot, and in
+    /// other DMs and group DMs. Guild commands cannot use the bot DM context.
     pub fn contexts(
         mut self,
         contexts: impl IntoIterator<
@@ -1932,7 +2104,8 @@ impl ApplicationCommandUpdateRequest {
         self.contexts = Some(contexts.into_iter().collect());
         self
     }
-    /// The `default_member_permissions` field.
+    /// The permissions a member needs to see and use the command by default.
+    /// `0` hides it from everyone but administrators.
     pub fn default_member_permissions(
         mut self,
         default_member_permissions: rda_model::permissions::Permissions,
@@ -1940,12 +2113,15 @@ impl ApplicationCommandUpdateRequest {
         self.default_member_permissions = Some(default_member_permissions);
         self
     }
-    /// The `description` field.
+    /// What the command does, 1 to 100 characters, shown in the command picker.
+    /// Required for slash and entry point commands; user and message commands
+    /// use an empty description.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `description_localizations` field.
+    /// The description in other languages, keyed by Discord locale. Each value
+    /// follows the same rules as the description.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -1956,12 +2132,16 @@ impl ApplicationCommandUpdateRequest {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `dm_permission` field.
+    /// Whether a global command can be used in DMs with the bot. Deprecated: use
+    /// [`contexts`](Self::contexts) instead.
     pub fn dm_permission(mut self, dm_permission: bool) -> Self {
         self.dm_permission = Some(dm_permission);
         self
     }
-    /// The `handler` field.
+    /// Who handles a primary entry point command: the app itself, or Discord,
+    /// which launches the Activity and posts a message without asking the app.
+    /// Only for entry point commands of apps with an Activity (the `EMBEDDED`
+    /// flag).
     pub fn handler(
         mut self,
         handler: rda_model::interaction::ApplicationCommandHandler,
@@ -1969,7 +2149,7 @@ impl ApplicationCommandUpdateRequest {
         self.handler = Some(handler);
         self
     }
-    /// The `id` field.
+    /// The ID of the existing command this entry stands for.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -1977,7 +2157,9 @@ impl ApplicationCommandUpdateRequest {
         self.id = Some(id);
         self
     }
-    /// The `integration_types` field.
+    /// Where a global command is available: in guilds the app is installed in,
+    /// for users who installed the app, or both. Unset uses the installation
+    /// contexts configured for the app.
     pub fn integration_types(
         mut self,
         integration_types: impl IntoIterator<
@@ -1987,7 +2169,8 @@ impl ApplicationCommandUpdateRequest {
         self.integration_types = Some(integration_types.into_iter().collect());
         self
     }
-    /// The `name_localizations` field.
+    /// The name in other languages, keyed by Discord locale (such as `de`). Each
+    /// value follows the same rules as the name.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1998,7 +2181,9 @@ impl ApplicationCommandUpdateRequest {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `options` field.
+    /// The command's parameters or subcommands, at most 25; only slash commands
+    /// have options. Required options must come before optional ones, and names
+    /// must be unique within the list.
     pub fn options(
         mut self,
         options: impl IntoIterator<
@@ -2008,7 +2193,9 @@ impl ApplicationCommandUpdateRequest {
         self.options = Some(options.into_iter().map(Into::into).collect());
         self
     }
-    /// The `type` field.
+    /// The kind of command: slash command, user context menu, message context
+    /// menu or primary entry point. Discord creates a slash command when it is
+    /// unset.
     pub fn kind(mut self, kind: rda_model::interaction::ApplicationCommandType) -> Self {
         self.kind = Some(kind);
         self
@@ -2075,6 +2262,13 @@ pub struct ApplicationCommandUserOption {
 }
 impl ApplicationCommandUserOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -2090,7 +2284,7 @@ impl ApplicationCommandUserOption {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -2101,7 +2295,7 @@ impl ApplicationCommandUserOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -2112,7 +2306,8 @@ impl ApplicationCommandUserOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -9049,7 +9244,7 @@ impl InteractionApplicationCommandAutocompleteCallbackIntegerData {
     pub fn new() -> Self {
         Self { choices: None }
     }
-    /// The `choices` field.
+    /// The suggestions to show, at most 25.
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
@@ -9091,7 +9286,7 @@ impl InteractionApplicationCommandAutocompleteCallbackNumberData {
     pub fn new() -> Self {
         Self { choices: None }
     }
-    /// The `choices` field.
+    /// The suggestions to show, at most 25.
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
@@ -9133,7 +9328,7 @@ impl InteractionApplicationCommandAutocompleteCallbackStringData {
     pub fn new() -> Self {
         Self { choices: None }
     }
-    /// The `choices` field.
+    /// The suggestions to show, at most 25.
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
@@ -9534,6 +9729,11 @@ pub struct LaunchActivityInteractionCallbackRequest {
 }
 impl LaunchActivityInteractionCallbackRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `kind`: Always the launch activity callback type: opens the app's Activity. Only
+    ///   for apps with Activities enabled.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(kind: rda_model::interaction::InteractionCallbackType) -> Self {
         Self { kind }
@@ -11109,6 +11309,12 @@ pub struct ModalInteractionCallbackRequest {
 }
 impl ModalInteractionCallbackRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `data`: The modal to show.
+    /// - `kind`: Always the modal callback type. Modals cannot answer a modal submit or a
+    ///   ping.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         data: crate::api::ModalInteractionCallbackRequestData,
@@ -11139,6 +11345,14 @@ pub struct ModalInteractionCallbackRequestData {
 }
 impl ModalInteractionCallbackRequestData {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `components`: The modal's components. Discord's response documentation allows 1 to 5;
+    ///   the request schema allows up to 40.
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back with the modal
+    ///   submit interaction.
+    /// - `title`: The title at the top of the modal, 1 to 45 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         components: impl IntoIterator<
@@ -11708,6 +11922,10 @@ pub struct PongInteractionCallbackRequest {
 }
 impl PongInteractionCallbackRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `kind`: Always the pong callback type: the answer to a ping interaction.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(kind: rda_model::interaction::InteractionCallbackType) -> Self {
         Self { kind }
@@ -13448,7 +13666,11 @@ impl SetGuildApplicationCommandPermissionsRequest {
     pub fn new() -> Self {
         Self { permissions: None }
     }
-    /// The `permissions` field.
+    /// The command's permission overwrites in the guild, at most 100; the list
+    /// replaces all current overwrites. Only an OAuth2 Bearer token with the
+    /// `applications.commands.permissions.update` scope can set them (a bot
+    /// token is rejected), and the authorizing user needs `MANAGE_GUILD`,
+    /// `MANAGE_ROLES` and access to the command.
     pub fn permissions(
         mut self,
         permissions: impl IntoIterator<Item = crate::api::ApplicationCommandPermission>,
@@ -13557,6 +13779,10 @@ pub struct SocialLayerSkuPurchaseEligibilityCallbackData {
 }
 impl SocialLayerSkuPurchaseEligibilityCallbackData {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `eligible`: Whether the user may purchase the SKU.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(eligible: bool) -> Self {
         Self {
@@ -13565,7 +13791,7 @@ impl SocialLayerSkuPurchaseEligibilityCallbackData {
             ineligible_reason_description: None,
         }
     }
-    /// The `ineligible_reason` field.
+    /// Why the user may not purchase it, when `eligible` is `false`.
     pub fn ineligible_reason(
         mut self,
         ineligible_reason: rda_model::monetization::SkuIneligibilityReason,
@@ -13573,7 +13799,8 @@ impl SocialLayerSkuPurchaseEligibilityCallbackData {
         self.ineligible_reason = Some(ineligible_reason);
         self
     }
-    /// The `ineligible_reason_description` field.
+    /// A text explaining why the user may not purchase it, up to 255
+    /// characters.
     pub fn ineligible_reason_description(
         mut self,
         ineligible_reason_description: impl Into<rda_model::str::Str>,
@@ -13608,6 +13835,13 @@ pub struct SocialLayerSkuPurchaseEligibilityInteractionCallbackRequest {
 }
 impl SocialLayerSkuPurchaseEligibilityInteractionCallbackRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `data`: The eligibility answer.
+    /// - `kind`: Always the SKU purchase eligibility callback type, used by the Social
+    ///   SDK. Discord's API reference does not describe it beyond the request
+    ///   schema.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         data: crate::api::SocialLayerSkuPurchaseEligibilityCallbackData,
