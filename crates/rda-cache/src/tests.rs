@@ -883,8 +883,14 @@ fn users_are_shared_by_guilds_and_leave_with_their_last_membership() {
     assert_eq!(&*cache.user(five).unwrap().username, "u5");
     let member = cache.guild(guild_id()).unwrap().member(five).unwrap();
     assert_eq!(member.user().id, five);
+    let shortcut = cache.member(guild_id(), five).unwrap();
+    assert!(Arc::ptr_eq(&shortcut, &member), "the same cached member");
+    let unknown_guild = GuildId::new(12345).unwrap();
+    assert!(cache.member(unknown_guild, five).is_none());
 
     cache.apply(&member_remove(GUILD, 5));
+    assert!(cache.member(guild_id(), five).is_none(), "removed");
+    assert!(cache.member(GuildId::new(other).unwrap(), five).is_some());
     assert!(
         cache.user(five).is_some(),
         "still a member of the other guild"

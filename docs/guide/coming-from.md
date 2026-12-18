@@ -94,7 +94,7 @@ the most surprises:
 | `@tasks.loop(minutes=5)` | `#[task(every = mins(5))]` added with `.tasks(..)` ([Recurring tasks](tasks.md)) |
 | `@tasks.loop(time=datetime.time(9, 0, tzinfo=..))` | `#[task(cron = "0 9 * * *", tz = "Europe/Berlin")]` (feature `cron`) |
 | Attributes on the bot (`bot.db = pool`) | `.state(pool)` on the builder and a `State<Pool>` parameter ([Shared state](commands.md#shared-state)) |
-| `guild.get_member(id)` (cache) and `guild.fetch_member(id)` (API) | `cache.guild(guild)?.member(id)` reads only the cache; `ctx.resolve().member(guild, id)` tries the cache, then Discord |
+| `guild.get_member(id)` (cache) and `guild.fetch_member(id)` (API) | `cache.member(guild, id)` reads only the cache; `ctx.resolve().member(guild, id)` tries the cache, then Discord |
 
 ### `discord.app_commands`
 

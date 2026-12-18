@@ -905,8 +905,12 @@ impl GuildCache {
             .copied()
     }
 
-    /// The cached member `user`. For now only the bot's own membership is
-    /// cached; see [`Cache::current_member`](crate::Cache::current_member).
+    /// The cached member `user`. Which members are cached is up to
+    /// [`CachePolicy::members`](crate::CachePolicy::members): by default
+    /// only the bot's own membership (see
+    /// [`Cache::current_member`](crate::Cache::current_member)).
+    /// [`Cache::member`](crate::Cache::member) is the same lookup from the
+    /// whole cache.
     pub fn member(&self, user: UserId) -> Option<Arc<CachedMember>> {
         self.members.read().get(&user).cloned()
     }

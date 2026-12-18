@@ -10,6 +10,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Cache::member(guild, user)`: a cached member looked up from the whole
+  cache, short for `cache.guild(guild)?.member(user)`.
 - The guide's "Messages" page explains what a message sent through
   the bare `Http` client (`ctx.http()`) skips compared with one sent
   through a context: the outgoing middleware, the client's

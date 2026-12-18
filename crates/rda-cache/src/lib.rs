@@ -322,6 +322,41 @@ impl Cache {
         self.guild(guild)?.member(self.current_user_id()?)
     }
 
+    /// Member `user` of guild `guild`, if cached: shorthand for
+    /// [`guild`](Self::guild)`(guild)?.`[`member`](crate::GuildCache::member)`(user)`.
+    ///
+    /// Which members are kept is up to
+    /// [`CachePolicy::members`]: by default only the bot's own
+    /// membership, so this is `None` for everyone else unless the policy
+    /// selects them. `None` also means the guild is not cached or the user
+    /// is not (or no longer) a member; it never means "not a member" for
+    /// sure. Fetch the member over REST when it must be known.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::{Cache, CachePolicy, MemberPolicy};
+    /// use rda_model::gateway::{DispatchEvent, EventKind};
+    /// use rda_model::id::{GuildId, UserId};
+    ///
+    /// let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
+    /// let mut guild = br#"{"id":"1","unavailable":true}"#.to_vec();
+    /// cache.apply(&DispatchEvent::from_json(EventKind::GuildCreate, &mut guild).unwrap());
+    /// let mut joined = br#"{"guild_id":"1","roles":[],"user":{"id":"2","username":"anna",
+    ///     "discriminator":"0","global_name":null,"avatar":null},"nick":null,"avatar":null,
+    ///     "premium_since":null,"joined_at":"2026-01-02T03:04:05.678+00:00","pending":false,
+    ///     "deaf":false,"mute":false,"flags":0}"#
+    ///     .to_vec();
+    /// cache.apply(&DispatchEvent::from_json(EventKind::GuildMemberAdd, &mut joined).unwrap());
+    ///
+    /// let (guild, user) = (GuildId::new(1).unwrap(), UserId::new(2).unwrap());
+    /// assert_eq!(cache.member(guild, user).unwrap().user_id, user);
+    /// assert!(cache.member(guild, UserId::new(3).unwrap()).is_none());
+    /// ```
+    pub fn member(&self, guild: GuildId, user: UserId) -> Option<Arc<CachedMember>> {
+        self.guild(guild)?.member(user)
+    }
+
     /// The permissions of `member` in channel or thread `channel` of guild
     /// `guild` at time `now` (which decides whether a timeout is over).
     ///
