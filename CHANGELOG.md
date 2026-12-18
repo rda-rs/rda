@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Stage instance helpers on `ChannelIdExt`:
+  `create_stage_instance(topic)` (`CreateStageInstance`, with
+  `notify_everyone`, `scheduled_event` and `reason`),
+  `fetch_stage_instance`, `edit_stage_instance` (`EditStageInstance`)
+  and `delete_stage_instance` (`DeleteStageInstance`). Topics outside 1
+  to 120 characters fail with a user error before anything is sent;
+  with the permission preflight on, the stage moderator permissions
+  (Manage Channels, Mute Members, Move Members) are checked first.
 - Auto moderation helpers on `GuildIdExt`: `fetch_automod_rules`,
   `fetch_automod_rule`, `create_automod_rule(name, trigger)`
   (`CreateAutoModRule`, with `action`, `enabled`, `exempt_roles`,

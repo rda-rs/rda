@@ -514,3 +514,34 @@ async fn auto_moderation_needs_manage_guild_and_moderate_members_for_timeouts() 
     }
     assert!(discord.calls().is_empty(), "nothing reached Discord");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_stage_needs_a_moderator() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    // The cache knows the channel; the bot has none of the moderator
+    // permissions in it.
+    let channel = ChannelId::new(TEXT).unwrap();
+
+    for error in [
+        channel
+            .create_stage_instance(&via, "Weekly Q&A")
+            .await
+            .unwrap_err(),
+        channel
+            .edit_stage_instance(&via)
+            .topic("Open questions")
+            .await
+            .unwrap_err(),
+        channel.delete_stage_instance(&via).await.unwrap_err(),
+    ] {
+        let missing = error.user_message().unwrap();
+        assert!(
+            missing.contains("Manage Channels")
+                && missing.contains("Mute Members")
+                && missing.contains("Move Members"),
+            "{missing}"
+        );
+    }
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}

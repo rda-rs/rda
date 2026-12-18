@@ -60,7 +60,7 @@ use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEventUsers};
 use rda_model::automod::AutoModerationRule;
-use rda_model::channel::{DmChannel, Thread};
+use rda_model::channel::{DmChannel, StageInstance, Thread};
 use rda_model::guild::{Emoji, GuildMember};
 use rda_model::id::{
     AutoModerationRuleId, ChannelId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId, UserId,
@@ -94,6 +94,7 @@ mod overwrites;
 mod positions;
 mod roles;
 mod scheduled_events;
+mod stage;
 mod webhooks;
 
 pub use audit_log::AuditLog;
@@ -114,6 +115,7 @@ pub use scheduled_events::{
     CreateScheduledEvent, EditScheduledEvent, EventLocation, FetchScheduledEvent,
     FetchScheduledEvents,
 };
+pub use stage::{CreateStageInstance, DeleteStageInstance, EditStageInstance};
 pub use webhooks::CreateWebhook;
 
 /// A least-privilege bot invite: [`Permissions::from_commands`] collects
@@ -958,6 +960,76 @@ pub trait ChannelIdExt {
     /// Discord rejects the request.
     // discord: developers/resources/webhook.mdx, "Get Channel Webhooks".
     fn fetch_webhooks(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Webhook>>>;
+
+    /// Starts a live stage in this stage channel with the topic `topic`
+    /// (1 to 120 characters). Notify `@everyone`, link a scheduled event
+    /// and set an audit log reason on the returned
+    /// [`CreateStageInstance`], then await it for the stage instance. The
+    /// bot must be a moderator of the stage: Manage Channels, Mute
+    /// Members and Move Members in the channel (checked by the
+    /// preflight). Discord ends a stage by itself some minutes after its
+    /// last speaker left.
+    ///
+    /// Low-level equivalent: [`Api::create_stage_instance`](rda_http::client::Api::create_stage_instance).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, stage: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// stage.create_stage_instance(&ctx, "Weekly Q&A").notify_everyone().await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/stage-instance.mdx, "Create Stage
+    // Instance" and "Auto Closing".
+    fn create_stage_instance(
+        self,
+        via: &impl AsHttp,
+        topic: impl Into<String>,
+    ) -> CreateStageInstance;
+
+    /// Fetches the live stage of this stage channel.
+    ///
+    /// Low-level equivalent: [`Api::get_stage_instance`](rda_http::client::Api::get_stage_instance).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example with an unknown stage
+    /// instance error when the stage is not live.
+    // discord: developers/resources/stage-instance.mdx, "Get Stage
+    // Instance".
+    fn fetch_stage_instance(self, via: &impl AsHttp) -> BoxFuture<'static, Result<StageInstance>>;
+
+    /// Changes the topic of the live stage in this channel on the
+    /// returned [`EditStageInstance`], then await it for the stage
+    /// instance. Needs the same moderator permissions as
+    /// [`create_stage_instance`](Self::create_stage_instance).
+    ///
+    /// Low-level equivalent: [`Api::update_stage_instance`](rda_http::client::Api::update_stage_instance).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, stage: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// stage.edit_stage_instance(&ctx).topic("Open questions").await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/stage-instance.mdx, "Modify Stage
+    // Instance".
+    fn edit_stage_instance(self, via: &impl AsHttp) -> EditStageInstance;
+
+    /// Ends the live stage in this channel. Set an audit log reason on the
+    /// returned [`DeleteStageInstance`], then await it. Needs the same
+    /// moderator permissions as
+    /// [`create_stage_instance`](Self::create_stage_instance).
+    ///
+    /// Low-level equivalent: [`Api::delete_stage_instance`](rda_http::client::Api::delete_stage_instance).
+    // discord: developers/resources/stage-instance.mdx, "Delete Stage
+    // Instance".
+    fn delete_stage_instance(self, via: &impl AsHttp) -> DeleteStageInstance;
 }
 
 /// The newest creation time, in Unix milliseconds on `http`'s clock, of a
@@ -1134,6 +1206,27 @@ impl ChannelIdExt for ChannelId {
             gate.channel(self, ChannelAction::Require(Permissions::MANAGE_WEBHOOKS))?;
             Ok(http.api().list_channel_webhooks(self).await?)
         })
+    }
+
+    fn create_stage_instance(
+        self,
+        via: &impl AsHttp,
+        topic: impl Into<String>,
+    ) -> CreateStageInstance {
+        CreateStageInstance::new(via.as_http().clone(), Gate::of(via), self, topic.into())
+    }
+
+    fn fetch_stage_instance(self, via: &impl AsHttp) -> BoxFuture<'static, Result<StageInstance>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().get_stage_instance(self).await?) })
+    }
+
+    fn edit_stage_instance(self, via: &impl AsHttp) -> EditStageInstance {
+        EditStageInstance::new(via.as_http().clone(), Gate::of(via), self)
+    }
+
+    fn delete_stage_instance(self, via: &impl AsHttp) -> DeleteStageInstance {
+        DeleteStageInstance::new(via.as_http().clone(), Gate::of(via), self)
     }
 }
 

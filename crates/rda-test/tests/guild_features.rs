@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda::ext::{AutoModAction, AutoModTrigger, EventLocation, GuildIdExt as _};
+use rda::ext::{AutoModAction, AutoModTrigger, ChannelIdExt as _, EventLocation, GuildIdExt as _};
 use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::route::Method;
@@ -23,6 +23,8 @@ const EVENT: &str = "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_
 const EVENT_USERS: &str = "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users";
 const RULES: &str = "/guilds/{guild_id}/auto-moderation/rules";
 const RULE: &str = "/guilds/{guild_id}/auto-moderation/rules/{rule_id}";
+const STAGES: &str = "/stage-instances";
+const STAGE: &str = "/stage-instances/{channel_id}";
 /// The first bytes of a PNG file, enough for its type to be recognized.
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nab";
 
@@ -535,6 +537,90 @@ async fn bad_automod_rules_are_refused_before_sending() {
             .unwrap_err(),
     ];
     for error in errors {
+        assert!(error.is_user(), "{error}");
+    }
+    assert!(discord.calls().is_empty());
+}
+
+fn stage_json() -> String {
+    json!({
+        "id": "50", "guild_id": "9", "channel_id": "20", "topic": "Weekly Q&A",
+        "privacy_level": 2, "discoverable_disabled": true, "guild_scheduled_event_id": "12"
+    })
+    .to_string()
+}
+
+#[tokio::test(start_paused = true)]
+async fn stage_instances_are_started_changed_and_ended() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, STAGES, MockResponse::json(200, stage_json()));
+    discord.respond(Method::Get, STAGE, MockResponse::json(200, stage_json()));
+    discord.respond(Method::Patch, STAGE, MockResponse::json(200, stage_json()));
+    discord.respond(Method::Delete, STAGE, MockResponse::no_content());
+    let http = client(&discord);
+    let stage = ChannelId::new(20).unwrap();
+
+    let started = stage
+        .create_stage_instance(&http, "Weekly Q&A")
+        .notify_everyone()
+        .scheduled_event(ScheduledEventId::new(12).unwrap())
+        .reason("Weekly")
+        .await
+        .unwrap();
+    stage.create_stage_instance(&http, "Plain").await.unwrap();
+    stage.fetch_stage_instance(&http).await.unwrap();
+    stage
+        .edit_stage_instance(&http)
+        .topic("Open questions")
+        .reason("Next part")
+        .await
+        .unwrap();
+    stage
+        .delete_stage_instance(&http)
+        .reason("Done")
+        .await
+        .unwrap();
+
+    assert_eq!(&*started.topic, "Weekly Q&A");
+    let posts = discord.calls_to(Method::Post, STAGES);
+    assert_eq!(
+        body(&posts[0]),
+        json!({
+            "channel_id": "20", "topic": "Weekly Q&A", "send_start_notification": true,
+            "guild_scheduled_event_id": "12"
+        })
+    );
+    assert_eq!(posts[0].headers["x-audit-log-reason"], "Weekly");
+    assert_eq!(
+        body(&posts[1]),
+        json!({"channel_id": "20", "topic": "Plain"})
+    );
+    let edits = discord.calls_to(Method::Patch, STAGE);
+    assert_eq!(edits[0].path_and_query, "/api/v10/stage-instances/20");
+    assert_eq!(body(&edits[0]), json!({"topic": "Open questions"}));
+    assert_eq!(edits[0].headers["x-audit-log-reason"], "Next%20part");
+    let deletes = discord.calls_to(Method::Delete, STAGE);
+    assert_eq!(deletes[0].headers["x-audit-log-reason"], "Done");
+}
+
+#[tokio::test(start_paused = true)]
+async fn bad_stage_topics_are_refused_before_sending() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let stage = ChannelId::new(20).unwrap();
+
+    for error in [
+        stage.create_stage_instance(&http, "").await.unwrap_err(),
+        stage
+            .create_stage_instance(&http, "x".repeat(121))
+            .await
+            .unwrap_err(),
+        stage
+            .edit_stage_instance(&http)
+            .topic("")
+            .await
+            .unwrap_err(),
+    ] {
         assert!(error.is_user(), "{error}");
     }
     assert!(discord.calls().is_empty());
