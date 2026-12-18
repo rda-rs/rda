@@ -3680,6 +3680,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The prelude now has every attribute macro the enabled features offer:
+  `#[task]` (feature `gateway`), `#[job]` and `#[flow]` (feature
+  `flows`) join `#[command]`, `#[group]`, `#[component]`, `#[modal]`,
+  `#[view]` and `#[action]`, so `use rda::prelude::*;` is enough for
+  each of them.
 - **Breaking:** `View` and `PersistentView` share one handler shape.
   `View::on_action(&mut self, ctx: ComponentCtx, action)` returns
   `rda::Result` and is written as an `async fn`; it gets the click's

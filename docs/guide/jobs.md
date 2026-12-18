@@ -9,7 +9,7 @@ succeed.
 
 ## A job
 
-A job is an `async fn` with the `#[rda::job]` attribute. It takes the job
+A job is an `async fn` with the `#[job]` attribute. It takes the job
 context and a payload, any type serde can serialize:
 
 ```rust
@@ -23,7 +23,7 @@ struct Reminder {
 }
 
 /// Sends a reminder.
-#[rda::job(max_attempts = 5, timeout = secs(30))]
+#[job(max_attempts = 5, timeout = secs(30))]
 async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
     reminder.channel.send(&ctx, reminder.text).await?;
     Ok(())
@@ -44,7 +44,7 @@ version and keep the old payload types, each converting into the next
 with `From`:
 
 ```rust
-#[rda::job(version = 3, migrate_from = [ReminderV1, ReminderV2])]
+#[job(version = 3, migrate_from = [ReminderV1, ReminderV2])]
 async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result { ... }
 ```
 
@@ -107,7 +107,7 @@ async fn remindme(ctx: Ctx, State(jobs): State<Jobs>, minutes: u64, text: String
 - `.unique(key)` enqueues only if no job of the same type with that key
   is waiting or running, and returns the existing job's ID otherwise:
   one reminder per user with `.unique(user_id.to_string())`.
-- `#[rda::job(unique = args)]` does the same with the payload itself as
+- `#[job(unique = args)]` does the same with the payload itself as
   the key: a job is not enqueued twice with an equal payload.
 - Awaiting gives `Enqueued::Created(id)` or `Enqueued::Existing(id)`.
   `jobs.cancel(id)` removes a job that has not run yet.
@@ -136,7 +136,7 @@ every chunk, so a failure, a restart or a shutdown costs at most one
 chunk:
 
 ```rust
-#[rda::job(priority = Bulk, timeout = hours(1))]
+#[job(priority = Bulk, timeout = hours(1))]
 async fn grant_role(ctx: JobCtx, Job(task): Job<GrantRole>) -> Result {
     let total = task.members.len();
     ctx.bulk(Some(total as u64), |cursor: Option<usize>| {
@@ -204,7 +204,7 @@ When more jobs are due than the worker can run at once, it picks them by
 priority: `High`, then `Normal` (the default), `Low` and `Bulk`. A job
 that waits moves up one level for every 10 minutes it is overdue, so
 urgent work goes first without starving the rest. Set the priority of a
-job type with `#[rda::job(priority = Low)]`, or of one job with
+job type with `#[job(priority = Low)]`, or of one job with
 `.priority(JobPriority::High)` when you enqueue it.
 
 ## Queues
@@ -212,7 +212,7 @@ job type with `#[rda::job(priority = Low)]`, or of one job with
 Every job type belongs to a queue, `default` unless it names another:
 
 ```rust
-#[rda::job(queue = "mail")]
+#[job(queue = "mail")]
 async fn send_digest(ctx: JobCtx, Job(user): Job<UserId>) -> Result { /* .. */ }
 ```
 
@@ -273,7 +273,7 @@ expiry is logged. It does not count as a failure.
 
 ```rust
 /// Reminds a channel of something; pointless when more than an hour late.
-#[rda::job(misfire = fire_within(hours(1)))]
+#[job(misfire = fire_within(hours(1)))]
 async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
     let mut text = reminder.text;
     if ctx.late_by() > mins(5) {

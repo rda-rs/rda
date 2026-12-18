@@ -18,7 +18,6 @@ serde = { version = "1", features = ["derive"] }
 ## A flow
 
 ```rust
-use rda::flow::Flow;
 use rda::prelude::*;
 
 #[derive(rda::Modal, serde::Serialize, serde::Deserialize)]
@@ -28,7 +27,7 @@ struct Detail {
     text: String,
 }
 
-#[rda::flow(version = 1, idle = mins(10), ttl = hours(24))]
+#[flow(version = 1, idle = mins(10), ttl = hours(24))]
 async fn ticket(flow: Flow, State(db): State<Db>) -> Result {
     let plan = flow
         .choose("plan", "Which plan are you on?", &[("Basic", "basic"), ("Pro", "pro")])
@@ -117,7 +116,7 @@ and replaying them takes microseconds.
 ## Who may answer, and when
 
 - Only the user who started a flow may answer it; others get "This menu
-  isn't yours.". Add `shared` (`#[rda::flow(shared)]` or
+  isn't yours.". Add `shared` (`#[flow(shared)]` or
   `FlowBuilder::shared`) to let anyone answer.
 - Each prompt waits `idle` (default 10 minutes) for its answer, and the
   whole flow ends after `ttl` (default 24 hours).

@@ -20,7 +20,7 @@ struct Reminder {
 }
 
 /// Sends a reminder. Retried with a growing wait if Discord fails.
-#[rda::job(max_attempts = 5, timeout = secs(30))]
+#[job(max_attempts = 5, timeout = secs(30))]
 async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
     let user = reminder.user.mention();
     reminder

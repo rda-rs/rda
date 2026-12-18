@@ -210,8 +210,10 @@ pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 
 /// The names most bots need, in one line: `use rda::prelude::*;`.
 ///
-/// It holds the client, the handler contexts and extractors, the
-/// attribute macros and derives, every event type, the common IDs, the
+/// It holds the client, the handler contexts and extractors, every
+/// attribute macro and derive the enabled features offer (`#[command]`,
+/// `#[task]`, `#[job]`, `#[flow]`, ...; `#[rda::main]` and `#[rda::test]`
+/// keep their path), every event type, the common IDs, the
 /// message builders, duration helpers and errors. Only names that are used
 /// often and unlikely to clash with your own go here; everything else lives
 /// in its module. If an event name clashes with a type of yours, your local
@@ -269,6 +271,16 @@ pub mod prelude {
     #[cfg(feature = "gateway")]
     pub use crate::tasks::TaskCtx;
     pub use crate::{action, view};
+    // From the macro crate: `crate::flow` would also bring the module.
+    #[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
+    pub use rda_macros::flow;
+    #[cfg(any(
+        all(feature = "gateway", not(target_arch = "wasm32")),
+        all(feature = "worker-09", target_arch = "wasm32")
+    ))]
+    pub use rda_macros::job;
+    #[cfg(feature = "gateway")]
+    pub use rda_macros::task;
     // The derive; the trait of the same name comes from `interaction::modal`.
     pub use crate::Modal;
     pub use crate::interaction::component::Selected;
