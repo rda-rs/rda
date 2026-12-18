@@ -9,7 +9,8 @@
 //! [`Voice`] is a
 //! [`VoiceConnector`](rda_model::gateway::voice::VoiceConnector): the
 //! `rda` client hands it the bot's voice events and a way to send voice
-//! states (`ClientBuilder::voice_connector`).
+//! states. With the `voice` feature of `rda`, this crate is `rda::voice`,
+//! and `ClientBuilder::voice(voice)` connects it.
 //!
 //! The crate speaks voice gateway version 8 with resume and buffered
 //! `seq_ack`, discovers the external UDP address, and encrypts packets

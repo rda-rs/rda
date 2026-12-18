@@ -28,6 +28,7 @@ tls-aws-lc = [
     "rda-postgres?/tls-aws-lc",
     "rda-nats?/tls-aws-lc",
     "rda-kafka?/tls-aws-lc",
+    "rda-voice?/tls-aws-lc",
 ]
 tls-ring = [
     "rda-rt/tls-ring",
@@ -38,13 +39,17 @@ tls-ring = [
     "rda-postgres?/tls-ring",
     "rda-nats?/tls-ring",
     "rda-kafka?/tls-ring",
+    "rda-voice?/tls-ring",
 ]
 cache = ["dep:rda-cache", "rda-gateway?/cache"]
 # Estimated cache memory per resource (`CacheStats::bytes_by_resource`).
 memstats = ["cache", "rda-cache/memstats"]
 # The gateway connection: the `Client`, events, the cache feed, tasks and
-# jobs. Includes `framework`.
-gateway = ["dep:rda-gateway", "dep:tokio", "framework"]
+# jobs, and persistent Views (`rda::interaction::persistent`: Views whose
+# state lives in signed custom IDs or the store, so they survive
+# restarts; the signing uses the TLS backend's library, so it adds no
+# dependency). Includes `framework`.
+gateway = ["dep:rda-gateway", "dep:tokio", "framework", "rda-rt/crypto"]
 # The command and component framework (`rda::interaction`, middleware,
 # plugins): the part shared by gateway bots and HTTP-mode bots.
 framework = ["dep:tokio", "dep:async-lock", "dep:event-listener", "dep:serde_json"]
@@ -69,9 +74,6 @@ http-mode = ["framework", "rda-rt/crypto", "rda-http/fetch"]
 worker-09 = ["http-mode", "dep:worker", "worker/d1", "dep:bytes", "dep:http"]
 # Discord's webhook events (`rda::webhook_events`), received over HTTP.
 webhook-events = ["dep:tokio", "rda-rt/crypto"]
-# Persistent Views (`rda::interaction::persistent`): Views whose state
-# lives in signed custom IDs (or the store), so they survive restarts.
-persistent-views = ["gateway", "rda-rt/crypto"]
 # Flows (`rda::flow`): one `async fn` that spans several interactions,
 # resumed after a restart by replaying its recorded steps.
 flows = ["gateway", "rda-rt/crypto"]
@@ -84,6 +86,13 @@ persist = ["gateway", "rda-cache?/snapshot"]
 # Music through Lavalink v4 servers (`rda::lavalink`,
 # `ClientBuilder::lavalink`).
 lavalink = ["gateway", "dep:rda-lavalink"]
+# Voice without Lavalink (`rda::voice::Voice`, `ClientBuilder::voice`):
+# joins voice channels, plays and mixes Opus and PCM, with DAVE end-to-end
+# encryption. Builds libopus from source: needs CMake and a C compiler.
+voice = ["gateway", "dep:rda-voice", "rda-voice/dave", "rda-voice/mixer"]
+# Receiving and recording other members' audio, with their consent
+# (`rda::voice::receive`).
+voice-receive = ["voice", "rda-voice/receive"]
 # Cron schedules for recurring tasks (`rda::tasks::Cron`,
 # `#[task(cron = .., tz = ..)]`), with IANA time zones.
 cron = ["gateway", "dep:croner", "dep:jiff"]
@@ -128,6 +137,34 @@ record = ["gateway", "dep:serde_json", "dep:bytes", "dep:http"]
 # anyhow::Error` (native targets) lets anyhow-based helpers use `?` on
 # RDA's results. An `anyhow::Error` converts into `rda::Error` without it.
 anyhow = ["dep:anyhow"]
+# Every stable feature at once, with the preferred backends (aws-lc-rs,
+# zlib): not `tls-ring`, `compress-zstd`, `worker-09` (wasm32 only),
+# `unstable-*` or `test-util`. Needs a C toolchain and CMake (voice).
+full = [
+    "gateway",
+    "framework",
+    "cache",
+    "memstats",
+    "compress-zlib",
+    "tls-aws-lc",
+    "i18n",
+    "telemetry",
+    "http-mode",
+    "webhook-events",
+    "flows",
+    "config-file",
+    "persist",
+    "lavalink",
+    "voice",
+    "voice-receive",
+    "cron",
+    "local-store",
+    "redis",
+    "postgres",
+    "tokio-postgres-07",
+    "record",
+    "anyhow",
+]
 test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]
@@ -148,6 +185,7 @@ rda-cache = { workspace = true, optional = true }
 rda-gateway = { workspace = true, optional = true }
 rda-http = { workspace = true }
 rda-lavalink = { workspace = true, optional = true }
+rda-voice = { workspace = true, optional = true }
 rda-macros = { workspace = true }
 rda-postgres = { workspace = true, optional = true }
 rda-redis = { workspace = true, optional = true }

@@ -45,8 +45,9 @@ impl Inner {
 /// one [`Call`] per guild.
 ///
 /// It is a [`VoiceConnector`]: give it to the `rda` client with
-/// `ClientBuilder::voice_connector(Arc::new(voice.clone()))`, which hands
-/// it the bot's voice events and a way to send voice states. Used without
+/// `ClientBuilder::voice(voice)` (feature `voice` of `rda`), which hands
+/// it the bot's voice events and a way to send voice states and provides
+/// it to handlers as `State<Voice>`. Used without
 /// `rda`, call the [`VoiceConnector`] methods yourself. Cheap to clone.
 ///
 /// # Examples

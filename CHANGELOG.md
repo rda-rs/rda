@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The `voice` feature of `rda`: RDA's own voice client (`rda-voice`) as
+  `rda::voice::Voice` and friends, and `ClientBuilder::voice(voice)`,
+  which makes it the voice backend and provides it as `State<Voice>` in
+  one call (instead of `.voice_connector(Arc::new(voice.clone()))
+  .state(voice)`). `voice-receive` adds receiving audio.
+- The `full` feature of `rda`: every stable feature with the preferred
+  backends (all but `tls-ring`, `compress-zstd`, `worker-09`, the
+  `unstable-*` features and `test-util`).
 - The `tls-ring` feature of `rda`: TLS and signature checks through ring
   instead of aws-lc-rs, for builds without aws-lc's C library (faster
   clean builds; no post-quantum key exchange). With `default-features =
@@ -3659,6 +3667,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The `persistent-views` feature is gone: persistent Views
+  (`rda::interaction::persistent`, `ClientBuilder::view`,
+  `ClientBuilder::custom_id_signer`) are part of `gateway`. Their signing
+  uses the TLS backend's library, so this adds no dependency. Remove
+  `persistent-views` from the feature list.
 - TLS backend selection is a feature: `tls-aws-lc` is a new default
   feature of `rda` (and of `rda-http`, `rda-gateway`, `rda-voice`,
   `rda-lavalink`, `rda-nats`, `rda-kafka` and `rda-test`). A native

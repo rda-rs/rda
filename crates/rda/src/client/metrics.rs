@@ -117,10 +117,11 @@ impl ClientMetrics {
 /// The enabled crate features that change what a bot does, sorted and
 /// comma-separated, for the `features` label of `rda_build_info`.
 fn features() -> String {
-    let features: [(&str, bool); 14] = [
+    let features: [(&str, bool); 17] = [
         ("cache", cfg!(feature = "cache")),
         ("compress-zlib", cfg!(feature = "compress-zlib")),
         ("compress-zstd", cfg!(feature = "compress-zstd")),
+        ("anyhow", cfg!(feature = "anyhow")),
         ("config-file", cfg!(feature = "config-file")),
         ("cron", cfg!(feature = "cron")),
         ("flows", cfg!(feature = "flows")),
@@ -128,9 +129,11 @@ fn features() -> String {
         ("i18n", cfg!(feature = "i18n")),
         ("lavalink", cfg!(feature = "lavalink")),
         ("persist", cfg!(feature = "persist")),
-        ("persistent-views", cfg!(feature = "persistent-views")),
         ("record", cfg!(feature = "record")),
         ("redis", cfg!(feature = "redis")),
+        ("tls-aws-lc", cfg!(feature = "tls-aws-lc")),
+        ("tls-ring", cfg!(feature = "tls-ring")),
+        ("voice", cfg!(feature = "voice")),
         ("webhook-events", cfg!(feature = "webhook-events")),
     ];
     features

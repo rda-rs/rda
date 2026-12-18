@@ -58,6 +58,8 @@ jobs:
       # The default feature set with ring in place of aws-lc-rs.
       - name: Clippy (rda, defaults with tls-ring)
         run: cargo +stable clippy -p rda --all-targets --no-default-features --features gateway,framework,cache,compress-zlib,tls-ring -- -D warnings
+      - name: Clippy (rda, full)
+        run: cargo +stable clippy -p rda --all-targets --features full -- -D warnings
       # Voice takes its transport encryption from the TLS backend.
       - name: Clippy (voice with tls-ring)
         run: cargo +stable clippy -p rda-voice --all-targets --no-default-features --features dave,mixer,tls-ring -- -D warnings

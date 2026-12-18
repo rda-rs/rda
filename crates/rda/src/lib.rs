@@ -39,7 +39,7 @@
 //! # Feature flags
 //!
 //! Items that need a feature say so in their documentation. The defaults
-//! are `gateway`, `framework`, `cache` and `compress-zlib`.
+//! are `gateway`, `framework`, `cache`, `compress-zlib` and `tls-aws-lc`.
 //!
 //! | Feature | Enables |
 //! |---|---|
@@ -53,17 +53,21 @@
 //! | `webhook-events` | Discord's webhook events received over HTTP |
 //! | `i18n` | Command localization and translated messages from Fluent files |
 //! | `telemetry` | `telemetry::init()`: one-call log setup |
-//! | `persistent-views` | Views whose state survives restarts |
 //! | `flows` | Flows: one `async fn` that spans several interactions |
 //! | `config-file` | Reading `rda.toml` with typed user sections |
 //! | `persist` | Saving gateway sessions on shutdown and resuming them at the next start |
 //! | `lavalink` | Music through Lavalink v4 servers |
+//! | `voice` | Voice channels without Lavalink: `voice::Voice`, `ClientBuilder::voice` (builds libopus: needs CMake) |
+//! | `voice-receive` | Receiving other members' audio, with their consent |
 //! | `cron` | Cron schedules for recurring tasks |
 //! | `local-store` | `Store::local`: the bot's store in one file on disk |
 //! | `redis` | Redis as the bot's store |
 //! | `postgres` | Postgres as the bot's store |
 //! | `tokio-postgres-07` | Transactional jobs in a `tokio_postgres` 0.7 transaction of your own |
 //! | `memstats` | Estimated cache memory per resource |
+//! | `tls-aws-lc` | TLS and signature checks through aws-lc-rs (default; needs a C toolchain) |
+//! | `tls-ring` | The same through ring; with `tls-aws-lc` also on, aws-lc-rs is used |
+//! | `full` | Every stable feature with the preferred backends (not `tls-ring`, `compress-zstd`, `worker-09`, `unstable-*`, `test-util`) |
 //! | `record` | Recording a running bot's traffic for replay in tests |
 //! | `unstable-event-source` | Events from an external source (workers of a split deployment); may change in a minor release |
 //! | `unstable-broker`, `unstable-nats`, `unstable-kafka` | Workers fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`; may change in a minor release |
@@ -106,7 +110,7 @@ compile_error!(
 use rda_store as _;
 
 #[cfg(all(
-    any(feature = "persistent-views", feature = "flows"),
+    any(feature = "gateway", feature = "flows"),
     not(target_arch = "wasm32")
 ))]
 mod base64url;

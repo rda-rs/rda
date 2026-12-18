@@ -17,8 +17,7 @@ readme = "README.md"
 # on internal crates are path-only (`{ path = "../rda-rt" }`, no version), so
 # publishing strips them and never needs a dev-dependency on crates.io first.
 # `rda-test` is deliberately not listed here for that reason (it depends on
-# `rda` itself). `rda-voice` is added here when `rda` gains its optional
-# edge to it. `cargo xtask publish-check` verifies these rules.
+# `rda` itself). `cargo xtask publish-check` verifies these rules.
 [workspace.dependencies]
 rda = { path = "crates/rda", version = "=0.1.0", default-features = false }
 rda-base = { path = "crates/rda-base", version = "=0.1.0" }
@@ -34,6 +33,7 @@ rda-postgres = { path = "crates/rda-postgres", version = "=0.1.0", default-featu
 rda-redis = { path = "crates/rda-redis", version = "=0.1.0", default-features = false }
 rda-rt = { path = "crates/rda-rt", version = "=0.1.0" }
 rda-store = { path = "crates/rda-store", version = "=0.1.0" }
+rda-voice = { path = "crates/rda-voice", version = "=0.1.0", default-features = false }
 
 # External dependencies, shared versions for the whole workspace.
 # `From` conversions between `rda::Error` and `anyhow::Error` (the `anyhow`

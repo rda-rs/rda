@@ -21,7 +21,7 @@ pub(crate) mod guild_state;
 pub mod mention;
 pub use crate::messages;
 pub mod modal;
-#[cfg(feature = "persistent-views")]
+#[cfg(feature = "gateway")]
 pub mod persistent;
 pub mod prefix;
 #[cfg(feature = "gateway")]

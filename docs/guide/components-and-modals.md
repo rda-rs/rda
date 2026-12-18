@@ -273,8 +273,8 @@ A View (`rda::interaction::view`) is a message whose buttons drive a
 state struct. `ctx.reply_view(view)` keeps it in memory: it closes after
 five minutes without clicks and with the process. A **persistent View**
 keeps its state in the message instead, so its buttons keep working after
-a restart. It needs the feature `persistent-views`, serde for the state,
-and a signing key that stays the same across restarts:
+a restart. It needs the `gateway` feature (on by default), serde for the
+state, and a signing key that stays the same across restarts:
 
 ```rust
 use rda::interaction::persistent::PersistentView;

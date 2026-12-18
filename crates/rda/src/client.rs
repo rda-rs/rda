@@ -206,7 +206,7 @@ impl ClientBuilder {
     /// reach it, also after a restart; see [`Router::view`] and
     /// [`persistent`](crate::interaction::persistent). Needs a
     /// [`custom_id_signer`](Self::custom_id_signer).
-    #[cfg(feature = "persistent-views")]
+    #[cfg(feature = "gateway")]
     pub fn view<T: crate::interaction::persistent::PersistentView>(mut self) -> Self {
         self.change_router(Router::view::<T>);
         self
@@ -219,7 +219,7 @@ impl ClientBuilder {
     /// `State<CustomIdSigner>`.
     ///
     /// [`CustomIdSigner::with_previous`]: rda_rt::crypto::CustomIdSigner::with_previous
-    #[cfg(any(feature = "persistent-views", feature = "flows"))]
+    #[cfg(any(feature = "gateway", feature = "flows"))]
     pub fn custom_id_signer(self, signer: rda_rt::crypto::CustomIdSigner) -> Self {
         self.state(signer)
     }
@@ -1027,6 +1027,31 @@ impl ClientBuilder {
         self.state(lavalink).voice_connector(connector)
     }
 
+    /// Joins voice channels and plays audio itself, without Lavalink
+    /// (feature `voice`): connects `voice` as the
+    /// [voice backend](Self::voice_connector) and provides it to handlers
+    /// as `State<Voice>`. See [`Voice`](crate::voice::Voice) for joining a
+    /// channel and playing tracks.
+    ///
+    /// Lower-level equivalent:
+    /// `.voice_connector(Arc::new(voice.clone())).state(voice)`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    /// use rda::voice::Voice;
+    ///
+    /// # fn main() -> Result {
+    /// let client = Client::from_env()?.voice(Voice::new()).build()?;
+    /// # Ok(()) }
+    /// ```
+    #[cfg(feature = "voice")]
+    pub fn voice(self, voice: crate::voice::Voice) -> Self {
+        let connector = Arc::new(voice.clone());
+        self.state(voice).voice_connector(connector)
+    }
+
     /// Uses `config` (usually from [`Config::load`]) for the client's
     /// settings, and keeps it live: on every
     /// [`Reload`](crate::event::Reload) the client reads it again before
@@ -1313,7 +1338,7 @@ impl ClientBuilder {
         check_prefixes("component", &self.components, &mut problems);
         check_prefixes("modal", &self.modals, &mut problems);
         check_view_prefixes(&self.router, &mut problems);
-        #[cfg(feature = "persistent-views")]
+        #[cfg(feature = "gateway")]
         crate::interaction::persistent::check(&self.router, &self.components, &mut problems);
         #[cfg(feature = "flows")]
         crate::flow::check(&self.router.states(), &self.components, &mut problems);
