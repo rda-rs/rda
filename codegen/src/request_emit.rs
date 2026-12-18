@@ -349,7 +349,7 @@ pub fn json_body(operation: &crate::openapi::Operation) -> Option<&Schema> {
 ///
 /// # Errors
 ///
-/// Fails when a field cannot be resolved.
+/// Fails when a field cannot be resolved or has no `[field_doc]` entry.
 pub fn emit(
     requests: &Requests,
     spec: &Spec,
@@ -410,8 +410,14 @@ fn emit_one(
         let field = format_ident!("{rust}");
         let inner = http_tokens(&ty);
         let item = format!("{}.{json}", def.source);
-        let custom = overrides.field_doc.get(&item).map(|text| text.trim());
-        let doc = docs(&custom.map_or_else(|| format!("The `{json}` field."), str::to_owned));
+        let Some(text) = overrides.field_doc.get(&item).map(|text| text.trim()) else {
+            return Err(format!(
+                "request field `{item}` has no documentation: add it to \
+                 [field_doc] in {}",
+                crate::overrides::REQUEST_DOCS
+            ));
+        };
+        let doc = docs(text);
         let deprecated = overrides.deprecations.attribute(&item);
         let record = overrides.deprecations.record(&item, &http);
         let required = def.required.iter().any(|r| r == json);
@@ -429,9 +435,7 @@ fn emit_one(
             };
             fields.push(quote! { #field: #full, });
             params.push(quote! { #field: #arg });
-            if let Some(text) = custom {
-                arguments.push(argument_doc(&rust, text));
-            }
+            arguments.push(argument_doc(&rust, text));
             if field == convert.to_string() {
                 inits.push(quote! { #field, });
             } else {
@@ -498,8 +502,6 @@ fn emit_one(
     }
     let new_doc = if params.is_empty() {
         docs("An empty body; set fields with the setters.")
-    } else if arguments.is_empty() {
-        docs("A body with the required fields; set the others with the setters.")
     } else {
         docs(&format!(
             "A body with the required fields; set the others with the setters.\n\n\
@@ -837,7 +839,8 @@ pub(crate) mod tests {
         let overrides: Overrides = toml::from_str(
             "[field_doc]\n\
              \"update_shape.name\" = \"The shape's name.\\n\\nSecond paragraph.\"\n\
-             \"update_shape.color\" = \"The fill color.\"\n",
+             \"update_shape.color\" = \"The fill color.\"\n\
+             \"update_shape.label\" = \"A label.\"\n",
         )
         .unwrap();
         let requests = collect(&spec, &BTreeMap::new(), &BTreeSet::new(), &overrides).unwrap();
@@ -853,8 +856,21 @@ pub(crate) mod tests {
             code.contains("See [`color`](Self::color) for what the field holds"),
             "{code}"
         );
-        // A field without a doc keeps the generic line.
-        assert!(code.contains("\" The `label` field.\""), "{code}");
+    }
+
+    #[test]
+    fn request_fields_without_docs_are_an_error() {
+        let spec = shape_spec();
+        let overrides: Overrides = toml::from_str(
+            "[field_doc]\n\
+             \"update_shape.name\" = \"The shape's name.\"\n\
+             \"update_shape.color\" = \"The fill color.\"\n",
+        )
+        .unwrap();
+        let requests = collect(&spec, &BTreeMap::new(), &BTreeSet::new(), &overrides).unwrap();
+        let error = emit(&requests, &spec, &Unions::new(), &overrides).unwrap_err();
+        assert!(error.contains("`update_shape.label`"), "{error}");
+        assert!(error.contains(crate::overrides::REQUEST_DOCS), "{error}");
     }
 
     #[test]

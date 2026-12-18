@@ -3,8 +3,9 @@
 # body (one without a schema of its own) is keyed by the operation ID, as
 # `operation_id.field`. A key may name several bodies whose field means
 # exactly the same, as `{A,B}.field`. The setter of each field gets the doc;
-# the docs of required fields are listed on the body's `new`. Docs are
-# written for RDA, not copied from Discord's documentation.
+# the docs of required fields are listed on the body's `new`. Every
+# request field needs a doc: generation fails for a field without one.
+# Docs are written for RDA, not copied from Discord's documentation.
 #
 # Shared conventions:
 # - Images are sent as data URIs (`data:image/png;base64,...`); Discord
