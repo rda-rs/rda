@@ -421,7 +421,6 @@ target's highest role.
 
 use std::sync::Arc;
 
-use rda::model::format::TimestampStyle;
 use rda::prelude::*;
 
 /// Fails with a message for the moderator unless they may act on
@@ -547,9 +546,7 @@ async fn timeout(
     );
     check_target(&ctx, &cache, &member)?;
     // Shown as "in 2 hours", in each reader's language and kept current.
-    let ends = Timestamp::from_wall(ctx.now().to_wall().saturating_add(duration))
-        .or_user("That is too far in the future.")?
-        .format(TimestampStyle::Relative);
+    let ends = (ctx.now() + duration).relative();
     let question = format!("Time out {}? It ends {ends}.", member.display_name());
     if !ctx.confirm(question).yes("Time out").danger().await? {
         ctx.followup("Nobody was timed out.").ephemeral().await?;
@@ -634,7 +631,6 @@ serde = { version = "1", features = ["derive"] }
 //! ```
 
 use rda::jobs::Jobs;
-use rda::model::format::TimestampStyle;
 use rda::prelude::*;
 
 /// What a reminder job needs. It is saved in the store, so keep its form
@@ -686,9 +682,7 @@ async fn remind_me(
     };
     jobs.enqueue(remind, reminder).after(after).await?;
     // Shown as "in 2 hours", in the user's language and kept current.
-    let due = Timestamp::from_wall(ctx.now().to_wall().saturating_add(after))
-        .or_user("That is too far in the future.")?
-        .format(TimestampStyle::Relative);
+    let due = (ctx.now() + after).relative();
     ctx.reply(format!("I'll remind you {due}."))
         .ephemeral()
         .await?;

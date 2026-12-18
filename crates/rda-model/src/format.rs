@@ -185,13 +185,82 @@ impl fmt::Display for FormattedTimestamp {
 impl Timestamp {
     /// The timestamp as message markup that every reader sees in their own
     /// time zone and language: the recommended way to show a date. Make one
-    /// for "now" from the bot's clock (`Timestamp::from_wall(clock.wall())`);
-    /// the model never reads the system clock itself.
+    /// for "now" from the bot's clock (`ctx.now()` in a handler, or
+    /// `Timestamp::from_wall(clock.wall())`), and move it with `+` and `-`
+    /// and a `Duration`; the model never reads the system clock itself.
     pub const fn format(self, style: TimestampStyle) -> FormattedTimestamp {
         FormattedTimestamp {
             timestamp: self,
             style,
         }
+    }
+
+    /// `<t:secs:R>`: relative to the reader's time, such as "in 2 hours"
+    /// or "4 years ago", kept up to date by the client. Short for
+    /// [`format`](Self::format)`(`[`TimestampStyle::Relative`]`)`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use rda_model::timestamp::Timestamp;
+    ///
+    /// let start = Timestamp::from_unix_millis(1_618_935_600_000).unwrap();
+    /// let due = start + Duration::from_secs(2 * 60 * 60);
+    /// assert_eq!(due.relative().to_string(), "<t:1618942800:R>");
+    /// assert_eq!(due.long_date().to_string(), "<t:1618942800:D>");
+    /// ```
+    pub const fn relative(self) -> FormattedTimestamp {
+        self.format(TimestampStyle::Relative)
+    }
+
+    /// `<t:secs:t>`, such as "16:20". Short for
+    /// [`format`](Self::format)`(`[`TimestampStyle::ShortTime`]`)`.
+    pub const fn short_time(self) -> FormattedTimestamp {
+        self.format(TimestampStyle::ShortTime)
+    }
+
+    /// `<t:secs:T>`, such as "16:20:30". Short for
+    /// [`format`](Self::format)`(`[`TimestampStyle::MediumTime`]`)`.
+    pub const fn medium_time(self) -> FormattedTimestamp {
+        self.format(TimestampStyle::MediumTime)
+    }
+
+    /// `<t:secs:d>`, such as "20/04/2021". Short for
+    /// [`format`](Self::format)`(`[`TimestampStyle::ShortDate`]`)`.
+    pub const fn short_date(self) -> FormattedTimestamp {
+        self.format(TimestampStyle::ShortDate)
+    }
+
+    /// `<t:secs:D>`, such as "April 20, 2021". Short for
+    /// [`format`](Self::format)`(`[`TimestampStyle::LongDate`]`)`.
+    pub const fn long_date(self) -> FormattedTimestamp {
+        self.format(TimestampStyle::LongDate)
+    }
+
+    /// `<t:secs:f>`, such as "April 20, 2021 at 16:20", which is also how
+    /// Discord shows `<t:secs>` without a style. Short for
+    /// [`format`](Self::format)`(`[`TimestampStyle::LongDateShortTime`]`)`.
+    pub const fn long_date_short_time(self) -> FormattedTimestamp {
+        self.format(TimestampStyle::LongDateShortTime)
+    }
+
+    /// `<t:secs:F>`, such as "Tuesday, April 20, 2021 at 16:20". Short for
+    /// [`format`](Self::format)`(`[`TimestampStyle::FullDateShortTime`]`)`.
+    pub const fn full_date_short_time(self) -> FormattedTimestamp {
+        self.format(TimestampStyle::FullDateShortTime)
+    }
+
+    /// `<t:secs:s>`, such as "20/04/2021, 16:20". Short for
+    /// [`format`](Self::format)`(`[`TimestampStyle::ShortDateShortTime`]`)`.
+    pub const fn short_date_short_time(self) -> FormattedTimestamp {
+        self.format(TimestampStyle::ShortDateShortTime)
+    }
+
+    /// `<t:secs:S>`, such as "20/04/2021, 16:20:30". Short for
+    /// [`format`](Self::format)`(`[`TimestampStyle::ShortDateMediumTime`]`)`.
+    pub const fn short_date_medium_time(self) -> FormattedTimestamp {
+        self.format(TimestampStyle::ShortDateMediumTime)
     }
 }
 
@@ -484,6 +553,35 @@ mod tests {
         assert_eq!(
             timestamp.format(TimestampStyle::default()).to_string(),
             "<t:1618953630:f>"
+        );
+    }
+
+    #[test]
+    fn style_shortcuts_cover_every_style() {
+        let timestamp = Timestamp::from_unix_millis(1_618_953_630_000).unwrap();
+        let written: Vec<String> = [
+            timestamp.short_time(),
+            timestamp.medium_time(),
+            timestamp.short_date(),
+            timestamp.long_date(),
+            timestamp.long_date_short_time(),
+            timestamp.full_date_short_time(),
+            timestamp.short_date_short_time(),
+            timestamp.short_date_medium_time(),
+            timestamp.relative(),
+        ]
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+        let letters: String = written
+            .iter()
+            .map(|text| text.trim_end_matches('>').chars().last().unwrap())
+            .collect();
+        assert_eq!(letters, "tTdDfFsSR");
+        assert!(
+            written
+                .iter()
+                .all(|text| text.starts_with("<t:1618953630:"))
         );
     }
 

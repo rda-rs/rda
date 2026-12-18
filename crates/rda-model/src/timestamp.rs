@@ -7,7 +7,9 @@
 
 use std::fmt;
 use std::num::NonZeroU64;
+use std::ops::{Add, AddAssign, Sub, SubAssign};
 use std::str::FromStr;
+use std::time::Duration;
 
 use rda_base::time::Wall;
 
@@ -79,6 +81,84 @@ impl Timestamp {
         Wall::from_unix_millis(self.as_unix_millis())
     }
 
+    /// The latest supported timestamp, 9999-12-31T23:59:59.999Z.
+    pub const MAX: Self = match Self::from_unix_millis(MAX_MILLIS) {
+        Some(max) => max,
+        None => panic!("the last supported millisecond is a timestamp"),
+    };
+
+    /// The earliest supported timestamp, 0000-01-01T00:00:00.000Z.
+    pub const MIN: Self = match Self::from_unix_millis(MIN_MILLIS) {
+        Some(min) => min,
+        None => panic!("the first supported millisecond is a timestamp"),
+    };
+
+    /// The timestamp `duration` later, or `None` past the year 9999.
+    ///
+    /// Timestamps have millisecond precision, so anything below a
+    /// millisecond in `duration` is dropped.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use rda_model::timestamp::Timestamp;
+    ///
+    /// let start = Timestamp::from_unix_millis(0).unwrap();
+    /// let later = start.checked_add(Duration::from_secs(90)).unwrap();
+    /// assert_eq!(later.as_unix_secs(), 90);
+    /// assert_eq!(Timestamp::MAX.checked_add(Duration::from_millis(1)), None);
+    /// ```
+    pub fn checked_add(self, duration: Duration) -> Option<Self> {
+        let millis = i64::try_from(duration.as_millis()).ok()?;
+        Self::from_unix_millis(self.as_unix_millis().checked_add(millis)?)
+    }
+
+    /// The timestamp `duration` earlier, or `None` before the year 0000.
+    ///
+    /// Anything below a millisecond in `duration` is dropped.
+    pub fn checked_sub(self, duration: Duration) -> Option<Self> {
+        let millis = i64::try_from(duration.as_millis()).ok()?;
+        Self::from_unix_millis(self.as_unix_millis().checked_sub(millis)?)
+    }
+
+    /// The timestamp `duration` later, or [`Timestamp::MAX`] past the
+    /// year 9999.
+    ///
+    /// Anything below a millisecond in `duration` is dropped.
+    pub fn saturating_add(self, duration: Duration) -> Self {
+        self.checked_add(duration).unwrap_or(Self::MAX)
+    }
+
+    /// The timestamp `duration` earlier, or [`Timestamp::MIN`] before the
+    /// year 0000.
+    ///
+    /// Anything below a millisecond in `duration` is dropped.
+    pub fn saturating_sub(self, duration: Duration) -> Self {
+        self.checked_sub(duration).unwrap_or(Self::MIN)
+    }
+
+    /// How much later this timestamp is than `earlier`, or `None` if it is
+    /// earlier.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use rda_model::timestamp::Timestamp;
+    ///
+    /// let start = Timestamp::from_unix_millis(1_000).unwrap();
+    /// let end = start + Duration::from_secs(5);
+    /// assert_eq!(end.checked_duration_since(start), Some(Duration::from_secs(5)));
+    /// assert_eq!(start.checked_duration_since(end), None);
+    /// ```
+    pub fn checked_duration_since(self, earlier: Self) -> Option<Duration> {
+        let millis = self
+            .as_unix_millis()
+            .checked_sub(earlier.as_unix_millis())?;
+        u64::try_from(millis).ok().map(Duration::from_millis)
+    }
+
     /// Parses an RFC 3339 timestamp (see the type documentation for what is
     /// accepted).
     ///
@@ -93,6 +173,64 @@ impl Timestamp {
             .ok_or_else(|| ParseTimestampError {
                 text: text.chars().take(64).collect(),
             })
+    }
+}
+
+/// `timestamp + duration`: the timestamp `duration` later.
+///
+/// Anything below a millisecond in `duration` is dropped. Use
+/// [`Timestamp::checked_add`] or [`Timestamp::saturating_add`] for a
+/// duration that may come from user input.
+///
+/// # Panics
+///
+/// Panics if the result is past the year 9999.
+impl Add<Duration> for Timestamp {
+    type Output = Self;
+
+    fn add(self, duration: Duration) -> Self {
+        self.checked_add(duration)
+            .expect("timestamp overflow: the result is past the year 9999")
+    }
+}
+
+/// `timestamp += duration`, as [`Add`].
+///
+/// # Panics
+///
+/// Panics if the result is past the year 9999.
+impl AddAssign<Duration> for Timestamp {
+    fn add_assign(&mut self, duration: Duration) {
+        *self = *self + duration;
+    }
+}
+
+/// `timestamp - duration`: the timestamp `duration` earlier.
+///
+/// Anything below a millisecond in `duration` is dropped. Use
+/// [`Timestamp::checked_sub`] or [`Timestamp::saturating_sub`] for a
+/// duration that may come from user input.
+///
+/// # Panics
+///
+/// Panics if the result is before the year 0000.
+impl Sub<Duration> for Timestamp {
+    type Output = Self;
+
+    fn sub(self, duration: Duration) -> Self {
+        self.checked_sub(duration)
+            .expect("timestamp overflow: the result is before the year 0000")
+    }
+}
+
+/// `timestamp -= duration`, as [`Sub`].
+///
+/// # Panics
+///
+/// Panics if the result is before the year 0000.
+impl SubAssign<Duration> for Timestamp {
+    fn sub_assign(&mut self, duration: Duration) {
+        *self = *self - duration;
     }
 }
 
@@ -352,6 +490,39 @@ mod tests {
         assert_eq!(ts.as_unix_secs(), -1);
         assert_eq!(Timestamp::from_wall(ts.to_wall()), Some(ts));
         assert_eq!(Timestamp::from_unix_millis(MAX_MILLIS + 1), None);
+    }
+
+    #[test]
+    fn arithmetic_with_durations() {
+        let start = Timestamp::from_unix_millis(1_000).unwrap();
+        let later = start + Duration::from_millis(2_500);
+        assert_eq!(later.as_unix_millis(), 3_500);
+        assert_eq!(later - Duration::from_millis(2_500), start);
+        let mut moving = start;
+        moving += Duration::from_secs(1);
+        moving -= Duration::from_millis(500);
+        assert_eq!(moving.as_unix_millis(), 1_500);
+        // Below a millisecond is dropped.
+        assert_eq!(start + Duration::from_nanos(999_999), start);
+
+        assert_eq!(Timestamp::MAX.checked_add(Duration::from_millis(1)), None);
+        assert_eq!(Timestamp::MIN.checked_sub(Duration::from_millis(1)), None);
+        assert_eq!(start.checked_add(Duration::MAX), None);
+        assert_eq!(start.saturating_add(Duration::MAX), Timestamp::MAX);
+        assert_eq!(start.saturating_sub(Duration::MAX), Timestamp::MIN);
+        assert_eq!(
+            later.checked_duration_since(start),
+            Some(Duration::from_millis(2_500))
+        );
+        assert_eq!(start.checked_duration_since(later), None);
+        assert_eq!(Timestamp::MAX.to_string(), "9999-12-31T23:59:59.999+00:00");
+        assert_eq!(Timestamp::MIN.to_string(), "0000-01-01T00:00:00.000+00:00");
+    }
+
+    #[test]
+    #[should_panic(expected = "past the year 9999")]
+    fn adding_past_the_range_panics() {
+        let _ = Timestamp::MAX + Duration::from_millis(1);
     }
 
     #[test]

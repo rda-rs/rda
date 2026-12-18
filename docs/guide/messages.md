@@ -207,7 +207,10 @@ ctx.reply("Here it is:").embed(other).await?;   // text and an embed
 - `Color` has Discord's brand colors (`Color::BLURPLE`, `Color::RED`,
   ...), `Color::from_hex("#5865F2")` and `Color::new(0x5865F2)`.
 - `ctx.now()` is the current time from the client's clock, so a test with
-  a test clock sees the time it set.
+  a test clock sees the time it set. It is a `Timestamp`: add or subtract
+  a `Duration` (`ctx.now() + hours(2)`; `checked_add` and
+  `saturating_add` for durations from user input) and show it with
+  `.relative()` ("in 2 hours") or another style shortcut.
 - Discord's limits (256 characters in a title, 25 fields, 6000
   characters in all the embeds of a message, ...) are checked before
   sending. The constants are in `rda::builders::embed`.
@@ -313,18 +316,19 @@ handler for them.
 ## Formatting
 
 `rda::model::format` writes Discord's message markup. Mentions come from
-the IDs themselves, timestamps from `Timestamp::format`, and the markdown
+the IDs themselves, timestamps from `Timestamp::format` or its shortcuts
+(`.relative()`, `.short_time()`, `.long_date()`, ...), and the markdown
 helpers are plain functions returning a `String`:
 
 ```rust
-use rda::model::format::{TimestampStyle, bold, code_block, escape_markdown};
+use rda::model::format::{bold, code_block, escape_markdown};
 
 let name = escape_markdown(&user_input);   // shown exactly as typed
 let text = format!(
     "{} gave {} a point. Next round {}.\n{}",
     ctx.user_id().mention(),               // <@id>
     bold(&name),                           // **name**
-    next_round.format(TimestampStyle::Relative), // "in 5 minutes"
+    next_round.relative(),                 // "in 5 minutes"
     code_block("toml", &config_text),
 );
 ```
@@ -333,7 +337,7 @@ let text = format!(
 |---|---|
 | `user.mention()`, `role.mention()`, `channel.mention()` | `<@id>`, `<@&id>`, `<#id>` |
 | `ctx.mention_command(cmd)` | A clickable command mention; see [Mentioning commands](commands.md#mentioning-commands) |
-| `timestamp.format(style)` | `<t:..>`: a date and time every reader sees in their own time zone and language |
+| `timestamp.format(style)`, `timestamp.relative()`, `.short_time()`, `.medium_time()`, `.short_date()`, `.long_date()`, `.long_date_short_time()`, `.full_date_short_time()`, `.short_date_short_time()`, `.short_date_medium_time()` | `<t:..>`: a date and time every reader sees in their own time zone and language |
 | `bold`, `italic`, `underline`, `strikethrough`, `spoiler` | `**..**`, `*..*`, `__..__`, `~~..~~`, `\|\|..\|\|` |
 | `code`, `code_block` | Inline code and a code block, safe for text that contains backticks |
 | `quote`, `heading`, `subtext`, `hyperlink` | `> ..`, `# ..`, `-# ..`, `[text](<url>)` |

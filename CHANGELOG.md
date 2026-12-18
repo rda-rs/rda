@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Timestamp` arithmetic with `std::time::Duration`: `+`, `-`, `+=` and
+  `-=` (panicking outside the years 0000 to 9999, like `Instant`),
+  `checked_add`, `checked_sub`, `saturating_add`, `saturating_sub`,
+  `checked_duration_since`, and the `Timestamp::MIN`/`MAX` constants, so
+  `ctx.now() + hours(2)` replaces the round trip through `Wall`.
+- A shortcut on `Timestamp` for every Discord timestamp style:
+  `relative()`, `short_time()`, `medium_time()`, `short_date()`,
+  `long_date()`, `long_date_short_time()`, `full_date_short_time()`,
+  `short_date_short_time()` and `short_date_medium_time()`.
 - `#[option(default = expr)]` on `#[command]` parameters and
   `#[derive(Args)]` fields: the option is registered as optional, the
   parameter keeps its plain type, and a missing option (or a missing word

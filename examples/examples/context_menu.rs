@@ -12,7 +12,6 @@
 // An example prints to the terminal; the library itself never does.
 #![allow(clippy::print_stdout)]
 
-use rda::model::format::TimestampStyle;
 use rda::model::timestamp::Timestamp;
 use rda::prelude::*;
 
@@ -25,11 +24,11 @@ async fn account_age(ctx: Ctx, target: Target<User>) -> Result {
     let created = Timestamp::from_wall(target.id.created_at())
         .ok_or_else(|| Error::internal("the account creation time is out of range"))?;
     // A formatted timestamp shows in the reader's time zone and language;
-    // `Relative` reads like "3 years ago".
+    // `relative()` reads like "3 years ago".
     ctx.reply(format!(
         "{}'s account was created {}.",
         target.id.mention(),
-        created.format(TimestampStyle::Relative)
+        created.relative()
     ))
     .ephemeral()
     .await?;

@@ -7,7 +7,6 @@
 //! ```
 
 use rda::jobs::Jobs;
-use rda::model::format::TimestampStyle;
 use rda::prelude::*;
 
 /// What a reminder job needs. It is saved in the store, so keep its form
@@ -59,9 +58,7 @@ async fn remind_me(
     };
     jobs.enqueue(remind, reminder).after(after).await?;
     // Shown as "in 2 hours", in the user's language and kept current.
-    let due = Timestamp::from_wall(ctx.now().to_wall().saturating_add(after))
-        .or_user("That is too far in the future.")?
-        .format(TimestampStyle::Relative);
+    let due = (ctx.now() + after).relative();
     ctx.reply(format!("I'll remind you {due}."))
         .ephemeral()
         .await?;

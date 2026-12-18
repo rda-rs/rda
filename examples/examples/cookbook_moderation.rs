@@ -9,7 +9,6 @@
 
 use std::sync::Arc;
 
-use rda::model::format::TimestampStyle;
 use rda::prelude::*;
 
 /// Fails with a message for the moderator unless they may act on
@@ -135,9 +134,7 @@ async fn timeout(
     );
     check_target(&ctx, &cache, &member)?;
     // Shown as "in 2 hours", in each reader's language and kept current.
-    let ends = Timestamp::from_wall(ctx.now().to_wall().saturating_add(duration))
-        .or_user("That is too far in the future.")?
-        .format(TimestampStyle::Relative);
+    let ends = (ctx.now() + duration).relative();
     let question = format!("Time out {}? It ends {ends}.", member.display_name());
     if !ctx.confirm(question).yes("Time out").danger().await? {
         ctx.followup("Nobody was timed out.").ephemeral().await?;
