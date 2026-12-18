@@ -1064,6 +1064,7 @@ pub mod __private {
     pub use crate::interaction::autocomplete::{
         AutocompleteCtx, IntoSuggestions, Suggestion, suggest,
     };
+    pub use crate::interaction::checks::{any_role, requires_role};
     pub use crate::interaction::command::param::Param;
     pub use crate::interaction::command::{
         Args, Command, Focused, OptionError, Options, SlashOption,

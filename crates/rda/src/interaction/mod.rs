@@ -9,6 +9,7 @@
 pub mod autocomplete;
 pub(crate) mod background;
 pub mod builder;
+pub mod checks;
 #[cfg(feature = "gateway")]
 pub mod collect;
 pub mod command;

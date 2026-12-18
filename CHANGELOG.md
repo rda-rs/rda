@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Role checks in `rda::interaction::checks`: `requires_role(role)` and
+  `any_role(roles)` let only members with one of the roles use a
+  command. They work for slash and prefix uses, as
+  `check = requires_role(MODERATOR)` / `check = any_role(A, B)` in
+  `#[command]` and `#[group]` (also inside `all(..)` and `any(..)`), as
+  `requires_role` / `any_role` on `CommandBuilder` and `GroupBuilder`,
+  and as command middleware for plugins and scopes. Uses outside a
+  server are refused with "This only works in a server."; a member
+  without the role gets the new `rda-missing-role` text (English and
+  German). `rda-test`'s `Invocation::member_roles` sets the invoking
+  member's roles.
 - The guide's "Commands" chapter documents error handlers per command,
   group and plugin (`on_error`, `App::on_error`) and the order the
   error chain runs in.

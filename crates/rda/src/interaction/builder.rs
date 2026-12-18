@@ -287,6 +287,22 @@ impl CommandBuilder {
         self
     }
 
+    /// Lets only members with the role `role` use the command (the
+    /// `check = requires_role(..)` key): a check, run in the order added.
+    /// Uses outside a server are refused; see
+    /// [`checks`](super::checks) for the details.
+    pub fn requires_role(self, role: rda_model::id::RoleId) -> Self {
+        self.check(super::checks::requires_role(role).into_fn())
+    }
+
+    /// Lets only members with at least one of `roles` use the command
+    /// (the `check = any_role(..)` key): a check, run in the order added.
+    /// Uses outside a server are refused; see
+    /// [`checks`](super::checks) for the details.
+    pub fn any_role(self, roles: impl IntoIterator<Item = rda_model::id::RoleId>) -> Self {
+        self.check(super::checks::any_role(roles).into_fn())
+    }
+
     /// Limits how many uses run at once (the `concurrency` key).
     pub fn concurrency(mut self, limit: Concurrency) -> Self {
         self.guards.concurrency = Some(Arc::new(limit));
@@ -715,6 +731,22 @@ impl GroupBuilder {
                 Box::pin(check(ctx))
             }));
         self
+    }
+
+    /// Lets only members with the role `role` use the subcommands (the
+    /// `check = requires_role(..)` key on a group), before their own
+    /// checks. Uses outside a server are refused; see
+    /// [`checks`](super::checks) for the details.
+    pub fn requires_role(self, role: rda_model::id::RoleId) -> Self {
+        self.check(super::checks::requires_role(role).into_fn())
+    }
+
+    /// Lets only members with at least one of `roles` use the subcommands
+    /// (the `check = any_role(..)` key on a group), before their own
+    /// checks. Uses outside a server are refused; see
+    /// [`checks`](super::checks) for the details.
+    pub fn any_role(self, roles: impl IntoIterator<Item = rda_model::id::RoleId>) -> Self {
+        self.check(super::checks::any_role(roles).into_fn())
     }
 
     /// Requires the invoking user to have `permissions` for every

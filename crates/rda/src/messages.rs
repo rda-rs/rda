@@ -22,6 +22,7 @@
 //! | `rda-invalid-duration` | `$option` (the option's name) | `length` is not a duration such as `10m`, `2h` or `1h30m`. |
 //! | `rda-needs-interaction` | | This only works with the slash command. |
 //! | `rda-owners-only` | | Only the bot's owners can use this. |
+//! | `rda-missing-role` | `$count` (accepted roles) | You don't have the role needed to use this. |
 //! | `rda-premium-required` | | This is a premium feature. |
 //! | `rda-plugin-disabled` | | This feature is turned off in this server. |
 //! | `rda-view-expired` | | This menu expired. |
@@ -100,6 +101,10 @@ pub const NOT_IN_VOICE: &str = "rda-not-in-voice";
 pub const ALREADY_RUNNING: &str = "rda-already-running";
 /// The key of the text for an `owners_only` command used by someone else.
 pub const OWNERS_ONLY: &str = "rda-owners-only";
+/// The key of the text for a member without a role a
+/// role check (`rda::interaction::checks`) requires, with the variable
+/// `$count`, the number of roles that would have been accepted.
+pub const MISSING_ROLE: &str = "rda-missing-role";
 /// The key of the text for a `requires_sku` command used without the
 /// entitlement.
 pub const PREMIUM_REQUIRED: &str = "rda-premium-required";
@@ -385,6 +390,12 @@ fn german(text: &Text) -> Option<String> {
             words(text, "option")
         ),
         OWNERS_ONLY => "Nur die Besitzer des Bots können das benutzen.".to_owned(),
+        MISSING_ROLE => if number(text, "count") == 1 {
+            "Dir fehlt die Rolle, die dafür nötig ist."
+        } else {
+            "Du hast keine der Rollen, die das benutzen dürfen."
+        }
+        .to_owned(),
         PREMIUM_REQUIRED => "Das ist eine Premium-Funktion.".to_owned(),
         PLUGIN_DISABLED => "Diese Funktion ist auf diesem Server ausgeschaltet.".to_owned(),
         HANDLING_FAILED => "Bei der Verarbeitung ist etwas schiefgelaufen.".to_owned(),

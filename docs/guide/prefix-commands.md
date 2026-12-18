@@ -169,7 +169,9 @@ enforces them:
   otherwise the request goes to Discord, which refuses what the bot may
   not do.
 - `owners_only`, `check`, `cooldown` and `concurrency` work as for slash
-  commands.
+  commands. The role checks `requires_role` and `any_role` read the
+  roles of the message's member; in DMs they refuse with "This only
+  works in a server.".
 - `nsfw` and `requires_sku` commands are refused from messages: only an
   interaction tells reliably whether a channel is age-restricted for the
   user and what they are entitled to.

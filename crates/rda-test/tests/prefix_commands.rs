@@ -749,6 +749,33 @@ async fn dm_only_commands_are_refused_in_servers() {
     running.stop_within(LIMIT).await;
 }
 
+/// Pins a message
+#[command(prefix, check = requires_role(RoleId::new(MOD).unwrap()))]
+async fn pin(ctx: Ctx) -> Result {
+    ctx.reply("pinned").await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn role_checks_read_the_roles_of_the_message() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(pin)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!pin", &in_guild(&[MOD])).await;
+    send(&mut running, 101, 40, "!pin", &in_guild(&[31])).await;
+    send(&mut running, 102, 40, "!pin", "").await;
+    let bodies = posted(&running, 3).await;
+    assert_eq!(reply_to(&bodies, "100"), "pinned");
+    assert_eq!(
+        reply_to(&bodies, "101"),
+        "❌ You don't have the role needed to use this."
+    );
+    assert_eq!(reply_to(&bodies, "102"), "❌ This only works in a server.");
+    running.stop_within(LIMIT).await;
+}
+
 #[test]
 fn names_used_twice_do_not_build() {
     /// Rolls two dice
