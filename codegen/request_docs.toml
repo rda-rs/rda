@@ -360,3 +360,313 @@ convention; Discord's own client puts the name of a standard emoji here."""
 The template's name, 1 to 100 characters."""
 "{create_guild_template,update_guild_template}.description" = """
 A description of the template, up to 120 characters."""
+
+# ---------------------------------------------------------------------------
+# Guild channels
+# discord: discord-api-docs developers/resources/guild.mdx, "Create Guild
+# Channel", "Modify Guild Channel Positions"; channel.mdx, "Modify Channel"
+# (Guild channel), "Channel Object" (Video Quality Modes, Channel Flags,
+# Sort Order Types, Forum Layout Types), "Default Reaction Object", "Forum
+# Tag Object", "Overwrite Object", "Edit Channel Permissions".
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.name" = """
+The channel name, 1 to 100 characters."""
+"CreateGuildChannelRequest.type" = """
+The kind of channel to create: text, voice, category, announcement, stage,
+forum or media."""
+"UpdateGuildChannelRequestPartial.type" = """
+Converts the channel to another type. Only switching between text and
+announcement channels is supported, and only in guilds with the `NEWS`
+feature."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.topic" = """
+The channel topic shown in the header: up to 1024 characters, or 4096 for
+forum and media channels (where it holds the post guidelines). Used by
+text, announcement, forum and media channels."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.bitrate" = """
+The audio bitrate of a voice or stage channel in bits per second, at
+least 8000. Voice channels allow up to 96000, 128000 at boost level 1,
+256000 at level 2, and 384000 at level 3 or with the `VIP_REGIONS`
+feature; stage channels allow up to 64000."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.user_limit" = """
+How many users may be connected to a voice or stage channel at once; 0
+means no limit. Voice channels allow at most 99, stage channels 10000."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.rate_limit_per_user" = """
+Slowmode: how many seconds a member must wait between messages, 0 to
+21600 (6 hours); 0 turns it off. Bots and members with `BYPASS_SLOWMODE`
+are not limited."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.position" = """
+The channel's place in the channel list; lower comes first. Channels with
+the same position are ordered by ID."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.permission_overwrites" = """
+The channel's permission overwrites; when editing, the list replaces the
+current one. The bot can only allow or deny permissions it has in the guild
+(or the parent category), unless it has a `MANAGE_ROLES` overwrite in the
+channel. Changing overwrites needs `MANAGE_ROLES`."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.parent_id" = """
+The category the channel sits in. Clearing it moves the channel out of
+its category."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.nsfw" = """
+Whether the channel is age-restricted."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.rtc_region" = """
+The voice region ID for a voice or stage channel. Unset or cleared means
+Discord picks the region automatically."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.video_quality_mode" = """
+The camera quality in a voice or stage channel: automatic, or full
+(720p)."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.default_auto_archive_duration" = """
+The archive delay Discord's clients preselect for new threads in the
+channel. The API does not apply it: threads created through the API use
+their own `auto_archive_duration`."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.default_reaction_emoji" = """
+The emoji on the add-reaction button of posts in a forum or media channel."""
+"CreateGuildChannelRequest.available_tags" = """
+The tags posts in a forum or media channel can carry, at most 20."""
+"UpdateGuildChannelRequestPartial.available_tags" = """
+The tags posts in a forum or media channel can carry, at most 20. The list
+replaces the current tags: give the ID of each tag to keep, and only a
+name for a new one."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.default_sort_order" = """
+How posts in a forum or media channel are sorted by default: by latest
+activity or by creation date."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.default_forum_layout" = """
+How a forum channel shows its posts by default: as a list or as a
+gallery."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.default_tag_setting" = """
+Whether searching a forum or media channel by several tags finds posts
+with any of them or only posts with all of them. Discord's API reference
+does not list this field; it is part of the request schema."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.default_thread_rate_limit_per_user" = """
+The slowmode, in seconds (0 to 21600), that new threads in the channel
+start with. It is copied when a thread is created; changing it later
+does not change existing threads."""
+"UpdateGuildChannelRequestPartial.flags" = """
+The channel's flags as a bit set. Settable here: `REQUIRE_TAG` (`1 << 4`,
+forum and media channels need a tag on every post),
+`HIDE_MEDIA_DOWNLOAD_OPTIONS` (`1 << 15`, media channels only) and
+`IS_SPOILER_CHANNEL` (`1 << 21`, members must opt in to see the content;
+only when the channel is not age-restricted)."""
+"bulk_update_guild_channels.id" = """
+The channel to move."""
+"bulk_update_guild_channels.position" = """
+The channel's new position; channels with the same position are ordered
+by ID. Reordering needs `MANAGE_CHANNELS` on the guild or the current
+category, and may include channels the bot cannot see."""
+"bulk_update_guild_channels.lock_permissions" = """
+When the channel moves to a new category, whether its permission
+overwrites are replaced with the category's."""
+"bulk_update_guild_channels.parent_id" = """
+The category to move the channel into; clearing it moves the channel out
+of its category. Only one entry per request may change the parent
+(Discord answers 400 with code 40009 otherwise), and moving needs
+`MANAGE_CHANNELS` on the channel and on the destination."""
+"{ChannelPermissionOverwriteRequest,set_channel_permission_overwrite}.allow" = """
+The permissions the overwrite grants. Unset means none (`0`)."""
+"{ChannelPermissionOverwriteRequest,set_channel_permission_overwrite}.deny" = """
+The permissions the overwrite takes away. Unset means none (`0`)."""
+"ChannelPermissionOverwriteRequest.id" = """
+The role or user the overwrite applies to; [`kind`](Self::kind) says
+which."""
+"ChannelPermissionOverwriteRequest.type" = """
+Whether `id` names a role or a member."""
+"set_channel_permission_overwrite.type" = """
+Whether the overwrite is for a role or for a member, matching the ID in
+the request path."""
+"{CreateOrUpdateThreadTagRequest,UpdateThreadTagRequest}.name" = """
+The tag's name. Discord documents a limit of 20 characters; the request
+schema allows up to 50."""
+"{CreateOrUpdateThreadTagRequest,UpdateThreadTagRequest}.moderated" = """
+Whether only members with `MANAGE_THREADS` may add the tag to a post or
+remove it."""
+"{CreateOrUpdateThreadTagRequest,UpdateThreadTagRequest}.emoji_id" = """
+The ID of a custom guild emoji shown on the tag. Set at most one of this
+and [`emoji_name`](Self::emoji_name)."""
+"{CreateOrUpdateThreadTagRequest,UpdateThreadTagRequest}.emoji_name" = """
+A standard Unicode emoji shown on the tag. Set at most one of this and
+[`emoji_id`](Self::emoji_id)."""
+"UpdateThreadTagRequest.id" = """
+The ID of an existing tag to keep or change; leave it unset to create a
+new tag."""
+"UpdateDefaultReactionEmojiRequest.emoji_id" = """
+The ID of a custom guild emoji. Set exactly one of this and
+[`emoji_name`](Self::emoji_name)."""
+"UpdateDefaultReactionEmojiRequest.emoji_name" = """
+A standard Unicode emoji. Set exactly one of this and
+[`emoji_id`](Self::emoji_id)."""
+
+# ---------------------------------------------------------------------------
+# Threads
+# discord: discord-api-docs developers/resources/channel.mdx, "Modify
+# Channel" (Thread), "Start Thread from Message", "Start Thread without
+# Message", "Start Thread in Forum or Media Channel", "Channel Flags".
+"{CreateTextThreadWithMessageRequest,CreateTextThreadWithoutMessageRequest,CreateForumThreadRequest}.name" = """
+The thread name, 1 to 100 characters."""
+"{CreateTextThreadWithMessageRequest,CreateTextThreadWithoutMessageRequest,CreateForumThreadRequest}.auto_archive_duration" = """
+After how many minutes without activity the thread is archived and
+leaves the channel list: 60, 1440 (1 day), 4320 (3 days) or 10080 (7
+days)."""
+"{CreateTextThreadWithMessageRequest,CreateTextThreadWithoutMessageRequest,CreateForumThreadRequest}.rate_limit_per_user" = """
+Slowmode in the thread: seconds a member must wait between messages, 0 to
+21600."""
+"CreateTextThreadWithoutMessageRequest.type" = """
+The kind of thread: public, private or announcement. Discord creates a
+private thread when it is unset, to stay compatible with its first thread
+release; a future API version will make the field required."""
+"CreateTextThreadWithoutMessageRequest.invitable" = """
+For a private thread, whether members without `MANAGE_THREADS` may add
+other members to it."""
+"CreateForumThreadRequest.message" = """
+The first message of the post. It needs at least one of content, embeds,
+stickers, components or files; only the `SUPPRESS_EMBEDS`,
+`SUPPRESS_NOTIFICATIONS` and `IS_COMPONENTS_V2` flags may be set."""
+"CreateForumThreadRequest.applied_tags" = """
+The channel tags to put on the post, at most 5. Required when the channel
+has the `REQUIRE_TAG` flag."""
+"UpdateThreadRequestPartial.name" = """
+The thread name, 1 to 100 characters."""
+"UpdateThreadRequestPartial.archived" = """
+Whether the thread is archived. Other changes need the thread to be
+unarchived already or to be unarchived by this request."""
+"UpdateThreadRequestPartial.auto_archive_duration" = """
+After how many minutes without activity the thread is archived: 60, 1440,
+4320 or 10080."""
+"UpdateThreadRequestPartial.locked" = """
+Whether the thread is locked; only members with `MANAGE_THREADS` can
+unarchive a locked thread. Unarchiving an unlocked thread needs only
+`SEND_MESSAGES_IN_THREADS`; other changes need `MANAGE_THREADS`."""
+"UpdateThreadRequestPartial.invitable" = """
+Whether members without `MANAGE_THREADS` may add others to the thread.
+Private threads only."""
+"UpdateThreadRequestPartial.rate_limit_per_user" = """
+Slowmode in the thread: seconds a member must wait between messages, 0 to
+21600. Bots and members with `BYPASS_SLOWMODE` are not limited."""
+"UpdateThreadRequestPartial.flags" = """
+The thread's channel flags as a bit set. `PINNED` (`1 << 1`) pins a post
+to the top of its forum or media channel and is only allowed there."""
+"UpdateThreadRequestPartial.applied_tags" = """
+The parent channel's tags on a forum or media post, at most 5. The list
+replaces the current tags."""
+"UpdateThreadRequestPartial.bitrate" = """
+An audio bitrate in bits per second, at least 8000. The request schema
+lists it for threads too; Discord's thread documentation does not."""
+"UpdateThreadRequestPartial.user_limit" = """
+A user limit, 0 to 99. The request schema lists it for threads too;
+Discord's thread documentation does not."""
+"UpdateThreadRequestPartial.rtc_region" = """
+A voice region ID. The request schema lists it for threads too; Discord's
+thread documentation does not."""
+"UpdateThreadRequestPartial.video_quality_mode" = """
+A camera quality mode. The request schema lists it for threads too;
+Discord's thread documentation does not."""
+
+# ---------------------------------------------------------------------------
+# Direct messages and group DMs
+# discord: discord-api-docs developers/resources/user.mdx, "Create DM",
+# "Create Group DM"; channel.mdx, "Modify Channel" (Group DM), "Group DM
+# Add Recipient"; spec schemas UpdateDMRequestPartial and
+# CreateGroupDMInviteRequest.
+"CreatePrivateChannelRequest.recipient_id" = """
+The user to open a DM with. Discord returns the existing DM channel when
+there already is one. Open DMs in response to a user action: opening many
+quickly can get the bot rate limited or blocked."""
+"CreatePrivateChannelRequest.access_tokens" = """
+For a group DM: OAuth2 access tokens of the users to add, each granted to
+this app with the `gdm.join` scope. An app may have at most 10 active
+group DMs."""
+"CreatePrivateChannelRequest.nicks" = """
+For a group DM: nicknames for the members, keyed by user ID."""
+"UpdateDMRequestPartial.name" = """
+The channel name, up to 100 characters. Discord's API reference does not
+describe renaming a one-to-one DM; the field is in the request schema."""
+"UpdateGroupDMRequestPartial.name" = """
+The group DM's name, up to 100 characters."""
+"UpdateGroupDMRequestPartial.icon" = """
+The group DM's icon as a data URI."""
+"add_group_dm_user.access_token" = """
+An OAuth2 access token of the user to add, granted to this app with the
+`gdm.join` scope."""
+"add_group_dm_user.nick" = """
+The nickname the added user gets in the group DM."""
+"CreateGroupDMInviteRequest.max_age" = """
+Seconds until the invite expires, 1 to 2592000 (30 days), per the
+request schema."""
+
+# ---------------------------------------------------------------------------
+# Invites, followers and voice channel status
+# discord: discord-api-docs developers/resources/channel.mdx, "Create
+# Channel Invite", "Follow Announcement Channel", "Set Voice Channel
+# Status"; invite.mdx, "Bulk-Add Target Users", "Bulk-Delete Target Users".
+"CreateGuildInviteRequest.max_age" = """
+Seconds until the invite expires; 0 means never. Discord documents 0 to
+604800 (7 days) and uses 86400 (24 hours) when it is unset; the request
+schema allows up to 5184000."""
+"CreateGuildInviteRequest.max_uses" = """
+How many times the invite can be used, 0 to 100; 0 (the default) means
+no limit."""
+"CreateGuildInviteRequest.temporary" = """
+Whether the invite only grants temporary membership. Off by default."""
+"CreateGuildInviteRequest.unique" = """
+Whether to always make a new invite instead of reusing a similar existing
+one. Use it when creating many single-use invites. Off by default."""
+"CreateGuildInviteRequest.target_type" = """
+What a voice channel invite opens: a user's stream or an embedded
+application (Activity)."""
+"CreateGuildInviteRequest.target_user_id" = """
+The user whose stream the invite shows. Required when the target type is
+a stream; the user must be streaming in the channel."""
+"CreateGuildInviteRequest.target_application_id" = """
+The embedded application the invite opens. Required when the target type
+is an embedded application; the application must have the `EMBEDDED`
+flag."""
+"CreateGuildInviteRequest.target_user_ids" = """
+Limits the invite to these users, at most 1000: only they can see and
+accept it. Raw JSON, because the spec also allows a string here."""
+"CreateGuildInviteRequest.role_ids" = """
+Roles that people who accept the invite are given, up to 250. Needs
+`MANAGE_ROLES`, and the roles may not have more permissions than the bot.
+Raw JSON, because the spec also allows a string here."""
+"bulk_add_invite_target_users.user_ids" = """
+The users to add to the invite's allowed users, 1 to 1000. Needs the bot
+to be the inviter or to have `MANAGE_GUILD`."""
+"bulk_remove_invite_target_users.user_ids" = """
+The users to remove from the invite's allowed users, 1 to 1000. Needs the
+bot to be the inviter or to have `MANAGE_GUILD`."""
+"follow_channel.webhook_channel_id" = """
+The channel that receives the announcement channel's messages, through a
+webhook Discord creates there. Needs `MANAGE_WEBHOOKS` in that channel."""
+"update_voice_channel_status.status" = """
+The status text of the voice channel, up to 500 characters. Needs `SET_VOICE_CHANNEL_STATUS`, plus
+`MANAGE_CHANNELS` when the bot is not connected to the channel."""
+
+# ---------------------------------------------------------------------------
+# Stage instances and voice states
+# discord: discord-api-docs developers/resources/stage-instance.mdx,
+# "Create Stage Instance", "Modify Stage Instance", "Privacy Level";
+# voice.mdx, "Modify Current User Voice State", "Modify User Voice State".
+"create_stage_instance.channel_id" = """
+The stage channel to start the stage in."""
+"{create_stage_instance,update_stage_instance}.topic" = """
+The stage's topic, 1 to 120 characters."""
+"{create_stage_instance,update_stage_instance}.privacy_level" = """
+Who can see the stage. Only guild members (`GUILD_ONLY`) is still
+supported, and it is the default; public stages are deprecated."""
+"create_stage_instance.send_start_notification" = """
+Whether `@everyone` is notified that the stage started. The notification
+is only sent when the bot has the `MENTION_EVERYONE` permission."""
+"create_stage_instance.guild_scheduled_event_id" = """
+The scheduled event this stage belongs to."""
+"UpdateSelfVoiceStateRequestPartial.channel_id" = """
+The stage channel the bot is in. It must be a stage channel the bot has
+already joined."""
+"UpdateSelfVoiceStateRequestPartial.suppress" = """
+Whether the bot is suppressed (an audience member) on the stage.
+Unsuppressing itself needs `MUTE_MEMBERS`; suppressing is always allowed."""
+"UpdateSelfVoiceStateRequestPartial.request_to_speak_timestamp" = """
+Raises the bot's hand on the stage at this time, which may be now or in
+the future. Needs `REQUEST_TO_SPEAK`; clearing it lowers the hand, which
+is always allowed."""
+"UpdateVoiceStateRequestPartial.channel_id" = """
+The stage channel the user is in. It must be a stage channel the user has
+already joined."""
+"UpdateVoiceStateRequestPartial.suppress" = """
+Whether the user is suppressed (an audience member) on the stage. Needs
+`MUTE_MEMBERS`. Unsuppressing a non-bot user sets their request to speak
+to now; suppressing removes it."""

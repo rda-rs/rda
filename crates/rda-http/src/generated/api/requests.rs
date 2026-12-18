@@ -167,12 +167,13 @@ impl AddGroupDmUserRequest {
             nick: None,
         }
     }
-    /// The `access_token` field.
+    /// An OAuth2 access token of the user to add, granted to this app with the
+    /// `gdm.join` scope.
     pub fn access_token(mut self, access_token: impl Into<rda_model::str::Str>) -> Self {
         self.access_token = Some(access_token.into());
         self
     }
-    /// The `nick` field.
+    /// The nickname the added user gets in the group DM.
     pub fn nick(mut self, nick: impl Into<rda_model::str::Str>) -> Self {
         self.nick = Some(nick.into());
         self
@@ -3189,6 +3190,11 @@ pub struct BulkAddInviteTargetUsersRequest {
 }
 impl BulkAddInviteTargetUsersRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `user_ids`: The users to add to the invite's allowed users, 1 to 1000. Needs the bot
+    ///   to be the inviter or to have `MANAGE_GUILD`.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         user_ids: impl IntoIterator<
@@ -3370,6 +3376,11 @@ pub struct BulkRemoveInviteTargetUsersRequest {
 }
 impl BulkRemoveInviteTargetUsersRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `user_ids`: The users to remove from the invite's allowed users, 1 to 1000. Needs the
+    ///   bot to be the inviter or to have `MANAGE_GUILD`.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         user_ids: impl IntoIterator<
@@ -3414,7 +3425,7 @@ impl BulkUpdateGuildChannelsRequestItem {
             position: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `id` field.
+    /// The channel to move.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -3428,7 +3439,8 @@ impl BulkUpdateGuildChannelsRequestItem {
         self.id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `lock_permissions` field.
+    /// When the channel moves to a new category, whether its permission
+    /// overwrites are replaced with the category's.
     pub fn lock_permissions(mut self, lock_permissions: bool) -> Self {
         self.lock_permissions = rda_model::patch::Patch::Set(lock_permissions);
         self
@@ -3439,7 +3451,10 @@ impl BulkUpdateGuildChannelsRequestItem {
         self.lock_permissions = rda_model::patch::Patch::Null;
         self
     }
-    /// The `parent_id` field.
+    /// The category to move the channel into; clearing it moves the channel out
+    /// of its category. Only one entry per request may change the parent
+    /// (Discord answers 400 with code 40009 otherwise), and moving needs
+    /// `MANAGE_CHANNELS` on the channel and on the destination.
     pub fn parent_id(
         mut self,
         parent_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -3453,7 +3468,9 @@ impl BulkUpdateGuildChannelsRequestItem {
         self.parent_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `position` field.
+    /// The channel's new position; channels with the same position are ordered
+    /// by ID. Reordering needs `MANAGE_CHANNELS` on the guild or the current
+    /// category, and may include channels the bot cannot see.
     pub fn position(mut self, position: i64) -> Self {
         self.position = rda_model::patch::Patch::Set(position);
         self
@@ -3634,6 +3651,11 @@ pub struct ChannelPermissionOverwriteRequest {
 }
 impl ChannelPermissionOverwriteRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The role or user the overwrite applies to; [`kind`](Self::kind) says
+    ///   which.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
         Self {
@@ -3643,17 +3665,17 @@ impl ChannelPermissionOverwriteRequest {
             kind: None,
         }
     }
-    /// The `allow` field.
+    /// The permissions the overwrite grants. Unset means none (`0`).
     pub fn allow(mut self, allow: rda_model::permissions::Permissions) -> Self {
         self.allow = Some(allow);
         self
     }
-    /// The `deny` field.
+    /// The permissions the overwrite takes away. Unset means none (`0`).
     pub fn deny(mut self, deny: rda_model::permissions::Permissions) -> Self {
         self.deny = Some(deny);
         self
     }
-    /// The `type` field.
+    /// Whether `id` names a role or a member.
     pub fn kind(mut self, kind: rda_model::channel::PermissionOverwriteType) -> Self {
         self.kind = Some(kind);
         self
@@ -4314,6 +4336,13 @@ pub struct CreateForumThreadRequest {
 }
 impl CreateForumThreadRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `message`: The first message of the post. It needs at least one of content, embeds,
+    ///   stickers, components or files; only the `SUPPRESS_EMBEDS`,
+    ///   `SUPPRESS_NOTIFICATIONS` and `IS_COMPONENTS_V2` flags may be set.
+    /// - `name`: The thread name, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         message: crate::api::BaseCreateMessageCreateRequest,
@@ -4327,7 +4356,8 @@ impl CreateForumThreadRequest {
             rate_limit_per_user: None,
         }
     }
-    /// The `applied_tags` field.
+    /// The channel tags to put on the post, at most 5. Required when the channel
+    /// has the `REQUIRE_TAG` flag.
     pub fn applied_tags(
         mut self,
         applied_tags: impl IntoIterator<
@@ -4337,7 +4367,9 @@ impl CreateForumThreadRequest {
         self.applied_tags = Some(applied_tags.into_iter().collect());
         self
     }
-    /// The `auto_archive_duration` field.
+    /// After how many minutes without activity the thread is archived and
+    /// leaves the channel list: 60, 1440 (1 day), 4320 (3 days) or 10080 (7
+    /// days).
     pub fn auto_archive_duration(
         mut self,
         auto_archive_duration: rda_model::channel::ThreadAutoArchiveDuration,
@@ -4345,7 +4377,8 @@ impl CreateForumThreadRequest {
         self.auto_archive_duration = Some(auto_archive_duration);
         self
     }
-    /// The `rate_limit_per_user` field.
+    /// Slowmode in the thread: seconds a member must wait between messages, 0 to
+    /// 21600.
     pub fn rate_limit_per_user(mut self, rate_limit_per_user: i64) -> Self {
         self.rate_limit_per_user = Some(rate_limit_per_user);
         self
@@ -4384,7 +4417,8 @@ impl CreateGroupDmInviteRequest {
     pub fn new() -> Self {
         Self { max_age: None }
     }
-    /// The `max_age` field.
+    /// Seconds until the invite expires, 1 to 2592000 (30 days), per the
+    /// request schema.
     pub fn max_age(mut self, max_age: i64) -> Self {
         self.max_age = Some(max_age);
         self
@@ -4434,6 +4468,10 @@ pub struct CreateGuildChannelRequest {
 }
 impl CreateGuildChannelRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The channel name, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -4458,7 +4496,7 @@ impl CreateGuildChannelRequest {
             video_quality_mode: None,
         }
     }
-    /// The `available_tags` field.
+    /// The tags posts in a forum or media channel can carry, at most 20.
     pub fn available_tags(
         mut self,
         available_tags: impl IntoIterator<
@@ -4468,12 +4506,17 @@ impl CreateGuildChannelRequest {
         self.available_tags = Some(available_tags.into_iter().collect());
         self
     }
-    /// The `bitrate` field.
+    /// The audio bitrate of a voice or stage channel in bits per second, at
+    /// least 8000. Voice channels allow up to 96000, 128000 at boost level 1,
+    /// 256000 at level 2, and 384000 at level 3 or with the `VIP_REGIONS`
+    /// feature; stage channels allow up to 64000.
     pub fn bitrate(mut self, bitrate: i64) -> Self {
         self.bitrate = Some(bitrate);
         self
     }
-    /// The `default_auto_archive_duration` field.
+    /// The archive delay Discord's clients preselect for new threads in the
+    /// channel. The API does not apply it: threads created through the API use
+    /// their own `auto_archive_duration`.
     pub fn default_auto_archive_duration(
         mut self,
         default_auto_archive_duration: rda_model::channel::ThreadAutoArchiveDuration,
@@ -4481,7 +4524,8 @@ impl CreateGuildChannelRequest {
         self.default_auto_archive_duration = Some(default_auto_archive_duration);
         self
     }
-    /// The `default_forum_layout` field.
+    /// How a forum channel shows its posts by default: as a list or as a
+    /// gallery.
     pub fn default_forum_layout(
         mut self,
         default_forum_layout: rda_model::channel::ForumLayout,
@@ -4489,7 +4533,7 @@ impl CreateGuildChannelRequest {
         self.default_forum_layout = Some(default_forum_layout);
         self
     }
-    /// The `default_reaction_emoji` field.
+    /// The emoji on the add-reaction button of posts in a forum or media channel.
     pub fn default_reaction_emoji(
         mut self,
         default_reaction_emoji: crate::api::UpdateDefaultReactionEmojiRequest,
@@ -4497,7 +4541,8 @@ impl CreateGuildChannelRequest {
         self.default_reaction_emoji = Some(default_reaction_emoji);
         self
     }
-    /// The `default_sort_order` field.
+    /// How posts in a forum or media channel are sorted by default: by latest
+    /// activity or by creation date.
     pub fn default_sort_order(
         mut self,
         default_sort_order: rda_model::channel::ThreadSortOrder,
@@ -4505,7 +4550,9 @@ impl CreateGuildChannelRequest {
         self.default_sort_order = Some(default_sort_order);
         self
     }
-    /// The `default_tag_setting` field.
+    /// Whether searching a forum or media channel by several tags finds posts
+    /// with any of them or only posts with all of them. Discord's API reference
+    /// does not list this field; it is part of the request schema.
     pub fn default_tag_setting(
         mut self,
         default_tag_setting: rda_model::channel::ThreadSearchTagSetting,
@@ -4513,7 +4560,9 @@ impl CreateGuildChannelRequest {
         self.default_tag_setting = Some(default_tag_setting);
         self
     }
-    /// The `default_thread_rate_limit_per_user` field.
+    /// The slowmode, in seconds (0 to 21600), that new threads in the channel
+    /// start with. It is copied when a thread is created; changing it later
+    /// does not change existing threads.
     pub fn default_thread_rate_limit_per_user(
         mut self,
         default_thread_rate_limit_per_user: i64,
@@ -4523,12 +4572,13 @@ impl CreateGuildChannelRequest {
         );
         self
     }
-    /// The `nsfw` field.
+    /// Whether the channel is age-restricted.
     pub fn nsfw(mut self, nsfw: bool) -> Self {
         self.nsfw = Some(nsfw);
         self
     }
-    /// The `parent_id` field.
+    /// The category the channel sits in. Clearing it moves the channel out of
+    /// its category.
     pub fn parent_id(
         mut self,
         parent_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -4536,7 +4586,10 @@ impl CreateGuildChannelRequest {
         self.parent_id = Some(parent_id);
         self
     }
-    /// The `permission_overwrites` field.
+    /// The channel's permission overwrites; when editing, the list replaces the
+    /// current one. The bot can only allow or deny permissions it has in the guild
+    /// (or the parent category), unless it has a `MANAGE_ROLES` overwrite in the
+    /// channel. Changing overwrites needs `MANAGE_ROLES`.
     pub fn permission_overwrites(
         mut self,
         permission_overwrites: impl IntoIterator<
@@ -4546,37 +4599,46 @@ impl CreateGuildChannelRequest {
         self.permission_overwrites = Some(permission_overwrites.into_iter().collect());
         self
     }
-    /// The `position` field.
+    /// The channel's place in the channel list; lower comes first. Channels with
+    /// the same position are ordered by ID.
     pub fn position(mut self, position: i64) -> Self {
         self.position = Some(position);
         self
     }
-    /// The `rate_limit_per_user` field.
+    /// Slowmode: how many seconds a member must wait between messages, 0 to
+    /// 21600 (6 hours); 0 turns it off. Bots and members with `BYPASS_SLOWMODE`
+    /// are not limited.
     pub fn rate_limit_per_user(mut self, rate_limit_per_user: i64) -> Self {
         self.rate_limit_per_user = Some(rate_limit_per_user);
         self
     }
-    /// The `rtc_region` field.
+    /// The voice region ID for a voice or stage channel. Unset or cleared means
+    /// Discord picks the region automatically.
     pub fn rtc_region(mut self, rtc_region: impl Into<rda_model::str::Str>) -> Self {
         self.rtc_region = Some(rtc_region.into());
         self
     }
-    /// The `topic` field.
+    /// The channel topic shown in the header: up to 1024 characters, or 4096 for
+    /// forum and media channels (where it holds the post guidelines). Used by
+    /// text, announcement, forum and media channels.
     pub fn topic(mut self, topic: impl Into<rda_model::str::Str>) -> Self {
         self.topic = Some(topic.into());
         self
     }
-    /// The `type` field.
+    /// The kind of channel to create: text, voice, category, announcement, stage,
+    /// forum or media.
     pub fn kind(mut self, kind: rda_model::channel::ChannelType) -> Self {
         self.kind = Some(kind);
         self
     }
-    /// The `user_limit` field.
+    /// How many users may be connected to a voice or stage channel at once; 0
+    /// means no limit. Voice channels allow at most 99, stage channels 10000.
     pub fn user_limit(mut self, user_limit: i64) -> Self {
         self.user_limit = Some(user_limit);
         self
     }
-    /// The `video_quality_mode` field.
+    /// The camera quality in a voice or stage channel: automatic, or full
+    /// (720p).
     pub fn video_quality_mode(
         mut self,
         video_quality_mode: rda_model::channel::VideoQualityMode,
@@ -4737,22 +4799,29 @@ impl CreateGuildInviteRequest {
             unique: None,
         }
     }
-    /// The `max_age` field.
+    /// Seconds until the invite expires; 0 means never. Discord documents 0 to
+    /// 604800 (7 days) and uses 86400 (24 hours) when it is unset; the request
+    /// schema allows up to 5184000.
     pub fn max_age(mut self, max_age: i64) -> Self {
         self.max_age = Some(max_age);
         self
     }
-    /// The `max_uses` field.
+    /// How many times the invite can be used, 0 to 100; 0 (the default) means
+    /// no limit.
     pub fn max_uses(mut self, max_uses: i64) -> Self {
         self.max_uses = Some(max_uses);
         self
     }
-    /// The `role_ids` field.
+    /// Roles that people who accept the invite are given, up to 250. Needs
+    /// `MANAGE_ROLES`, and the roles may not have more permissions than the bot.
+    /// Raw JSON, because the spec also allows a string here.
     pub fn role_ids(mut self, role_ids: rda_model::raw::RawValue) -> Self {
         self.role_ids = Some(role_ids);
         self
     }
-    /// The `target_application_id` field.
+    /// The embedded application the invite opens. Required when the target type
+    /// is an embedded application; the application must have the `EMBEDDED`
+    /// flag.
     pub fn target_application_id(
         mut self,
         target_application_id: rda_model::id::Id<
@@ -4762,7 +4831,8 @@ impl CreateGuildInviteRequest {
         self.target_application_id = Some(target_application_id);
         self
     }
-    /// The `target_type` field.
+    /// What a voice channel invite opens: a user's stream or an embedded
+    /// application (Activity).
     pub fn target_type(
         mut self,
         target_type: rda_model::invite::InviteTargetType,
@@ -4770,7 +4840,8 @@ impl CreateGuildInviteRequest {
         self.target_type = Some(target_type);
         self
     }
-    /// The `target_user_id` field.
+    /// The user whose stream the invite shows. Required when the target type is
+    /// a stream; the user must be streaming in the channel.
     pub fn target_user_id(
         mut self,
         target_user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
@@ -4778,17 +4849,19 @@ impl CreateGuildInviteRequest {
         self.target_user_id = Some(target_user_id);
         self
     }
-    /// The `target_user_ids` field.
+    /// Limits the invite to these users, at most 1000: only they can see and
+    /// accept it. Raw JSON, because the spec also allows a string here.
     pub fn target_user_ids(mut self, target_user_ids: rda_model::raw::RawValue) -> Self {
         self.target_user_ids = Some(target_user_ids);
         self
     }
-    /// The `temporary` field.
+    /// Whether the invite only grants temporary membership. Off by default.
     pub fn temporary(mut self, temporary: bool) -> Self {
         self.temporary = Some(temporary);
         self
     }
-    /// The `unique` field.
+    /// Whether to always make a new invite instead of reusing a similar existing
+    /// one. Use it when creating many single-use invites. Off by default.
     pub fn unique(mut self, unique: bool) -> Self {
         self.unique = Some(unique);
         self
@@ -5111,6 +5184,11 @@ pub struct CreateOrUpdateThreadTagRequest {
 }
 impl CreateOrUpdateThreadTagRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The tag's name. Discord documents a limit of 20 characters; the request
+    ///   schema allows up to 50.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -5120,7 +5198,8 @@ impl CreateOrUpdateThreadTagRequest {
             name: name.into(),
         }
     }
-    /// The `emoji_id` field.
+    /// The ID of a custom guild emoji shown on the tag. Set at most one of this
+    /// and [`emoji_name`](Self::emoji_name).
     pub fn emoji_id(
         mut self,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
@@ -5128,12 +5207,14 @@ impl CreateOrUpdateThreadTagRequest {
         self.emoji_id = Some(emoji_id);
         self
     }
-    /// The `emoji_name` field.
+    /// A standard Unicode emoji shown on the tag. Set at most one of this and
+    /// [`emoji_id`](Self::emoji_id).
     pub fn emoji_name(mut self, emoji_name: impl Into<rda_model::str::Str>) -> Self {
         self.emoji_name = Some(emoji_name.into());
         self
     }
-    /// The `moderated` field.
+    /// Whether only members with `MANAGE_THREADS` may add the tag to a post or
+    /// remove it.
     pub fn moderated(mut self, moderated: bool) -> Self {
         self.moderated = Some(moderated);
         self
@@ -5179,7 +5260,9 @@ impl CreatePrivateChannelRequest {
             recipient_id: None,
         }
     }
-    /// The `access_tokens` field.
+    /// For a group DM: OAuth2 access tokens of the users to add, each granted to
+    /// this app with the `gdm.join` scope. An app may have at most 10 active
+    /// group DMs.
     pub fn access_tokens(
         mut self,
         access_tokens: impl IntoIterator<Item = rda_model::str::Str>,
@@ -5187,7 +5270,7 @@ impl CreatePrivateChannelRequest {
         self.access_tokens = Some(access_tokens.into_iter().collect());
         self
     }
-    /// The `nicks` field.
+    /// For a group DM: nicknames for the members, keyed by user ID.
     pub fn nicks(
         mut self,
         nicks: std::collections::BTreeMap<
@@ -5198,7 +5281,9 @@ impl CreatePrivateChannelRequest {
         self.nicks = Some(nicks);
         self
     }
-    /// The `recipient_id` field.
+    /// The user to open a DM with. Discord returns the existing DM channel when
+    /// there already is one. Open DMs in response to a user action: opening many
+    /// quickly can get the bot rate limited or blocked.
     pub fn recipient_id(
         mut self,
         recipient_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
@@ -5368,6 +5453,11 @@ pub struct CreateStageInstanceRequest {
 }
 impl CreateStageInstanceRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `channel_id`: The stage channel to start the stage in.
+    /// - `topic`: The stage's topic, 1 to 120 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -5381,7 +5471,7 @@ impl CreateStageInstanceRequest {
             topic: topic.into(),
         }
     }
-    /// The `guild_scheduled_event_id` field.
+    /// The scheduled event this stage belongs to.
     pub fn guild_scheduled_event_id(
         mut self,
         guild_scheduled_event_id: rda_model::id::Id<
@@ -5391,7 +5481,8 @@ impl CreateStageInstanceRequest {
         self.guild_scheduled_event_id = Some(guild_scheduled_event_id);
         self
     }
-    /// The `privacy_level` field.
+    /// Who can see the stage. Only guild members (`GUILD_ONLY`) is still
+    /// supported, and it is the default; public stages are deprecated.
     pub fn privacy_level(
         mut self,
         privacy_level: rda_model::channel::StageInstancePrivacyLevel,
@@ -5399,7 +5490,8 @@ impl CreateStageInstanceRequest {
         self.privacy_level = Some(privacy_level);
         self
     }
-    /// The `send_start_notification` field.
+    /// Whether `@everyone` is notified that the stage started. The notification
+    /// is only sent when the bot has the `MENTION_EVERYONE` permission.
     pub fn send_start_notification(mut self, send_start_notification: bool) -> Self {
         self.send_start_notification = Some(send_start_notification);
         self
@@ -5436,6 +5528,10 @@ pub struct CreateTextThreadWithMessageRequest {
 }
 impl CreateTextThreadWithMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The thread name, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -5444,7 +5540,9 @@ impl CreateTextThreadWithMessageRequest {
             rate_limit_per_user: None,
         }
     }
-    /// The `auto_archive_duration` field.
+    /// After how many minutes without activity the thread is archived and
+    /// leaves the channel list: 60, 1440 (1 day), 4320 (3 days) or 10080 (7
+    /// days).
     pub fn auto_archive_duration(
         mut self,
         auto_archive_duration: rda_model::channel::ThreadAutoArchiveDuration,
@@ -5452,7 +5550,8 @@ impl CreateTextThreadWithMessageRequest {
         self.auto_archive_duration = Some(auto_archive_duration);
         self
     }
-    /// The `rate_limit_per_user` field.
+    /// Slowmode in the thread: seconds a member must wait between messages, 0 to
+    /// 21600.
     pub fn rate_limit_per_user(mut self, rate_limit_per_user: i64) -> Self {
         self.rate_limit_per_user = Some(rate_limit_per_user);
         self
@@ -5487,6 +5586,10 @@ pub struct CreateTextThreadWithoutMessageRequest {
 }
 impl CreateTextThreadWithoutMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The thread name, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -5497,7 +5600,9 @@ impl CreateTextThreadWithoutMessageRequest {
             kind: None,
         }
     }
-    /// The `auto_archive_duration` field.
+    /// After how many minutes without activity the thread is archived and
+    /// leaves the channel list: 60, 1440 (1 day), 4320 (3 days) or 10080 (7
+    /// days).
     pub fn auto_archive_duration(
         mut self,
         auto_archive_duration: rda_model::channel::ThreadAutoArchiveDuration,
@@ -5505,17 +5610,21 @@ impl CreateTextThreadWithoutMessageRequest {
         self.auto_archive_duration = Some(auto_archive_duration);
         self
     }
-    /// The `invitable` field.
+    /// For a private thread, whether members without `MANAGE_THREADS` may add
+    /// other members to it.
     pub fn invitable(mut self, invitable: bool) -> Self {
         self.invitable = Some(invitable);
         self
     }
-    /// The `rate_limit_per_user` field.
+    /// Slowmode in the thread: seconds a member must wait between messages, 0 to
+    /// 21600.
     pub fn rate_limit_per_user(mut self, rate_limit_per_user: i64) -> Self {
         self.rate_limit_per_user = Some(rate_limit_per_user);
         self
     }
-    /// The `type` field.
+    /// The kind of thread: public, private or announcement. Discord creates a
+    /// private thread when it is unset, to stay compatible with its first thread
+    /// release; a future API version will make the field required.
     pub fn kind(mut self, kind: rda_model::channel::ChannelType) -> Self {
         self.kind = Some(kind);
         self
@@ -6593,6 +6702,11 @@ pub struct FollowChannelRequest {
 }
 impl FollowChannelRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `webhook_channel_id`: The channel that receives the announcement channel's messages, through a
+    ///   webhook Discord creates there. Needs `MANAGE_WEBHOOKS` in that channel.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         webhook_channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -13027,17 +13141,18 @@ impl SetChannelPermissionOverwriteRequest {
             kind: None,
         }
     }
-    /// The `allow` field.
+    /// The permissions the overwrite grants. Unset means none (`0`).
     pub fn allow(mut self, allow: rda_model::permissions::Permissions) -> Self {
         self.allow = Some(allow);
         self
     }
-    /// The `deny` field.
+    /// The permissions the overwrite takes away. Unset means none (`0`).
     pub fn deny(mut self, deny: rda_model::permissions::Permissions) -> Self {
         self.deny = Some(deny);
         self
     }
-    /// The `type` field.
+    /// Whether the overwrite is for a role or for a member, matching the ID in
+    /// the request path.
     pub fn kind(mut self, kind: rda_model::channel::PermissionOverwriteType) -> Self {
         self.kind = Some(kind);
         self
@@ -14399,7 +14514,8 @@ impl UpdateDefaultReactionEmojiRequest {
             emoji_name: None,
         }
     }
-    /// The `emoji_id` field.
+    /// The ID of a custom guild emoji. Set exactly one of this and
+    /// [`emoji_name`](Self::emoji_name).
     pub fn emoji_id(
         mut self,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
@@ -14407,7 +14523,8 @@ impl UpdateDefaultReactionEmojiRequest {
         self.emoji_id = Some(emoji_id);
         self
     }
-    /// The `emoji_name` field.
+    /// A standard Unicode emoji. Set exactly one of this and
+    /// [`emoji_id`](Self::emoji_id).
     pub fn emoji_name(mut self, emoji_name: impl Into<rda_model::str::Str>) -> Self {
         self.emoji_name = Some(emoji_name.into());
         self
@@ -14446,7 +14563,8 @@ impl UpdateDmRequestPartial {
     pub fn new() -> Self {
         Self { name: None }
     }
-    /// The `name` field.
+    /// The channel name, up to 100 characters. Discord's API reference does not
+    /// describe renaming a one-to-one DM; the field is in the request schema.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -14483,12 +14601,12 @@ impl UpdateGroupDmRequestPartial {
     pub fn new() -> Self {
         Self { icon: None, name: None }
     }
-    /// The `icon` field.
+    /// The group DM's icon as a data URI.
     pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
         self.icon = Some(icon.into());
         self
     }
-    /// The `name` field.
+    /// The group DM's name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -14577,7 +14695,9 @@ impl UpdateGuildChannelRequestPartial {
             video_quality_mode: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `available_tags` field.
+    /// The tags posts in a forum or media channel can carry, at most 20. The list
+    /// replaces the current tags: give the ID of each tag to keep, and only a
+    /// name for a new one.
     pub fn available_tags(
         mut self,
         available_tags: impl IntoIterator<Item = crate::api::UpdateThreadTagRequest>,
@@ -14593,7 +14713,10 @@ impl UpdateGuildChannelRequestPartial {
         self.available_tags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `bitrate` field.
+    /// The audio bitrate of a voice or stage channel in bits per second, at
+    /// least 8000. Voice channels allow up to 96000, 128000 at boost level 1,
+    /// 256000 at level 2, and 384000 at level 3 or with the `VIP_REGIONS`
+    /// feature; stage channels allow up to 64000.
     pub fn bitrate(mut self, bitrate: i64) -> Self {
         self.bitrate = rda_model::patch::Patch::Set(bitrate);
         self
@@ -14604,7 +14727,9 @@ impl UpdateGuildChannelRequestPartial {
         self.bitrate = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_auto_archive_duration` field.
+    /// The archive delay Discord's clients preselect for new threads in the
+    /// channel. The API does not apply it: threads created through the API use
+    /// their own `auto_archive_duration`.
     pub fn default_auto_archive_duration(
         mut self,
         default_auto_archive_duration: rda_model::channel::ThreadAutoArchiveDuration,
@@ -14620,7 +14745,8 @@ impl UpdateGuildChannelRequestPartial {
         self.default_auto_archive_duration = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_forum_layout` field.
+    /// How a forum channel shows its posts by default: as a list or as a
+    /// gallery.
     pub fn default_forum_layout(
         mut self,
         default_forum_layout: rda_model::channel::ForumLayout,
@@ -14634,7 +14760,7 @@ impl UpdateGuildChannelRequestPartial {
         self.default_forum_layout = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_reaction_emoji` field.
+    /// The emoji on the add-reaction button of posts in a forum or media channel.
     pub fn default_reaction_emoji(
         mut self,
         default_reaction_emoji: crate::api::UpdateDefaultReactionEmojiRequest,
@@ -14650,7 +14776,8 @@ impl UpdateGuildChannelRequestPartial {
         self.default_reaction_emoji = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_sort_order` field.
+    /// How posts in a forum or media channel are sorted by default: by latest
+    /// activity or by creation date.
     pub fn default_sort_order(
         mut self,
         default_sort_order: rda_model::channel::ThreadSortOrder,
@@ -14664,7 +14791,9 @@ impl UpdateGuildChannelRequestPartial {
         self.default_sort_order = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_tag_setting` field.
+    /// Whether searching a forum or media channel by several tags finds posts
+    /// with any of them or only posts with all of them. Discord's API reference
+    /// does not list this field; it is part of the request schema.
     pub fn default_tag_setting(
         mut self,
         default_tag_setting: rda_model::channel::ThreadSearchTagSetting,
@@ -14678,7 +14807,9 @@ impl UpdateGuildChannelRequestPartial {
         self.default_tag_setting = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_thread_rate_limit_per_user` field.
+    /// The slowmode, in seconds (0 to 21600), that new threads in the channel
+    /// start with. It is copied when a thread is created; changing it later
+    /// does not change existing threads.
     pub fn default_thread_rate_limit_per_user(
         mut self,
         default_thread_rate_limit_per_user: i64,
@@ -14694,7 +14825,11 @@ impl UpdateGuildChannelRequestPartial {
         self.default_thread_rate_limit_per_user = rda_model::patch::Patch::Null;
         self
     }
-    /// The `flags` field.
+    /// The channel's flags as a bit set. Settable here: `REQUIRE_TAG` (`1 << 4`,
+    /// forum and media channels need a tag on every post),
+    /// `HIDE_MEDIA_DOWNLOAD_OPTIONS` (`1 << 15`, media channels only) and
+    /// `IS_SPOILER_CHANNEL` (`1 << 21`, members must opt in to see the content;
+    /// only when the channel is not age-restricted).
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
@@ -14705,12 +14840,12 @@ impl UpdateGuildChannelRequestPartial {
         self.flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The channel name, 1 to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `nsfw` field.
+    /// Whether the channel is age-restricted.
     pub fn nsfw(mut self, nsfw: bool) -> Self {
         self.nsfw = rda_model::patch::Patch::Set(nsfw);
         self
@@ -14721,7 +14856,8 @@ impl UpdateGuildChannelRequestPartial {
         self.nsfw = rda_model::patch::Patch::Null;
         self
     }
-    /// The `parent_id` field.
+    /// The category the channel sits in. Clearing it moves the channel out of
+    /// its category.
     pub fn parent_id(
         mut self,
         parent_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -14735,7 +14871,10 @@ impl UpdateGuildChannelRequestPartial {
         self.parent_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `permission_overwrites` field.
+    /// The channel's permission overwrites; when editing, the list replaces the
+    /// current one. The bot can only allow or deny permissions it has in the guild
+    /// (or the parent category), unless it has a `MANAGE_ROLES` overwrite in the
+    /// channel. Changing overwrites needs `MANAGE_ROLES`.
     pub fn permission_overwrites(
         mut self,
         permission_overwrites: impl IntoIterator<
@@ -14753,7 +14892,8 @@ impl UpdateGuildChannelRequestPartial {
         self.permission_overwrites = rda_model::patch::Patch::Null;
         self
     }
-    /// The `position` field.
+    /// The channel's place in the channel list; lower comes first. Channels with
+    /// the same position are ordered by ID.
     pub fn position(mut self, position: i64) -> Self {
         self.position = rda_model::patch::Patch::Set(position);
         self
@@ -14764,7 +14904,9 @@ impl UpdateGuildChannelRequestPartial {
         self.position = rda_model::patch::Patch::Null;
         self
     }
-    /// The `rate_limit_per_user` field.
+    /// Slowmode: how many seconds a member must wait between messages, 0 to
+    /// 21600 (6 hours); 0 turns it off. Bots and members with `BYPASS_SLOWMODE`
+    /// are not limited.
     pub fn rate_limit_per_user(mut self, rate_limit_per_user: i64) -> Self {
         self.rate_limit_per_user = rda_model::patch::Patch::Set(rate_limit_per_user);
         self
@@ -14775,7 +14917,8 @@ impl UpdateGuildChannelRequestPartial {
         self.rate_limit_per_user = rda_model::patch::Patch::Null;
         self
     }
-    /// The `rtc_region` field.
+    /// The voice region ID for a voice or stage channel. Unset or cleared means
+    /// Discord picks the region automatically.
     pub fn rtc_region(mut self, rtc_region: impl Into<rda_model::str::Str>) -> Self {
         self.rtc_region = rda_model::patch::Patch::Set(rtc_region.into());
         self
@@ -14786,7 +14929,9 @@ impl UpdateGuildChannelRequestPartial {
         self.rtc_region = rda_model::patch::Patch::Null;
         self
     }
-    /// The `topic` field.
+    /// The channel topic shown in the header: up to 1024 characters, or 4096 for
+    /// forum and media channels (where it holds the post guidelines). Used by
+    /// text, announcement, forum and media channels.
     pub fn topic(mut self, topic: impl Into<rda_model::str::Str>) -> Self {
         self.topic = rda_model::patch::Patch::Set(topic.into());
         self
@@ -14797,7 +14942,9 @@ impl UpdateGuildChannelRequestPartial {
         self.topic = rda_model::patch::Patch::Null;
         self
     }
-    /// The `type` field.
+    /// Converts the channel to another type. Only switching between text and
+    /// announcement channels is supported, and only in guilds with the `NEWS`
+    /// feature.
     pub fn kind(mut self, kind: rda_model::channel::ChannelType) -> Self {
         self.kind = rda_model::patch::Patch::Set(kind);
         self
@@ -14808,7 +14955,8 @@ impl UpdateGuildChannelRequestPartial {
         self.kind = rda_model::patch::Patch::Null;
         self
     }
-    /// The `user_limit` field.
+    /// How many users may be connected to a voice or stage channel at once; 0
+    /// means no limit. Voice channels allow at most 99, stage channels 10000.
     pub fn user_limit(mut self, user_limit: i64) -> Self {
         self.user_limit = rda_model::patch::Patch::Set(user_limit);
         self
@@ -14819,7 +14967,8 @@ impl UpdateGuildChannelRequestPartial {
         self.user_limit = rda_model::patch::Patch::Null;
         self
     }
-    /// The `video_quality_mode` field.
+    /// The camera quality in a voice or stage channel: automatic, or full
+    /// (720p).
     pub fn video_quality_mode(
         mut self,
         video_quality_mode: rda_model::channel::VideoQualityMode,
@@ -15885,7 +16034,8 @@ impl UpdateSelfVoiceStateRequestPartial {
             suppress: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `channel_id` field.
+    /// The stage channel the bot is in. It must be a stage channel the bot has
+    /// already joined.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -15899,7 +16049,9 @@ impl UpdateSelfVoiceStateRequestPartial {
         self.channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `request_to_speak_timestamp` field.
+    /// Raises the bot's hand on the stage at this time, which may be now or in
+    /// the future. Needs `REQUEST_TO_SPEAK`; clearing it lowers the hand, which
+    /// is always allowed.
     pub fn request_to_speak_timestamp(
         mut self,
         request_to_speak_timestamp: rda_model::timestamp::Timestamp,
@@ -15915,7 +16067,8 @@ impl UpdateSelfVoiceStateRequestPartial {
         self.request_to_speak_timestamp = rda_model::patch::Patch::Null;
         self
     }
-    /// The `suppress` field.
+    /// Whether the bot is suppressed (an audience member) on the stage.
+    /// Unsuppressing itself needs `MUTE_MEMBERS`; suppressing is always allowed.
     pub fn suppress(mut self, suppress: bool) -> Self {
         self.suppress = rda_model::patch::Patch::Set(suppress);
         self
@@ -15971,7 +16124,8 @@ impl UpdateStageInstanceRequest {
             topic: None,
         }
     }
-    /// The `privacy_level` field.
+    /// Who can see the stage. Only guild members (`GUILD_ONLY`) is still
+    /// supported, and it is the default; public stages are deprecated.
     pub fn privacy_level(
         mut self,
         privacy_level: rda_model::channel::StageInstancePrivacyLevel,
@@ -15979,7 +16133,7 @@ impl UpdateStageInstanceRequest {
         self.privacy_level = Some(privacy_level);
         self
     }
-    /// The `topic` field.
+    /// The stage's topic, 1 to 120 characters.
     pub fn topic(mut self, topic: impl Into<rda_model::str::Str>) -> Self {
         self.topic = Some(topic.into());
         self
@@ -16042,7 +16196,8 @@ impl UpdateThreadRequestPartial {
             video_quality_mode: None,
         }
     }
-    /// The `applied_tags` field.
+    /// The parent channel's tags on a forum or media post, at most 5. The list
+    /// replaces the current tags.
     pub fn applied_tags(
         mut self,
         applied_tags: impl IntoIterator<
@@ -16052,12 +16207,14 @@ impl UpdateThreadRequestPartial {
         self.applied_tags = Some(applied_tags.into_iter().collect());
         self
     }
-    /// The `archived` field.
+    /// Whether the thread is archived. Other changes need the thread to be
+    /// unarchived already or to be unarchived by this request.
     pub fn archived(mut self, archived: bool) -> Self {
         self.archived = Some(archived);
         self
     }
-    /// The `auto_archive_duration` field.
+    /// After how many minutes without activity the thread is archived: 60, 1440,
+    /// 4320 or 10080.
     pub fn auto_archive_duration(
         mut self,
         auto_archive_duration: rda_model::channel::ThreadAutoArchiveDuration,
@@ -16065,47 +16222,56 @@ impl UpdateThreadRequestPartial {
         self.auto_archive_duration = Some(auto_archive_duration);
         self
     }
-    /// The `bitrate` field.
+    /// An audio bitrate in bits per second, at least 8000. The request schema
+    /// lists it for threads too; Discord's thread documentation does not.
     pub fn bitrate(mut self, bitrate: i64) -> Self {
         self.bitrate = Some(bitrate);
         self
     }
-    /// The `flags` field.
+    /// The thread's channel flags as a bit set. `PINNED` (`1 << 1`) pins a post
+    /// to the top of its forum or media channel and is only allowed there.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `invitable` field.
+    /// Whether members without `MANAGE_THREADS` may add others to the thread.
+    /// Private threads only.
     pub fn invitable(mut self, invitable: bool) -> Self {
         self.invitable = Some(invitable);
         self
     }
-    /// The `locked` field.
+    /// Whether the thread is locked; only members with `MANAGE_THREADS` can
+    /// unarchive a locked thread. Unarchiving an unlocked thread needs only
+    /// `SEND_MESSAGES_IN_THREADS`; other changes need `MANAGE_THREADS`.
     pub fn locked(mut self, locked: bool) -> Self {
         self.locked = Some(locked);
         self
     }
-    /// The `name` field.
+    /// The thread name, 1 to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `rate_limit_per_user` field.
+    /// Slowmode in the thread: seconds a member must wait between messages, 0 to
+    /// 21600. Bots and members with `BYPASS_SLOWMODE` are not limited.
     pub fn rate_limit_per_user(mut self, rate_limit_per_user: i64) -> Self {
         self.rate_limit_per_user = Some(rate_limit_per_user);
         self
     }
-    /// The `rtc_region` field.
+    /// A voice region ID. The request schema lists it for threads too; Discord's
+    /// thread documentation does not.
     pub fn rtc_region(mut self, rtc_region: impl Into<rda_model::str::Str>) -> Self {
         self.rtc_region = Some(rtc_region.into());
         self
     }
-    /// The `user_limit` field.
+    /// A user limit, 0 to 99. The request schema lists it for threads too;
+    /// Discord's thread documentation does not.
     pub fn user_limit(mut self, user_limit: i64) -> Self {
         self.user_limit = Some(user_limit);
         self
     }
-    /// The `video_quality_mode` field.
+    /// A camera quality mode. The request schema lists it for threads too;
+    /// Discord's thread documentation does not.
     pub fn video_quality_mode(
         mut self,
         video_quality_mode: rda_model::channel::VideoQualityMode,
@@ -16177,6 +16343,11 @@ pub struct UpdateThreadTagRequest {
 }
 impl UpdateThreadTagRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The tag's name. Discord documents a limit of 20 characters; the request
+    ///   schema allows up to 50.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -16187,7 +16358,8 @@ impl UpdateThreadTagRequest {
             name: name.into(),
         }
     }
-    /// The `emoji_id` field.
+    /// The ID of a custom guild emoji shown on the tag. Set at most one of this
+    /// and [`emoji_name`](Self::emoji_name).
     pub fn emoji_id(
         mut self,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
@@ -16195,12 +16367,14 @@ impl UpdateThreadTagRequest {
         self.emoji_id = Some(emoji_id);
         self
     }
-    /// The `emoji_name` field.
+    /// A standard Unicode emoji shown on the tag. Set at most one of this and
+    /// [`emoji_id`](Self::emoji_id).
     pub fn emoji_name(mut self, emoji_name: impl Into<rda_model::str::Str>) -> Self {
         self.emoji_name = Some(emoji_name.into());
         self
     }
-    /// The `id` field.
+    /// The ID of an existing tag to keep or change; leave it unset to create a
+    /// new tag.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -16208,7 +16382,8 @@ impl UpdateThreadTagRequest {
         self.id = Some(id);
         self
     }
-    /// The `moderated` field.
+    /// Whether only members with `MANAGE_THREADS` may add the tag to a post or
+    /// remove it.
     pub fn moderated(mut self, moderated: bool) -> Self {
         self.moderated = Some(moderated);
         self
@@ -16249,7 +16424,8 @@ impl UpdateVoiceChannelStatusRequest {
     pub fn new() -> Self {
         Self { status: None }
     }
-    /// The `status` field.
+    /// The status text of the voice channel, up to 500 characters. Needs `SET_VOICE_CHANNEL_STATUS`, plus
+    /// `MANAGE_CHANNELS` when the bot is not connected to the channel.
     pub fn status(mut self, status: impl Into<rda_model::str::Str>) -> Self {
         self.status = Some(status.into());
         self
@@ -16291,7 +16467,8 @@ impl UpdateVoiceStateRequestPartial {
             suppress: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `channel_id` field.
+    /// The stage channel the user is in. It must be a stage channel the user has
+    /// already joined.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -16305,7 +16482,9 @@ impl UpdateVoiceStateRequestPartial {
         self.channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `suppress` field.
+    /// Whether the user is suppressed (an audience member) on the stage. Needs
+    /// `MUTE_MEMBERS`. Unsuppressing a non-bot user sets their request to speak
+    /// to now; suppressing removes it.
     pub fn suppress(mut self, suppress: bool) -> Self {
         self.suppress = rda_model::patch::Patch::Set(suppress);
         self
