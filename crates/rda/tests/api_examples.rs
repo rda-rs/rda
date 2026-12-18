@@ -8,6 +8,7 @@
     feature = "cache",
     feature = "flows",
     feature = "local-store",
+    feature = "telemetry",
     not(target_arch = "wasm32")
 ))]
 #![allow(dead_code, unreachable_pub, clippy::unused_async)]
