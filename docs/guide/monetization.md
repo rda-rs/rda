@@ -225,6 +225,34 @@ let out = bot.slash("export").entitlement(PRO.get()).send().await;
 assert_eq!(out.reply().unwrap().content(), Some("Exported"));
 ```
 
+To test a purchase from end to end, grant it with
+`bot.grant_entitlement(sku, user)`. From then on that user's
+interactions carry the entitlement, and the test bot's mock Discord
+lists it (`GET /applications/{id}/entitlements`), returns it by ID and
+marks it consumed when your code consumes it. The returned entitlement
+is what an `ENTITLEMENT_CREATE` event would carry; the test bot runs no
+gateway, so pass it to the code under test yourself:
+
+```rust
+use rda::monetization::{ConsumableLedger, Redemption};
+
+let bought = bot.grant_entitlement(COINS.get(), rda_test::bot::DEFAULT_USER_ID);
+let ledger = ConsumableLedger::new(store);
+let outcome = ledger.redeem(bot.http(), &bought, async |_| Ok(())).await?;
+assert_eq!(outcome, Redemption::Credited);
+// Consumed: a second redeem does not credit again.
+assert_eq!(
+    ledger.redeem(bot.http(), &bought, async |_| Ok(())).await?,
+    Redemption::AlreadyCredited
+);
+```
+
+An `EntitlementEvents` stream given `bot.http().clone()` takes it with
+`stream.deliver(EntitlementChange::Created, bought, EntitlementSource::Gateway)`,
+and its reconciliation finds the granted entitlements in the listing.
+Responses you set for these routes with `respond` or `respond_always`
+take precedence, to simulate Discord's errors.
+
 ## Entitlement events
 
 Discord reports entitlement changes as events:

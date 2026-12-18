@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `TestBot::grant_entitlement(sku, user)` (`rda-test`) grants a test
+  user a purchase and returns the entitlement Discord would report.
+  The user's later interactions carry it, and the test bot's mock
+  Discord lists it, returns it by ID and marks it consumed, so ledgers,
+  entitlement streams and reconciliation can be tested end to end.
 - An `HttpBot` serving webhook events gives the entitlement streams they
   feed (`WebhookEvents::entitlement_events`) its own REST client when it
   starts serving, so such a stream no longer needs

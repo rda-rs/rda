@@ -244,3 +244,96 @@ async fn handlers_read_and_consume_the_payload_entitlements() {
     let none = bot.slash("claim").send().await;
     assert_eq!(none.reply().unwrap().content(), Some("Claimed 0"));
 }
+
+/// Counts the coin packs bought and not used yet
+#[rda::command]
+async fn packs(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    let unused = ctx
+        .entitlements()
+        .iter()
+        .filter(|entitlement| {
+            entitlement.sku_id.get() == COINS && entitlement.consumed != Some(true)
+        })
+        .count();
+    ctx.reply(format!("Packs {unused}")).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn granted_entitlements_appear_in_interactions_listings_and_the_ledger() {
+    use rda::monetization::{ConsumableLedger, Redemption};
+    use rda::store::Store;
+    use rda_test::bot::{APPLICATION_ID, DEFAULT_USER_ID, TestBot};
+
+    let bot = TestBot::new(|router| router.register(packs));
+    let reply = |out: rda_test::bot::TestOutcome| out.reply().unwrap().content().map(str::to_owned);
+    assert_eq!(
+        reply(bot.slash("packs").send().await).as_deref(),
+        Some("Packs 0")
+    );
+
+    let bought = bot.grant_entitlement(COINS, DEFAULT_USER_ID);
+    let other = bot.grant_entitlement(COINS, 7);
+    assert!(other.id > bought.id);
+    assert_eq!(bought.user_id.map(UserId::get), Some(DEFAULT_USER_ID));
+    assert_eq!(bought.application_id.get(), APPLICATION_ID);
+    assert_eq!(
+        reply(bot.slash("packs").send().await).as_deref(),
+        Some("Packs 1")
+    );
+    assert_eq!(
+        reply(bot.slash("packs").user(7).send().await).as_deref(),
+        Some("Packs 1")
+    );
+
+    // A ledger credits it once and consumes it on the mock.
+    let clock = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+    let ledger = ConsumableLedger::new(Store::memory(clock));
+    let outcome = ledger
+        .redeem(bot.http(), &bought, async |_| Ok(()))
+        .await
+        .unwrap();
+    assert_eq!(outcome, Redemption::Credited);
+    assert_eq!(bot.discord().calls_to(Method::Post, CONSUME).len(), 1);
+    assert_eq!(
+        reply(bot.slash("packs").send().await).as_deref(),
+        Some("Packs 0")
+    );
+
+    // The listing filters by user and says consumed.
+    let application = ApplicationId::new(APPLICATION_ID).unwrap();
+    let mine = bot
+        .http()
+        .entitlements(application)
+        .user(UserId::new(DEFAULT_USER_ID).unwrap())
+        .collect()
+        .await
+        .unwrap();
+    assert_eq!(mine.len(), 1);
+    assert_eq!((mine[0].id, mine[0].consumed), (bought.id, Some(true)));
+    let all = bot
+        .http()
+        .entitlements(application)
+        .page_size(1)
+        .collect()
+        .await
+        .unwrap();
+    let ids: Vec<_> = all.iter().map(|entitlement| entitlement.id).collect();
+    assert_eq!(ids, [bought.id, other.id]);
+    let fetched = bot
+        .http()
+        .api()
+        .get_entitlement(application, other.id.cast())
+        .await
+        .unwrap();
+    assert_eq!(fetched.consumed, Some(false));
+
+    // An entitlement it never granted is unknown.
+    let unknown = bot
+        .http()
+        .api()
+        .consume_entitlement(application, EntitlementId::new(5).unwrap().cast())
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.code(), Some(10029));
+}

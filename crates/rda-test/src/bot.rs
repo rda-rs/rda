@@ -27,8 +27,8 @@
 //! # }
 //! ```
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
 use rda::interaction::command::ResponseSettings;
@@ -39,12 +39,14 @@ use rda_base::time::{Clock, Wall};
 use rda_gateway::shard::interaction::InteractionFrame;
 use rda_http::client::Http;
 use rda_http::route::Method;
+use rda_model::json::FromJson as _;
+use rda_model::monetization::Entitlement;
 use rda_model::secret::Token;
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use crate::mock::{MockCall, MockDiscord, MockResponse};
+use crate::mock::{MockCall, MockDiscord, MockResponse, api_path};
 use crate::sent::{SentMessage, read_body};
 
 const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
@@ -55,6 +57,12 @@ const MESSAGE: &str = r#"{"id": "900", "channel_id": "10", "author": {"id": "3",
     "discriminator": "0"}, "content": "", "timestamp": "2026-01-01T00:00:00Z", "edited_timestamp": null,
     "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],
     "embeds": [], "pinned": false, "type": 0}"#;
+const ENTITLEMENTS: &str = "/applications/{application_id}/entitlements";
+const ENTITLEMENT: &str = "/applications/{application_id}/entitlements/{entitlement_id}";
+const CONSUME: &str = "/applications/{application_id}/entitlements/{entitlement_id}/consume";
+/// The ID of the first entitlement [`TestBot::grant_entitlement`] grants;
+/// later ones count up from it.
+const FIRST_GRANTED: u64 = 1_100_000_000_000_001_000;
 /// The application ID the test bot uses.
 pub const APPLICATION_ID: u64 = 3;
 /// The user ID interactions come from unless set otherwise.
@@ -69,7 +77,13 @@ pub struct TestBot {
     clock: Arc<dyn Clock>,
     done: tokio::sync::Mutex<mpsc::UnboundedReceiver<()>>,
     next_id: AtomicU64,
+    /// The entitlements granted with `grant_entitlement`, as Discord
+    /// would list them; shared with the mock's entitlement routes.
+    entitlements: Granted,
 }
+
+/// Entitlements granted to test users, in the order granted (so by ID).
+type Granted = Arc<Mutex<Vec<Value>>>;
 
 impl std::fmt::Debug for TestBot {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -150,6 +164,8 @@ impl TestBot {
             config.waiters = Some(rda_gateway::waiter::Registry::new(Arc::clone(&clock)));
             config
         });
+        let entitlements = Granted::default();
+        serve_entitlements(&discord, &entitlements);
         Self {
             discord,
             http,
@@ -157,7 +173,75 @@ impl TestBot {
             clock,
             done: tokio::sync::Mutex::new(receiver),
             next_id: AtomicU64::new(1000),
+            entitlements,
         }
+    }
+
+    /// Grants `user` an entitlement to `sku`, as if they bought it, and
+    /// returns it, the way Discord reports a purchase: a `PURCHASE`
+    /// entitlement of [`APPLICATION_ID`], not consumed, not deleted and
+    /// without start or end date. Each call grants a new entitlement with
+    /// a higher ID.
+    ///
+    /// From then on the bot sees the purchase everywhere Discord shows it:
+    ///
+    /// - Interactions sent as `user` carry it in their `entitlements`
+    ///   (in its current state), so `ctx.entitlements()` and SKU checks
+    ///   find it.
+    /// - The mock lists it for `GET /applications/{id}/entitlements`
+    ///   (honouring `user_id`, `sku_ids`, `after`, `before`, `limit` and
+    ///   `exclude_deleted`), so reconciliation and REST lookups find it,
+    ///   and returns it for `GET /applications/{id}/entitlements/{id}`.
+    /// - `POST .../consume` marks it consumed (`204`); an ID it never
+    ///   granted gets Discord's Unknown Entitlement error (`10029`).
+    ///
+    /// Responses set for these routes with [`MockDiscord::respond`] or
+    /// [`MockDiscord::respond_always`] still go first, to test failures. The bot runs no gateway, so
+    /// nothing receives an `ENTITLEMENT_CREATE` event by itself: pass the
+    /// returned entitlement to the code under test, for example to an
+    /// `EntitlementEvents` stream given [`http`](Self::http) with
+    /// `deliver(EntitlementChange::Created, entitlement, EntitlementSource::Gateway)`,
+    /// or to a `ConsumableLedger`'s `redeem`.
+    ///
+    /// # Panics
+    ///
+    /// Only if the entitlement model stopped accepting the shape Discord
+    /// documents for an entitlement, which this crate's tests catch.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(bot: rda_test::bot::TestBot) -> rda::Result {
+    /// use rda::monetization::{ConsumableLedger, Redemption};
+    /// use rda::store::Store;
+    ///
+    /// let coins = bot.grant_entitlement(5, 42);
+    /// let store = Store::memory(std::sync::Arc::new(rda_rt::tokio::RealClock::new()));
+    /// let ledger = ConsumableLedger::new(store);
+    /// let outcome = ledger.redeem(bot.http(), &coins, async |_| Ok(())).await?;
+    /// assert_eq!(outcome, Redemption::Credited);
+    /// # Ok(()) }
+    /// ```
+    pub fn grant_entitlement(&self, sku: u64, user: u64) -> Entitlement {
+        let mut granted = lock(&self.entitlements);
+        let id = FIRST_GRANTED + granted.len() as u64;
+        // discord: developers/resources/entitlement.mdx, "Entitlement
+        // Structure"; type 1 is PURCHASE.
+        let entitlement = json!({
+            "id": id.to_string(),
+            "sku_id": sku.to_string(),
+            "application_id": APPLICATION_ID.to_string(),
+            "user_id": user.to_string(),
+            "type": 1,
+            "deleted": false,
+            "consumed": false,
+            "starts_at": null,
+            "ends_at": null,
+        });
+        granted.push(entitlement.clone());
+        drop(granted);
+        Entitlement::from_json(&mut entitlement.to_string().into_bytes())
+            .expect("a granted entitlement parses")
     }
 
     /// The mock Discord, to add responses or look at every request.
@@ -294,10 +378,37 @@ impl TestBot {
     }
 
     fn accept(&self, payload: &Value) {
+        let payload = &self.with_entitlements(payload);
         let frame = json!({"op": 0, "s": 1, "t": "INTERACTION_CREATE", "d": payload});
         let frame =
             InteractionFrame::new(0, Bytes::from(frame.to_string()), self.clock.mono(), None);
         self.worker.accept(frame);
+    }
+
+    /// `payload` with the entitlements granted to its user added to its
+    /// `entitlements`, as Discord sends them.
+    fn with_entitlements(&self, payload: &Value) -> Value {
+        let mut payload = payload.clone();
+        let user = payload
+            .pointer("/member/user/id")
+            .or_else(|| payload.pointer("/user/id"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let granted: Vec<Value> = lock(&self.entitlements)
+            .iter()
+            .filter(|entitlement| {
+                entitlement["deleted"] != Value::Bool(true)
+                    && entitlement["user_id"].as_str() == user.as_deref()
+            })
+            .cloned()
+            .collect();
+        if !granted.is_empty() {
+            match payload.get_mut("entitlements") {
+                Some(Value::Array(list)) => list.extend(granted),
+                _ => payload["entitlements"] = Value::Array(granted),
+            }
+        }
+        payload
     }
 
     async fn run(&self, payload: Value) -> TestOutcome {
@@ -321,6 +432,121 @@ impl TestBot {
             responses: calls.into_iter().filter_map(Response::from_call).collect(),
         }
     }
+}
+
+fn lock(granted: &Granted) -> std::sync::MutexGuard<'_, Vec<Value>> {
+    granted.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Answers the entitlement routes of `discord` from `granted`.
+fn serve_entitlements(discord: &MockDiscord, granted: &Granted) {
+    let list = Arc::clone(granted);
+    discord.respond_with(
+        Method::Get,
+        ENTITLEMENTS,
+        Arc::new(move |call| list_entitlements(&lock(&list), call)),
+    );
+    let one = Arc::clone(granted);
+    discord.respond_with(
+        Method::Get,
+        ENTITLEMENT,
+        Arc::new(move |call| match find(&mut lock(&one), call) {
+            Some(entitlement) => MockResponse::json(200, entitlement.to_string()),
+            None => unknown_entitlement(),
+        }),
+    );
+    let consume = Arc::clone(granted);
+    discord.respond_with(
+        Method::Post,
+        CONSUME,
+        // discord: developers/resources/entitlement.mdx, "Consume an
+        // Entitlement": 204, and the entitlement is listed consumed.
+        Arc::new(move |call| match find(&mut lock(&consume), call) {
+            Some(entitlement) => {
+                entitlement["consumed"] = Value::Bool(true);
+                MockResponse::no_content()
+            }
+            None => unknown_entitlement(),
+        }),
+    );
+}
+
+// discord: developers/topics/opcodes-and-status-codes.mdx, JSON error
+// code 10029.
+fn unknown_entitlement() -> MockResponse {
+    MockResponse::error(404, 10029, "Unknown Entitlement")
+}
+
+/// The granted entitlement whose ID is in `call`'s path.
+fn find<'a>(granted: &'a mut [Value], call: &MockCall) -> Option<&'a mut Value> {
+    let path = api_path(call.path_and_query.split('?').next().unwrap_or_default());
+    let id = path
+        .split("/entitlements/")
+        .nth(1)?
+        .split('/')
+        .next()?
+        .to_owned();
+    granted
+        .iter_mut()
+        .find(|entitlement| entitlement["id"].as_str() == Some(id.as_str()))
+}
+
+/// `GET /applications/{id}/entitlements` over `granted`.
+// discord: developers/resources/entitlement.mdx, "List Entitlements":
+// filters by user and SKUs, pages by `after`/`before`, at most `limit`
+// (default 100), deleted ones only with `exclude_deleted=false`.
+fn list_entitlements(granted: &[Value], call: &MockCall) -> MockResponse {
+    let query = call
+        .path_and_query
+        .split_once('?')
+        .map_or("", |(_, query)| query);
+    let param = |name: &str| {
+        query.split('&').find_map(|pair| {
+            let (key, value) = pair.split_once('=')?;
+            (key == name).then(|| value.replace("%2C", ",").replace("%2c", ","))
+        })
+    };
+    let number = |name: &str| param(name).and_then(|value| value.parse::<u64>().ok());
+    let id = |entitlement: &Value| {
+        entitlement["id"]
+            .as_str()
+            .and_then(|id| id.parse::<u64>().ok())
+            .unwrap_or_default()
+    };
+    let user = param("user_id");
+    let skus: Option<Vec<String>> =
+        param("sku_ids").map(|list| list.split(',').map(str::to_owned).collect());
+    let keep_deleted = param("exclude_deleted").as_deref() == Some("false");
+    let (after, before) = (number("after"), number("before"));
+    let limit = usize::try_from(number("limit").unwrap_or(100)).unwrap_or(100);
+    let matching: Vec<&Value> = granted
+        .iter()
+        .filter(|entitlement| {
+            let sku = entitlement["sku_id"].as_str().unwrap_or_default();
+            (keep_deleted || entitlement["deleted"] != Value::Bool(true))
+                && user
+                    .as_deref()
+                    .is_none_or(|user| entitlement["user_id"].as_str() == Some(user))
+                && skus
+                    .as_ref()
+                    .is_none_or(|skus| skus.iter().any(|wanted| wanted == sku))
+                // Only users hold granted entitlements.
+                && param("guild_id").is_none()
+                && after.is_none_or(|after| id(entitlement) > after)
+                && before.is_none_or(|before| id(entitlement) < before)
+        })
+        .collect();
+    // Without `after`, a `before` page holds the newest ones before it.
+    let skip = if after.is_none() && before.is_some() {
+        matching.len().saturating_sub(limit)
+    } else {
+        0
+    };
+    let page: Vec<&Value> = matching.into_iter().skip(skip).take(limit).collect();
+    MockResponse::json(
+        200,
+        Value::from(page.into_iter().cloned().collect::<Vec<_>>()).to_string(),
+    )
 }
 
 /// The user `id` as Discord sends it in resolved data.
