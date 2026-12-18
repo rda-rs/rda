@@ -210,6 +210,12 @@ events.serve(([0, 0, 0, 0], 8081), shutdown).await?;
 // HttpBot::builder(key).commands(ping).webhook_events(events)
 ```
 
+Once the endpoint runs, set its URL and turn the events on, in the
+Developer Portal or with
+`rda webhooks enable --url https://bot.example.com/events --events ENTITLEMENT_CREATE,APPLICATION_DEAUTHORIZED`
+(see [the CLI](cli.md#rda-webhooks-webhook-events)). Discord saves the
+URL only after the endpoint answered its signed `PING`.
+
 Requests are verified like interactions. RDA answers `204` at once and runs
 your handlers in the background, so a slow handler never makes Discord
 think delivery failed. Discord retries events it thinks were not

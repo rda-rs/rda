@@ -1,0 +1,24 @@
+# {{name}}
+
+A plugin for Discord bots built with [RDA](https://github.com/rda-rs/rda).
+It brings its own commands, state and event handlers; a bot adds it in
+one line:
+
+```rust,ignore
+Client::from_env()?
+    .plugin({{crate_name}}::Greetings::new("Hello"))
+    .run()
+    .await
+```
+
+## Developing it
+
+- `src/lib.rs` holds the plugin: `Plugin::build` registers everything on
+  the bot's `App`, which has the same methods as the client builder
+  (`commands`, `components`, `on`, `state`, `intents`, ...).
+- `tests/plugin.rs` tests it without Discord: a plugin set up on a client
+  (`build()` reports setup errors) and its commands answered through
+  `rda-test`'s `TestBot`. Run them with `cargo test`.
+- To try it in a bot, depend on this crate by path from the bot's
+  `Cargo.toml` (`{{name}} = { path = "../{{name}}" }`) and add the
+  plugin.

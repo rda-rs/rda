@@ -3,8 +3,8 @@
 The `rda-cli` crate builds a binary named `rda` with tools for working on
 a bot: creating a project, a fast edit-and-restart loop, syncing and
 checking commands, permission values and invite links, linked role
-metadata, test entitlements, translation checks and managing the bot's
-background jobs.
+metadata, test entitlements, the SKU lock file, webhook events,
+translation checks and managing the bot's background jobs.
 
 > `rda-cli` is not on crates.io yet. Until it is, install it from a
 > checkout of the repository:
@@ -53,6 +53,8 @@ and never overwrites a file.
 | `--template minimal` | one `main.rs` with one command |
 | `--template moderation` | `/ban`, `/kick` and `/timeout` in their own module: each asks the moderator to confirm, is shown by default only to members with the matching permission, checks the moderator's and (with the preflight) the bot's place in the role hierarchy, and writes the reason into the audit log; with tests |
 | `--template http-worker` | a Cloudflare Worker that receives interactions over HTTP (see [Serverless and Cloudflare Workers](workers.md)) |
+| `--template production` | a bot ready to run sharded on Kubernetes: a Redis store, the pod's shard range from `BOT_POD_ORDINAL`, `BOT_SHARDS_PER_POD` and `BOT_SHARD_TOTAL`, saved sessions for rolling updates, leader-only command sync, logs from `rda::telemetry` (JSON with `RDA_LOG_FORMAT=json`), `/healthz`, `/readyz` and `/metrics`, plus a distroless `Dockerfile` and `k8s/statefulset.yaml` (see [Deploying](deploying.md)) |
+| `--template plugin` | a [plugin](commands.md#plugins) as a library crate: `Greetings` registers a `/greet` command and its settings as state, with tests that set it up on a client and answer the command through `rda-test`'s `TestBot` |
 | `--path <DIR>` | create the project in `DIR` instead of `./NAME` |
 | `--rda-path <DIR>` | depend on a local RDA checkout instead of crates.io |
 
@@ -213,6 +215,53 @@ owns the SKU, without an end date; reload the Discord client to see it.
 It prints the entitlement's ID, which `--delete` takes to remove it
 again. See [monetization](monetization.md) for how the bot sees
 entitlements.
+
+## `rda skus pull`: the SKU lock file
+
+```sh
+rda skus pull            # write skus.lock from Discord's SKU list
+rda skus pull --check    # in CI: fail while skus.lock is stale
+```
+
+Writes the application's SKUs into `skus.lock` (or `--file <FILE>`), one
+`NAME = ID KIND` line each, which `rda::include_skus!` turns into
+constants such as `skus::PRO` (see [monetization](monetization.md)).
+Subscription groups are left out; use the subscription SKU itself.
+
+Pulling again keeps the names already in the file, so rename a SKU's
+constant by editing its line. New SKUs get a name made from their
+Discord name (`"100 Coins"` becomes `SKU_100_COINS`), SKUs Discord no
+longer lists are removed, and the command prints what it added (`+`),
+removed (`-`) and what changed its kind (`~`). A malformed file is never
+overwritten: fix or delete it first.
+
+`--check` writes nothing. It exits with `1` when the file is missing or
+names a SKU that no longer exists or changed its kind, and lists SKUs
+the file does not name as notes, which do not fail the check.
+
+## `rda webhooks`: webhook events
+
+```sh
+rda webhooks enable --url https://bot.example.com/events \
+    --events ENTITLEMENT_CREATE,ENTITLEMENT_UPDATE,APPLICATION_DEAUTHORIZED
+rda webhooks status
+rda webhooks disable
+```
+
+Sets up the application's [webhook events](http-interactions.md#webhook-events),
+which Discord otherwise configures on the app's **Webhooks** page.
+`enable` saves the endpoint URL, the event types and turns the events on
+in one request. The URL must be an `https://` URL with a host (no user
+name, spaces or `#` fragment); `--events` is a comma-separated list of
+Discord's webhook event types, in any case (`entitlement-create` works
+too), and without it the types already subscribed are kept. Discord
+checks the URL before saving it by sending a signed `PING`, so start the
+endpoint first; when Discord refuses, the command exits with `1`.
+
+`disable` turns the events off and keeps the URL and the types. `status`
+prints the URL, the types and whether events are enabled, disabled, or
+disabled by Discord (which happens when the endpoint keeps failing); in
+the last case it exits with `1`, and `enable` turns them on again.
 
 ## `rda perms`: permission values
 

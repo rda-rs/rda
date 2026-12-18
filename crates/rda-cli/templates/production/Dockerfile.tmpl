@@ -1,0 +1,33 @@
+# The bot's image: built in release mode, run on a distroless base as a
+# non-root user. Build it from the project folder (commit Cargo.lock first:
+# the build uses the locked versions):
+#
+#   docker build -t {{name}} .
+#
+# Give the bot its token as a file, never as a plain environment value
+# (those show up in `docker inspect`), and turn core dumps off so a crash
+# cannot write the token to disk:
+#
+#   docker run --ulimit core=0 \
+#     -v /path/to/secrets:/run/secrets:ro \
+#     -e RDA_TOKEN_FILE=/run/secrets/token \
+#     -e BOT_REDIS_URL=redis://redis:6379 \
+#     {{name}}
+
+FROM rust:1.95-bookworm AS build
+# cmake builds the TLS library (aws-lc-rs).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends cmake \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY . .
+RUN cargo build --release --locked --bin {{name}} \
+    && cp target/release/{{name}} /bot
+
+FROM gcr.io/distroless/cc-debian12:nonroot
+COPY --from=build /bot /usr/local/bin/bot
+USER nonroot:nonroot
+# SIGTERM starts the graceful shutdown: running handlers finish and the
+# sessions are saved for the next pod.
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/local/bin/bot"]

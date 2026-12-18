@@ -1,0 +1,81 @@
+mod commands;
+
+use std::net::SocketAddr;
+
+use rda::client::CommandSyncPolicy;
+use rda::config::ShardRange;
+use rda::persist::Persistence;
+use rda::prelude::*;
+
+// `#[rda::main]` starts the async runtime and turns an error into an exit
+// code that says whether the setup is wrong (78) or a retry may work (75).
+#[rda::main]
+async fn main() -> Result {
+    // Logs filtered by `RUST_LOG`; `RDA_LOG_FORMAT=json` (set in the
+    // Kubernetes manifest) writes one JSON object per line.
+    rda::telemetry::init()?;
+
+    // Pod k of the StatefulSet runs shards k*per_pod..(k+1)*per_pod of the
+    // total. Without the variables (a local run) one process runs one shard.
+    let shards = ShardRange::from_ordinal(
+        number("BOT_POD_ORDINAL", 0)?,
+        number("BOT_SHARDS_PER_POD", 1)?,
+        number("BOT_SHARD_TOTAL", 1)?,
+    )?;
+    let health: SocketAddr = setting("BOT_HEALTH_LISTEN")
+        .unwrap_or_else(|| "127.0.0.1:9100".to_owned())
+        .parse()?;
+
+    // Redis holds what the pods share: saved gateway sessions, the
+    // identify pacing across pods and the command-sync lease.
+    let store = Store::redis(&redis_url()?).await?;
+
+    // Reads the token from `RDA_TOKEN_FILE` (the Kubernetes secret),
+    // `RDA_TOKEN` or `DISCORD_TOKEN`.
+    Client::from_env()?
+        .store(store.clone())
+        // Saves the sessions on SIGTERM and resumes them in the new pod,
+        // so a rolling update loses no events.
+        .persist_sessions(Persistence::new())
+        .shards(shards)
+        // One pod syncs the commands per deployment, not every pod.
+        .command_sync(CommandSyncPolicy::leader(store.lease("command-sync")))
+        // `/healthz`, `/readyz` and `/metrics` (Prometheus) for the probes
+        // and the scraper; keep the port inside the cluster.
+        .health_server(health)
+        .metrics_public()
+        .commands(commands::ping)
+        .run()
+        .await
+}
+
+/// A variable that is set and not blank.
+fn setting(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+}
+
+/// A numeric variable, or `default` when it is unset.
+fn number(name: &str, default: u32) -> Result<u32> {
+    match setting(name) {
+        Some(value) => value
+            .trim()
+            .parse()
+            .map_err(|_| Error::internal(format!("{name} must be a number, not `{value}`"))),
+        None => Ok(default),
+    }
+}
+
+/// The Redis URL from `BOT_REDIS_URL`, or the file named by
+/// `BOT_REDIS_URL_FILE` (for a URL with a password, kept in a secret).
+fn redis_url() -> Result<String> {
+    if let Some(path) = setting("BOT_REDIS_URL_FILE") {
+        let url = std::fs::read_to_string(&path)
+            .map_err(|error| Error::internal(format!("cannot read {path}: {error}")))?;
+        return Ok(url.trim().to_owned());
+    }
+    setting("BOT_REDIS_URL").ok_or_else(|| {
+        Error::internal("set BOT_REDIS_URL (or BOT_REDIS_URL_FILE) to the Redis URL")
+    })
+}

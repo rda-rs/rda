@@ -1,0 +1,111 @@
+# The bot as a Kubernetes StatefulSet (Kubernetes 1.28 or later): pod k
+# runs shards k*BOT_SHARDS_PER_POD up to BOT_SHARDS_PER_POD more of
+# BOT_SHARD_TOTAL. Set `replicas` to BOT_SHARD_TOTAL / BOT_SHARDS_PER_POD
+# rounded up, and BOT_SHARD_TOTAL to the shard count Discord recommends
+# (GET /gateway/bot). Create the secret first; the token never goes into
+# this file:
+#
+#   kubectl create secret generic {{name}} \
+#     --from-file=token=./bot-token --from-literal=redis-url=redis://redis:6379
+#   kubectl apply -f k8s/statefulset.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{name}}
+spec:
+  serviceName: {{name}}
+  replicas: 1
+  # Pods start one after another, in identify order.
+  podManagementPolicy: OrderedReady
+  selector:
+    matchLabels:
+      app: {{name}}
+  template:
+    metadata:
+      labels:
+        app: {{name}}
+    spec:
+      # SIGTERM starts the graceful shutdown: handlers finish, sessions are
+      # saved to Redis and the next pod resumes them.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bot
+          image: ghcr.io/example/{{name}}:latest
+          env:
+            - name: RDA_TOKEN_FILE
+              value: /run/secrets/bot/token
+            - name: BOT_REDIS_URL_FILE
+              value: /run/secrets/bot/redis-url
+            - name: BOT_POD_ORDINAL
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['apps.kubernetes.io/pod-index']
+            - name: BOT_SHARDS_PER_POD
+              value: "16"
+            - name: BOT_SHARD_TOTAL
+              value: "16"
+            - name: BOT_HEALTH_LISTEN
+              value: 0.0.0.0:9100
+            - name: RDA_LOG_FORMAT
+              value: json
+            - name: RUST_LOG
+              value: info
+          ports:
+            - name: health
+              containerPort: 9100
+          # Identify pacing can make a start take minutes: allow 15.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 10
+            failureThreshold: 90
+          # Stays green during a Discord outage, so pods are not restarted.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 10
+            failureThreshold: 6
+          # Ready once the pod's shards are connected.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/bot
+              readOnly: true
+      volumes:
+        - name: secrets
+          secret:
+            secretName: {{name}}
+---
+# Headless: gives each pod a stable name and lets Prometheus reach
+# /metrics on the health port.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{name}}
+  labels:
+    app: {{name}}
+spec:
+  clusterIP: None
+  selector:
+    app: {{name}}
+  ports:
+    - name: health
+      port: 9100
+      targetPort: health

@@ -10,6 +10,30 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda new --template plugin` creates a plugin as a library crate: a
+  `Plugin` that registers a command and its settings as state, refusing
+  invalid settings at `build()`, with tests that set it up on a client
+  and answer the command through `rda-test`'s `TestBot`. The name
+  `rda-test` is now reserved for new projects.
+- `rda new --template production` creates a bot set up to run sharded
+  on Kubernetes: a Redis store, the shard range of each pod from
+  `BOT_POD_ORDINAL`, `BOT_SHARDS_PER_POD` and `BOT_SHARD_TOTAL`, saved
+  sessions, leader-only command sync, `rda::telemetry` logs and the
+  health server with metrics, together with a distroless `Dockerfile`,
+  a `.dockerignore` and a `k8s/statefulset.yaml` that sets those
+  variables and reads the token and the Redis URL from a secret.
+- `rda webhooks enable --url <URL> [--events <TYPES>]` sets the
+  application's webhook events URL and event types and turns the events
+  on; `rda webhooks disable` turns them off and `rda webhooks status`
+  shows the settings, exiting with 1 when Discord disabled the events.
+  The URL (`https://` with a host) and the event types are checked
+  before anything is sent.
+- `rda skus pull` writes the application's SKUs into `skus.lock` for
+  `include_skus!`, keeping the names already in the file, adding new SKUs
+  and removing deleted ones (subscription groups are left out).
+  `--check` writes nothing and exits with 1 while the file is missing or
+  names a SKU that no longer exists or changed its kind, for CI;
+  `--file` picks another path.
 - Voice messages: `Reply::voice_message(VoiceMessage)` attaches a
   recording with its duration and waveform (`rda::builders::voice`) and
   sets the voice message flag. The recording is uploaded with an
