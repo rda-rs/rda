@@ -191,11 +191,18 @@ mod tests {
 
     /// `sort` reads its input to the end before it exits, on every
     /// platform: a stand-in for a bot that stops when its input closes.
+    ///
+    /// A `sort` that is a symbolic link is skipped: it usually points
+    /// into a multi-call binary (BusyBox, uutils coreutils) that picks
+    /// the tool from its own file name, and the renamed copy the test
+    /// runs would then not be `sort`.
     fn find_sort() -> Option<PathBuf> {
         let names = ["sort.exe", "sort"];
         std::env::split_paths(&std::env::var_os("PATH")?)
             .flat_map(|dir| names.map(|name| dir.join(name)))
-            .find(|path| path.is_file())
+            .find(|path| {
+                std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file())
+            })
     }
 
     #[test]
