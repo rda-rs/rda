@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The guide's "Coming from another library" page
+  (`docs/guide/coming-from.md`): discord.js, discord.py, Serenity and
+  Poise concepts mapped to their RDA counterparts.
 - The guide's "Messages" page (`docs/guide/messages.md`): sending,
   editing and deleting messages, embeds, files, reactions, formatting
   helpers, allowed mentions, webhooks, threads and forum posts, and

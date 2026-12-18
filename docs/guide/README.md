@@ -73,6 +73,8 @@ Reference:
   releases.
 - [Migrating to 1.0](migrating-to-1.0.md): every change a bot written
   against the 0.x API needs, with the code before and after.
+- [Coming from another library](coming-from.md): discord.js,
+  discord.py, Serenity and Poise concepts and their RDA counterparts.
 
 ## Examples
 

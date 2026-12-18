@@ -53,6 +53,8 @@ automation (self-bots).
 
 - [The guide](docs/guide/README.md): getting started, commands, components
   and modals, events, deploying.
+- [Coming from another library](docs/guide/coming-from.md): discord.js,
+  discord.py, Serenity and Poise concepts mapped to RDA's.
 - [Examples](examples/examples): small bots, one topic each. Run one with
   `RDA_TOKEN=... cargo run -p rda-examples --example hello`.
 - [The `rda` tool](docs/guide/cli.md): `rda new` creates a bot project,

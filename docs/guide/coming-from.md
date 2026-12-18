@@ -1,0 +1,175 @@
+# Coming from another library
+
+If you have written a bot with discord.js, discord.py, Serenity or Poise,
+most of what you know carries over: the Discord concepts are the same,
+and only the names and the shape of the code change. This page maps the
+concepts of those libraries to RDA's, with links to the chapters that
+explain each one.
+
+All RDA examples assume `use rda::prelude::*;`.
+
+## What is different everywhere
+
+A few things work differently from all four libraries. Knowing them saves
+the most surprises:
+
+- **Commands are functions with an attribute.** `#[command]` turns an
+  `async fn` into a slash command; its parameters are the options, its
+  doc comment the description. There is no command handler to write and
+  no `interactionCreate` switch: you register commands on the client
+  builder with `.commands((ping, roll))`, and RDA routes each interaction
+  to its handler.
+- **Commands are synced for you.** At start-up the client compares its
+  commands with Discord's and updates them only when they changed. Set
+  `RDA_DEV_GUILD` while you develop to sync to one test server, where
+  changes show at once. There is no separate deploy script; see
+  [Command sync](deploying.md#command-sync).
+- **Answers are never late.** A command that has not answered after 2.5
+  seconds is deferred automatically, and your later `ctx.reply(..)` fills
+  in the placeholder. You rarely call `defer` yourself.
+- **Intents are worked out for you.** Registering a handler for an event
+  adds the intent it needs. Only Message Content must be asked for by
+  hand; see [Intents](events.md#intents).
+- **Messages ping nobody by default.** A mention in the text shows the
+  name, but no user, role or `@everyone` is notified unless the message
+  allows it. The other libraries leave this to Discord by default,
+  which notifies the users, roles and `@everyone` written in the text. See [Mentions and pings](messages.md#mentions-and-pings).
+- **Errors are values for the user.** A handler returns `rda::Result`.
+  A *user error* (`rda::bail!("..")`, `rda::ensure!(..)`,
+  `.or_user("..")`) is shown to the user as is; any other error shows a
+  generic message with a short reference and is logged. See
+  [Errors](commands.md#errors).
+- **Buttons survive restarts.** A routed component handler
+  (`#[component("vote:{id}")]`) finds its data in the custom ID, so it
+  keeps working after a restart without registering anything again. See
+  [Handling clicks](components-and-modals.md#handling-clicks).
+
+## From discord.js
+
+| discord.js | RDA |
+|---|---|
+| `new Client({ intents })`, `client.login(token)` | `Client::from_env()?.commands(..).run().await` reads the token from `RDA_TOKEN`; intents come from your handlers ([Getting started](getting-started.md)) |
+| `client.commands = new Collection()` and a command handler file per command | One `#[command] async fn` per command, registered with `.commands(..)` ([Commands](commands.md)) |
+| `deploy-commands.js` with `REST` and `Routes` | Nothing: the client syncs at start-up; `rda commands diff` and `rda commands sync` from [the `rda` tool](cli.md) when you want to see or apply changes by hand |
+| `SlashCommandBuilder` options (`addStringOption`, `setRequired`, `setMinValue`, `addChoices`) | Typed parameters: `Option<T>` for optional ones, `#[option(min = .., max = ..)]`, `#[derive(Choice)]` enums ([Options](commands.md#options)) |
+| `interaction.reply({ content, ephemeral })` | `ctx.reply("..").ephemeral().await?` |
+| `deferReply()`, `editReply()`, `followUp()` | Automatic defer; `handle.edit(..)` on the returned `ReplyHandle`; `ctx.followup(..)` ([Answering](commands.md#answering)) |
+| `client.on(Events.InteractionCreate)` with `isButton()` and `customId` checks | `#[component("prefix:{field}")]` handlers, routed by custom ID ([Handling clicks](components-and-modals.md#handling-clicks)) |
+| `ButtonBuilder`, `ActionRowBuilder`, `StringSelectMenuBuilder` | `Button`, `Select` and `Component` builders ([Components and modals](components-and-modals.md)) |
+| `ModalBuilder` and `TextInputBuilder` | `#[derive(Modal)]` on a struct, `ctx.modal::<M>()` or a `#[modal]` handler ([Modals](components-and-modals.md#modals)) |
+| `EmbedBuilder`, `AttachmentBuilder` | `Embed`, `Upload` ([Messages](messages.md)) |
+| `channel.send(..)`, `message.edit(..)`, `message.react(..)` | `channel.send(&ctx, ..)`, `message.edit(&ctx, ..)`, `message.react(&ctx, ..)` ([Messages](messages.md)) |
+| `client.on(Events.GuildMemberAdd, member => ..)` | `.on(async \|member: GuildMemberAdd\| ..)`: the parameter's type selects the event ([Events](events.md)) |
+| `client.guilds.cache`, `guild.members.cache` (a `Collection`) | The cache: an `Arc<Cache>` handler parameter ([The cache](events.md#the-cache)) |
+| `guild.members.fetch(id)`, `guild.channels.fetch(id)` (cache first, then the API) | `ctx.resolve().member(guild, id)`, `.channel(id)`: the cache first, then Discord ([Cache first, then Discord](events.md#cache-first-then-discord)) |
+| `Partials` for uncached messages, reactions and members | Not needed: events always carry Discord's data and IDs; the cached value before a change or deletion is the `old` field, `None` when the cache did not have it ([Handlers](events.md#handlers)) |
+| `awaitMessageComponent()`, `createMessageComponentCollector()` | `handle.wait_for_click()`, `handle.clicks()` on a reply ([Answering](commands.md#answering)) |
+| `channel.awaitMessages()`, `createMessageCollector()`, `awaitReactions()` | `ctx.wait_for(..)` and `ctx.collect(..)` with a filter and a timeout ([Waiting for an event](events.md#waiting-for-an-event)) |
+| `member.permissionsIn(channel)`, `PermissionsBitField` | `ctx.permissions_in(user, channel)`, `Permissions` ([Permissions](messages.md#permissions)) |
+| `setDefaultMemberPermissions(..)` | `#[command(default_permissions = BAN_MEMBERS)]`, plus `user_permissions` and `bot_permissions` checked on every use ([Required permissions](commands.md#required-permissions)) |
+| `setInterval` for periodic work | `#[task(every = mins(5))]` ([Recurring tasks](tasks.md)) |
+| `ShardingManager` | The client runs every shard itself; [shard ranges](deploying.md#shard-ranges) split them across processes |
+
+## From discord.py
+
+### `discord.ext.commands`
+
+| discord.py | RDA |
+|---|---|
+| `commands.Bot(command_prefix="!")` | `.prefix(PrefixConfig::new().prefix("!"))`; a command takes prefixes with `#[command(prefix)]` ([Prefix commands](prefix-commands.md)) |
+| `@bot.command()` | `#[command(prefix)]`: a hybrid command that runs as a slash command and from messages, like `@commands.hybrid_command()` |
+| Converters (`member: discord.Member`, `channel: discord.TextChannel`) | Typed parameters (`UserId`, `Member`, `TextChannel`, ...) ([Options](commands.md#options)) |
+| `ctx.send(..)` | `ctx.reply(..)` |
+| `commands.Cog`, `bot.add_cog(..)`, `load_extension(..)` | A `Plugin`: its `build` registers commands, components, handlers, tasks and state on an `App`; add it with `.plugin(..)` ([Plugins](commands.md#plugins)) |
+| `@commands.Cog.listener()`, `@bot.event` | `.on(async \|event: MessageCreate\| ..)` on the client or a plugin's `App` ([Events](events.md)) |
+| `@commands.check(predicate)` | `#[command(check = predicate)]`, where the check is an `async fn(Ctx) -> Result` that rejects with a user error instead of returning `False` ([Checks and cooldowns](commands.md#checks-and-cooldowns)) |
+| `@commands.has_permissions(..)`, `@commands.bot_has_permissions(..)` | `user_permissions = ..`, `bot_permissions = ..` ([Required permissions](commands.md#required-permissions)) |
+| `@commands.is_owner()`, `@commands.guild_only()` | `owners_only`, `guild_only` |
+| `@commands.cooldown(1, 10, BucketType.user)` | `cooldown = per_user(secs(10))`; `.uses(n)` for the rate, `per_guild`, `per_channel`, `per_member` and `global` for the buckets |
+| `@commands.max_concurrency(..)` | `concurrency = per_guild(1)`, with `.queue()` to wait instead of rejecting |
+| `@command.error`, `cog_command_error`, `on_command_error` | `on_error = handler` on the command, `app.on_error(..)` in a plugin, `.on_error(..)` on the client ([Errors](commands.md#errors)). discord.py calls all three; RDA stops at the first handler that returns `Ok` |
+| `before_invoke`, `after_invoke`, `bot.check` | Middleware (`rda::middleware::command`) on the client, a plugin, a group or a command |
+| The built-in `!help` (`HelpCommand`) | `rda::builtins::help()`: a `/help` command that lists every command ([Ready-made commands](commands.md#ready-made-commands)) |
+| `bot.wait_for("message", check=.., timeout=..)` | `ctx.wait_for(\|message: &MessageCreate\| ..).timeout(secs(30))`; `None` when the time runs out ([Waiting for an event](events.md#waiting-for-an-event)) |
+| `@tasks.loop(minutes=5)` | `#[task(every = mins(5))]` added with `.tasks(..)` ([Recurring tasks](tasks.md)) |
+| `@tasks.loop(time=datetime.time(9, 0, tzinfo=..))` | `#[task(cron = "0 9 * * *", tz = "Europe/Berlin")]` (feature `cron`) |
+| Attributes on the bot (`bot.db = pool`) | `.state(pool)` on the builder and a `State<Pool>` parameter ([Shared state](commands.md#shared-state)) |
+| `guild.get_member(id)` (cache) and `guild.fetch_member(id)` (API) | `cache.guild(guild)?.member(id)` reads only the cache; `ctx.resolve().member(guild, id)` tries the cache, then Discord |
+
+### `discord.app_commands`
+
+| discord.py | RDA |
+|---|---|
+| `@app_commands.command()`, `@bot.tree.command()` | `#[command]` |
+| `@app_commands.describe(x="..")` | `#[option(desc = "..")]` on the parameter; the function's doc comment describes the command |
+| `app_commands.Range[int, 1, 10]` | `#[option(min = 1, max = 10)]` |
+| `@app_commands.choices(..)`, an `Enum` parameter | `#[derive(Choice)]` on an enum ([Choices](commands.md#choices)) |
+| `@app_commands.autocomplete(x=..)` | `#[option(autocomplete = complete_x)]` ([Autocomplete](commands.md#autocomplete)) |
+| `app_commands.Transformer` | Implement `SlashOption` (`rda::interaction::command`) for a type of your own, or use `#[derive(Args)]` for a group of options ([Option groups](commands.md#option-groups)) |
+| `app_commands.Group` | `#[group(subcommands(..))]` ([Groups and subcommands](commands.md#groups-and-subcommands)) |
+| `@app_commands.context_menu()` | `#[command(user_menu = "..")]`, `#[command(message_menu = "..")]` ([Context menus](commands.md#context-menus)) |
+| `@app_commands.default_permissions(..)`, `@app_commands.guild_only()` | `default_permissions = ..`, `guild_only` |
+| `@app_commands.checks.has_permissions(..)`, `checks.cooldown(..)` | `user_permissions = ..`, `cooldown = ..` |
+| `await bot.tree.sync()` | Automatic at start-up ([Command sync](deploying.md#command-sync)) |
+| `interaction.response.send_message(..)`, `response.defer()`, `followup.send(..)` | `ctx.reply(..)`, automatic defer (or `ctx.defer()`), `ctx.followup(..)` |
+| `@command.error`, `tree.on_error` | `on_error = handler` on the command, `.on_error(..)` on the client |
+| `discord.ui.View` with `@discord.ui.button` | A routed `#[component]` handler, or a View (`ctx.reply_view(..)`) for state kept in memory ([Components and modals](components-and-modals.md)) |
+| Persistent views (`timeout=None`, a fixed `custom_id`, `bot.add_view(..)`) | Routed `#[component]` handlers survive restarts by themselves; a `PersistentView` keeps a whole state struct in signed custom IDs ([Views that survive a restart](components-and-modals.md#views-that-survive-a-restart)) |
+| `discord.ui.Modal` | `#[derive(Modal)]` ([Modals](components-and-modals.md#modals)) |
+| `discord.Embed`, `discord.File`, `discord.AllowedMentions` | `Embed`, `Upload`, `AllowedMentions` ([Messages](messages.md)) |
+
+## From Serenity and Poise
+
+### Serenity
+
+| Serenity | RDA |
+|---|---|
+| `impl EventHandler` with `async fn message(&self, ctx, msg)` | `.on(async \|message: MessageCreate\| ..)`, one closure or function per event ([Events](events.md)) |
+| `GatewayIntents` passed to `Client::builder` | Worked out from your handlers; add Message Content with `.intents(..)` ([Intents](events.md#intents)) |
+| `Context` with `ctx.http` and `ctx.cache` | Handler parameters: `Http`, `Arc<Cache>`, `EventCtx`, `State<T>` |
+| `ctx.data` (a `TypeMap` behind a lock) | `.state(value)` on the builder and a `State<T>` parameter, with no lock or key type ([Shared state](commands.md#shared-state)) |
+| `ChannelId::say`, `send_message` with `CreateMessage` | `channel.send(&ctx, ..)` with a `Reply` ([Messages](messages.md)) |
+| `CreateEmbed`, `CreateAttachment`, `CreateAllowedMentions` | `Embed`, `Upload`, `AllowedMentions` |
+| `CreateInteractionResponse` and `create_response` | `ctx.reply(..)`, `ctx.followup(..)`, `ctx.show_modal(..)` |
+| `Command::set_global_commands`, `GuildId::set_commands` | Automatic sync at start-up |
+| `cache.guild(id)`, `to_channel(&ctx)` and `CacheHttp` | `Arc<Cache>` for cache reads; `ctx.resolve()` for the cache, then Discord |
+| `ComponentInteractionCollector`, `message.await_component_interaction(..)`, `channel.await_reply(..)` | `handle.wait_for_click()`, `handle.clicks()`, `ctx.wait_for(..)`, `ctx.collect(..)` |
+| The standard framework (`#[command]`, `#[group]`, `StandardFramework`) | `#[command(prefix)]` hybrid commands and `#[group]` ([Prefix commands](prefix-commands.md)) |
+| `ShardManager` | The client runs every shard itself; [shard ranges](deploying.md#shard-ranges) split them across processes |
+
+### Poise
+
+Poise is the closest to RDA: commands are attributed functions in both.
+The keys mostly keep their meaning:
+
+| Poise | RDA |
+|---|---|
+| `#[poise::command(slash_command)]` | `#[command]` |
+| `#[poise::command(slash_command, prefix_command)]` | `#[command(prefix)]` |
+| `#[poise::command(context_menu_command = "..")]` | `#[command(user_menu = "..")]` or `#[command(message_menu = "..")]` |
+| `Context<'_, Data, Error>` | `Ctx`; errors are `rda::Error`, so no error type parameter |
+| `ctx.data()` (the `Data` struct from `setup`) | `State<T>` parameters for any number of values given with `.state(..)` ([Shared state](commands.md#shared-state)) |
+| `ctx.say(..)`, `ctx.send(CreateReply::default()..)` | `ctx.reply(..)` with a string or a `Reply` |
+| `#[description = ".."]` or a doc comment | A doc comment; `#[option(desc = "..")]` for options |
+| `subcommands("add", "remove")` | `#[group(subcommands(add, remove))]` |
+| `check = "fn"`, `FrameworkOptions::command_check` | `check = fn`; a global check is command middleware on the client |
+| `required_permissions`, `required_bot_permissions`, `default_member_permissions` | `user_permissions`, `bot_permissions`, `default_permissions` |
+| `owners_only`, `guild_only`, `hide_in_help` | `owners_only`, `guild_only`, `hidden` |
+| `user_cooldown = 10`, `guild_cooldown = 60` | `cooldown = per_user(secs(10))`, `cooldown = per_guild(secs(60))` |
+| `on_error = "fn"` on a command, `FrameworkOptions::on_error` | `on_error = fn` on a command or group, `.on_error(..)` on the client. Poise calls the command's handler instead of the global one; RDA calls the command's first and hands the error on when it returns `ctx.propagate()` ([Errors](commands.md#errors)) |
+| `pre_command`, `post_command` | Command middleware, which runs around the handler |
+| `#[autocomplete = "fn"]` | `#[option(autocomplete = fn)]` |
+| `#[derive(poise::ChoiceParameter)]`, `#[derive(poise::Modal)]` | `#[derive(Choice)]`, `#[derive(Modal)]` |
+| `poise::builtins::register_globally`, `register_application_commands_buttons` | Automatic sync at start-up; `rda::builtins::register()` for an owner-only command that syncs on demand ([Ready-made commands](commands.md#ready-made-commands)) |
+| `poise::builtins::paginate` | `ctx.paginate(..)` with a `Paginator` ([Confirmations and pages](components-and-modals.md#confirmations-and-pages)) |
+| `serenity::ComponentInteractionCollector` inside a command | `handle.wait_for_click()` and `handle.clicks()` |
+
+## Where to go next
+
+- [Getting started](getting-started.md) sets up a first bot in a few
+  minutes.
+- [Commands](commands.md) and [Components and modals](components-and-modals.md)
+  cover what most ports need.
+- The [cookbook](cookbook.md) has complete bots for common tasks
+  (welcome messages, role menus, tickets, moderation, reminders), which
+  are a good place to compare your existing code with RDA's.

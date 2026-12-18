@@ -489,6 +489,7 @@ These compile without changes but behave differently:
 
 ## Coming from another library
 
-RDA's guide chapters start from scratch and work for bots ported from
-other libraries as well: begin with [Getting started](getting-started.md)
-and [Commands](commands.md).
+This page is about upgrading an RDA bot. To port a bot written with
+discord.js, discord.py, Serenity or Poise, read
+[Coming from another library](coming-from.md): it maps their concepts to
+RDA's.
