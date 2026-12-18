@@ -411,3 +411,37 @@ async fn role_management_needs_manage_roles_and_the_granted_permissions() {
     }
     assert!(discord.calls().is_empty(), "nothing reached Discord");
 }
+
+#[tokio::test(start_paused = true)]
+async fn invites_and_webhooks_need_their_permissions() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let channel = ChannelId::new(TEXT).unwrap();
+
+    let error = channel.create_invite(&via).await.unwrap_err();
+    assert!(
+        error
+            .user_message()
+            .unwrap()
+            .contains("Create Instant Invite"),
+        "{:?}",
+        error.user_message()
+    );
+    for error in [
+        channel.create_webhook(&via, "Alerts").await.unwrap_err(),
+        channel.fetch_webhooks(&via).await.unwrap_err(),
+        GuildId::new(GUILD)
+            .unwrap()
+            .fetch_webhooks(&via)
+            .await
+            .unwrap_err(),
+    ] {
+        assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
+        assert!(
+            error.user_message().unwrap().contains("Manage Webhooks"),
+            "{:?}",
+            error.user_message()
+        );
+    }
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}

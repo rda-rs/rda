@@ -58,14 +58,16 @@ use rda_http::api::{
 };
 use rda_http::builders::Reply;
 use rda_http::client::Http;
-use rda_http::paginate::{AnswerVoters, ChannelMessages};
+use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans};
 use rda_model::channel::{DmChannel, Thread};
 use rda_model::guild::{Emoji, GuildMember};
 use rda_model::id::{ChannelId, EmojiId, GuildId, MessageId, RoleId, UserId};
+use rda_model::invite::Invite;
 use rda_model::message::{Message, MessageFlags, MessageReferenceType, ReactionEmoji};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::{ChannelAction, MemberAction, RoleAction};
 use rda_model::timestamp::Timestamp;
+use rda_model::webhook::Webhook;
 
 use crate::error::{Error, Result};
 #[cfg(feature = "gateway")]
@@ -81,22 +83,26 @@ mod audit_log;
 mod channels;
 pub(crate) mod emojis;
 mod image;
+mod invites;
 mod members;
 mod message_ref;
 mod overwrites;
 mod positions;
 mod roles;
+mod webhooks;
 
 pub use audit_log::AuditLog;
 pub use channels::{
     CreateChannel, CreatePost, CreateThread, DeleteChannel, EditChannel, EditThread, Purge,
 };
 pub use emojis::{CreateEmoji, DeleteEmoji, EditEmoji};
+pub use invites::{CreateInvite, DeleteInvite};
 pub use members::{Prune, PruneDryRun, SearchMembers};
 pub use message_ref::{AsMessage, MessageRef, PollState};
 pub use overwrites::EditOverwrite;
 pub use positions::{SetChannelPosition, SetRolePosition};
 pub use roles::{CreateRole, DeleteRole, EditRole};
+pub use webhooks::CreateWebhook;
 
 /// A least-privilege bot invite: [`Permissions::from_commands`] collects
 /// the `bot_permissions` of a set of commands.
@@ -867,6 +873,79 @@ pub trait ChannelIdExt {
     /// ```
     // discord: developers/resources/channel.mdx, "Delete/Close Channel".
     fn delete(self, via: &impl AsHttp) -> DeleteChannel;
+
+    /// Creates an invite to the channel. Set how long it lasts, how often
+    /// it can be used, whether it grants temporary membership, whether it
+    /// must be new and an audit log reason on the returned
+    /// [`CreateInvite`], then await it for the invite: its link is
+    /// `https://discord.gg/` and its
+    /// [`code`](rda_model::invite::GuildInvite::code).
+    /// Needs the Create Instant Invite permission (Create Invite in the Discord client) in the channel.
+    ///
+    /// With the client's permission preflight on, a bot known to lack the
+    /// permission gets a `MissingPermissions` user error and nothing is
+    /// sent.
+    ///
+    /// Low-level equivalent: [`Api::create_channel_invite`](rda_http::client::Api::create_channel_invite).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, lobby: rda::model::id::ChannelId) -> rda::Result {
+    /// use std::time::Duration;
+    /// use rda::prelude::*;
+    ///
+    /// let invite = lobby
+    ///     .create_invite(&ctx)
+    ///     .max_age(Duration::from_secs(60 * 60))
+    ///     .max_uses(1)
+    ///     .unique(true)
+    ///     .reason("Invite for a new member")
+    ///     .await?;
+    /// ctx.reply(format!("https://discord.gg/{}", invite.code)).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "Create Channel Invite".
+    fn create_invite(self, via: &impl AsHttp) -> CreateInvite;
+
+    /// Creates a webhook named `name` (1 to 80 characters, without
+    /// `clyde` or `discord`) in the channel. Set its default avatar and an
+    /// audit log reason on the returned [`CreateWebhook`], then await it
+    /// for the webhook; post with its ID and token through
+    /// [`WebhookHttp`](rda_http::webhook::WebhookHttp). Needs the Manage
+    /// Webhooks permission in the channel.
+    ///
+    /// With the client's permission preflight on, a bot known to lack the
+    /// permission gets a `MissingPermissions` user error and nothing is
+    /// sent.
+    ///
+    /// Low-level equivalent: [`Api::create_webhook`](rda_http::client::Api::create_webhook).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, alerts: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let webhook = alerts.create_webhook(&ctx, "Alerts").reason("Monitoring").await?;
+    /// # let _ = webhook;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/webhook.mdx, "Create Webhook".
+    fn create_webhook(self, via: &impl AsHttp, name: impl Into<String>) -> CreateWebhook;
+
+    /// Fetches the channel's webhooks. Needs the Manage Webhooks
+    /// permission in the channel.
+    ///
+    /// Low-level equivalent: [`Api::list_channel_webhooks`](rda_http::client::Api::list_channel_webhooks).
+    ///
+    /// # Errors
+    ///
+    /// A `MissingPermissions` user error when the client's permission
+    /// preflight knows the bot lacks Manage Webhooks; otherwise when
+    /// Discord rejects the request.
+    // discord: developers/resources/webhook.mdx, "Get Channel Webhooks".
+    fn fetch_webhooks(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Webhook>>>;
 }
 
 /// The newest creation time, in Unix milliseconds on `http`'s clock, of a
@@ -1025,6 +1104,24 @@ impl ChannelIdExt for ChannelId {
 
     fn delete(self, via: &impl AsHttp) -> DeleteChannel {
         DeleteChannel::new(via.as_http().clone(), self)
+    }
+
+    fn create_invite(self, via: &impl AsHttp) -> CreateInvite {
+        CreateInvite::new(via.as_http().clone(), Gate::of(via), self)
+    }
+
+    fn create_webhook(self, via: &impl AsHttp, name: impl Into<String>) -> CreateWebhook {
+        CreateWebhook::new(via.as_http().clone(), Gate::of(via), self, name.into())
+    }
+
+    fn fetch_webhooks(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Webhook>>> {
+        let (http, gate) = (via.as_http().clone(), Gate::of(via));
+        Box::pin(async move {
+            // discord: developers/resources/webhook.mdx, "Get Channel
+            // Webhooks" (MANAGE_WEBHOOKS).
+            gate.channel(self, ChannelAction::Require(Permissions::MANAGE_WEBHOOKS))?;
+            Ok(http.api().list_channel_webhooks(self).await?)
+        })
     }
 }
 
@@ -2193,6 +2290,83 @@ pub trait GuildIdExt {
     /// ```
     // discord: developers/resources/emoji.mdx, "Delete Guild Emoji".
     fn delete_emoji(self, via: &impl AsHttp, emoji: EmojiId) -> DeleteEmoji;
+
+    /// The guild's bans, in ascending order of the banned user's ID, as a
+    /// lazy [`GuildBans`] pager: start it [`after`](GuildBans::after) a
+    /// user, bound it with [`limit`](GuildBans::limit), then read it with
+    /// `next` or `collect`. Pages hold up to 1000 bans. Needs the Ban
+    /// Members permission.
+    ///
+    /// Low-level equivalent: [`Api::list_guild_bans`](rda_http::client::Api::list_guild_bans).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let mut bans = ctx.guild_id()?.bans(&ctx);
+    /// while let Some(ban) = bans.next().await {
+    ///     let ban = ban?;
+    ///     println!("{}: {:?}", ban.user.username, ban.reason);
+    /// }
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Get Guild Bans".
+    fn bans(self, via: &impl AsHttp) -> GuildBans;
+
+    /// Fetches the guild's invites, with their uses and creators. Needs
+    /// the Manage Guild permission; with only View Audit Log, Discord
+    /// leaves out the invites' metadata (uses, limits, creation time).
+    ///
+    /// Low-level equivalent: [`Api::list_guild_invites`](rda_http::client::Api::list_guild_invites).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example for missing
+    /// permissions.
+    // discord: developers/resources/guild.mdx, "Get Guild Invites"
+    // (MANAGE_GUILD or VIEW_AUDIT_LOG; metadata with MANAGE_GUILD).
+    fn fetch_invites(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Invite>>>;
+
+    /// Deletes the invite `invite`, given as its code (`abc`) or link
+    /// (`https://discord.gg/abc`), so it no longer works. Set an audit log
+    /// reason on the returned [`DeleteInvite`], then await it for the
+    /// deleted invite. Needs the Manage Guild permission, or Manage
+    /// Channels in the invite's channel.
+    ///
+    /// The invite is identified by its code alone: Discord does not check
+    /// that it belongs to this guild.
+    ///
+    /// Low-level equivalent: [`Api::invite_revoke`](rda_http::client::Api::invite_revoke).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .delete_invite(&ctx, "https://discord.gg/abc")
+    ///     .reason("Leaked invite")
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/invite.mdx, "Delete Invite".
+    fn delete_invite(self, via: &impl AsHttp, invite: impl Into<String>) -> DeleteInvite;
+
+    /// Fetches the webhooks of all the guild's channels. Needs the Manage
+    /// Webhooks permission.
+    ///
+    /// Low-level equivalent: [`Api::get_guild_webhooks`](rda_http::client::Api::get_guild_webhooks).
+    ///
+    /// # Errors
+    ///
+    /// A `MissingPermissions` user error when the client's permission
+    /// preflight knows the bot lacks Manage Webhooks; otherwise when
+    /// Discord rejects the request.
+    // discord: developers/resources/webhook.mdx, "Get Guild Webhooks".
+    fn fetch_webhooks(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Webhook>>>;
 }
 
 impl GuildIdExt for GuildId {
@@ -2342,6 +2516,29 @@ impl GuildIdExt for GuildId {
 
     fn delete_emoji(self, via: &impl AsHttp, emoji: EmojiId) -> DeleteEmoji {
         DeleteEmoji::new(via.as_http().clone(), self, emoji)
+    }
+
+    fn bans(self, via: &impl AsHttp) -> GuildBans {
+        via.as_http().guild_bans(self)
+    }
+
+    fn fetch_invites(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Invite>>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().list_guild_invites(self).await?) })
+    }
+
+    fn delete_invite(self, via: &impl AsHttp, invite: impl Into<String>) -> DeleteInvite {
+        DeleteInvite::new(via.as_http().clone(), invite.into())
+    }
+
+    fn fetch_webhooks(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Webhook>>> {
+        let (http, gate) = (via.as_http().clone(), Gate::of(via));
+        Box::pin(async move {
+            // discord: developers/resources/webhook.mdx, "Get Guild
+            // Webhooks" (MANAGE_WEBHOOKS).
+            gate.guild(self, Permissions::MANAGE_WEBHOOKS)?;
+            Ok(http.api().get_guild_webhooks(self).await?)
+        })
     }
 }
 

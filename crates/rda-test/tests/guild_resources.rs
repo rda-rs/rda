@@ -1,16 +1,18 @@
 //! Guild and application resource helpers of `rda::ext` and
-//! `rda::monetization` (roles, emojis) against a mock Discord.
+//! `rda::monetization` (roles, emojis, bans, invites and webhooks)
+//! against a mock Discord.
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use rda::ext::GuildIdExt as _;
+use rda::ext::{ChannelIdExt as _, GuildIdExt as _};
 use rda::model::permissions::Permissions;
 use rda::monetization::ApplicationIdExt as _;
 use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_model::color::Color;
-use rda_model::id::{ApplicationId, EmojiId, GuildId, RoleId};
+use rda_model::id::{ApplicationId, ChannelId, EmojiId, GuildId, RoleId, UserId};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -25,6 +27,18 @@ const APP_EMOJIS: &str = "/applications/{application_id}/emojis";
 const APP_EMOJI: &str = "/applications/{application_id}/emojis/{emoji_id}";
 /// The first bytes of a PNG file, enough for its type to be recognized.
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nab";
+const BANS: &str = "/guilds/{guild_id}/bans";
+const CHANNEL_INVITES: &str = "/channels/{channel_id}/invites";
+const GUILD_INVITES: &str = "/guilds/{guild_id}/invites";
+const INVITE: &str = "/invites/{code}";
+const CHANNEL_WEBHOOKS: &str = "/channels/{channel_id}/webhooks";
+const GUILD_WEBHOOKS: &str = "/guilds/{guild_id}/webhooks";
+const INVITE_JSON: &str = r#"{"type": 0, "code": "abc", "expires_at": null, "guild_id": "9",
+    "guild": {"id": "9", "name": "Lounge", "splash": null, "banner": null, "description": null,
+        "icon": null, "features": []},
+    "channel": null}"#;
+const WEBHOOK_JSON: &str = r#"{"application_id": null, "avatar": null, "channel_id": "10",
+    "guild_id": "9", "id": "11", "name": "Alerts", "type": 1, "token": "secret"}"#;
 const EMOJI_JSON: &str = r#"{"id": "7", "name": "party", "roles": [], "require_colons": true,
     "managed": false, "animated": false, "available": true}"#;
 
@@ -281,5 +295,157 @@ async fn bad_emoji_names_and_images_are_refused_before_sending() {
         .await
         .unwrap_err();
     assert!(long.is_user(), "{long}");
+    assert!(discord.calls().is_empty());
+}
+
+fn ban_json(user: u64) -> String {
+    format!(
+        r#"{{"reason": null, "user": {{"id": "{user}", "username": "u{user}", "discriminator": "0"}}}}"#
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn bans_are_read_a_page_at_a_time() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Get,
+        BANS,
+        MockResponse::json(200, format!("[{}, {}]", ban_json(2), ban_json(3))),
+    );
+    discord.respond(Method::Get, BANS, MockResponse::json(200, "[]"));
+    let http = client(&discord);
+
+    let bans = GuildId::new(9)
+        .unwrap()
+        .bans(&http)
+        .after(UserId::new(1).unwrap())
+        .collect()
+        .await
+        .unwrap();
+
+    assert_eq!(bans.len(), 2);
+    let calls = discord.calls_to(Method::Get, BANS);
+    assert!(
+        calls[0].path_and_query.contains("after=1"),
+        "{}",
+        calls[0].path_and_query
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn invites_are_created_listed_and_deleted() {
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Post,
+        CHANNEL_INVITES,
+        MockResponse::json(200, INVITE_JSON),
+    );
+    discord.respond(
+        Method::Get,
+        GUILD_INVITES,
+        MockResponse::json(200, format!("[{INVITE_JSON}]")),
+    );
+    discord.respond(Method::Delete, INVITE, MockResponse::json(200, INVITE_JSON));
+    let http = client(&discord);
+    let channel = ChannelId::new(10).unwrap();
+    let guild = GuildId::new(9).unwrap();
+
+    let invite = channel
+        .create_invite(&http)
+        .max_age(Duration::from_secs(3600))
+        .max_uses(1)
+        .temporary(false)
+        .unique(true)
+        .reason("New member")
+        .await
+        .unwrap();
+    channel.create_invite(&http).await.unwrap();
+    let listed = guild.fetch_invites(&http).await.unwrap();
+    guild
+        .delete_invite(&http, "https://discord.gg/abc")
+        .reason("Leaked")
+        .await
+        .unwrap();
+
+    assert_eq!(&*invite.code, "abc");
+    assert_eq!(listed.len(), 1);
+    let posts = discord.calls_to(Method::Post, CHANNEL_INVITES);
+    assert_eq!(
+        body(&posts[0]),
+        json!({"max_age": 3600, "max_uses": 1, "temporary": false, "unique": true})
+    );
+    assert_eq!(posts[0].headers["x-audit-log-reason"], "New%20member");
+    assert_eq!(body(&posts[1]), json!({}), "an empty body is still sent");
+    let deletes = discord.calls_to(Method::Delete, INVITE);
+    assert_eq!(deletes[0].path_and_query, "/api/v10/invites/abc");
+    assert_eq!(deletes[0].headers["x-audit-log-reason"], "Leaked");
+}
+
+#[tokio::test(start_paused = true)]
+async fn webhooks_are_created_and_listed() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Post,
+        CHANNEL_WEBHOOKS,
+        MockResponse::json(200, WEBHOOK_JSON),
+    );
+    discord.respond(
+        Method::Get,
+        CHANNEL_WEBHOOKS,
+        MockResponse::json(200, format!("[{WEBHOOK_JSON}]")),
+    );
+    discord.respond(
+        Method::Get,
+        GUILD_WEBHOOKS,
+        MockResponse::json(200, format!("[{WEBHOOK_JSON}]")),
+    );
+    let http = client(&discord);
+    let channel = ChannelId::new(10).unwrap();
+
+    let webhook = channel
+        .create_webhook(&http, "Alerts")
+        .avatar(PNG)
+        .reason("Monitoring")
+        .await
+        .unwrap();
+    let in_channel = channel.fetch_webhooks(&http).await.unwrap();
+    let in_guild = GuildId::new(9)
+        .unwrap()
+        .fetch_webhooks(&http)
+        .await
+        .unwrap();
+
+    assert_eq!(webhook.name.as_deref(), Some("Alerts"));
+    assert_eq!((in_channel.len(), in_guild.len()), (1, 1));
+    let posts = discord.calls_to(Method::Post, CHANNEL_WEBHOOKS);
+    assert_eq!(
+        body(&posts[0]),
+        json!({"name": "Alerts", "avatar": "data:image/png;base64,iVBORw0KGgphYg=="})
+    );
+    assert_eq!(posts[0].headers["x-audit-log-reason"], "Monitoring");
+}
+
+#[tokio::test(start_paused = true)]
+async fn bad_invites_and_webhook_names_are_refused_before_sending() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let channel = ChannelId::new(10).unwrap();
+
+    let uses = channel
+        .create_invite(&http)
+        .max_uses(101)
+        .await
+        .unwrap_err();
+    assert!(uses.is_user(), "{uses}");
+    let code = GuildId::new(9)
+        .unwrap()
+        .delete_invite(&http, "https://discord.gg/")
+        .await
+        .unwrap_err();
+    assert!(code.is_user(), "{code}");
+    for name in ["", "My Discord Bridge", "CLYDE", &"x".repeat(81)] {
+        let error = channel.create_webhook(&http, name).await.unwrap_err();
+        assert!(error.is_user(), "{name}: {error}");
+    }
     assert!(discord.calls().is_empty());
 }

@@ -29,6 +29,18 @@ All crates in the workspace share one version and one changelog.
   read from its first bytes and it is sent as a data URI. Names outside
   2 to 32 characters, images over 256 KiB and other file types fail
   with a user error before anything is sent.
+- Ban, invite and webhook helpers. `GuildIdExt::bans` reads the
+  guild's bans as a `GuildBans` pager; `GuildIdExt::fetch_invites`,
+  `delete_invite(code or link)` (`DeleteInvite`, with `reason`) and
+  `fetch_webhooks`; `ChannelIdExt::create_invite` (`CreateInvite`,
+  with `max_age`, `max_uses`, `temporary`, `unique` and `reason`,
+  awaiting to a `GuildInvite`), `create_webhook(name)`
+  (`CreateWebhook`, with `avatar` from the image's bytes and `reason`)
+  and `fetch_webhooks`. More than 100 invite uses and webhook names
+  Discord refuses (empty, over 80 characters, or containing `clyde` or
+  `discord`) fail with a user error before anything is sent; the
+  permission preflight checks Create Instant Invite and Manage
+  Webhooks.
 - Job histograms: `rda_job_duration_seconds{kind}` (how long each run
   took), `rda_job_schedule_lag_seconds{queue}` (how late each claimed
   job was picked up, on the store's clock) and `rda_job_attempts{kind}`
