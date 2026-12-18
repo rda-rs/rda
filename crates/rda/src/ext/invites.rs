@@ -1,5 +1,6 @@
 //! Invite builders from [`ChannelIdExt`](super::ChannelIdExt) and
-//! [`GuildIdExt`](super::GuildIdExt): creating and deleting invites.
+//! [`GuildIdExt`](super::GuildIdExt): creating and deleting invites; and
+//! looking an invite up with [`fetch_invite`].
 
 use std::fmt;
 use std::future::IntoFuture;
@@ -8,12 +9,12 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_http::api::CreateGuildInviteRequest;
 use rda_http::client::Http;
-use rda_model::id::ChannelId;
+use rda_model::id::{ChannelId, ScheduledEventId};
 use rda_model::invite::{GuildInvite, Invite};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 
-use super::Gate;
+use super::{AsHttp, Gate};
 use crate::error::{Error, Result};
 
 // discord: developers/resources/channel.mdx, "Create Channel Invite":
@@ -237,6 +238,111 @@ impl IntoFuture for DeleteInvite {
             let mut request = self.http.api().invite_revoke(code);
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
+            }
+            Ok(request.await?)
+        })
+    }
+}
+
+/// Looks up the invite `invite`, a code (`abc`) or a link
+/// (`https://discord.gg/abc`, `https://discord.com/invite/abc`): where it
+/// leads, who made it and when it expires. Any invite can be looked up,
+/// even to a guild the bot is not in; it needs no permission. Ask for
+/// member counts or a scheduled event on the returned [`FetchInvite`],
+/// then await it.
+///
+/// The expiration time (`expires_at`) is always included; the
+/// `with_expiration` query parameter of older API versions is no longer
+/// needed.
+///
+/// Lower-level equivalent: [`Api::invite_resolve`](rda_http::client::Api::invite_resolve).
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+/// use rda::ext::fetch_invite;
+/// use rda::model::invite::Invite;
+///
+/// let invite = fetch_invite(&ctx, "https://discord.gg/abc").with_counts().await?;
+/// if let Invite::Guild(invite) = invite {
+///     let members = invite.approximate_member_count.unwrap_or(0);
+///     println!("The invite leads to a guild of about {members} members.");
+/// }
+/// # Ok(()) }
+/// ```
+// discord: developers/resources/invite.mdx, "Get Invite" (query
+// `with_counts` and `guild_scheduled_event_id`; no permission listed);
+// discord-api-types rest/v10/invite.ts (`with_expiration` deprecated:
+// the expiration is always returned).
+pub fn fetch_invite(via: &impl AsHttp, invite: impl Into<String>) -> FetchInvite {
+    FetchInvite {
+        http: via.as_http().clone(),
+        code: invite.into(),
+        with_counts: false,
+        scheduled_event: None,
+    }
+}
+
+/// An invite lookup from [`fetch_invite`]; await it for the [`Invite`].
+#[must_use = "nothing is fetched until it is awaited"]
+pub struct FetchInvite {
+    http: Http,
+    code: String,
+    with_counts: bool,
+    scheduled_event: Option<ScheduledEventId>,
+}
+
+impl FetchInvite {
+    /// Includes the approximate member and online counts of the guild
+    /// the invite leads to (`approximate_member_count`,
+    /// `approximate_presence_count`).
+    pub fn with_counts(mut self) -> Self {
+        self.with_counts = true;
+        self
+    }
+
+    /// Includes the guild scheduled event `event` with the invite, as a
+    /// link to the event would show it.
+    pub fn scheduled_event(mut self, event: ScheduledEventId) -> Self {
+        self.scheduled_event = Some(event);
+        self
+    }
+}
+
+impl fmt::Debug for FetchInvite {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FetchInvite")
+            .field("code", &self.code)
+            .field("with_counts", &self.with_counts)
+            .field("scheduled_event", &self.scheduled_event)
+            .finish_non_exhaustive()
+    }
+}
+
+impl IntoFuture for FetchInvite {
+    type Output = Result<Invite>;
+    type IntoFuture = BoxFuture<'static, Self::Output>;
+
+    /// Fetches the invite.
+    ///
+    /// # Errors
+    ///
+    /// A user error, before anything is sent, for an empty code or link;
+    /// otherwise when Discord rejects it: `404` (error code 10006) for an
+    /// unknown or expired invite.
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let code = invite_code(&self.code);
+            if code.is_empty() {
+                return Err(Error::user("An invite code cannot be empty."));
+            }
+            let mut request = self.http.api().invite_resolve(code);
+            if self.with_counts {
+                request = request.with_counts(true);
+            }
+            if let Some(event) = self.scheduled_event {
+                request = request.guild_scheduled_event_id(event);
             }
             Ok(request.await?)
         })

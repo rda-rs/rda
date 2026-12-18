@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- User and invite lookups: `ctx.resolve().user(id)` (`Resolver::user`)
+  answers from the cache's users, else with `GET /users/{id}`;
+  `user_id.fetch(&ctx)` always asks Discord; `rda::ext::fetch_invite(&ctx,
+  code_or_link)` looks up an invite by code or `discord.gg` /
+  `discord.com/invite` link, with `.with_counts()` and
+  `.scheduled_event(id)`.
 - Member shortcuts on `GuildIdExt`: `move_member`, `disconnect_member`,
   `server_mute`, `server_deafen` and `set_roles` return a pre-filled
   `EditMember`; `add_roles(&ctx, user, [..])` gives several roles at

@@ -53,6 +53,7 @@ use rda_model::permissions::{
     ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, UnknownReason,
     VisibleChannel,
 };
+use rda_model::user::User;
 use rda_model::voice::VoiceState;
 
 use crate::error::{Error, Result};
@@ -466,6 +467,28 @@ impl Resolver {
             .get_guild_sticker(guild, sticker.cast())
             .await?;
         Ok(Arc::new(found))
+    }
+
+    /// The user `user`, in any guild or none.
+    ///
+    /// The local cache answers for the users it keeps (those with at least
+    /// one cached membership, so by default the bot itself); otherwise
+    /// Discord is asked (`GET /users/{id}`), which knows every user. The
+    /// external store is not asked: it keeps guild data, not users. A user
+    /// fetched over REST is not added to the local cache, which keeps
+    /// users only with their memberships.
+    ///
+    /// Lower-level equivalent: [`Api::get_user`](rda_http::client::Api::get_user).
+    ///
+    /// # Errors
+    ///
+    /// The REST error when the cache does not have the user and Discord's
+    /// answer is an error (`404` for an unknown user, error code 10013).
+    pub async fn user(&self, user: UserId) -> Result<Arc<User>> {
+        if let Some(found) = self.cache.as_ref().and_then(|cache| cache.user(user)) {
+            return Ok(found);
+        }
+        Ok(Arc::new(self.http.api().get_user(user).await?))
     }
 
     /// The voice state of `user` in `guild`, or `None` when the user is

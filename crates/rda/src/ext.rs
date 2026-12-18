@@ -71,7 +71,7 @@ use rda_model::message::{Message, MessageFlags, MessageReferenceType, ReactionEm
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::{ChannelAction, MemberAction, RoleAction};
 use rda_model::timestamp::Timestamp;
-use rda_model::user::UserGuildOnboarding;
+use rda_model::user::{User, UserGuildOnboarding};
 use rda_model::webhook::Webhook;
 
 use crate::error::{Error, Result};
@@ -110,7 +110,7 @@ pub use channels::{
     CreateChannel, CreatePost, CreateThread, DeleteChannel, EditChannel, EditThread, Purge,
 };
 pub use emojis::{CreateEmoji, DeleteEmoji, EditEmoji};
-pub use invites::{CreateInvite, DeleteInvite};
+pub use invites::{CreateInvite, DeleteInvite, FetchInvite, fetch_invite};
 pub use member_edit::{AddRoles, EditMember};
 pub use members::{Prune, PruneDryRun, SearchMembers};
 pub use message_ref::{AsMessage, MessageRef, PollState};
@@ -1345,9 +1345,39 @@ pub trait UserIdExt {
     /// middleware first (as [`OutgoingKind::ChannelMessage`]), before the
     /// DM channel is opened; see the [module docs](self).
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage;
+
+    /// Fetches the user from Discord, always with a request: their
+    /// username, display name, avatar and banner as they are now. To take
+    /// a cached copy when there is one, use the context's resolver,
+    /// `ctx.resolve().user(id)` ([`Resolver::user`](crate::resolve::Resolver::user)).
+    ///
+    /// Lower-level equivalent: [`Api::get_user`](rda_http::client::Api::get_user).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, id: rda::model::id::UserId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let user = id.fetch(&ctx).await?;
+    /// ctx.reply(format!("That is {}.", user.display_name())).await?;
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request: `404` (error code 10013) for an
+    /// unknown user.
+    // discord: developers/resources/user.mdx, "Get User".
+    fn fetch(self, via: &impl AsHttp) -> BoxFuture<'static, Result<User>>;
 }
 
 impl UserIdExt for UserId {
+    fn fetch(self, via: &impl AsHttp) -> BoxFuture<'static, Result<User>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().get_user(self).await?) })
+    }
+
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage {
         SendMessage {
             http: via.as_http().clone(),
