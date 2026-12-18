@@ -73,6 +73,11 @@ pub struct ActionRowComponentForMessageRequest {
 }
 impl ActionRowComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `components`: The row's content: 1 to 5 buttons, or a single select menu.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         components: impl IntoIterator<
@@ -86,7 +91,9 @@ impl ActionRowComponentForMessageRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -117,6 +124,12 @@ pub struct ActionRowComponentForModalRequest {
 }
 impl ActionRowComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `components`: The text inputs in the row. Action rows with text inputs in modals are
+    ///   deprecated; wrap inputs in a label component instead.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         components: impl IntoIterator<
@@ -130,7 +143,9 @@ impl ActionRowComponentForModalRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -3736,6 +3751,14 @@ pub struct ButtonComponentForMessageRequest {
 }
 impl ButtonComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `style`: The button style. Primary, secondary, success and danger buttons need a
+    ///   [`custom_id`](Self::custom_id); link buttons need a [`url`](Self::url);
+    ///   premium buttons need a [`sku_id`](Self::sku_id). Link and premium buttons
+    ///   do not send interactions.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         style: rda_model::component::ButtonStyleType,
@@ -3753,32 +3776,39 @@ impl ButtonComponentForMessageRequest {
             url: None,
         }
     }
-    /// The `custom_id` field.
+    /// An ID of the bot's choice, 1 to 100 characters, sent back in the
+    /// interaction when a user uses the component; handy for carrying state. No
+    /// two components of one message or modal may share it.
     pub fn custom_id(mut self, custom_id: impl Into<rda_model::str::Str>) -> Self {
         self.custom_id = Some(custom_id.into());
         self
     }
-    /// The `disabled` field.
+    /// Whether the button is shown greyed out and cannot be clicked. Off by
+    /// default.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `emoji` field.
+    /// An emoji shown on the button. Premium buttons cannot have one.
     pub fn emoji(mut self, emoji: crate::api::ComponentEmojiForRequest) -> Self {
         self.emoji = Some(emoji);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `label` field.
+    /// The text on the button, up to 80 characters. Premium buttons cannot have
+    /// one.
     pub fn label(mut self, label: impl Into<rda_model::str::Str>) -> Self {
         self.label = Some(label.into());
         self
     }
-    /// The `sku_id` field.
+    /// The SKU a premium button sells. Only for premium buttons, which cannot
+    /// have a custom ID, label, URL or emoji.
     pub fn sku_id(
         mut self,
         sku_id: rda_model::id::Id<rda_model::id::marker::SkuMarker>,
@@ -3786,7 +3816,8 @@ impl ButtonComponentForMessageRequest {
         self.sku_id = Some(sku_id);
         self
     }
-    /// The `url` field.
+    /// The link a link button opens, up to 512 characters. Only for link
+    /// buttons.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
@@ -3929,6 +3960,13 @@ pub struct ChannelSelectComponentForMessageRequest {
 }
 impl ChannelSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -3947,7 +3985,7 @@ impl ChannelSelectComponentForMessageRequest {
             kind,
         }
     }
-    /// The `channel_types` field.
+    /// The channel types the menu offers. Unset offers every type.
     pub fn channel_types(
         mut self,
         channel_types: impl IntoIterator<Item = rda_model::channel::ChannelType>,
@@ -3955,7 +3993,8 @@ impl ChannelSelectComponentForMessageRequest {
         self.channel_types = Some(channel_types.into_iter().collect());
         self
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<Item = crate::api::ChannelSelectDefaultValue>,
@@ -3963,32 +4002,36 @@ impl ChannelSelectComponentForMessageRequest {
         self.default_values = Some(default_values.into_iter().collect());
         self
     }
-    /// The `disabled` field.
+    /// Whether the menu is shown greyed out and cannot be used. Off by
+    /// default.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Only used in modals; Discord ignores it in messages.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -4047,6 +4090,13 @@ pub struct ChannelSelectComponentForModalRequest {
 }
 impl ChannelSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -4065,7 +4115,7 @@ impl ChannelSelectComponentForModalRequest {
             kind,
         }
     }
-    /// The `channel_types` field.
+    /// The channel types the menu offers. Unset offers every type.
     pub fn channel_types(
         mut self,
         channel_types: impl IntoIterator<Item = rda_model::channel::ChannelType>,
@@ -4073,7 +4123,8 @@ impl ChannelSelectComponentForModalRequest {
         self.channel_types = Some(channel_types.into_iter().collect());
         self
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<Item = crate::api::ChannelSelectDefaultValue>,
@@ -4081,32 +4132,37 @@ impl ChannelSelectComponentForModalRequest {
         self.default_values = Some(default_values.into_iter().collect());
         self
     }
-    /// The `disabled` field.
+    /// Modals cannot contain disabled components: Discord rejects the modal when
+    /// this is `true`.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Whether the user must make a choice to submit the modal. Required by
+    /// default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -4157,6 +4213,12 @@ pub struct ChannelSelectDefaultValue {
 }
 impl ChannelSelectDefaultValue {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The ID of the channel, role or user to preselect.
+    /// - `kind`: What the ID stands for. Each default value struct accepts only its own
+    ///   kind.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -4188,6 +4250,13 @@ pub struct CheckboxComponentForModalRequest {
 }
 impl CheckboxComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -4200,12 +4269,15 @@ impl CheckboxComponentForModalRequest {
             kind,
         }
     }
-    /// The `default` field.
+    /// Whether the box is checked in advance. A single checkbox cannot be made
+    /// required; use a checkbox group with one option for that.
     pub fn default(mut self, default: bool) -> Self {
         self.default = Some(default);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -4243,6 +4315,14 @@ pub struct CheckboxGroupComponentForModalRequest {
 }
 impl CheckboxGroupComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `options`: The checkboxes, 1 to 10.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -4259,22 +4339,26 @@ impl CheckboxGroupComponentForModalRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many boxes may be checked at most, 1 to 10; all of them when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many boxes must be checked at least, 0 to 10; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `required` field.
+    /// Whether checking boxes is needed to submit the modal. Required by
+    /// default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -4316,6 +4400,11 @@ pub struct CheckboxGroupOptionForRequest {
 }
 impl CheckboxGroupOptionForRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `label`: The text the user sees, 1 to 100 characters.
+    /// - `value`: The value the bot receives for the option, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         label: impl Into<rda_model::str::Str>,
@@ -4328,12 +4417,12 @@ impl CheckboxGroupOptionForRequest {
             value: value.into(),
         }
     }
-    /// The `default` field.
+    /// Whether the option is selected in advance.
     pub fn default(mut self, default: bool) -> Self {
         self.default = Some(default);
         self
     }
-    /// The `description` field.
+    /// A second line of text, up to 100 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
@@ -4366,6 +4455,11 @@ pub struct ComponentEmojiForRequest {
 }
 impl ComponentEmojiForRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The name of the custom emoji, or the Unicode character of a standard
+    ///   emoji.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -4373,7 +4467,7 @@ impl ComponentEmojiForRequest {
             name: name.into(),
         }
     }
-    /// The `id` field.
+    /// The ID of a custom emoji; leave it unset for a standard emoji.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -4408,6 +4502,12 @@ pub struct ContainerComponentForMessageRequest {
 }
 impl ContainerComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `components`: The components inside the container: action rows, text displays,
+    ///   sections, media galleries, separators and files.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         components: impl IntoIterator<
@@ -4423,17 +4523,20 @@ impl ContainerComponentForMessageRequest {
             kind,
         }
     }
-    /// The `accent_color` field.
+    /// The color of the bar on the container's edge, as RGB from `0x000000` to
+    /// `0xFFFFFF`.
     pub fn accent_color(mut self, accent_color: i64) -> Self {
         self.accent_color = Some(accent_color);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `spoiler` field.
+    /// Whether the whole container is blurred until clicked. Off by default.
     pub fn spoiler(mut self, spoiler: bool) -> Self {
         self.spoiler = Some(spoiler);
         self
@@ -6744,6 +6847,12 @@ pub struct FileComponentForMessageRequest {
 }
 impl FileComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `file`: The uploaded file to show. Only `attachment://filename` references to a
+    ///   file uploaded with the message work here.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         file: crate::api::UnfurledMediaRequestWithAttachmentReferenceRequired,
@@ -6756,12 +6865,14 @@ impl FileComponentForMessageRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `spoiler` field.
+    /// Whether the file is blurred until clicked. Off by default.
     pub fn spoiler(mut self, spoiler: bool) -> Self {
         self.spoiler = Some(spoiler);
         self
@@ -6799,6 +6910,13 @@ pub struct FileUploadComponentForModalRequest {
 }
 impl FileUploadComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -6814,7 +6932,9 @@ impl FileUploadComponentForModalRequest {
             kind,
         }
     }
-    /// The `file_types` field.
+    /// The kinds of file accepted, at most 10: `image`, `video`, `audio`, or a
+    /// file extension with its dot such as `.pdf`. Only the extension is
+    /// checked.
     pub fn file_types(
         mut self,
         file_types: impl IntoIterator<Item = rda_model::str::Str>,
@@ -6822,22 +6942,26 @@ impl FileUploadComponentForModalRequest {
         self.file_types = Some(file_types.into_iter().collect());
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many files may be uploaded at most, up to 10; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many files must be uploaded at least, 0 to 10; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `required` field.
+    /// Whether files must be uploaded to submit the modal. Required by
+    /// default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -9677,6 +9801,13 @@ pub struct LabelComponentForModalRequest {
 }
 impl LabelComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `component`: The input the label belongs to: a text input, a select menu, a file
+    ///   upload, a radio group, a checkbox group or a checkbox.
+    /// - `label`: The label text, 1 to 45 characters.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         component: impl Into<crate::api::LabelInputForModalRequest>,
@@ -9691,12 +9822,15 @@ impl LabelComponentForModalRequest {
             kind,
         }
     }
-    /// The `description` field.
+    /// A help text for the input, up to 100 characters; depending on the
+    /// platform it is shown above or below the input.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -9824,6 +9958,11 @@ pub struct MediaGalleryComponentForMessageRequest {
 }
 impl MediaGalleryComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `items`: The media to show in the gallery, 1 to 10.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         items: impl IntoIterator<Item = crate::api::MediaGalleryItemForMessageRequest>,
@@ -9835,7 +9974,9 @@ impl MediaGalleryComponentForMessageRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -9866,6 +10007,10 @@ pub struct MediaGalleryItemForMessageRequest {
 }
 impl MediaGalleryItemForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `media`: The media: a URL or an `attachment://filename` reference.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(media: crate::api::UnfurledMediaRequest) -> Self {
         Self {
@@ -9874,12 +10019,12 @@ impl MediaGalleryItemForMessageRequest {
             spoiler: None,
         }
     }
-    /// The `description` field.
+    /// Alt text for the media, up to 1024 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `spoiler` field.
+    /// Whether the media is blurred until clicked. Off by default.
     pub fn spoiler(mut self, spoiler: bool) -> Self {
         self.spoiler = Some(spoiler);
         self
@@ -10209,6 +10354,13 @@ pub struct MentionableSelectComponentForMessageRequest {
 }
 impl MentionableSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -10226,7 +10378,8 @@ impl MentionableSelectComponentForMessageRequest {
             kind,
         }
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<
@@ -10236,32 +10389,36 @@ impl MentionableSelectComponentForMessageRequest {
         self.default_values = Some(default_values.into_iter().map(Into::into).collect());
         self
     }
-    /// The `disabled` field.
+    /// Whether the menu is shown greyed out and cannot be used. Off by
+    /// default.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Only used in modals; Discord ignores it in messages.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -10316,6 +10473,13 @@ pub struct MentionableSelectComponentForModalRequest {
 }
 impl MentionableSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -10333,7 +10497,8 @@ impl MentionableSelectComponentForModalRequest {
             kind,
         }
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<
@@ -10343,32 +10508,37 @@ impl MentionableSelectComponentForModalRequest {
         self.default_values = Some(default_values.into_iter().map(Into::into).collect());
         self
     }
-    /// The `disabled` field.
+    /// Modals cannot contain disabled components: Discord rejects the modal when
+    /// this is `true`.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Whether the user must make a choice to submit the modal. Required by
+    /// default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -12051,6 +12221,14 @@ pub struct RadioGroupComponentForModalRequest {
 }
 impl RadioGroupComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `options`: The options, 2 to 10; the user picks exactly one.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -12065,12 +12243,14 @@ impl RadioGroupComponentForModalRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `required` field.
+    /// Whether a choice is needed to submit the modal. Required by default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -12106,6 +12286,11 @@ pub struct RadioGroupOptionForRequest {
 }
 impl RadioGroupOptionForRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `label`: The text the user sees, 1 to 100 characters.
+    /// - `value`: The value the bot receives for the option, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         label: impl Into<rda_model::str::Str>,
@@ -12118,12 +12303,12 @@ impl RadioGroupOptionForRequest {
             value: value.into(),
         }
     }
-    /// The `default` field.
+    /// Whether the option is selected in advance.
     pub fn default(mut self, default: bool) -> Self {
         self.default = Some(default);
         self
     }
-    /// The `description` field.
+    /// A second line of text, up to 100 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
@@ -13070,6 +13255,13 @@ pub struct RoleSelectComponentForMessageRequest {
 }
 impl RoleSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -13087,7 +13279,8 @@ impl RoleSelectComponentForMessageRequest {
             kind,
         }
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<Item = crate::api::RoleSelectDefaultValue>,
@@ -13095,32 +13288,36 @@ impl RoleSelectComponentForMessageRequest {
         self.default_values = Some(default_values.into_iter().collect());
         self
     }
-    /// The `disabled` field.
+    /// Whether the menu is shown greyed out and cannot be used. Off by
+    /// default.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Only used in modals; Discord ignores it in messages.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -13175,6 +13372,13 @@ pub struct RoleSelectComponentForModalRequest {
 }
 impl RoleSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -13192,7 +13396,8 @@ impl RoleSelectComponentForModalRequest {
             kind,
         }
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<Item = crate::api::RoleSelectDefaultValue>,
@@ -13200,32 +13405,37 @@ impl RoleSelectComponentForModalRequest {
         self.default_values = Some(default_values.into_iter().collect());
         self
     }
-    /// The `disabled` field.
+    /// Modals cannot contain disabled components: Discord rejects the modal when
+    /// this is `true`.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Whether the user must make a choice to submit the modal. Required by
+    /// default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -13273,6 +13483,12 @@ pub struct RoleSelectDefaultValue {
 }
 impl RoleSelectDefaultValue {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The ID of the channel, role or user to preselect.
+    /// - `kind`: What the ID stands for. Each default value struct accepts only its own
+    ///   kind.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -13499,6 +13715,12 @@ pub struct SectionComponentForMessageRequest {
 }
 impl SectionComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `accessory`: A button or thumbnail shown next to the text.
+    /// - `components`: The section's text: 1 to 3 text displays.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         accessory: impl Into<crate::builders::component::Component>,
@@ -13514,7 +13736,9 @@ impl SectionComponentForMessageRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -13547,6 +13771,10 @@ pub struct SeparatorComponentForMessageRequest {
 }
 impl SeparatorComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(kind: rda_model::component::MessageComponentType) -> Self {
         Self {
@@ -13556,17 +13784,19 @@ impl SeparatorComponentForMessageRequest {
             kind,
         }
     }
-    /// The `divider` field.
+    /// Whether a line is drawn. Drawn by default.
     pub fn divider(mut self, divider: bool) -> Self {
         self.divider = Some(divider);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `spacing` field.
+    /// How much space the separator takes: small (the default) or large.
     pub fn spacing(
         mut self,
         spacing: rda_model::component::MessageComponentSeparatorSpacingSize,
@@ -14344,6 +14574,14 @@ pub struct StringSelectComponentForMessageRequest {
 }
 impl StringSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `options`: The choices in the menu, 1 to 25.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -14362,32 +14600,36 @@ impl StringSelectComponentForMessageRequest {
             kind,
         }
     }
-    /// The `disabled` field.
+    /// Whether the menu is shown greyed out and cannot be used. Off by
+    /// default.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Only used in modals; Discord ignores it in messages.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -14440,6 +14682,14 @@ pub struct StringSelectComponentForModalRequest {
 }
 impl StringSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `options`: The choices in the menu, 1 to 25.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -14458,32 +14708,37 @@ impl StringSelectComponentForModalRequest {
             kind,
         }
     }
-    /// The `disabled` field.
+    /// Modals cannot contain disabled components: Discord rejects the modal when
+    /// this is `true`.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Whether the user must make a choice to submit the modal. Required by
+    /// default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -14532,6 +14787,12 @@ pub struct StringSelectOptionForRequest {
 }
 impl StringSelectOptionForRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `label`: The text the user sees, 1 to 100 characters.
+    /// - `value`: The value the bot receives when the option is chosen, 1 to 100
+    ///   characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         label: impl Into<rda_model::str::Str>,
@@ -14545,17 +14806,17 @@ impl StringSelectOptionForRequest {
             value: value.into(),
         }
     }
-    /// The `default` field.
+    /// Whether the option is selected in advance.
     pub fn default(mut self, default: bool) -> Self {
         self.default = Some(default);
         self
     }
-    /// The `description` field.
+    /// A second line of text under the label, up to 100 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `emoji` field.
+    /// An emoji shown with the option.
     pub fn emoji(mut self, emoji: crate::api::ComponentEmojiForRequest) -> Self {
         self.emoji = Some(emoji);
         self
@@ -14592,6 +14853,13 @@ pub struct TextDisplayComponentForMessageRequest {
 }
 impl TextDisplayComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `content`: Markdown text, 1 to 4000 characters. All text displays of a message or
+    ///   modal together may hold at most 4000 characters. In a message, mentions
+    ///   notify according to the message's allowed mentions.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         content: impl Into<rda_model::str::Str>,
@@ -14603,7 +14871,9 @@ impl TextDisplayComponentForMessageRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -14634,6 +14904,13 @@ pub struct TextDisplayComponentForModalRequest {
 }
 impl TextDisplayComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `content`: Markdown text, 1 to 4000 characters. All text displays of a message or
+    ///   modal together may hold at most 4000 characters. In a message, mentions
+    ///   notify according to the message's allowed mentions.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         content: impl Into<rda_model::str::Str>,
@@ -14645,7 +14922,9 @@ impl TextDisplayComponentForModalRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -14683,6 +14962,14 @@ pub struct TextInputComponentForModalRequest {
 }
 impl TextInputComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `style`: Whether the input is a single line or a multi-line paragraph.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -14702,37 +14989,40 @@ impl TextInputComponentForModalRequest {
             value: None,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `label` field.
+    /// A label above the input, up to 45 characters. Deprecated: put the input
+    /// in a label component and use its label and description instead.
     pub fn label(mut self, label: impl Into<rda_model::str::Str>) -> Self {
         self.label = Some(label.into());
         self
     }
-    /// The `max_length` field.
+    /// The longest allowed input, 1 to 4000 characters.
     pub fn max_length(mut self, max_length: i64) -> Self {
         self.max_length = Some(max_length);
         self
     }
-    /// The `min_length` field.
+    /// The shortest allowed input, 0 to 4000 characters.
     pub fn min_length(mut self, min_length: i64) -> Self {
         self.min_length = Some(min_length);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while the input is empty, up to 100 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Whether the input must be filled in. Required by default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
     }
-    /// The `value` field.
+    /// Text filled in in advance, up to 4000 characters.
     pub fn value(mut self, value: impl Into<rda_model::str::Str>) -> Self {
         self.value = Some(value.into());
         self
@@ -14784,6 +15074,12 @@ pub struct ThumbnailComponentForMessageRequest {
 }
 impl ThumbnailComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `media`: The image to show: a URL or an `attachment://filename` reference. Only
+    ///   images (including animated GIF and WebP) are supported.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         media: crate::api::UnfurledMediaRequest,
@@ -14797,17 +15093,19 @@ impl ThumbnailComponentForMessageRequest {
             kind,
         }
     }
-    /// The `description` field.
+    /// Alt text for the media, up to 1024 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `spoiler` field.
+    /// Whether the media is blurred until clicked. Off by default.
     pub fn spoiler(mut self, spoiler: bool) -> Self {
         self.spoiler = Some(spoiler);
         self
@@ -14842,6 +15140,11 @@ pub struct UnfurledMediaRequest {
 }
 impl UnfurledMediaRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `url`: Any URL, or `attachment://filename` for a file uploaded with the
+    ///   message.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(url: impl Into<rda_model::str::Str>) -> Self {
         Self { url: url.into() }
@@ -14866,6 +15169,11 @@ pub struct UnfurledMediaRequestWithAttachmentReferenceRequired {
 }
 impl UnfurledMediaRequestWithAttachmentReferenceRequired {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `url`: Any URL, or `attachment://filename` for a file uploaded with the
+    ///   message.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(url: impl Into<rda_model::str::Str>) -> Self {
         Self { url: url.into() }
@@ -17526,6 +17834,13 @@ pub struct UserSelectComponentForMessageRequest {
 }
 impl UserSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -17543,7 +17858,8 @@ impl UserSelectComponentForMessageRequest {
             kind,
         }
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<Item = crate::api::UserSelectDefaultValue>,
@@ -17551,32 +17867,36 @@ impl UserSelectComponentForMessageRequest {
         self.default_values = Some(default_values.into_iter().collect());
         self
     }
-    /// The `disabled` field.
+    /// Whether the menu is shown greyed out and cannot be used. Off by
+    /// default.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Only used in modals; Discord ignores it in messages.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -17631,6 +17951,13 @@ pub struct UserSelectComponentForModalRequest {
 }
 impl UserSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -17648,7 +17975,8 @@ impl UserSelectComponentForModalRequest {
             kind,
         }
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<Item = crate::api::UserSelectDefaultValue>,
@@ -17656,32 +17984,37 @@ impl UserSelectComponentForModalRequest {
         self.default_values = Some(default_values.into_iter().collect());
         self
     }
-    /// The `disabled` field.
+    /// Modals cannot contain disabled components: Discord rejects the modal when
+    /// this is `true`.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Whether the user must make a choice to submit the modal. Required by
+    /// default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -17729,6 +18062,12 @@ pub struct UserSelectDefaultValue {
 }
 impl UserSelectDefaultValue {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The ID of the channel, role or user to preselect.
+    /// - `kind`: What the ID stands for. Each default value struct accepts only its own
+    ///   kind.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,

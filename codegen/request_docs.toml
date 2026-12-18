@@ -1446,3 +1446,193 @@ Why the user may not purchase it, when `eligible` is `false`."""
 "SocialLayerSKUPurchaseEligibilityCallbackData.ineligible_reason_description" = """
 A text explaining why the user may not purchase it, up to 255
 characters."""
+
+# ---------------------------------------------------------------------------
+# Components
+# discord: discord-api-docs developers/components/reference.mdx, "Anatomy
+# of a Component" (Custom ID), "Action Row", "Button", "String Select",
+# "Text Input", "User Select", "Role Select", "Mentionable Select",
+# "Channel Select", "Section", "Text Display", "Thumbnail", "Media
+# Gallery", "File", "Separator", "Container", "Label", "File Upload",
+# "Radio Group", "Checkbox Group", "Checkbox", "Unfurled Media Item".
+# Layout and content components other than action rows need the
+# `IS_COMPONENTS_V2` message flag.
+"{ActionRowComponentForMessageRequest,ActionRowComponentForModalRequest,ButtonComponentForMessageRequest,ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,CheckboxComponentForModalRequest,CheckboxGroupComponentForModalRequest,ContainerComponentForMessageRequest,FileComponentForMessageRequest,FileUploadComponentForModalRequest,LabelComponentForModalRequest,MediaGalleryComponentForMessageRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RadioGroupComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,SectionComponentForMessageRequest,SeparatorComponentForMessageRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,TextDisplayComponentForMessageRequest,TextDisplayComponentForModalRequest,TextInputComponentForModalRequest,ThumbnailComponentForMessageRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.type" = """
+The component type. Each component struct accepts only its own type."""
+"{ActionRowComponentForMessageRequest,ActionRowComponentForModalRequest,ButtonComponentForMessageRequest,ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,CheckboxComponentForModalRequest,CheckboxGroupComponentForModalRequest,ContainerComponentForMessageRequest,FileComponentForMessageRequest,FileUploadComponentForModalRequest,LabelComponentForModalRequest,MediaGalleryComponentForMessageRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RadioGroupComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,SectionComponentForMessageRequest,SeparatorComponentForMessageRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,TextDisplayComponentForMessageRequest,TextDisplayComponentForModalRequest,TextInputComponentForModalRequest,ThumbnailComponentForMessageRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.id" = """
+A 32-bit number that identifies the component in interaction payloads.
+It must be unique within the message or modal. Unset (or 0) lets Discord
+number the components itself, skipping numbers already in use."""
+"{ButtonComponentForMessageRequest,ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,CheckboxComponentForModalRequest,CheckboxGroupComponentForModalRequest,FileUploadComponentForModalRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RadioGroupComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,TextInputComponentForModalRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.custom_id" = """
+An ID of the bot's choice, 1 to 100 characters, sent back in the
+interaction when a user uses the component; handy for carrying state. No
+two components of one message or modal may share it."""
+"ActionRowComponentForMessageRequest.components" = """
+The row's content: 1 to 5 buttons, or a single select menu."""
+"ActionRowComponentForModalRequest.components" = """
+The text inputs in the row. Action rows with text inputs in modals are
+deprecated; wrap inputs in a label component instead."""
+"ButtonComponentForMessageRequest.style" = """
+The button style. Primary, secondary, success and danger buttons need a
+[`custom_id`](Self::custom_id); link buttons need a [`url`](Self::url);
+premium buttons need a [`sku_id`](Self::sku_id). Link and premium buttons
+do not send interactions."""
+"ButtonComponentForMessageRequest.label" = """
+The text on the button, up to 80 characters. Premium buttons cannot have
+one."""
+"ButtonComponentForMessageRequest.emoji" = """
+An emoji shown on the button. Premium buttons cannot have one."""
+"ButtonComponentForMessageRequest.sku_id" = """
+The SKU a premium button sells. Only for premium buttons, which cannot
+have a custom ID, label, URL or emoji."""
+"ButtonComponentForMessageRequest.url" = """
+The link a link button opens, up to 512 characters. Only for link
+buttons."""
+"ButtonComponentForMessageRequest.disabled" = """
+Whether the button is shown greyed out and cannot be clicked. Off by
+default."""
+"{StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest}.options" = """
+The choices in the menu, 1 to 25."""
+"{ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.placeholder" = """
+Text shown while nothing is selected, up to 150 characters."""
+"{ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.min_values" = """
+How many items must be chosen at least, 0 to 25; 1 when unset. It may
+only be 0 when [`required`](Self::required) is `false`."""
+"{ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.max_values" = """
+How many items may be chosen at most, up to 25; 1 when unset."""
+"{ChannelSelectComponentForMessageRequest,MentionableSelectComponentForMessageRequest,RoleSelectComponentForMessageRequest,StringSelectComponentForMessageRequest,UserSelectComponentForMessageRequest}.required" = """
+Only used in modals; Discord ignores it in messages."""
+"{ChannelSelectComponentForModalRequest,MentionableSelectComponentForModalRequest,RoleSelectComponentForModalRequest,StringSelectComponentForModalRequest,UserSelectComponentForModalRequest}.required" = """
+Whether the user must make a choice to submit the modal. Required by
+default."""
+"{ChannelSelectComponentForMessageRequest,MentionableSelectComponentForMessageRequest,RoleSelectComponentForMessageRequest,StringSelectComponentForMessageRequest,UserSelectComponentForMessageRequest}.disabled" = """
+Whether the menu is shown greyed out and cannot be used. Off by
+default."""
+"{ChannelSelectComponentForModalRequest,MentionableSelectComponentForModalRequest,RoleSelectComponentForModalRequest,StringSelectComponentForModalRequest,UserSelectComponentForModalRequest}.disabled" = """
+Modals cannot contain disabled components: Discord rejects the modal when
+this is `true`."""
+"{ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.default_values" = """
+Items selected in advance, at most 25. Their number must lie between the
+menu's minimum and maximum number of values."""
+"{ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest}.channel_types" = """
+The channel types the menu offers. Unset offers every type."""
+"{ChannelSelectDefaultValue,RoleSelectDefaultValue,UserSelectDefaultValue}.id" = """
+The ID of the channel, role or user to preselect."""
+"{ChannelSelectDefaultValue,RoleSelectDefaultValue,UserSelectDefaultValue}.type" = """
+What the ID stands for. Each default value struct accepts only its own
+kind."""
+"StringSelectOptionForRequest.label" = """
+The text the user sees, 1 to 100 characters."""
+"StringSelectOptionForRequest.value" = """
+The value the bot receives when the option is chosen, 1 to 100
+characters."""
+"StringSelectOptionForRequest.description" = """
+A second line of text under the label, up to 100 characters."""
+"StringSelectOptionForRequest.emoji" = """
+An emoji shown with the option."""
+"StringSelectOptionForRequest.default" = """
+Whether the option is selected in advance."""
+"ComponentEmojiForRequest.id" = """
+The ID of a custom emoji; leave it unset for a standard emoji."""
+"ComponentEmojiForRequest.name" = """
+The name of the custom emoji, or the Unicode character of a standard
+emoji."""
+"TextInputComponentForModalRequest.style" = """
+Whether the input is a single line or a multi-line paragraph."""
+"TextInputComponentForModalRequest.label" = """
+A label above the input, up to 45 characters. Deprecated: put the input
+in a label component and use its label and description instead."""
+"TextInputComponentForModalRequest.min_length" = """
+The shortest allowed input, 0 to 4000 characters."""
+"TextInputComponentForModalRequest.max_length" = """
+The longest allowed input, 1 to 4000 characters."""
+"TextInputComponentForModalRequest.required" = """
+Whether the input must be filled in. Required by default."""
+"TextInputComponentForModalRequest.value" = """
+Text filled in in advance, up to 4000 characters."""
+"TextInputComponentForModalRequest.placeholder" = """
+Text shown while the input is empty, up to 100 characters."""
+"LabelComponentForModalRequest.label" = """
+The label text, 1 to 45 characters."""
+"LabelComponentForModalRequest.description" = """
+A help text for the input, up to 100 characters; depending on the
+platform it is shown above or below the input."""
+"LabelComponentForModalRequest.component" = """
+The input the label belongs to: a text input, a select menu, a file
+upload, a radio group, a checkbox group or a checkbox."""
+"FileUploadComponentForModalRequest.min_values" = """
+How many files must be uploaded at least, 0 to 10; 1 when unset. It may
+only be 0 when [`required`](Self::required) is `false`."""
+"FileUploadComponentForModalRequest.max_values" = """
+How many files may be uploaded at most, up to 10; 1 when unset."""
+"FileUploadComponentForModalRequest.required" = """
+Whether files must be uploaded to submit the modal. Required by
+default."""
+"FileUploadComponentForModalRequest.file_types" = """
+The kinds of file accepted, at most 10: `image`, `video`, `audio`, or a
+file extension with its dot such as `.pdf`. Only the extension is
+checked."""
+"RadioGroupComponentForModalRequest.options" = """
+The options, 2 to 10; the user picks exactly one."""
+"RadioGroupComponentForModalRequest.required" = """
+Whether a choice is needed to submit the modal. Required by default."""
+"CheckboxGroupComponentForModalRequest.options" = """
+The checkboxes, 1 to 10."""
+"CheckboxGroupComponentForModalRequest.min_values" = """
+How many boxes must be checked at least, 0 to 10; 1 when unset. It may
+only be 0 when [`required`](Self::required) is `false`."""
+"CheckboxGroupComponentForModalRequest.max_values" = """
+How many boxes may be checked at most, 1 to 10; all of them when unset."""
+"CheckboxGroupComponentForModalRequest.required" = """
+Whether checking boxes is needed to submit the modal. Required by
+default."""
+"{RadioGroupOptionForRequest,CheckboxGroupOptionForRequest}.value" = """
+The value the bot receives for the option, 1 to 100 characters."""
+"{RadioGroupOptionForRequest,CheckboxGroupOptionForRequest}.label" = """
+The text the user sees, 1 to 100 characters."""
+"{RadioGroupOptionForRequest,CheckboxGroupOptionForRequest}.description" = """
+A second line of text, up to 100 characters."""
+"{RadioGroupOptionForRequest,CheckboxGroupOptionForRequest}.default" = """
+Whether the option is selected in advance."""
+"CheckboxComponentForModalRequest.default" = """
+Whether the box is checked in advance. A single checkbox cannot be made
+required; use a checkbox group with one option for that."""
+"SectionComponentForMessageRequest.components" = """
+The section's text: 1 to 3 text displays."""
+"SectionComponentForMessageRequest.accessory" = """
+A button or thumbnail shown next to the text."""
+"{TextDisplayComponentForMessageRequest,TextDisplayComponentForModalRequest}.content" = """
+Markdown text, 1 to 4000 characters. All text displays of a message or
+modal together may hold at most 4000 characters. In a message, mentions
+notify according to the message's allowed mentions."""
+"ThumbnailComponentForMessageRequest.media" = """
+The image to show: a URL or an `attachment://filename` reference. Only
+images (including animated GIF and WebP) are supported."""
+"{ThumbnailComponentForMessageRequest,MediaGalleryItemForMessageRequest}.description" = """
+Alt text for the media, up to 1024 characters."""
+"{ThumbnailComponentForMessageRequest,MediaGalleryItemForMessageRequest}.spoiler" = """
+Whether the media is blurred until clicked. Off by default."""
+"MediaGalleryComponentForMessageRequest.items" = """
+The media to show in the gallery, 1 to 10."""
+"MediaGalleryItemForMessageRequest.media" = """
+The media: a URL or an `attachment://filename` reference."""
+"FileComponentForMessageRequest.file" = """
+The uploaded file to show. Only `attachment://filename` references to a
+file uploaded with the message work here."""
+"FileComponentForMessageRequest.spoiler" = """
+Whether the file is blurred until clicked. Off by default."""
+"SeparatorComponentForMessageRequest.divider" = """
+Whether a line is drawn. Drawn by default."""
+"SeparatorComponentForMessageRequest.spacing" = """
+How much space the separator takes: small (the default) or large."""
+"ContainerComponentForMessageRequest.components" = """
+The components inside the container: action rows, text displays,
+sections, media galleries, separators and files."""
+"ContainerComponentForMessageRequest.accent_color" = """
+The color of the bar on the container's edge, as RGB from `0x000000` to
+`0xFFFFFF`."""
+"ContainerComponentForMessageRequest.spoiler" = """
+Whether the whole container is blurred until clicked. Off by default."""
+"{UnfurledMediaRequest,UnfurledMediaRequestWithAttachmentReferenceRequired}.url" = """
+Any URL, or `attachment://filename` for a file uploaded with the
+message."""
