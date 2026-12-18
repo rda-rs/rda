@@ -33,6 +33,9 @@ struct Args {
     krate: Path,
     /// `prefix`: also invoked from messages; the key's span.
     prefix: Option<Span>,
+    /// `prefix_only`: invoked from messages only, never registered as a
+    /// slash command.
+    prefix_only: bool,
     /// `aliases = [..]`: other names for prefix invocations.
     aliases: Vec<LitStr>,
 }
@@ -341,6 +344,7 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
         top: TopLevel::default(),
         krate: syn::parse_quote!(::rda),
         prefix: None,
+        prefix_only: false,
         aliases: Vec::new(),
     };
     let parser = syn::meta::parser(|meta| {
@@ -357,6 +361,10 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
             "entry_point" => args.kind = Kind::EntryPoint,
             "crate" => args.krate = meta.value()?.parse()?,
             "prefix" => args.prefix = Some(meta.path.span()),
+            "prefix_only" => {
+                args.prefix = Some(meta.path.span());
+                args.prefix_only = true;
+            }
             "aliases" => {
                 let content;
                 let value = meta.value()?;
@@ -371,7 +379,7 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
                 if !args.top.parse(&key, &meta)? {
                     return Err(meta.error(format!(
                         "unknown `#[command]` key; expected name, desc, user_menu, message_menu, entry_point, \
-                         prefix, aliases, {KEYS} or crate"
+                         prefix, prefix_only, aliases, {KEYS} or crate"
                     )));
                 }
             }
@@ -823,7 +831,16 @@ fn prefix_methods(
         quote!(let #binding: #ty = #read; #bounds)
     });
     let ident = format_ident!("run");
+    let prefix_only = args.prefix_only.then(|| {
+        quote! {
+            fn is_prefix_only(&self) -> bool {
+                true
+            }
+        }
+    });
     Some(quote! {
+        #prefix_only
+
         fn prefix(&self) -> ::core::option::Option<#private::PrefixSpec> {
             ::core::option::Option::Some(
                 #private::PrefixSpec::new(#name)

@@ -484,7 +484,7 @@ impl fmt::Debug for Catalog {
 pub(crate) struct Listed {
     /// The definition, translations included.
     pub(crate) spec: CommandSpec,
-    command: Arc<dyn Command>,
+    pub(crate) command: Arc<dyn Command>,
 }
 
 impl Listed {
@@ -510,10 +510,12 @@ impl Listed {
 }
 
 impl Catalog {
-    /// A copy of the definitions.
+    /// A copy of the definitions registered with Discord (prefix-only
+    /// commands left out).
     pub(crate) fn specs(&self) -> Vec<CommandSpec> {
         self.read()
             .iter()
+            .filter(|listed| !listed.command.is_prefix_only())
             .map(|listed| listed.spec.clone())
             .collect()
     }
@@ -695,7 +697,10 @@ impl Router {
                 .write()
                 .push(Listed::new(Arc::clone(&command) as Arc<dyn Command>));
         }
-        self.specs.push(spec);
+        let prefix_only = command.is_prefix_only();
+        if !prefix_only {
+            self.specs.push(spec);
+        }
         if let Some(spec) = command.prefix() {
             let for_prefix = Arc::clone(&command);
             self.prefix_routes
@@ -707,6 +712,10 @@ impl Router {
                     plugin: self.current_scope,
                     call: Box::new(move |ctx| for_prefix.call_prefix(ctx)),
                 }));
+        }
+        if prefix_only {
+            // Discord never sends an interaction for it.
+            return self;
         }
         let for_autocomplete = Arc::clone(&command);
         let for_settings = Arc::clone(&command);

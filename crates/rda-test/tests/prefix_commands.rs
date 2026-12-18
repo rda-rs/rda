@@ -926,6 +926,41 @@ async fn names_several_members_share_are_refused() {
     running.stop_within(LIMIT).await;
 }
 
+/// Repeats what you say
+#[command(prefix_only, aliases = ["echo2"])]
+async fn say(ctx: Ctx, #[option(rest)] text: String) -> Result {
+    ctx.reply(text).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn prefix_only_commands_answer_messages_and_stay_off_discord() {
+    let router = rda::interaction::router::Router::new(Arc::new(RealClock::new()))
+        .register(say)
+        .register(roll);
+    let names: Vec<_> = router.specs().iter().map(|spec| spec.name()).collect();
+    assert_eq!(names, ["roll"], "only the hybrid command is synced");
+
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(say)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!say hello there", "").await;
+    send(&mut running, 101, 40, "!echo2 again", "").await;
+    let bodies = posted(&running, 2).await;
+    assert_eq!(reply_to(&bodies, "100"), "hello there");
+    assert_eq!(reply_to(&bodies, "101"), "again");
+    for sync in running
+        .discord
+        .calls_to(Method::Put, support::GUILD_COMMANDS)
+    {
+        let body = String::from_utf8_lossy(&sync.body).into_owned();
+        assert!(!body.contains("\"say\""), "{body}");
+    }
+    running.stop_within(LIMIT).await;
+}
+
 #[test]
 fn names_used_twice_do_not_build() {
     /// Rolls two dice

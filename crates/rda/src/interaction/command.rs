@@ -561,6 +561,19 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
         None
     }
 
+    /// Whether the command is used from messages only (`prefix_only` on
+    /// `#[command]`): it is not registered with Discord, has no slash
+    /// form and receives no interactions, while [`prefix`](Self::prefix)
+    /// and [`call_prefix`](Self::call_prefix) work as for a hybrid
+    /// command. Its [`spec`](Self::spec) still gives the name and the
+    /// descriptions that help listings show. A command that returns `true`
+    /// here but no [`prefix`](Self::prefix) is never invoked.
+    ///
+    /// Default: `false`.
+    fn is_prefix_only(&self) -> bool {
+        false
+    }
+
     /// Handles one use from a message. `ctx` answers the invoking message
     /// ([`Origin::Message`](super::ctx::Origin::Message)); the text after
     /// the command name is [`prefix_arguments`](super::prefix::prefix_arguments).

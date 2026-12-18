@@ -47,6 +47,26 @@ Now `/roll 20`, `!roll 20`, `!r 20` and `@YourBot roll 20` all run the
 same handler. Command names and aliases match regardless of case
 (`!Roll`); prefixes are matched exactly.
 
+## Prefix-only commands
+
+`prefix_only` instead of `prefix` makes a command that is used from
+messages only:
+
+```rust
+/// Repeats what you say
+#[command(prefix_only, aliases = ["echo"])]
+async fn say(ctx: Ctx, #[option(rest)] text: String) -> Result {
+    ctx.reply(text).await?;
+    Ok(())
+}
+```
+
+It is not registered with Discord, so it has no slash form and no
+interaction ever reaches it; everything else (options, checks,
+permissions, middleware) works as for a hybrid command. It still needs
+a description and option descriptions: help listings show them. The
+`/help` command lists slash commands only and leaves it out.
+
 ## Triggers
 
 `PrefixConfig` decides what starts a command:

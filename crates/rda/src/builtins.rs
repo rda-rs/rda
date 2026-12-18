@@ -373,6 +373,11 @@ fn help_embed(ctx: &Ctx, query: Option<&str>, page: i64) -> Embed {
         .get::<Catalog>()
         .map(|catalog| catalog.listed())
         .unwrap_or_default();
+    // Prefix-only commands have no slash form to show here.
+    let listed: Vec<Listed> = listed
+        .into_iter()
+        .filter(|listed| !listed.command.is_prefix_only())
+        .collect();
     let specs: Vec<CommandSpec> = listed.iter().map(|listed| listed.spec.clone()).collect();
     let locale = ctx.locale().map(rda_model::user::Locale::value);
     let mut all = entries(&specs, locale);

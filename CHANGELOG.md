@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Prefix-only commands: `#[command(prefix_only)]` (or
+  `Command::is_prefix_only`) makes a command that answers messages only.
+  It is left out of the commands synced with Discord (also by the
+  `register` built-in), gets no interactions and is not listed by
+  `/help`.
 - Prefix commands accept `User`, `Member` and `GuildRole` parameters
   (and `Option` of them; feature `cache`), so hybrid commands can take
   the same objects as slash commands. A mention or ID is fetched; any
