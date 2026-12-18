@@ -111,7 +111,7 @@ pub use channels::{
 };
 pub use emojis::{CreateEmoji, DeleteEmoji, EditEmoji};
 pub use invites::{CreateInvite, DeleteInvite};
-pub use member_edit::EditMember;
+pub use member_edit::{AddRoles, EditMember};
 pub use members::{Prune, PruneDryRun, SearchMembers};
 pub use message_ref::{AsMessage, MessageRef, PollState};
 pub use onboarding::{
@@ -2212,6 +2212,80 @@ pub trait GuildIdExt {
     /// ```
     fn edit_member(self, via: &impl AsHttp, user: UserId) -> EditMember;
 
+    /// Moves member `user` to voice or stage channel `channel`; they must
+    /// be in a voice channel already. Needs the Move Members permission
+    /// and Connect in `channel` (with preflight, checked in both the
+    /// member's cached voice channel and `channel`). A shortcut for
+    /// [`edit_member`](Self::edit_member)`(..).move_to(channel)`; chain an
+    /// audit log reason, then await it for the updated member.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, user: rda::model::id::UserId, stage: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?.move_member(&ctx, user, stage).reason("Event starts").await?;
+    /// # Ok(()) }
+    /// ```
+    fn move_member(self, via: &impl AsHttp, user: UserId, channel: ChannelId) -> EditMember;
+
+    /// Disconnects member `user` from voice. Needs the Move Members
+    /// permission. A shortcut for
+    /// [`edit_member`](Self::edit_member)`(..).disconnect()`.
+    fn disconnect_member(self, via: &impl AsHttp, user: UserId) -> EditMember;
+
+    /// Server-mutes member `user` in voice (`true`) or lifts it
+    /// (`false`); they must be in a voice channel. Needs the Mute Members
+    /// permission. A shortcut for
+    /// [`edit_member`](Self::edit_member)`(..).mute(mute)`.
+    fn server_mute(self, via: &impl AsHttp, user: UserId, mute: bool) -> EditMember;
+
+    /// Server-deafens member `user` in voice (`true`) or lifts it
+    /// (`false`); they must be in a voice channel. Needs the Deafen
+    /// Members permission. A shortcut for
+    /// [`edit_member`](Self::edit_member)`(..).deafen(deafen)`.
+    fn server_deafen(self, via: &impl AsHttp, user: UserId, deafen: bool) -> EditMember;
+
+    /// Replaces all of member `user`'s roles with `roles`, in one
+    /// request. Needs the Manage Roles permission, and every role added
+    /// or removed must be below the bot's highest role. A shortcut for
+    /// [`edit_member`](Self::edit_member)`(..).roles(roles)`; to add
+    /// roles instead, use [`add_roles`](Self::add_roles).
+    fn set_roles(
+        self,
+        via: &impl AsHttp,
+        user: UserId,
+        roles: impl IntoIterator<Item = RoleId>,
+    ) -> EditMember;
+
+    /// Gives member `user` the roles `roles`, keeping the ones they have.
+    /// Needs the Manage Roles permission, and every role must be below
+    /// the bot's highest role. With the member in the cache, this is one
+    /// request; otherwise one per role (see [`AddRoles`]). Chain an audit
+    /// log reason, then await it.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, verified: rda::model::id::RoleId, member: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .add_roles(&ctx, ctx.user_id(), [verified, member])
+    ///     .reason("Passed verification")
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Add Guild Member Role" and
+    // "Modify Guild Member" (roles: MANAGE_ROLES).
+    fn add_roles(
+        self,
+        via: &impl AsHttp,
+        user: UserId,
+        roles: impl IntoIterator<Item = RoleId>,
+    ) -> AddRoles;
+
     /// Makes the bot leave the guild. It needs a new invite to come back,
     /// and its guild commands there stay registered until removed.
     ///
@@ -3145,6 +3219,40 @@ impl GuildIdExt for GuildId {
 
     fn edit_member(self, via: &impl AsHttp, user: UserId) -> EditMember {
         EditMember::new(via.as_http().clone(), Gate::of(via), self, user)
+    }
+
+    fn move_member(self, via: &impl AsHttp, user: UserId, channel: ChannelId) -> EditMember {
+        self.edit_member(via, user).move_to(channel)
+    }
+
+    fn disconnect_member(self, via: &impl AsHttp, user: UserId) -> EditMember {
+        self.edit_member(via, user).disconnect()
+    }
+
+    fn server_mute(self, via: &impl AsHttp, user: UserId, mute: bool) -> EditMember {
+        self.edit_member(via, user).mute(mute)
+    }
+
+    fn server_deafen(self, via: &impl AsHttp, user: UserId, deafen: bool) -> EditMember {
+        self.edit_member(via, user).deafen(deafen)
+    }
+
+    fn set_roles(
+        self,
+        via: &impl AsHttp,
+        user: UserId,
+        roles: impl IntoIterator<Item = RoleId>,
+    ) -> EditMember {
+        self.edit_member(via, user).roles(roles)
+    }
+
+    fn add_roles(
+        self,
+        via: &impl AsHttp,
+        user: UserId,
+        roles: impl IntoIterator<Item = RoleId>,
+    ) -> AddRoles {
+        AddRoles::new(via.as_http().clone(), Gate::of(via), self, user, roles)
     }
 
     // discord: developers/resources/user.mdx, "Leave Guild"

@@ -320,3 +320,99 @@ async fn nickname_and_timeout_apply_the_hierarchy() {
     ));
     assert!(discord.calls().is_empty());
 }
+
+const MEMBER_ROLE: &str = "/guilds/{guild_id}/members/{user_id}/roles/{role_id}";
+
+#[tokio::test(start_paused = true)]
+async fn shortcuts_send_one_field() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Patch, MEMBER, MockResponse::json(200, MEMBER_JSON));
+    let http = http(&discord);
+    let voice = ChannelId::new(VOICE).unwrap();
+
+    guild().move_member(&http, target(), voice).await.unwrap();
+    guild().disconnect_member(&http, target()).await.unwrap();
+    guild().server_mute(&http, target(), true).await.unwrap();
+    guild().server_deafen(&http, target(), false).await.unwrap();
+    guild()
+        .set_roles(&http, target(), [role_id(HELPER)])
+        .await
+        .unwrap();
+
+    let bodies: Vec<String> = discord
+        .calls_to(Method::Patch, MEMBER)
+        .iter()
+        .map(|call| call.json().to_string())
+        .collect();
+    assert_eq!(
+        bodies,
+        [
+            format!(r#"{{"channel_id":"{VOICE}"}}"#),
+            r#"{"channel_id":null}"#.to_owned(),
+            r#"{"mute":true}"#.to_owned(),
+            r#"{"deaf":false}"#.to_owned(),
+            format!(r#"{{"roles":["{HELPER}"]}}"#),
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn adding_roles_to_a_cached_member_is_one_request() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Patch, MEMBER, MockResponse::json(200, MEMBER_JSON));
+    let via = checked(&discord, Permissions::MANAGE_ROLES);
+
+    guild()
+        .add_roles(&via, target(), [role_id(HELPER), role_id(HELPER)])
+        .reason("Helping out")
+        .await
+        .unwrap();
+    let calls = discord.calls_to(Method::Patch, MEMBER);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        calls[0].json()["roles"],
+        serde_json::json!([MOD.to_string(), HELPER.to_string()]),
+        "the cached roles are kept"
+    );
+    assert_eq!(calls[0].headers["x-audit-log-reason"], "Helping%20out");
+
+    // Roles the member has cost nothing; one above the bot is refused.
+    guild()
+        .add_roles(&via, target(), [role_id(MOD)])
+        .await
+        .unwrap();
+    let error = guild()
+        .add_roles(&via, target(), [role_id(HELPER), role_id(BOT_ROLE)])
+        .await
+        .unwrap_err();
+    assert!(denied(&error));
+    assert_eq!(discord.calls().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn adding_roles_without_the_member_is_one_request_per_role() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Put, MEMBER_ROLE, MockResponse::no_content());
+    let http = http(&discord);
+
+    guild()
+        .add_roles(&http, target(), [role_id(HELPER), role_id(MOD)])
+        .reason("Promoted")
+        .await
+        .unwrap();
+    let calls = discord.calls_to(Method::Put, MEMBER_ROLE);
+    assert_eq!(calls.len(), 2);
+    assert!(
+        calls[0]
+            .path_and_query
+            .ends_with(&format!("/roles/{HELPER}"))
+    );
+    assert!(calls[1].path_and_query.ends_with(&format!("/roles/{MOD}")));
+    assert!(
+        calls
+            .iter()
+            .all(|call| call.headers["x-audit-log-reason"] == "Promoted")
+    );
+    guild().add_roles(&http, target(), []).await.unwrap();
+    assert_eq!(discord.calls().len(), 2, "no roles, no request");
+}

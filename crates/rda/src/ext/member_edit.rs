@@ -1,6 +1,7 @@
 //! The member edit from [`GuildIdExt::edit_member`](super::GuildIdExt::edit_member)
 //! and its shortcuts: nickname, roles, voice mute, deafen and channel, and
-//! timeout in one request.
+//! timeout in one request; and adding roles with
+//! [`GuildIdExt::add_roles`](super::GuildIdExt::add_roles).
 
 use std::fmt;
 use std::future::IntoFuture;
@@ -367,6 +368,141 @@ impl IntoFuture for EditMember {
     /// cannot make one of the changes (nothing is sent then); otherwise
     /// when Discord rejects the request, for example a voice change for a
     /// member who is not in a voice channel.
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(self.send())
+    }
+}
+
+/// Roles given to a member, from
+/// [`GuildIdExt::add_roles`](super::GuildIdExt::add_roles); await it to
+/// send.
+///
+/// When the cache keeps the member (its member policy decides; by default
+/// it keeps only the bot's own membership), the new role list is computed
+/// from the cached roles and sent in one Modify Guild Member request, so
+/// the roles are added together or not at all; a member who already has
+/// every role costs no request. Otherwise each role is added with its own
+/// request (Add Guild Member Role), one after the other, which needs no
+/// knowledge of the member's roles; a failure then stops at the first
+/// role Discord refuses, and the roles before it stay added.
+///
+/// A role list computed from the cache can miss a role given a moment
+/// ago that the cache has not seen yet; the request would then take that
+/// role away. Use [`GuildIdExt::add_role`](super::GuildIdExt::add_role)
+/// per role where that matters.
+///
+/// Lower-level equivalent: [`Api::add_guild_member_role`](rda_http::client::Api::add_guild_member_role)
+/// or [`Api::update_guild_member`](rda_http::client::Api::update_guild_member).
+#[must_use = "no role is given until it is awaited"]
+pub struct AddRoles {
+    http: Http,
+    gate: Gate,
+    guild: GuildId,
+    user: UserId,
+    roles: Vec<RoleId>,
+    reason: Option<String>,
+}
+
+impl AddRoles {
+    pub(super) fn new(
+        http: Http,
+        gate: Gate,
+        guild: GuildId,
+        user: UserId,
+        roles: impl IntoIterator<Item = RoleId>,
+    ) -> Self {
+        let mut list: Vec<RoleId> = Vec::new();
+        for role in roles {
+            if !list.contains(&role) {
+                list.push(role);
+            }
+        }
+        Self {
+            http,
+            gate,
+            guild,
+            user,
+            roles: list,
+            reason: None,
+        }
+    }
+
+    /// The reason shown in the guild's audit log, up to 512 characters.
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+
+    async fn send(self) -> Result {
+        let Self {
+            http,
+            gate,
+            guild,
+            user,
+            roles,
+            reason,
+        } = self;
+        if let Some(current) = gate.member_roles(guild, user) {
+            // Only the roles the member lacks are given, and checked.
+            let missing: Vec<RoleId> = roles
+                .iter()
+                .filter(|role| !current.contains(role))
+                .copied()
+                .collect();
+            if missing.is_empty() {
+                return Ok(());
+            }
+            for role in &missing {
+                gate.role(guild, *role, RoleAction::Assign)?;
+            }
+            let mut all = current;
+            all.extend(missing);
+            let body = UpdateGuildMemberRequest::new().roles(all.into_iter().map(Some));
+            let mut request = http.api().update_guild_member(guild, user, body);
+            if let Some(reason) = &reason {
+                request = request.reason(reason);
+            }
+            request.await?;
+            return Ok(());
+        }
+        for role in &roles {
+            gate.role(guild, *role, RoleAction::Assign)?;
+        }
+        for role in roles {
+            let mut request = http.api().add_guild_member_role(guild, user, role);
+            if let Some(reason) = &reason {
+                request = request.reason(reason);
+            }
+            request.await?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Debug for AddRoles {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AddRoles")
+            .field("guild", &self.guild)
+            .field("user", &self.user)
+            .field("roles", &self.roles)
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
+}
+
+impl IntoFuture for AddRoles {
+    type Output = Result;
+    type IntoFuture = BoxFuture<'static, Self::Output>;
+
+    /// Gives the roles.
+    ///
+    /// # Errors
+    ///
+    /// A `MissingPermissions` user error, with nothing sent, when the
+    /// preflight knows the bot cannot give one of the roles (Manage Roles
+    /// missing, or a role at or above the bot's highest role); otherwise
+    /// when Discord rejects a request. With one request per role, the
+    /// roles added before the failing one stay added.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(self.send())
     }

@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Member shortcuts on `GuildIdExt`: `move_member`, `disconnect_member`,
+  `server_mute`, `server_deafen` and `set_roles` return a pre-filled
+  `EditMember`; `add_roles(&ctx, user, [..])` gives several roles at
+  once, in one request computed from the cached roles when the cache
+  keeps the member (none when they have every role), otherwise one Add
+  Guild Member Role request per role.
 - `guild.edit_member(&ctx, user)` returns an `EditMember` builder that
   changes a member's nickname (`nick`, `clear_nick`), roles (`roles`,
   replacing all), voice state (`mute`, `deafen`, `move_to`,
