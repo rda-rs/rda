@@ -19,45 +19,48 @@ can run.
    menus and forms, routed by custom ID so they survive restarts.
 4. [Events](events.md): intents, event handlers, waiting for and
    collecting events.
-5. [Deploying](deploying.md): configuration, command sync, graceful
+5. [Messages](messages.md): sending, editing and deleting messages,
+   embeds, files, reactions, formatting and mentions, webhooks, threads
+   and forum posts, and permission checks.
+6. [Deploying](deploying.md): configuration, command sync, graceful
    shutdown, several processes on Redis, metrics, dashboards and the
    container image, and what v0.1 does not do yet.
-6. [OAuth2 and linked roles](oauth2.md): act on a user's behalf with the
+7. [OAuth2 and linked roles](oauth2.md): act on a user's behalf with the
    authorization code grant and PKCE, keep tokens fresh, and set up
    linked roles.
-7. [HTTP interactions and webhook events](http-interactions.md): receive
+8. [HTTP interactions and webhook events](http-interactions.md): receive
    interactions on an Interactions Endpoint URL instead of the gateway,
    and Discord's webhook events.
-8. [Per-guild settings](settings.md): a store, typed settings per
+9. [Per-guild settings](settings.md): a store, typed settings per
    server, and safe concurrent updates.
-9. [Prefix commands](prefix-commands.md): hybrid commands that also run
-   from messages like `!roll 20`, and why new bots should not need them.
-10. [Background jobs](jobs.md): work that runs later and is retried
+10. [Prefix commands](prefix-commands.md): hybrid commands that also run
+    from messages like `!roll 20`, and why new bots should not need them.
+11. [Background jobs](jobs.md): work that runs later and is retried
     until it succeeds: reminders, delayed clean-up, retries.
-11. [Premium apps](monetization.md): gate commands behind a SKU, the
+12. [Premium apps](monetization.md): gate commands behind a SKU, the
     premium button, checking and consuming entitlements, test
     entitlements and entitlement events.
-12. [Music with Lavalink](music.md): run a Lavalink server, join voice
+13. [Music with Lavalink](music.md): run a Lavalink server, join voice
     channels, play and queue tracks, filters, and failover between
     several nodes.
-13. [Flows](flows.md): one `async fn` that asks several questions in a
+14. [Flows](flows.md): one `async fn` that asks several questions in a
     row (buttons, selects, modals) and survives restarts.
-14. [The `rda` tool](cli.md): `rda new` for a new project, `rda dev`
+15. [The `rda` tool](cli.md): `rda new` for a new project, `rda dev`
     to rebuild and restart the bot on every change, command diffs,
     syncs and `commands.lock` checks, permission values and invite links,
     linked role metadata and test entitlements.
-15. [Recurring tasks](tasks.md): work on a schedule (fixed rate, fixed
+16. [Recurring tasks](tasks.md): work on a schedule (fixed rate, fixed
     delay, cron with time zones), singletons and cluster-wide tasks.
-16. [Voice without Lavalink](voice.md): join voice channels and play
+17. [Voice without Lavalink](voice.md): join voice channels and play
     Opus audio with `rda-voice`, and what it does not support yet.
-17. [Recording, replay and dry runs](debugging.md): record a production
+18. [Recording, replay and dry runs](debugging.md): record a production
     bot's traffic (redacted), replay an incident in a test with a fake
     clock, and run a new version against real traffic without sending
     changes.
-18. [Serverless and Cloudflare Workers](workers.md): HTTP-mode bots
+19. [Serverless and Cloudflare Workers](workers.md): HTTP-mode bots
     without the gateway, on Cloudflare Workers with `rda new --template
     http-worker`, and the platform's limits.
-19. [Cookbook](cookbook.md): complete bots for common tasks: welcome
+20. [Cookbook](cookbook.md): complete bots for common tasks: welcome
     messages, a role menu, tickets, moderation commands, reminders, a
     leaderboard, autocomplete, cooldowns and translations.
 
@@ -86,8 +89,10 @@ RDA_TOKEN=... cargo run -p rda-examples --example hello
 | `slash_options` | Typed options, limits, choices, option groups (`Args`) |
 | `groups_tags` | Subcommands, checks, cooldowns, user errors |
 | `context_menu` | User and message context menu commands |
+| `embeds` | Embeds: fields, footers and authors, colors, several embeds in one message |
 | `autocomplete` | Suggestions while the user types |
 | `buttons_poll` | Routed buttons that update a message, a select menu |
+| `prompts` | A yes/no confirmation and a paginated list |
 | `modal_feedback` | Forms: routed `#[modal]` handlers and inline `ctx.modal()` |
 | `welcome_events` | Member and message events, collecting reactions |
 | `music` | A Lavalink music bot with a queue per server |

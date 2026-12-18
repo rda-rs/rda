@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The guide's "Messages" page (`docs/guide/messages.md`): sending,
+  editing and deleting messages, embeds, files, reactions, formatting
+  helpers, allowed mentions, webhooks, threads and forum posts, and
+  permission checks before a request.
 - Job histograms: `rda_job_duration_seconds{kind}` (how long each run
   took), `rda_job_schedule_lag_seconds{queue}` (how late each claimed
   job was picked up, on the store's clock) and `rda_job_attempts{kind}`
