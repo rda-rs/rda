@@ -1,6 +1,8 @@
 //! Middleware at the command, component, modal, autocomplete and outgoing
 //! points, driven through `TestBot`.
 
+#![cfg(feature = "gateway")]
+
 use std::sync::{Arc, Mutex};
 
 use rda::interaction::IncomingInteraction;

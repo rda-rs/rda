@@ -1,5 +1,7 @@
 //! `#[rda::test]`: async tests on a paused clock.
 
+#![cfg(feature = "gateway")]
+
 use std::time::Duration;
 
 use rda::interaction::ctx::Ctx;

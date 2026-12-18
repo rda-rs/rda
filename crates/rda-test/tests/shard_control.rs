@@ -1,5 +1,7 @@
 //! Forced reconnects of a running client's shards.
 
+#![cfg(feature = "gateway")]
+
 mod support;
 
 use rda::client::{Client, Reconnect};

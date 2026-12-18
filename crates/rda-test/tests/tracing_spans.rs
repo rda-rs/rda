@@ -1,5 +1,7 @@
 //! Interaction handlers run inside a `handler` span that names the command.
 
+#![cfg(feature = "gateway")]
+
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 

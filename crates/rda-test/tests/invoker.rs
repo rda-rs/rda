@@ -2,6 +2,8 @@
 //! `Ctx::member`, `Ctx::id`) or looked up through the resolver
 //! (`Ctx::guild`, `Ctx::channel`).
 
+#![cfg(feature = "gateway")]
+
 use std::sync::Arc;
 
 use rda::cache::Cache;

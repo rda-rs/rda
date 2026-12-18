@@ -1,5 +1,7 @@
 //! `#[rda::command]` end to end through `TestBot`.
 
+#![cfg(feature = "gateway")]
+
 use rda::interaction::IncomingInteraction;
 use rda::interaction::command::Command;
 use rda_http::builders::Reply;

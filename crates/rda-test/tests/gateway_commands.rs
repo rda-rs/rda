@@ -1,5 +1,7 @@
 //! Presence updates and member requests from a running client.
 
+#![cfg(feature = "gateway")]
+
 mod support;
 
 use rda::client::{BotActivity, BotPresence, Client, GatewayCommandError, Reconnect};

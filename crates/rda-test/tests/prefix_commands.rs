@@ -1,6 +1,7 @@
 //! Hybrid commands invoked from messages, end to end: a `Client` against a
 //! mock Discord and a fake gateway.
 
+#![cfg(feature = "gateway")]
 #![cfg(all(feature = "gateway", feature = "cache"))]
 
 mod support;

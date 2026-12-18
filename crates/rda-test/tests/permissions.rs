@@ -2,6 +2,8 @@
 //! payload before the command's checks and cooldown, and inherited by
 //! subcommands.
 
+#![cfg(feature = "gateway")]
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

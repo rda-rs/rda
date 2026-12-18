@@ -2,6 +2,8 @@
 //! channel sends and edits through a context, replies to gateway messages,
 //! and raw `Http` calls, which bypass it.
 
+#![cfg(feature = "gateway")]
+
 use std::sync::{Arc, Mutex};
 
 use rda::ext::{ChannelIdExt as _, MessageExt as _};

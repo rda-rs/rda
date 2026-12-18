@@ -1,5 +1,7 @@
 //! Commands built without macros, through `TestBot`.
 
+#![cfg(feature = "gateway")]
+
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rda::interaction::builder::CommandBuilder;

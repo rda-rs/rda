@@ -54,6 +54,8 @@ jobs:
         run: cargo +stable clippy -p rda --no-default-features --features http-mode -- -D warnings
       - name: Clippy (rda, gateway without the defaults)
         run: cargo +stable clippy -p rda --no-default-features --features gateway -- -D warnings
+      - name: Clippy (test kit without the gateway)
+        run: cargo +stable clippy -p rda-test --all-targets --no-default-features -- -D warnings
 
   test:
     name: Test (${{ matrix.os }})

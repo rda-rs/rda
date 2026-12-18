@@ -1,6 +1,8 @@
 //! RDA's own texts (refusals, errors) in the user's language when the
 //! client's translations define their `rda-` keys.
 
+#![cfg(feature = "gateway")]
+
 use rda::i18n::Locales;
 use rda::interaction::ctx::Ctx;
 use rda::interaction::messages;

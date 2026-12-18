@@ -1,5 +1,7 @@
 //! Per-guild settings on the in-memory store.
 
+#![cfg(feature = "gateway")]
+
 use std::sync::Arc;
 
 use rda::config::{ConfigSection, GuildConfig};

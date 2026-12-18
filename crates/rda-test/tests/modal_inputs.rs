@@ -1,6 +1,8 @@
 //! Reading the newer modal inputs: radio groups, checkbox groups,
 //! checkboxes, selects and file uploads.
 
+#![cfg(feature = "gateway")]
+
 use rda::interaction::modal::ModalCtx;
 use rda_test::bot::TestBot;
 use serde_json::json;

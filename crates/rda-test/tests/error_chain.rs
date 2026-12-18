@@ -1,6 +1,8 @@
 //! Error handlers and middleware per scope, and handler timeouts reaching
 //! the error handlers, driven through `TestBot`.
 
+#![cfg(feature = "gateway")]
+
 use std::sync::{Arc, Mutex};
 
 use rda::error::ErrorKind;

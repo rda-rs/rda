@@ -1,5 +1,7 @@
 //! `TestBot` drives a router like a user would.
 
+#![cfg(feature = "gateway")]
+
 use rda::interaction::IncomingInteraction;
 use rda::{Result, bail};
 use rda_base::time::Clock;

@@ -1,6 +1,8 @@
 //! Zero-downtime deploys: a client stopped and started again resumes its
 //! gateway session and receives the events it missed exactly once.
 
+#![cfg(feature = "gateway")]
+
 mod support;
 
 use std::sync::Arc;

@@ -1,6 +1,8 @@
 //! Options that name a Discord object (users, members, roles, channels,
 //! attachments), read from the interaction's resolved data.
 
+#![cfg(feature = "gateway")]
+
 use rda::interaction::builder::CommandBuilder;
 use rda::interaction::command::{Command, SlashOption};
 use rda::interaction::ctx::Ctx;

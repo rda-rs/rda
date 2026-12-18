@@ -1,5 +1,7 @@
 //! The awaited reply builder and its `ReplyHandle`, through a `TestBot`.
 
+#![cfg(feature = "gateway")]
+
 use rda::prelude::*;
 use rda_test::bot::TestBot;
 

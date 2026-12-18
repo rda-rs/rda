@@ -1,5 +1,7 @@
 //! The ready-made `/help` and `/ping` commands, through `TestBot`.
 
+#![cfg(feature = "gateway")]
+
 use rda::builtins;
 use rda::interaction::builder::{BuiltCommand, CommandBuilder, GroupBuilder};
 use rda::interaction::ctx::Ctx;

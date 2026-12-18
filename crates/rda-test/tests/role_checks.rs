@@ -1,6 +1,8 @@
 //! Role checks (`requires_role`, `any_role`) on commands, groups, builders
 //! and scopes, through `TestBot`.
 
+#![cfg(feature = "gateway")]
+
 use rda::interaction::builder::{CommandBuilder, GroupBuilder};
 use rda::interaction::checks::requires_role;
 use rda::interaction::ctx::Ctx;

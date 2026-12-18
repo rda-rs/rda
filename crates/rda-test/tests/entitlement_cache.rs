@@ -3,6 +3,7 @@
 //! reconciliation and webhook events, and the client still shuts down
 //! promptly with the stream attached.
 
+#![cfg(feature = "gateway")]
 #![cfg(all(feature = "gateway", feature = "cache"))]
 
 mod support;

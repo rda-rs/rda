@@ -1,6 +1,8 @@
 //! Interactions with parts RDA cannot read still reach their handlers:
 //! the unreadable parts are kept raw and counted.
 
+#![cfg(feature = "gateway")]
+
 use rda::interaction::component::{ComponentCtx, Selected};
 use rda::interaction::ctx::Ctx;
 use rda::interaction::modal::ModalCtx;

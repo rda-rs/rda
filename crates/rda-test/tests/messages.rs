@@ -99,10 +99,12 @@ async fn forwarding_an_unreadable_message_is_a_user_error() {
     );
 }
 
+#[cfg(feature = "cache")]
 const REACTION: &str = "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me";
 const ONE: &str = "/channels/{channel_id}/messages/{message_id}";
 
 /// The gateway's `MESSAGE_CREATE` payload for message `id` in guild 9.
+#[cfg(feature = "cache")]
 fn gateway_message(id: u64) -> rda_model::gateway::MessageCreate {
     let json = message_json(id, 10, "hi").replacen('{', r#"{"guild_id": "9", "#, 1);
     rda_model::gateway::MessageCreate::from_json(&mut json.into_bytes()).unwrap()

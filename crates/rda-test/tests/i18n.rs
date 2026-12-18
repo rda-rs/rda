@@ -1,5 +1,7 @@
 //! Translations from Fluent sources: commands and replies.
 
+#![cfg(feature = "gateway")]
+
 use rda::client::Client;
 use rda::i18n::Locales;
 use rda::interaction::ctx::Ctx;

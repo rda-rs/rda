@@ -1,6 +1,8 @@
 //! SKUs, the entitlement pager and test entitlements against a mock
 //! Discord.
 
+#![cfg(feature = "gateway")]
+
 use std::sync::Arc;
 
 use rda_base::time::Wall;

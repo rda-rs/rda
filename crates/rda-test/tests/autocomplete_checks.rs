@@ -3,6 +3,8 @@
 //! empty list (never a message), cooldowns are not applied, and
 //! `checks = false` opts an option out.
 
+#![cfg(feature = "gateway")]
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

@@ -1,5 +1,7 @@
 //! What interaction replies send to Discord.
 
+#![cfg(feature = "gateway")]
+
 use bytes::Bytes;
 use rda::Result;
 use rda::interaction::IncomingInteraction;

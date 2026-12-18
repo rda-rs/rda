@@ -1,5 +1,7 @@
 //! The deterministic simulation harness: seeds, faults, traces and replay.
 
+#![cfg(feature = "gateway")]
+
 use std::sync::Arc;
 use std::time::Duration;
 
