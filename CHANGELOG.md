@@ -3703,6 +3703,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The permission preflight (`check_member` with `MemberAction::Timeout`,
+  and so `guild_id.timeout(&ctx, user, duration)`) now applies the role
+  hierarchy to timeouts as it does to kicks and bans: a member whose
+  highest role is not below the bot's is refused before the request is
+  sent, unless the bot owns the server. `moderatable` already did, so
+  both now agree.
 - The `rda new --template moderation` project and the moderation
   cookbook recipe check the moderator and the bot with
   `moderation_block_by` and `moderation_block` instead of comparing

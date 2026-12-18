@@ -9,8 +9,7 @@
 //! Unlike a [preflight](super::preflight), which only avoids requests that
 //! are certain to fail, these predicates also answer for a human actor
 //! (Discord does not check a moderator's hierarchy for the bot, so a
-//! command has to) and they follow the role hierarchy for timeouts too,
-//! as Discord's clients do.
+//! command has to). Both apply the role hierarchy to timeouts as well.
 //!
 //! # Rules
 //!

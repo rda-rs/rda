@@ -36,11 +36,11 @@
 //!   `CREATE_GUILD_EXPRESSIONS` and creating scheduled events
 //!   `CREATE_EVENTS`; `MANAGE_GUILD_EXPRESSIONS` / `MANAGE_EVENTS` are not
 //!   enough for creation.
-//! - Kicking, banning and editing another member's nickname need the
-//!   target's highest role to be below the bot's highest role, unless the
-//!   bot owns the guild. The guild owner cannot be the target.
-//! - Timing a member out is refused for the guild owner and for members
-//!   with `ADMINISTRATOR`, whoever the bot is.
+//! - Kicking, banning, timing out and editing another member's nickname
+//!   need the target's highest role to be below the bot's highest role,
+//!   unless the bot owns the guild. The guild owner cannot be the target.
+//! - Timing a member out is also refused for members with
+//!   `ADMINISTRATOR`, whoever the bot is.
 //! - Assigning, removing, editing or deleting a role needs `MANAGE_ROLES`
 //!   and the role to be below the bot's highest role, unless the bot owns
 //!   the guild.
@@ -425,8 +425,8 @@ pub enum MemberAction {
     /// Banning (`BAN_MEMBERS`, role hierarchy for members; any user can be
     /// banned, members or not).
     Ban,
-    /// Timing out (`MODERATE_MEMBERS`; not the owner, not an
-    /// administrator).
+    /// Timing out (`MODERATE_MEMBERS`, role hierarchy; not the owner,
+    /// not an administrator).
     Timeout,
     /// Changing another member's nickname (`MANAGE_NICKNAMES`, role
     /// hierarchy).
@@ -633,15 +633,19 @@ fn member_obstacle(
         Target::NotMember(_) => return Ok(None),
         Target::Unknown(_) => return Err(UnknownReason::MemberMissing),
     };
-    if action == MemberAction::Timeout {
-        let permissions = guild_permissions(guild, member, now)?;
-        return Ok(permissions
-            .contains(Permissions::ADMINISTRATOR)
-            .then_some(Obstacle::TargetIsAdministrator));
+    if action == MemberAction::Timeout
+        && guild_permissions(guild, member, now)?.contains(Permissions::ADMINISTRATOR)
+    {
+        return Ok(Some(Obstacle::TargetIsAdministrator));
     }
     if owner == Some(bot.user_id) {
         return Ok(None);
     }
+    // discord: developers/topics/permissions.mdx, "Permission Hierarchy"
+    // lists kick, ban and nickname edits. The page does not list timeouts;
+    // they are held to the same rule, as discord.js's
+    // `GuildMember.moderatable` does and as the moderation predicates
+    // (`super::moderation`) do, so both answer alike.
     let bot_role = highest_role(guild, bot.roles, true)?;
     let target_role = highest_role(guild, member.roles, false)?;
     Ok(

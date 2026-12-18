@@ -261,6 +261,54 @@ fn administrators_cannot_be_timed_out() {
 }
 
 #[test]
+fn timeouts_follow_the_role_hierarchy() {
+    let guild = guild();
+    let below = [id(MEMBER)];
+    let same = [id(BOT_ROLE)];
+    let above = [id(MOD)];
+    let check = |roles: &[RoleId]| {
+        check_member(
+            &guild,
+            &bot(),
+            Target::Member(member(roles)),
+            MemberAction::Timeout,
+            now(),
+        )
+    };
+    assert!(check(&below).is_allowed());
+    assert_eq!(
+        denied(&check(&above)),
+        "target member's highest role 'Mod' is above the bot's highest role 'Bot'"
+    );
+    assert_eq!(
+        denied(&check(&same)),
+        "target member's highest role 'Bot' is also the bot's highest role"
+    );
+
+    // A bot that owns the guild outranks everyone but administrators.
+    let owned = Guild {
+        owner: BOT,
+        ..guild
+    };
+    let owner_bot = MemberView::new(id(BOT), &[]);
+    let admins = [id(ADMIN)];
+    let as_owner = |roles: &[RoleId]| {
+        check_member(
+            &owned,
+            &owner_bot,
+            Target::Member(member(roles)),
+            MemberAction::Timeout,
+            now(),
+        )
+    };
+    assert!(as_owner(&above).is_allowed());
+    assert_eq!(
+        as_owner(&admins).denial().unwrap().obstacle(),
+        Some(&Obstacle::TargetIsAdministrator)
+    );
+}
+
+#[test]
 fn unknown_targets_and_roles_are_unknown_unless_a_permission_is_missing() {
     let guild = guild();
     let unknown = Target::Unknown(id(USER));
