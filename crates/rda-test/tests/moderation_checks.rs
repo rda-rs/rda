@@ -1,0 +1,204 @@
+//! The moderation predicates (`bannable`, `moderation_block_by`, ...) in a
+//! command, against the cache and a mock Discord.
+#![cfg(all(feature = "gateway", feature = "cache"))]
+
+use std::sync::Arc;
+
+use rda::cache::Cache;
+use rda::interaction::ctx::Ctx;
+use rda::interaction::resolved::Member;
+use rda::prelude::{GuildIdExt as _, ModerationAction, ModerationExt as _};
+use rda_http::route::Method;
+use rda_model::gateway::{DispatchEvent, EventKind};
+use rda_model::permissions::Permissions;
+use rda_test::bot::{TestBot, TestOutcome};
+use rda_test::mock::MockResponse;
+use serde_json::json;
+
+const GUILD: u64 = 197_038_439_483_310_086;
+const BOT: u64 = 80_351_110_224_678_912;
+const OWNER: u64 = 1;
+const MODERATOR: u64 = 9;
+const TARGET: u64 = 7;
+const BOT_ROLE: u64 = 20;
+const MOD: u64 = 30;
+const SENIOR: u64 = 40;
+const BANS: &str = "/guilds/{guild_id}/bans/{user_id}";
+const FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
+
+fn event(kind: EventKind, json: &str) -> DispatchEvent {
+    DispatchEvent::from_json(kind, &mut json.as_bytes().to_vec()).unwrap()
+}
+
+fn role(id: u64, position: i64, name: &str, permissions: Permissions) -> String {
+    format!(
+        r#"{{"id":"{id}","name":"{name}","color":0,"colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,"position":{position},"permissions":"{}","managed":false,"mentionable":false,"flags":0}}"#,
+        permissions.bits()
+    )
+}
+
+/// A cache of a guild owned by user 1, where the bot has "Bot" (Ban
+/// Members) below "Mod" (Ban Members) below "Senior".
+fn cache() -> Arc<Cache> {
+    let cache = Cache::new();
+    cache.apply(&event(
+        EventKind::Ready,
+        &format!(
+            r#"{{"v":10,"session_id":"s","resume_gateway_url":"wss://x","guilds":[{{"id":"{GUILD}","unavailable":true}}],"user":{{"id":"{BOT}","username":"bot","discriminator":"0","global_name":null,"avatar":null}},"application":{{"id":"1","flags":0}}}}"#
+        ),
+    ));
+    let roles = [
+        role(GUILD, 0, "@everyone", Permissions::VIEW_CHANNEL),
+        role(BOT_ROLE, 1, "Bot", Permissions::BAN_MEMBERS),
+        role(MOD, 2, "Mod", Permissions::BAN_MEMBERS),
+        role(SENIOR, 3, "Senior", Permissions::empty()),
+    ];
+    let guild = FIXTURE
+        .replace(
+            r#""owner_id": "80351110224678912""#,
+            &format!(r#""owner_id": "{OWNER}""#),
+        )
+        .replacen(
+            "\n  \"roles\": [],",
+            &format!("\n  \"roles\": [{}],", roles.join(",")),
+            1,
+        )
+        .replacen(
+            r#""roles": [], "joined_at""#,
+            &format!(r#""roles": ["{BOT_ROLE}"], "joined_at""#),
+            1,
+        );
+    cache.apply(&event(EventKind::GuildCreate, &guild));
+    Arc::new(cache)
+}
+
+/// Bans a member
+#[rda::command(guild_only)]
+async fn ban(ctx: Ctx, cache: Arc<Cache>, target: Member) -> rda::Result {
+    let moderator = ctx.member()?;
+    if let Some(block) =
+        target.moderation_block_by(&ctx, &cache, moderator, ModerationAction::Ban)?
+    {
+        rda::bail!("You can't: {block}.");
+    }
+    if let Some(block) = target.moderation_block(&ctx, &cache, ModerationAction::Ban)? {
+        rda::bail!("I can't: {block}.");
+    }
+    // The bool forms agree with the blocks.
+    assert!(target.bannable(&ctx, &cache)?);
+    assert!(target.manageable(&ctx, &cache)?);
+    assert!(!target.kickable(&ctx, &cache)?, "nobody has Kick Members");
+    ctx.guild_id()?.ban(&ctx, target.id()).await?;
+    ctx.reply(format!("Banned {}.", target.id())).await?;
+    Ok(())
+}
+
+fn bot() -> TestBot {
+    let bot = TestBot::new(|router| router.state(cache()).register(ban));
+    bot.discord()
+        .respond_always(Method::Put, BANS, MockResponse::no_content());
+    bot
+}
+
+/// `/ban` used by `user` with `user_roles` on `target` with `target_roles`.
+async fn run(
+    bot: &TestBot,
+    user: u64,
+    user_roles: &[u64],
+    target: u64,
+    target_roles: &[u64],
+) -> TestOutcome {
+    let roles: Vec<String> = target_roles.iter().map(ToString::to_string).collect();
+    bot.slash("ban")
+        .guild(GUILD)
+        .user(user)
+        .member_roles(user_roles)
+        .user_option("target", target)
+        .resolved(
+            "members",
+            target,
+            json!({"nick": null, "roles": roles, "joined_at": "2026-01-01T00:00:00Z",
+                   "flags": 0, "pending": false, "permissions": "0"}),
+        )
+        .send()
+        .await
+}
+
+fn content(outcome: &TestOutcome) -> String {
+    outcome
+        .reply()
+        .and_then(|reply| reply.content())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_member_below_both_is_banned() {
+    let bot = bot();
+
+    let outcome = run(&bot, MODERATOR, &[MOD], TARGET, &[]).await;
+
+    assert_eq!(content(&outcome), format!("Banned {TARGET}."));
+    assert_eq!(bot.discord().calls_to(Method::Put, BANS).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_moderators_hierarchy_is_checked() {
+    let bot = bot();
+
+    let outcome = run(&bot, MODERATOR, &[MOD], TARGET, &[SENIOR]).await;
+
+    assert!(
+        content(&outcome).ends_with(
+            "You can't: the target member's highest role 'Senior' is above the acting \
+             member's highest role 'Mod'."
+        ),
+        "{}",
+        content(&outcome)
+    );
+    assert!(bot.discord().calls_to(Method::Put, BANS).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_bots_hierarchy_is_checked_even_for_the_owner() {
+    let bot = bot();
+
+    let outcome = run(&bot, OWNER, &[], TARGET, &[MOD]).await;
+
+    assert!(
+        content(&outcome).ends_with(
+            "I can't: the target member's highest role 'Mod' is above the acting member's \
+             highest role 'Bot'."
+        ),
+        "{}",
+        content(&outcome)
+    );
+    assert!(bot.discord().calls_to(Method::Put, BANS).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_owner_and_the_bot_itself_are_refused() {
+    let bot = bot();
+
+    let owner = run(&bot, MODERATOR, &[MOD], OWNER, &[]).await;
+    let itself = run(&bot, MODERATOR, &[MOD], BOT, &[BOT_ROLE]).await;
+    let yourself = run(&bot, MODERATOR, &[MOD], MODERATOR, &[MOD]).await;
+
+    assert!(content(&owner).ends_with("You can't: the target member owns the server."));
+    assert!(content(&itself).ends_with("I can't: the target member is the acting member."));
+    assert!(content(&yourself).ends_with("You can't: the target member is the acting member."));
+    assert!(bot.discord().calls_to(Method::Put, BANS).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_moderator_without_the_permission_is_refused() {
+    let bot = bot();
+
+    let outcome = run(&bot, MODERATOR, &[SENIOR], TARGET, &[]).await;
+
+    assert!(
+        content(&outcome).ends_with("You can't: the acting member is missing Ban Members."),
+        "{}",
+        content(&outcome)
+    );
+}

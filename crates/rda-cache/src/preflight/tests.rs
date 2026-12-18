@@ -1,6 +1,7 @@
 use rda_base::time::Wall;
 use rda_model::gateway::{DispatchEvent, EventKind};
 use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
+use rda_model::permissions::moderation::{ModerationAction, ModerationBlock};
 use rda_model::permissions::preflight::{
     ChannelAction, MemberAction, Obstacle, RoleAction, Target,
 };
@@ -253,5 +254,71 @@ fn a_remembered_channel_guild_is_checked_again() {
         cache.guild_of_channel(text),
         None,
         "a stale hint is not trusted"
+    );
+}
+
+#[test]
+fn moderation_reads_the_bots_cached_membership() {
+    let cache = cache();
+    let mods = [RoleId::new(MOD).unwrap()];
+    let moderator = MemberView::new(UserId::new(8).unwrap(), &mods);
+    let plain = MemberView::new(UserId::new(7).unwrap(), &[]);
+    assert_eq!(
+        cache.moderation_by_bot(guild(), &plain, ModerationAction::Ban, now()),
+        Ok(None)
+    );
+    // The bot has Ban Members but not Kick Members.
+    assert_eq!(
+        cache.moderation_by_bot(guild(), &plain, ModerationAction::Kick, now()),
+        Ok(Some(ModerationBlock::MissingPermission(
+            Permissions::KICK_MEMBERS
+        )))
+    );
+    let above = cache
+        .moderation_by_bot(guild(), &moderator, ModerationAction::Ban, now())
+        .unwrap()
+        .unwrap();
+    assert!(matches!(above, ModerationBlock::RoleHierarchy { .. }));
+    let bot = MemberView::new(UserId::new(BOT).unwrap(), &[]);
+    assert_eq!(
+        cache.moderation_by_bot(guild(), &bot, ModerationAction::Ban, now()),
+        Ok(Some(ModerationBlock::TargetIsSelf))
+    );
+    let owner = MemberView::new(UserId::new(1).unwrap(), &[]);
+    assert_eq!(
+        cache.moderation_by_bot(guild(), &owner, ModerationAction::Ban, now()),
+        Ok(Some(ModerationBlock::TargetIsOwner))
+    );
+    // A moderator's own roles: Mod has no permissions.
+    assert_eq!(
+        cache.moderation_by(guild(), &moderator, &plain, ModerationAction::Manage, now()),
+        Ok(None)
+    );
+    assert_eq!(
+        cache.moderation_by(guild(), &moderator, &plain, ModerationAction::Ban, now()),
+        Ok(Some(ModerationBlock::MissingPermission(
+            Permissions::BAN_MEMBERS
+        )))
+    );
+}
+
+#[test]
+fn moderation_without_the_guild_or_the_bot_is_unknown() {
+    let plain = MemberView::new(UserId::new(7).unwrap(), &[]);
+    let empty = Cache::new();
+    assert_eq!(
+        empty.moderation_by_bot(guild(), &plain, ModerationAction::Ban, now()),
+        Err(UnknownReason::GuildNotReady)
+    );
+    assert_eq!(
+        empty.moderation_by(guild(), &plain, &plain, ModerationAction::Ban, now()),
+        Err(UnknownReason::GuildNotReady)
+    );
+    // The guild without a READY: the bot's user ID is not known.
+    let anonymous = Cache::new();
+    anonymous.apply(&event(EventKind::GuildCreate, &guild_json()));
+    assert_eq!(
+        anonymous.moderation_by_bot(guild(), &plain, ModerationAction::Ban, now()),
+        Err(UnknownReason::MemberMissing)
     );
 }

@@ -10,11 +10,12 @@
 
 use rda_base::time::Wall;
 use rda_model::id::{ChannelId, GuildId, RoleId};
+use rda_model::permissions::moderation::{ModerationAction, ModerationBlock, check_moderation};
 use rda_model::permissions::preflight::{
     ChannelAction, GuildAction, MemberAction, RoleAction, Target, check_channel, check_guild,
     check_member, check_role,
 };
-use rda_model::permissions::{Preflight, UnknownReason};
+use rda_model::permissions::{MemberView, Preflight, UnknownReason};
 
 use crate::Cache;
 use crate::guild::GuildCache;
@@ -135,6 +136,69 @@ impl Cache {
         self.with_bot(guild, guild.cast(), |_, view, bot| {
             check_role(view, &bot.view(), role, action, now)
         })
+    }
+
+    /// Whether the bot may do `action` to `target` in `guild`, by the
+    /// rules of [`check_moderation`]: `Ok(None)` if nothing stands in the
+    /// way, otherwise the first [`ModerationBlock`].
+    ///
+    /// Reads the bot's cached membership (with its timeout, judged at
+    /// `now`) and the cached guild's owner and roles. Unlike
+    /// [`preflight_member`](Self::preflight_member), it holds timeouts to
+    /// the role hierarchy too and refuses an action on the bot itself.
+    ///
+    /// # Errors
+    ///
+    /// The [`UnknownReason`] when the answer cannot be trusted:
+    /// [`GuildNotReady`](UnknownReason::GuildNotReady) when the guild's
+    /// data is not cached (or not current),
+    /// [`MemberMissing`](UnknownReason::MemberMissing) when the bot's own
+    /// membership is not, [`RolesMissing`](UnknownReason::RolesMissing)
+    /// when one of the bot's roles is not.
+    pub fn moderation_by_bot(
+        &self,
+        guild: GuildId,
+        target: &MemberView<'_>,
+        action: ModerationAction,
+        now: Wall,
+    ) -> Result<Option<ModerationBlock>, UnknownReason> {
+        let cache = self.structured(guild)?;
+        let bot = self
+            .current_user_id()
+            .and_then(|user| cache.member(user))
+            .ok_or(UnknownReason::MemberMissing)?;
+        check_moderation(&*cache.structure(), &bot.view(), target, action, now)
+    }
+
+    /// Whether member `actor` may do `action` to `target` in `guild`, by
+    /// the rules of [`check_moderation`], with the cached guild's owner
+    /// and roles: for checking the moderator who used a command, whose
+    /// roles (and timeout, judged at `now`) come with the interaction.
+    ///
+    /// # Errors
+    ///
+    /// The [`UnknownReason`] when the answer cannot be trusted:
+    /// [`GuildNotReady`](UnknownReason::GuildNotReady) when the guild's
+    /// data is not cached (or not current),
+    /// [`RolesMissing`](UnknownReason::RolesMissing) when one of the
+    /// actor's roles is not.
+    pub fn moderation_by(
+        &self,
+        guild: GuildId,
+        actor: &MemberView<'_>,
+        target: &MemberView<'_>,
+        action: ModerationAction,
+        now: Wall,
+    ) -> Result<Option<ModerationBlock>, UnknownReason> {
+        let cache = self.structured(guild)?;
+        check_moderation(&*cache.structure(), actor, target, action, now)
+    }
+
+    /// Guild `guild` if the cache has its structure.
+    fn structured(&self, guild: GuildId) -> Result<std::sync::Arc<GuildCache>, UnknownReason> {
+        self.guild(guild)
+            .filter(|cache| cache.state().has_structure())
+            .ok_or(UnknownReason::GuildNotReady)
     }
 
     /// Runs `check` with the guild, a view of it that knows `channel` and

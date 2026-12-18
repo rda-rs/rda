@@ -291,6 +291,8 @@ pub mod prelude {
 
     #[cfg(feature = "cache")]
     pub use crate::cache::Cache;
+    #[cfg(all(feature = "cache", feature = "framework"))]
+    pub use crate::helpers::moderation::ModerationExt;
     pub use rda_http::builders::component::{
         Button, Component, Container, Section, Select, SelectOption,
     };
@@ -311,7 +313,7 @@ pub mod prelude {
     pub use rda_model::id::{ChannelId, EmojiId, GuildId, MessageId, RoleId, UserId};
     pub use rda_model::message::Attachment;
     pub use rda_model::message::{Message, MessageFlags};
-    pub use rda_model::permissions::Permissions;
+    pub use rda_model::permissions::{ModerationAction, ModerationBlock, Permissions};
     pub use rda_model::secret::Token;
     pub use rda_model::timestamp::Timestamp;
     pub use rda_model::user::{Locale, User};

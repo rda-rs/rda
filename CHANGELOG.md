@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Moderation predicates for every member type (`ModerationExt`, in the
+  prelude with `ModerationAction` and `ModerationBlock`):
+  `member.bannable(&ctx, &cache)`, `kickable`, `moderatable` (timeouts)
+  and `manageable` (nickname and roles) say whether the bot may act on
+  the member; `member.moderation_block(&ctx, &cache, action)` says why
+  not; `member.moderation_block_by(&ctx, &cache, ctx.member()?, action)`
+  and `rda::helpers::moderation::can_moderate` answer for the moderator
+  who used the command, whose rank Discord does not check. The cache
+  gains `Cache::moderation_by_bot` and `Cache::moderation_by`, and
+  `ErrorKind::PermissionsUnknown` reports a question the cache cannot
+  answer (guild not loaded, the bot's membership or a role not cached).
 - `rda_model::permissions::moderation`: `check_moderation(guild, actor,
   target, action, now)` answers whether a member (the bot or a
   moderator) may kick, ban, time out or manage another member, with the

@@ -104,6 +104,15 @@ pub enum ErrorKind {
     },
     /// The bot cannot see the resource (Discord error 50001).
     MissingAccess,
+    /// A permission or role hierarchy question, such as whether the bot
+    /// may ban a member, could not be answered reliably because the
+    /// cache lacks the data: the guild is not loaded yet, the bot's
+    /// membership or one of the roles involved is not cached. An internal
+    /// error.
+    PermissionsUnknown {
+        /// What is missing.
+        reason: rda_model::permissions::UnknownReason,
+    },
     /// The interaction expired: nothing can be sent for it, or a
     /// [`ReplyHandle`](crate::interaction::ReplyHandle) was used after its
     /// token expired and its message cannot be reached otherwise.
@@ -250,6 +259,16 @@ impl Error {
                 ("seconds", Value::Number(seconds)),
                 ("minutes", Value::Number(seconds.div_ceil(60))),
             ],
+        )
+    }
+
+    /// The [`PermissionsUnknown`](ErrorKind::PermissionsUnknown) error for
+    /// a permission question the cache cannot answer for `reason`.
+    pub fn permissions_unknown(reason: rda_model::permissions::UnknownReason) -> Self {
+        Self::new(
+            ErrorKind::PermissionsUnknown { reason },
+            Some(format!("permissions could not be checked: {reason}")),
+            None,
         )
     }
 

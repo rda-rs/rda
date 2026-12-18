@@ -1,15 +1,25 @@
 //! Helpers on top of the lower-level crates: planning
 //! [role and channel moves](positions), merging
 //! [permission overwrite edits](overwrites) and, with the `cache` feature,
-//! refreshing a cached guild over REST and the
-//! [permission preflight].
+//! refreshing a cached guild over REST, the [permission preflight] and
+//! the [moderation predicates] (`bannable`, `kickable`, ...).
 //!
 #![cfg_attr(feature = "cache", doc = "[permission preflight]: preflight")]
 #![cfg_attr(
     not(feature = "cache"),
     doc = "[permission preflight]: crate#feature-flags"
 )]
+#![cfg_attr(
+    all(feature = "cache", feature = "framework"),
+    doc = "[moderation predicates]: moderation"
+)]
+#![cfg_attr(
+    not(all(feature = "cache", feature = "framework")),
+    doc = "[moderation predicates]: crate#feature-flags"
+)]
 
+#[cfg(all(feature = "cache", feature = "framework"))]
+pub mod moderation;
 pub mod overwrites;
 pub mod positions;
 #[cfg(feature = "cache")]

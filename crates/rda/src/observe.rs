@@ -27,6 +27,7 @@ pub(crate) fn error_kind(error: &Error) -> &'static str {
         ErrorKind::RateLimited { .. } => "rate_limited",
         ErrorKind::MissingPermissions { .. } => "missing_permissions",
         ErrorKind::MissingAccess => "missing_access",
+        ErrorKind::PermissionsUnknown { .. } => "permissions_unknown",
         ErrorKind::InteractionExpired => "interaction_expired",
         ErrorKind::HandlerTimeout { .. } => "timeout",
         ErrorKind::ModalTooLate { .. } => "modal_too_late",
