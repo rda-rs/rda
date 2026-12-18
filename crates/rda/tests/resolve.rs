@@ -148,7 +148,7 @@ async fn names(ctx: Ctx, resolver: Resolver) -> rda::Result {
 fn command_frame(clock: &dyn Clock, name: &str) -> InteractionFrame {
     let frame = format!(
         r#"{{"op":0,"s":1,"t":"INTERACTION_CREATE","d":{{"id":"8","application_id":"3",
-        "token":"tok","user":{{"id":"42","username":"u","discriminator":"0"}},
+        "token":"tok","channel_id":"10","user":{{"id":"42","username":"u","discriminator":"0"}},
         "type":2,"data":{{"id":"4","name":"{name}","type":1}}}}}}"#
     );
     InteractionFrame::new(0, Bytes::from(frame), clock.mono(), None)

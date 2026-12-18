@@ -35,7 +35,7 @@ pub(crate) async fn remindme(
     #[option(desc = "In how many minutes", min = 1, max = 10080)] minutes: i64,
     #[option(desc = "What to remind you of")] text: String,
 ) -> Result {
-    let channel = ctx.channel_id().or_user("Use this in a channel.")?;
+    let channel = ctx.channel_id();
     let minutes = u64::try_from(minutes).unwrap_or(1);
     jobs.enqueue(remind, Reminder { channel, text })
         .after(mins(minutes))

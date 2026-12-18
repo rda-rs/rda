@@ -121,7 +121,7 @@ async fn a_client_syncs_connects_answers_and_shuts_down() {
         "the IDs of the synced commands are kept for mentions"
     );
 
-    let interaction = r#"{"id": "50", "application_id": "3", "type": 2, "token": "tok",
+    let interaction = r#"{"id": "50", "application_id": "3", "type": 2, "token": "tok", "channel_id": "10",
         "version": 1, "user": {"id": "7", "username": "tester", "discriminator": "0"},
         "data": {"id": "11", "name": "ping", "type": 1}}"#;
     connection

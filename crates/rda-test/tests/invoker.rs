@@ -29,12 +29,12 @@ const GET_CHANNEL: &str = "/channels/{channel_id}";
 #[rda::command]
 async fn whoami(ctx: Ctx) -> rda::Result {
     let member = match ctx.member() {
-        Some(member) => format!(
+        Ok(member) => format!(
             "member {} {:?}",
             member.display_name(),
             member.permissions.map(|permissions| permissions.bits())
         ),
-        None => "no member".to_owned(),
+        Err(_) => "no member".to_owned(),
     };
     ctx.reply(format!(
         "{} {} {member} {} {:?}",

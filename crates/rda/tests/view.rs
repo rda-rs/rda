@@ -42,7 +42,7 @@ impl View for Counter {
 fn click(clock: &dyn Clock, custom_id: &str, user: u64) -> InteractionFrame {
     let frame = format!(
         r#"{{"op":0,"s":1,"t":"INTERACTION_CREATE","d":{{"id":"8","application_id":"3","type":3,
-        "token":"tok","user":{{"id":"{user}","username":"u","discriminator":"0"}},
+        "token":"tok","channel_id":"10","user":{{"id":"{user}","username":"u","discriminator":"0"}},
         "message":{{"id":"9"}},"data":{{"custom_id":"{custom_id}","component_type":2}}}}}}"#
     );
     InteractionFrame::new(0, Bytes::from(frame), clock.mono(), None)
@@ -195,7 +195,7 @@ async fn the_views_notes_use_the_routers_translations() {
     let worker = InteractionWorker::new(http, router, Arc::clone(&clock), tracker, config);
 
     let frame = r#"{"op":0,"s":1,"t":"INTERACTION_CREATE","d":{"id":"8","application_id":"3",
-        "type":3,"token":"tok","locale":"fr","user":{"id":"42","username":"u",
+        "type":3,"token":"tok","channel_id":"10","locale":"fr","user":{"id":"42","username":"u",
         "discriminator":"0"},"message":{"id":"9"},"data":{"custom_id":"v:ff:inc",
         "component_type":2}}}"#;
     worker.accept(InteractionFrame::new(
@@ -251,7 +251,7 @@ async fn a_view_whose_reply_fails_is_closed_again() {
     let worker = InteractionWorker::new(http, router, Arc::clone(&clock), tracker, config);
 
     let frame = r#"{"op":0,"s":1,"t":"INTERACTION_CREATE","d":{"id":"8","application_id":"3",
-        "type":2,"token":"tok","user":{"id":"42","username":"u","discriminator":"0"},
+        "type":2,"token":"tok","channel_id":"10","user":{"id":"42","username":"u","discriminator":"0"},
         "data":{"id":"4","name":"counter","type":1}}}"#;
     worker.accept(InteractionFrame::new(
         0,

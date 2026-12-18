@@ -321,7 +321,7 @@ async fn answers_in(client: Client, names: &[&str], guild: Option<u64>) -> Vec<S
             None => (2, format!(r#"{{"id": "11", "name": "{name}", "type": 1}}"#)),
         };
         let interaction = format!(
-            r#"{{"id": "{}", "application_id": "3", "type": {kind}, "token": "tok",
+            r#"{{"id": "{}", "application_id": "3", "type": {kind}, "token": "tok", "channel_id": "10",
             "version": 1, {who}, "data": {data}}}"#,
             50 + index
         );

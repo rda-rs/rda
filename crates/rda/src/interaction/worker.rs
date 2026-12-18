@@ -117,7 +117,9 @@ pub struct InteractionCore {
     pub custom_id: Option<String>,
     /// The guild it happened in, if any.
     pub guild_id: Option<GuildId>,
-    /// The channel it happened in, if any.
+    /// The channel it happened in: `channel_id`, else the `id` of the
+    /// partial `channel`, else the channel of the component's message.
+    /// `None` only for a PING.
     pub channel_id: Option<ChannelId>,
     /// The message a component is on (`message.id`), if any.
     pub message_id: Option<MessageId>,
@@ -157,7 +159,16 @@ impl InteractionCore {
             },
             custom_id: text(data.and_then(|data| data.get("custom_id"))),
             guild_id: id(payload.get("guild_id")),
-            channel_id: id(payload.get("channel_id")),
+            // discord: change-log.mdx (2022): interactions carry a
+            // partial `channel` with its `id`, and `channel_id` may be
+            // deprecated; a component's message names its channel too.
+            channel_id: id(payload.get("channel_id"))
+                .or_else(|| id(payload.get("channel").and_then(|channel| channel.get("id"))))
+                .or_else(|| {
+                    id(payload
+                        .get("message")
+                        .and_then(|message| message.get("channel_id")))
+                }),
             message_id: id(payload.get("message").and_then(|message| message.get("id"))),
             user_id: id(payload
                 .get("member")

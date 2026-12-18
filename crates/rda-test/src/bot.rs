@@ -67,6 +67,10 @@ const FIRST_GRANTED: u64 = 1_100_000_000_000_001_000;
 pub const APPLICATION_ID: u64 = 3;
 /// The user ID interactions come from unless set otherwise.
 pub const DEFAULT_USER_ID: u64 = 42;
+/// The channel interactions come from unless set otherwise (with
+/// [`Invocation::channel`]); Discord names a channel for every
+/// interaction but a PING.
+pub const DEFAULT_CHANNEL_ID: u64 = 43;
 
 /// A bot under test: a [`Router`] behind an interaction worker, talking to
 /// a [`MockDiscord`].
@@ -581,6 +585,7 @@ impl<'a> Invocation<'a> {
             "token": format!("token-{id}"),
             "version": 1,
             "user": {"id": DEFAULT_USER_ID.to_string(), "username": "tester", "discriminator": "0"},
+            "channel_id": DEFAULT_CHANNEL_ID.to_string(),
             "data": data,
         });
         Self {

@@ -360,8 +360,8 @@ several of them, take one of the context traits from the prelude:
 - `Context`, on every context: `http()` (the REST client, which every
   context has) and `state::<T>()`.
 - `InteractionContext`, on `Ctx`, `ComponentCtx` and `ModalCtx`:
-  `user_id()`, `guild_id()`, `channel_id()`, `locale()`, `reply(..)`,
-  `followup(..)` and `defer()`.
+  `user_id()`, `user()`, `member()`, `guild_id()`, `channel_id()`,
+  `locale()`, `reply(..)`, `followup(..)` and `defer()`.
 - `CanOpenModal`, on `Ctx` and `ComponentCtx`: `modal::<M>()` and
   `show_modal(..)`. A modal submission cannot answer with another modal.
 

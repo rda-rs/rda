@@ -210,6 +210,7 @@ impl<'a> Origin<'a> {
 pub struct Ctx {
     source: Source,
     invoker: Arc<Invoker>,
+    channel: ChannelId,
 }
 
 /// What a [`Ctx`] answers.
@@ -223,21 +224,28 @@ enum Source {
 impl Ctx {
     // discord: developers/interactions/receiving-and-responding.mdx,
     // "Interaction Object": `member` (with `user`) in a guild, `user` in a
-    // DM; only PING interactions have neither.
+    // DM; only PING interactions have neither. change-log.mdx (2022):
+    // interactions contain a partial `channel` object with its `id`; a
+    // PING, which has no context, is the only interaction without one.
     /// The context for `interaction`.
     ///
     /// # Errors
     ///
-    /// An internal [`Error`] when the interaction names no user, which
-    /// Discord only does for PING interactions.
+    /// An internal [`Error`] when the interaction names no user or no
+    /// channel, which Discord only does for PING interactions.
     pub fn new(interaction: IncomingInteraction) -> Result<Self> {
         let invoker = interaction
             .invoker()
             .cloned()
             .ok_or_else(|| Error::internal("the interaction has no user"))?;
+        let channel = interaction
+            .core
+            .channel_id
+            .ok_or_else(|| Error::internal("the interaction names no channel"))?;
         Ok(Self {
             source: Source::Interaction(Arc::new(interaction)),
             invoker,
+            channel,
         })
     }
 
@@ -264,6 +272,7 @@ impl Ctx {
         });
         Self {
             invoker,
+            channel: source.message.channel_id,
             source: Source::Message(Arc::new(source)),
         }
     }
@@ -415,6 +424,7 @@ impl Ctx {
             source @ Source::Message(_) => Err(Self {
                 source,
                 invoker: self.invoker,
+                channel: self.channel,
             }),
         }
     }
@@ -454,9 +464,8 @@ impl Ctx {
     /// in the channel (overwrites included). Reading it makes no request
     /// and is never stale.
     ///
-    /// `None` outside a server. For a prefix command the membership comes
-    /// from the message, which carries no permissions; it is also `None`
-    /// for a message sent by a webhook.
+    /// For a prefix command the membership comes from the message, which
+    /// carries no permissions. Use `.ok()` where a DM is fine too.
     ///
     /// This is the same [`Member`](super::resolved::Member) type a USER
     /// option reads as. For the cached member or a member of someone else,
@@ -465,25 +474,31 @@ impl Ctx {
     #[cfg_attr(feature = "cache", doc = "[`resolve`]: Self::resolve")]
     #[cfg_attr(not(feature = "cache"), doc = "[`resolve`]: crate#feature-flags")]
     ///
+    /// # Errors
+    ///
+    /// A user [`Error`] ("This only works in a server.") outside a
+    /// server, so `?` answers the user; also for a message sent by a
+    /// webhook, which has no member.
+    ///
     /// # Examples
     ///
     /// ```no_run
     /// use rda::prelude::*;
     ///
     /// /// Shows your name in this server
-    /// #[command]
+    /// #[command(guild_only)]
     /// async fn whoami(ctx: Ctx) -> Result {
-    ///     let name = match ctx.member() {
-    ///         Some(member) => member.display_name().to_owned(),
-    ///         None => ctx.user().username.to_string(),
-    ///     };
-    ///     ctx.reply(format!("You are {name}.")).await?;
+    ///     let member = ctx.member()?;
+    ///     ctx.reply(format!("You are {}.", member.display_name())).await?;
     ///     Ok(())
     /// }
     /// # let _ = whoami;
     /// ```
-    pub fn member(&self) -> Option<&super::resolved::Member> {
-        self.invoker.member.as_ref()
+    pub fn member(&self) -> Result<&super::resolved::Member> {
+        self.invoker
+            .member
+            .as_ref()
+            .ok_or_else(|| Error::user_text(super::messages::GUILD_ONLY, GUILD_ONLY))
     }
 
     /// The snowflake ID of this use: the interaction's ID, or the ID of
@@ -561,13 +576,12 @@ impl Ctx {
         }
     }
 
-    /// The channel the command was used in, if Discord named one. A
-    /// prefix command always has its message's channel.
-    pub fn channel_id(&self) -> Option<ChannelId> {
-        match &self.source {
-            Source::Interaction(interaction) => interaction.core.channel_id,
-            Source::Message(source) => Some(source.message.channel_id),
-        }
+    /// The channel the command, component or modal was used in: the
+    /// interaction's channel, or the channel of the message that invoked
+    /// a prefix command. Discord names it for every use, so reading it
+    /// makes no request and it is always there (a DM is a channel too).
+    pub fn channel_id(&self) -> ChannelId {
+        self.channel
     }
 
     /// The guild the command was used in, with its metadata, roles,
@@ -645,17 +659,14 @@ impl Ctx {
     ///
     /// # Errors
     ///
-    /// An internal [`Error`] when Discord named no channel for the use;
-    /// otherwise as for [`Resolver::channel`](crate::resolve::Resolver::channel)
+    /// As for [`Resolver::channel`](crate::resolve::Resolver::channel)
     /// and [`Resolver::thread`](crate::resolve::Resolver::thread), such as
     /// a REST error for a channel the bot cannot see.
     #[cfg(feature = "cache")]
     pub async fn channel(&self) -> Result<rda_model::channel::Channel> {
         use rda_model::channel::{Channel, ChannelType};
 
-        let channel = self
-            .channel_id()
-            .ok_or_else(|| Error::internal("Discord named no channel for this use"))?;
+        let channel = self.channel_id();
         if self.maybe_guild_id().is_none() {
             return Ok(self.http().api().get_channel(channel).await?);
         }
@@ -818,7 +829,7 @@ impl Ctx {
     // "Interaction Structure": `member` (sent in a guild) includes
     // `permissions`, the member's permissions in the channel.
     pub fn user_permissions(&self) -> Option<Permissions> {
-        self.member()?.permissions
+        self.member().ok()?.permissions
     }
 
     /// The permissions of member `user` in channel or thread `channel` of
@@ -1186,7 +1197,11 @@ impl Ctx {
     pub async fn check_cooldown(&self, cooldown: &super::cooldown::Cooldown) -> Result {
         use super::cooldown::CooldownStore;
 
-        let key = cooldown.key(self.user_id(), self.maybe_guild_id(), self.channel_id());
+        let key = cooldown.key(
+            self.user_id(),
+            self.maybe_guild_id(),
+            Some(self.channel_id()),
+        );
         if cooldown.cooldown_store() == CooldownStore::Shared {
             match self.states().get::<crate::store::Store>() {
                 Ok(store) => {
@@ -1219,7 +1234,11 @@ impl Ctx {
         &self,
         limit: &super::concurrency::Concurrency,
     ) -> Result<super::concurrency::ConcurrencyPermit> {
-        let key = limit.key(self.user_id(), self.maybe_guild_id(), self.channel_id());
+        let key = limit.key(
+            self.user_id(),
+            self.maybe_guild_id(),
+            Some(self.channel_id()),
+        );
         limit.acquire(key).await.ok_or_else(|| {
             Error::user_text(
                 super::messages::ALREADY_RUNNING,

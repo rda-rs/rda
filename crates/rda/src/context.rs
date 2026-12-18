@@ -97,7 +97,7 @@ use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::timestamp::Timestamp;
-use rda_model::user::Locale;
+use rda_model::user::{Locale, User};
 
 use crate::error::Result;
 use crate::interaction::autocomplete::AutocompleteCtx;
@@ -106,6 +106,7 @@ use crate::interaction::component::ComponentCtx;
 use crate::interaction::ctx::{Ctx, State};
 use crate::interaction::modal::ModalCtx;
 use crate::interaction::reply::ReplyBuilder;
+use crate::interaction::resolved::Member;
 use crate::interaction::router::ErrorCtx;
 
 mod sealed {
@@ -190,8 +191,19 @@ pub trait Context: sealed::Sealed + MaybeSend + MaybeSync + 'static {
 /// component or modal, where, and the replies. Implemented by
 /// [`Ctx`], [`ComponentCtx`] and [`ModalCtx`].
 pub trait InteractionContext: Context {
-    /// The user who used it.
+    /// The ID of the user who used it.
     fn user_id(&self) -> UserId;
+
+    /// The user who used it; see [`Ctx::user`].
+    fn user(&self) -> &User;
+
+    /// The server membership of the user who used it; see [`Ctx::member`].
+    ///
+    /// # Errors
+    ///
+    /// A user error ("This only works in a server.") outside a guild, so
+    /// `?` answers the user.
+    fn member(&self) -> Result<&Member>;
 
     /// The guild it was used in.
     ///
@@ -201,8 +213,8 @@ pub trait InteractionContext: Context {
     /// `?` answers the user.
     fn guild_id(&self) -> Result<GuildId>;
 
-    /// The channel it was used in, if Discord named one.
-    fn channel_id(&self) -> Option<ChannelId>;
+    /// The channel it was used in; see [`Ctx::channel_id`].
+    fn channel_id(&self) -> ChannelId;
 
     /// The language the user has Discord set to; `None` when Discord sent
     /// none, and for a prefix command (see [`Ctx::locale`]).
@@ -683,11 +695,19 @@ macro_rules! interaction_context {
                 Ctx::user_id(self)
             }
 
+            fn user(&self) -> &User {
+                Ctx::user(self)
+            }
+
+            fn member(&self) -> Result<&Member> {
+                Ctx::member(self)
+            }
+
             fn guild_id(&self) -> Result<GuildId> {
                 Ctx::guild_id(self)
             }
 
-            fn channel_id(&self) -> Option<ChannelId> {
+            fn channel_id(&self) -> ChannelId {
                 Ctx::channel_id(self)
             }
 

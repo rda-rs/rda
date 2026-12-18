@@ -324,7 +324,7 @@ impl Member {
     /// /// Says whether you are verified
     /// #[command(guild_only)]
     /// async fn verified(ctx: Ctx) -> Result {
-    ///     let member = ctx.member().or_user("This only works in a server.")?;
+    ///     let member = ctx.member()?;
     ///     let answer = if member.has_role(VERIFIED) { "Yes." } else { "Not yet." };
     ///     ctx.reply(answer).await?;
     ///     Ok(())

@@ -65,7 +65,7 @@ use std::sync::Arc;
 
 use rda_model::id::RoleId;
 
-use super::ctx::{Ctx, GUILD_ONLY};
+use super::ctx::Ctx;
 use crate::error::{Error, Result};
 use crate::messages::{self, Value};
 use crate::middleware::{Middleware, Next, point};
@@ -143,9 +143,7 @@ impl RoleCheck {
     /// and the `rda-missing-role` user error for a member without any of
     /// the roles (see the [module docs](self)).
     pub fn check(&self, ctx: &Ctx) -> Result {
-        let Some(member) = ctx.member() else {
-            return Err(Error::user_text(messages::GUILD_ONLY, GUILD_ONLY));
-        };
+        let member = ctx.member()?;
         if self.accepts(&member.member.roles) {
             Ok(())
         } else {

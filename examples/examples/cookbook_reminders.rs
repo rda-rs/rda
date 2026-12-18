@@ -51,7 +51,7 @@ async fn remind_me(
         after >= mins(1) && after <= days(7),
         "Pick a time from one minute up to a week."
     );
-    let channel = ctx.channel_id().or_user("Use this in a channel.")?;
+    let channel = ctx.channel_id();
     let reminder = Reminder {
         channel,
         user: ctx.user_id(),

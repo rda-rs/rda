@@ -112,8 +112,8 @@ impl AutocompleteCtx {
         self.ctx.guild_id()
     }
 
-    /// The channel the command is used in, if Discord named one.
-    pub fn channel_id(&self) -> Option<ChannelId> {
+    /// The channel the command is used in.
+    pub fn channel_id(&self) -> ChannelId {
         self.ctx.channel_id()
     }
 

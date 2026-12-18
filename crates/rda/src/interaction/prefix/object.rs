@@ -205,7 +205,7 @@ impl Object for Member {
                 return Ok(None);
             };
             if id == ctx.user_id()
-                && let Some(member) = ctx.member()
+                && let Ok(member) = ctx.member()
             {
                 return Ok(Some(member.clone()));
             }

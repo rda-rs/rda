@@ -39,7 +39,7 @@
 //! /// Reminds you of something
 //! #[command]
 //! async fn remindme(ctx: Ctx, State(jobs): State<Jobs>, minutes: u64, text: String) -> Result {
-//!     let channel = ctx.channel_id().or_user("Use this in a channel.")?;
+//!     let channel = ctx.channel_id();
 //!     jobs.enqueue(remind, Reminder { channel, text }).after(mins(minutes)).await?;
 //!     ctx.reply("I'll remind you.").await?;
 //!     Ok(())

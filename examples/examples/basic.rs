@@ -131,7 +131,7 @@ async fn guess(ctx: Ctx) -> Result {
     // Start waiting before asking, so a quick answer is not missed.
     let answer = ctx
         .wait_for(move |message: &MessageCreate| {
-            message.author.id == user && Some(message.channel_id) == channel
+            message.author.id == user && message.channel_id == channel
         })
         .timeout(secs(30));
     ctx.reply("I am thinking of a number from 1 to 10. Type it!")

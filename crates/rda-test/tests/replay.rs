@@ -150,7 +150,7 @@ async fn record(dir: &Path, keep_content: bool) -> Recording {
         .unwrap();
     connection.ready("session-1", gateway.url()).await.unwrap();
     let interaction = r#"{"id": "1043456789012345604", "application_id": "3", "type": 2,
-        "token": "interaction-token-canary", "version": 1,
+        "token": "interaction-token-canary", "channel_id": "10", "version": 1,
         "user": {"id": "1043456789012345603", "username": "alice", "discriminator": "0"},
         "data": {"id": "11", "name": "ping", "type": 1}}"#;
     connection

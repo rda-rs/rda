@@ -34,7 +34,7 @@ const OTHER: u64 = 7;
 fn frame(clock: &dyn Clock, id: u64, user: u64, body: &str) -> InteractionFrame {
     let frame = format!(
         r#"{{"op":0,"s":1,"t":"INTERACTION_CREATE","d":{{"id":"{id}","application_id":"3",
-        "token":"tok{id}","user":{{"id":"{user}","username":"u","discriminator":"0"}},{body}}}}}"#
+        "token":"tok{id}","channel_id":"10","user":{{"id":"{user}","username":"u","discriminator":"0"}},{body}}}}}"#
     );
     InteractionFrame::new(0, Bytes::from(frame), clock.mono(), None)
 }

@@ -3734,6 +3734,18 @@ All crates in the workspace share one version and one changelog.
   `Box<dyn std::error::Error>`), not only from `std::error::Error`
   types: `anyhow::Error`, boxed errors, `String` and `&str` now work with
   `?` too, as internal errors.
+- **Breaking:** `channel_id()` on `Ctx`, `ComponentCtx`, `ModalCtx`,
+  `AutocompleteCtx` and `InteractionContext` returns `ChannelId` instead
+  of `Option<ChannelId>`: Discord names a channel for every interaction
+  but a PING, so `.or_user("Use this in a channel.")` is no longer
+  needed. The channel is read from `channel_id`, else the partial
+  `channel` object, else a component's message; `Ctx::new` fails with an
+  internal error for an interaction without one. `rda-test` invocations
+  come from `DEFAULT_CHANNEL_ID` unless `.channel(..)` sets another.
+- **Breaking:** `Ctx::member()` returns `Result<&Member>`, with the user
+  error "This only works in a server." outside a server, so `?` replaces
+  `.or_user(..)`; use `.ok()` where a DM is fine. `InteractionContext`
+  gains `user()` and `member()`.
 - **Breaking:** `Context::http()` returns `&Http` instead of
   `Result<&Http>`, as on the interaction contexts, and `Context::resolve()`
   returns the `Resolver` directly. Task runners and job workers now take

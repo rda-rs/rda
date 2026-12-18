@@ -31,7 +31,7 @@ fn check_target(ctx: &Ctx, cache: &Cache, target: &Member) -> Result {
         Some(target.id()) != guild.owner_id(),
         "Nobody can do that to the server owner."
     );
-    let moderator = ctx.member().or_user("This only works in a server.")?;
+    let moderator = ctx.member()?;
     // The owner outranks everyone; otherwise the highest roles decide.
     rda::ensure!(
         guild.member_outranks(

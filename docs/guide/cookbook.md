@@ -303,9 +303,7 @@ async fn ticket_panel(ctx: Ctx) -> Result {
 #[component("ticket-open")]
 async fn open_ticket(ctx: ComponentCtx) -> Result {
     let opener = ctx.user_id();
-    let channel = ctx
-        .channel_id()
-        .or_user("Tickets only work in a channel.")?;
+    let channel = ctx.channel_id();
     let name = format!(
         "ticket-{}",
         ctx.interaction()
@@ -349,14 +347,12 @@ async fn open_ticket(ctx: ComponentCtx) -> Result {
 async fn close_ticket(ctx: ComponentCtx, opener: UserId) -> Result {
     let staff = ctx
         .member()
-        .is_some_and(|member| member.has_permission(Permissions::MANAGE_THREADS));
+        .is_ok_and(|member| member.has_permission(Permissions::MANAGE_THREADS));
     rda::ensure!(
         ctx.user_id() == opener || staff,
         "Only the member who opened this ticket or staff can close it."
     );
-    let thread = ctx
-        .channel_id()
-        .or_user("This button only works in a ticket.")?;
+    let thread = ctx.channel_id();
     // Edit the message before archiving: an archived thread takes no edits.
     ctx.update(format!("Ticket closed by {}.", ctx.user_id().mention()))
         .clear_components()
@@ -440,7 +436,7 @@ fn check_target(ctx: &Ctx, cache: &Cache, target: &Member) -> Result {
         Some(target.id()) != guild.owner_id(),
         "Nobody can do that to the server owner."
     );
-    let moderator = ctx.member().or_user("This only works in a server.")?;
+    let moderator = ctx.member()?;
     // The owner outranks everyone; otherwise the highest roles decide.
     rda::ensure!(
         guild.member_outranks(
@@ -677,7 +673,7 @@ async fn remind_me(
         after >= mins(1) && after <= days(7),
         "Pick a time from one minute up to a week."
     );
-    let channel = ctx.channel_id().or_user("Use this in a channel.")?;
+    let channel = ctx.channel_id();
     let reminder = Reminder {
         channel,
         user: ctx.user_id(),
