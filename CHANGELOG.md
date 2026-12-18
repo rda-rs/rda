@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `message.fetch_reference(&ctx)` returns the message a message refers
+  to (a reply's original, a crosspost's source, a forwarded message):
+  the copy Discord sent along when there is one, otherwise a fetch;
+  `None` for no reference or a deleted original. `AsMessage` gains a
+  defaulted `reference()` returning the new `Reference` enum.
 - User and invite lookups: `ctx.resolve().user(id)` (`Resolver::user`)
   answers from the cache's users, else with `GET /users/{id}`;
   `user_id.fetch(&ctx)` always asks Discord; `rda::ext::fetch_invite(&ctx,

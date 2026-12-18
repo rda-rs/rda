@@ -3,7 +3,7 @@
 //! gateway message, a cached message, or two IDs.
 
 use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
-use rda_model::message::{Message, MessageFlags, Poll};
+use rda_model::message::{BasicMessage, Message, MessageFlags, MessageReference, Poll};
 
 /// Whether a message has a poll, and whether it has ended, as far as the
 /// message's type tells.
@@ -120,6 +120,62 @@ impl MessageRef {
 pub trait AsMessage {
     /// The message's IDs and what the permission checks need.
     fn message_ref(&self) -> MessageRef;
+
+    /// The message this one refers to (a reply's original, a crosspost's
+    /// source, a forwarded message), as far as the type knows, for
+    /// [`fetch_reference`](super::MessageExt::fetch_reference). The
+    /// default, [`Reference::Unknown`], makes it fetch the message first.
+    fn reference(&self) -> Reference {
+        Reference::Unknown
+    }
+}
+
+/// What a message refers to, from [`AsMessage::reference`].
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub enum Reference {
+    /// The message's type does not carry its reference.
+    #[default]
+    Unknown,
+    /// The message refers to no other message (or only to a channel, as a
+    /// channel follow notice does).
+    None,
+    /// The message refers to message `message_id` in channel
+    /// `channel_id`.
+    Message {
+        /// The channel (or thread) of the referenced message.
+        channel_id: ChannelId,
+        /// The referenced message's ID.
+        message_id: MessageId,
+        /// The referenced message as Discord sent it along (it does for
+        /// replies when it could load it); `None` when it did not.
+        included: Option<Box<Message>>,
+    },
+}
+
+impl Reference {
+    /// The reference of a message with `reference` and the `included`
+    /// referenced message.
+    fn of(reference: Option<&MessageReference>, included: Option<&BasicMessage>) -> Self {
+        let Some((reference, message_id)) =
+            reference.and_then(|reference| Some((reference, reference.message_id?)))
+        else {
+            return Self::None;
+        };
+        Self::Message {
+            channel_id: reference.channel_id,
+            message_id,
+            included: included.and_then(full_message).map(Box::new),
+        }
+    }
+}
+
+/// A referenced message as a full [`Message`]: the same fields, without
+/// its reactions and its own referenced message. `None` (and the message
+/// is fetched instead) if it does not convert.
+fn full_message(basic: &BasicMessage) -> Option<Message> {
+    let mut json = rda_model::json::to_vec(basic).ok()?;
+    rda_model::json::from_slice(&mut json).ok()
 }
 
 impl AsMessage for MessageRef {
@@ -139,6 +195,13 @@ impl AsMessage for Message {
             poll: PollState::of(self.poll.as_ref()),
         }
     }
+
+    fn reference(&self) -> Reference {
+        Reference::of(
+            self.message_reference.as_ref(),
+            self.referenced_message.as_ref(),
+        )
+    }
 }
 
 impl AsMessage for rda_model::gateway::MessageCreate {
@@ -152,12 +215,23 @@ impl AsMessage for rda_model::gateway::MessageCreate {
             poll: PollState::of(self.poll.as_ref()),
         }
     }
+
+    fn reference(&self) -> Reference {
+        Reference::of(
+            self.message_reference.as_ref(),
+            self.referenced_message.as_ref(),
+        )
+    }
 }
 
 #[cfg(feature = "gateway")]
 impl AsMessage for crate::event::MessageCreate {
     fn message_ref(&self) -> MessageRef {
         self.payload().message_ref()
+    }
+
+    fn reference(&self) -> Reference {
+        self.payload().reference()
     }
 }
 
@@ -177,5 +251,11 @@ impl AsMessage for rda_cache::CachedMessage {
             flags: Some(self.flags),
             poll,
         }
+    }
+
+    /// The reference's IDs; the cache does not keep the referenced
+    /// message itself.
+    fn reference(&self) -> Reference {
+        Reference::of(rda_cache::CachedMessage::reference(self), None)
     }
 }

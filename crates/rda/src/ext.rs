@@ -113,7 +113,7 @@ pub use emojis::{CreateEmoji, DeleteEmoji, EditEmoji};
 pub use invites::{CreateInvite, DeleteInvite, FetchInvite, fetch_invite};
 pub use member_edit::{AddRoles, EditMember};
 pub use members::{Prune, PruneDryRun, SearchMembers};
-pub use message_ref::{AsMessage, MessageRef, PollState};
+pub use message_ref::{AsMessage, MessageRef, PollState, Reference};
 pub use onboarding::{
     EditOnboarding, EditWelcomeScreen, PromptDraft, PromptOptionDraft, WelcomeChannel,
 };
@@ -1758,6 +1758,41 @@ pub trait MessageExt {
         via: &impl AsHttp,
         emoji: impl Into<ReactionEmoji>,
     ) -> rda_http::paginate::ReactionUsers;
+
+    /// The message this one refers to: the original of a reply, the
+    /// source of a crosspost, the forwarded message of a forward, the
+    /// first message of a thread's starter notice. `None` when it refers
+    /// to no message, or the referenced message was deleted.
+    ///
+    /// Discord sends a reply's original along when it can load it; that
+    /// copy is used, with no request. Otherwise the referenced message is
+    /// fetched. A message type that does not carry its reference (a
+    /// [`MessageRef`]) is fetched first to learn it.
+    ///
+    /// Lower-level equivalent: [`Api::get_message`](rda_http::client::Api::get_message)
+    /// with the IDs of the message's `message_reference`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, message: rda::model::message::Message) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// if let Some(original) = message.fetch_reference(&ctx).await? {
+    ///     ctx.reply(format!("That replies to: {}", original.content)).await?;
+    /// }
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// When a request fails; for a message in a channel the bot cannot
+    /// read (a crosspost's source in another guild, for example), Discord
+    /// answers `403`.
+    // discord: developers/resources/message.mdx, "Message Object", note
+    // [4] on `referenced_message` (sent for types 19, 21 and 23; null when
+    // the message was deleted, absent when not loaded).
+    fn fetch_reference(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Option<Message>>>;
 }
 
 // discord: developers/resources/message.mdx, "Pin Message", "Unpin
@@ -1993,6 +2028,41 @@ impl<T: AsMessage + ?Sized> MessageExt for T {
         let message = self.message_ref();
         via.as_http()
             .reaction_users(message.channel_id, message.id, emoji.into().to_string())
+    }
+
+    fn fetch_reference(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Option<Message>>> {
+        let (http, message, reference) =
+            (via.as_http().clone(), self.message_ref(), self.reference());
+        Box::pin(async move {
+            let reference = match reference {
+                Reference::Unknown => http
+                    .api()
+                    .get_message(message.channel_id, message.id)
+                    .await?
+                    .reference(),
+                known => known,
+            };
+            let Reference::Message {
+                channel_id,
+                message_id,
+                included,
+            } = reference
+            else {
+                return Ok(None);
+            };
+            if let Some(included) = included {
+                return Ok(Some(*included));
+            }
+            match http.api().get_message(channel_id, message_id).await {
+                Ok(found) => Ok(Some(found)),
+                // discord: developers/topics/opcodes-and-status-codes.mdx,
+                // 10008 "Unknown message": the referenced one was deleted.
+                Err(error) if error.code() == Some(rda_http::error::codes::UNKNOWN_MESSAGE) => {
+                    Ok(None)
+                }
+                Err(error) => Err(error.into()),
+            }
+        })
     }
 }
 
