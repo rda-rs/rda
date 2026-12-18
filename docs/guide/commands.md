@@ -125,7 +125,7 @@ option type, and `Option<T>` makes it optional:
 | `bool` | True/false |
 | `User` | A user picker, read as the user |
 | `Member` | A user picker, read as the user and their server membership |
-| `GuildRole` | A role picker, read as the role |
+| `Role` | A role picker, read as the role |
 | `ResolvedChannel` | A channel picker, read as the channel |
 | `TextChannel`, `VoiceChannel`, `Thread`, `ForumChannel` | A channel picker offering only that kind |
 | `Mentionable` | A user or role picker, read as a member, user or role |
@@ -139,7 +139,7 @@ option type, and `Option<T>` makes it optional:
 
 `Member` (also in the prelude) and the channel types live in
 `rda::interaction::resolved`,
-`User` in `rda::model::user`, `GuildRole` in `rda::model::guild` and
+`User` in `rda::model::user`, `Role` (also in the prelude; the short name of `GuildRole`) in `rda::model::guild` and
 `Attachment` in `rda::model::message`. Discord sends the users, members,
 roles, channels and files an option names together with the command, so
 reading them makes no request and needs no cache.

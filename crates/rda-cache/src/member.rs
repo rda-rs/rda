@@ -51,7 +51,7 @@ pub struct CachedMember {
 }
 
 impl rda_model::guild::MemberData for CachedMember {
-    fn user_id(&self) -> UserId {
+    fn id(&self) -> UserId {
         self.user_id
     }
 

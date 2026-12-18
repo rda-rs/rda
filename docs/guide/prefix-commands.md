@@ -196,7 +196,7 @@ and `MessageLink`: a link such as
 the `canary.` and `ptb.` clients, with `@me` for DMs, or wrapped in
 `<..>`), read as its three IDs.
 
-`User`, `Member` and `GuildRole` (and `Option` of them) work too, with
+`User`, `Member` and `Role` (and `Option` of them) work too, with
 the `cache` feature (on by default). From a message they are looked up
 in this order:
 
@@ -211,7 +211,7 @@ in this order:
    names count: `ale` does not find `alex`. A name several members or
    roles share is refused with "use a mention or an ID".
 
-`Member` and `GuildRole` need a server: in a DM a required one answers
+`Member` and `Role` need a server: in a DM a required one answers
 "This only works in a server.", an optional one reads as `None`. In a DM
 a `User` name matches only the author. An optional parameter whose name
 matches nothing reads as `None` and leaves the word for the next option,

@@ -158,7 +158,7 @@ pub type ResolvedMember = AnyMember;
 
 impl AnyMember {
     /// The member's user ID.
-    pub fn user_id(&self) -> UserId {
+    pub fn id(&self) -> UserId {
         match self {
             Self::Cached(member) => member.user_id,
             Self::Fetched(member) => member.user.id,
@@ -183,8 +183,8 @@ impl AnyMember {
 }
 
 impl MemberData for AnyMember {
-    fn user_id(&self) -> UserId {
-        AnyMember::user_id(self)
+    fn id(&self) -> UserId {
+        AnyMember::id(self)
     }
 
     fn roles(&self) -> &[RoleId] {
@@ -1173,7 +1173,7 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(member, AnyMember::Fetched(_)));
-        assert_eq!((member.user_id().get(), member.nick()), (9, Some("rest")));
+        assert_eq!((member.id().get(), member.nick()), (9, Some("rest")));
         assert_eq!(member.display_name(), "rest");
         assert!(member.joined_at().is_some());
         #[allow(deprecated)]

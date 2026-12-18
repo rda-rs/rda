@@ -292,7 +292,10 @@ pub mod prelude {
     pub use rda_model::color::Color;
     pub use rda_model::format::Mention;
     pub use rda_model::gateway::Intents;
-    pub use rda_model::guild::{Emoji, Guild, GuildMember, GuildRole, MemberData};
+    // `Member` (above) is the member type handlers take; the trait brings
+    // `id()`, `roles()`, `display_name()` and the rest to the other member
+    // shapes (events, cache, REST) without taking a name.
+    pub use rda_model::guild::{Emoji, Guild, MemberData as _, Role};
     pub use rda_model::id::{ChannelId, EmojiId, GuildId, MessageId, RoleId, UserId};
     pub use rda_model::message::Attachment;
     pub use rda_model::message::{Message, MessageFlags};

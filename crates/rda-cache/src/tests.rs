@@ -2800,7 +2800,7 @@ fn cached_members_read_like_every_other_member() {
     fn describe(member: &impl MemberData) -> String {
         format!(
             "{} {} {:?} {}",
-            member.user_id(),
+            member.id(),
             member.display_name(),
             member.nick(),
             member.joined_at().is_some()

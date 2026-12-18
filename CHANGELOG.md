@@ -509,8 +509,9 @@ All crates in the workspace share one version and one changelog.
   Discord; a private thread's membership is asked of Discord when it
   matters. `Ctx::permissions_in(user, channel)` (also on `ComponentCtx`
   and `ModalCtx`) does the same in the interaction's guild.
-- `MemberData` (in `rda_model::guild` and the prelude) reads any full
-  member the same way: `user_id()`, `roles()`, `nick()`, `joined_at()`,
+- `MemberData` (in `rda_model::guild`; the prelude brings its
+  methods) reads any full member the same way: `id()`, `roles()`,
+  `nick()`, `joined_at()`,
   `communication_disabled_until()`, `display_name()`, `has_role()` and
   `is_timed_out(now)`. It is implemented for `GuildMember`, the gateway's
   `GuildMemberAdd` and `GuildMemberUpdate` payloads, the cache's
@@ -3733,6 +3734,18 @@ All crates in the workspace share one version and one changelog.
   `Box<dyn std::error::Error>`), not only from `std::error::Error`
   types: `anyhow::Error`, boxed errors, `String` and `&str` now work with
   `?` too, as internal errors.
+- **Breaking:** one member type and a `Role` name in the prelude. The
+  prelude no longer exports `GuildMember`, `GuildRole` and `MemberData`
+  by name: `Member` (the member a handler reads from an interaction) is
+  the member type it offers, and `MemberData` is imported anonymously,
+  so `id()`, `roles()`, `display_name()` and the other trait methods
+  still work on event, cache and REST members. `GuildMember` stays in
+  `rda::model::guild`.
+- `rda_model::guild::Role`, a short name for `GuildRole`, is in the
+  prelude and works as a slash or prefix command option type.
+- **Breaking:** `MemberData::user_id()` is now `MemberData::id()`, the
+  same name `Member::id()` has; `AnyMember::user_id()` is now
+  `AnyMember::id()`. `CachedMember::user_id` stays a field.
 - **Breaking:** the `Section` and `File` variants of
   `rda_model::component::MessageComponent` and `ContainerChild` hold
   their component in a `Box` (`Section(Box<SectionComponent>)`). They

@@ -466,6 +466,25 @@ impl GuildChannel {
     }
 }
 
+/// A role in a guild: the short name of [`GuildRole`], and the name the
+/// `rda` prelude exports.
+///
+/// Both names are the same type, so a role read from a slash option, the
+/// cache or REST can be passed wherever the other name is written.
+///
+/// # Examples
+///
+/// ```
+/// use rda_model::guild::Role;
+///
+/// fn describe(role: &Role) -> String {
+///     let shown = if role.hoist { "shown apart" } else { "not shown apart" };
+///     format!("{} ({}): {shown}", role.mention(), role.name)
+/// }
+/// # let _ = describe;
+/// ```
+pub type Role = GuildRole;
+
 /// What every full member type has in common: the member's user ID,
 /// roles, nickname, join time and timeout, read the same way whatever the
 /// member came from.
@@ -507,8 +526,9 @@ impl GuildChannel {
 /// assert_eq!(member.display_name(), "Nelly");
 /// ```
 pub trait MemberData {
-    /// The member's user ID.
-    fn user_id(&self) -> UserId;
+    /// The member's user ID: the ID of the user behind the membership,
+    /// which is also how Discord identifies the member in a guild.
+    fn id(&self) -> UserId;
 
     /// The IDs of the member's roles, in no particular order, without the
     /// `@everyone` role.
@@ -553,7 +573,7 @@ pub trait MemberData {
 macro_rules! member_data {
     ($($type:ty),*) => {$(
         impl $crate::guild::MemberData for $type {
-            fn user_id(&self) -> $crate::id::UserId {
+            fn id(&self) -> $crate::id::UserId {
                 self.user.id
             }
 

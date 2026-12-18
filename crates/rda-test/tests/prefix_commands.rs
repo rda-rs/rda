@@ -810,7 +810,7 @@ async fn greet(ctx: Ctx, member: Option<Member>, #[option(rest)] text: Option<St
 
 /// Shows a role
 #[command(prefix)]
-async fn role_info(ctx: Ctx, role: GuildRole) -> Result {
+async fn role_info(ctx: Ctx, role: Role) -> Result {
     ctx.reply(format!("role {} {}", role.id, role.name)).await?;
     Ok(())
 }

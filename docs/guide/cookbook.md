@@ -127,7 +127,6 @@ Server Settings › Integrations.
 //! ```
 
 use rda::interaction::component::IdSegment;
-use rda::model::guild::GuildRole;
 use rda::prelude::*;
 
 /// The roles of one menu, carried in the menu's custom ID, so a click
@@ -159,12 +158,12 @@ impl IdSegment for MenuRoles {
 )]
 async fn role_menu(
     ctx: Ctx,
-    #[option(desc = "A role to offer")] first: GuildRole,
-    #[option(desc = "A role to offer")] second: Option<GuildRole>,
-    #[option(desc = "A role to offer")] third: Option<GuildRole>,
-    #[option(desc = "A role to offer")] fourth: Option<GuildRole>,
+    #[option(desc = "A role to offer")] first: Role,
+    #[option(desc = "A role to offer")] second: Option<Role>,
+    #[option(desc = "A role to offer")] third: Option<Role>,
+    #[option(desc = "A role to offer")] fourth: Option<Role>,
 ) -> Result {
-    let roles: Vec<GuildRole> = [Some(first), second, third, fourth]
+    let roles: Vec<Role> = [Some(first), second, third, fourth]
         .into_iter()
         .flatten()
         .collect();

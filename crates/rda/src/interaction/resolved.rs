@@ -252,7 +252,7 @@ pub struct Member {
 /// Reads the membership and the user; the inherent methods of the same
 /// names give the same answers.
 impl rda_model::guild::MemberData for Member {
-    fn user_id(&self) -> UserId {
+    fn id(&self) -> UserId {
         self.user.id
     }
 

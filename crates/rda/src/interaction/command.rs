@@ -814,7 +814,7 @@ pub(crate) mod param {
         message = "`{Self}` can't be a command parameter",
         label = "not an option or extractor type",
         note = "use a type implementing `SlashOption` (String, integers, f64, bool, IDs, \
-                User, Member, GuildRole, a channel type, Mentionable, Attachment, \
+                User, Member, Role, a channel type, Mentionable, Attachment, \
                 a `#[derive(Choice)]` enum or `Option` of these), a `#[derive(Args)]` struct \
                 or an extractor (`State<T>` or a type implementing `Extract`)"
     )]

@@ -26,7 +26,7 @@ pub struct ObjectMarker;
     note = "a `prefix` command reads its options from the message text: use a type implementing \
             `FromArg` that is also a slash option (String, integers, f64, bool, UserId, \
             ChannelId, RoleId, MessageLink) or `Option` of one, `User`, `Member` or \
-            `GuildRole` (with the `cache` feature) or `Option` of one, or an extractor \
+            `Role` (with the `cache` feature) or `Option` of one, or an extractor \
             implementing `HybridExtract`; channel objects, attachments, `#[derive(Args)]` \
             groups, modals and interaction-only extractors need an interaction"
 )]
