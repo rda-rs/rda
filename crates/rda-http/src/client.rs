@@ -36,6 +36,10 @@ use crate::route::{Major, Method, Route, RouteKind};
 use crate::sync::{Sender, oneshot};
 use crate::transport::{Transport, TransportError, TransportErrorKind};
 
+mod scope;
+
+pub use self::scope::PriorityScope;
+
 /// The Discord API version this client speaks.
 pub const API_VERSION: u8 = 10;
 
@@ -108,7 +112,8 @@ pub struct Body {
 /// `Interaction` and `Realtime` requests are not held back.
 ///
 /// Requests on interaction-token routes default to `Interaction`, all others
-/// to `Realtime`; set another with
+/// to the priority of the [`scope`](Self::scope) they are sent in, or
+/// `Realtime` outside of one; set another for one request with
 /// [`Request::priority`](crate::request::Request::priority).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[non_exhaustive]
@@ -170,12 +175,15 @@ impl Priority {
         })
     }
 
-    /// The default priority of a request on `route`.
+    /// The default priority of a request on `route` sent from the calling
+    /// code: `Interaction` on an interaction-token route, otherwise the
+    /// priority of the innermost [`scope`](Self::scope), or `Realtime`
+    /// outside of any.
     pub fn of(route: &Route) -> Self {
         if route.kind() == RouteKind::Interaction {
             Self::Interaction
         } else {
-            Self::Realtime
+            Self::current().unwrap_or(Self::Realtime)
         }
     }
 }

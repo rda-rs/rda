@@ -407,8 +407,9 @@ impl<'a, T> Request<'a, T> {
     }
 
     /// Sets the request's [`Priority`]. The default is
-    /// [`Priority::Interaction`] on interaction-token routes and
-    /// [`Priority::Realtime`] elsewhere.
+    /// [`Priority::Interaction`] on interaction-token routes and elsewhere
+    /// the priority of the [`Priority::scope`] the request is awaited in,
+    /// or [`Priority::Realtime`] outside of one ([`Priority::of`]).
     pub fn priority(mut self, priority: Priority) -> Self {
         self.priority = Some(priority);
         self

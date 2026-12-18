@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Priority::scope(future)` runs a future with a default request
+  priority: every request it sends without its own `.priority(..)` goes
+  with that priority instead of `Realtime`, and `Priority::current()`
+  reads it. Scopes nest, and interaction-token routes keep the
+  `Interaction` priority inside any scope. `Priority::of(route)` now
+  returns the scope's priority for non-interaction routes.
 - `rda new --template plugin` creates a plugin as a library crate: a
   `Plugin` that registers a command and its settings as state, refusing
   invalid settings at `build()`, with tests that set it up on a client

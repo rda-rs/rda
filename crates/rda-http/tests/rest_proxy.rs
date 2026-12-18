@@ -101,6 +101,30 @@ async fn bot_routes_go_to_the_proxy_with_its_secret_and_the_priority() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_priority_scope_sets_the_default_and_a_request_may_override_it() {
+    use rda_http::client::Priority;
+    use rda_model::id::ChannelId;
+
+    let (http, script) = client([response(200, &[]), response(200, &[])]);
+    Priority::Background
+        .scope(async {
+            http.request(&messages(Method::Get), None, secs(1))
+                .await
+                .unwrap();
+            // The body does not parse; only the header matters here.
+            let _ = http
+                .api()
+                .get_channel(ChannelId::new(1).unwrap())
+                .priority(Priority::Bulk)
+                .await;
+        })
+        .await;
+    let seen = script.seen.lock().unwrap();
+    assert_eq!(header(&seen[0], "x-rda-priority"), Some("background"));
+    assert_eq!(header(&seen[1], "x-rda-priority"), Some("bulk"));
+}
+
+#[tokio::test(start_paused = true)]
 async fn interaction_responses_go_straight_to_discord() {
     let (http, script) = client([response(204, &[])]);
     let callback = Route::new(
