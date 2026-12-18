@@ -38,6 +38,9 @@ struct Args {
     prefix_only: bool,
     /// `aliases = [..]`: other names for prefix invocations.
     aliases: Vec<LitStr>,
+    /// `typing`: the typing indicator stays on while a prefix use runs;
+    /// the key's span.
+    typing: Option<Span>,
 }
 
 /// One option parameter (or `#[derive(Args)]` field).
@@ -383,6 +386,7 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
         prefix: None,
         prefix_only: false,
         aliases: Vec::new(),
+        typing: None,
     };
     let parser = syn::meta::parser(|meta| {
         let key = meta
@@ -397,6 +401,7 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
             "message_menu" => args.kind = Kind::MessageMenu(meta.value()?.parse()?),
             "entry_point" => args.kind = Kind::EntryPoint,
             "crate" => args.krate = meta.value()?.parse()?,
+            "typing" => args.typing = Some(meta.path.span()),
             "prefix" => args.prefix = Some(meta.path.span()),
             "prefix_only" => {
                 args.prefix = Some(meta.path.span());
@@ -416,7 +421,7 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
                 if !args.top.parse(&key, &meta)? {
                     return Err(meta.error(format!(
                         "unknown `#[command]` key; expected name, desc, user_menu, message_menu, entry_point, \
-                         prefix, prefix_only, aliases, {KEYS} or crate"
+                         prefix, prefix_only, aliases, typing, {KEYS} or crate"
                     )));
                 }
             }
@@ -815,6 +820,13 @@ fn prefix_methods(
                 "`rest` is for prefix commands; add `prefix` to the command",
             );
         }
+        if let Some(typing) = args.typing {
+            errors.at(
+                typing,
+                "`typing` shows the typing indicator during prefix uses; add `prefix` (a slash \
+                 command shows \"thinking...\" with `ctx.defer()` instead)",
+            );
+        }
         return None;
     };
     if !matches!(args.kind, Kind::Slash) {
@@ -872,6 +884,11 @@ fn prefix_methods(
         quote!(let #binding: #ty = #read; #bounds #fill)
     });
     let ident = format_ident!("run");
+    // Started once the options are read: a use refused for its text
+    // answers at once. The guard lives until the handler returns.
+    let typing = args
+        .typing
+        .map(|_| quote!(let __typing = __ctx.typing_guard();));
     let prefix_only = args.prefix_only.then(|| {
         quote! {
             fn is_prefix_only(&self) -> bool {
@@ -901,6 +918,7 @@ fn prefix_methods(
                 let mut __args = #private::prefix_args(&__text)?;
                 #(#reads)*
                 #private::prefix_finish(&__args)?;
+                #typing
                 let result = Self::#ident(__ctx, #(#bindings),*).await;
                 result.map_err(::core::convert::Into::<#private::Error>::into)
             })
@@ -1370,10 +1388,19 @@ mod tests {
             },
         );
         assert!(private.contains("guild_only ()"), "{private}");
+        let typing = expand_with(
+            quote!(prefix, typing),
+            quote! {
+                /// Builds a report
+                async fn report(ctx: Ctx) -> R { Ok(()) }
+            },
+        );
+        assert!(typing.contains("typing_guard"), "{typing}");
         let failures = [
             (quote!(aliases = ["r"]), "add `prefix` too"),
             (quote!(prefix, aliases = ["two words"]), "one word"),
             (quote!(prefix, user_menu = "Roll"), "only slash commands"),
+            (quote!(typing), "add `prefix`"),
         ];
         for (attr, message) in failures {
             let output = expand_with(

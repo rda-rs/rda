@@ -1346,3 +1346,60 @@ fn info_slash(id: u64, user: u64) -> String {
             "options": [{{"name": "how", "type": 1, "options": []}}]}}}}"#
     )
 }
+
+/// Lets a command go on when the test says so.
+struct Gate(Arc<tokio::sync::Notify>);
+
+/// Works for a while
+#[command(prefix_only, typing)]
+async fn report(ctx: Ctx, State(gate): State<Gate>) -> Result {
+    gate.0.notified().await;
+    ctx.reply("report ready").await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_typing_command_shows_the_indicator_while_it_runs() {
+    const TYPING: &str = "/channels/{channel_id}/typing";
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(report)
+        .state(Gate(Arc::clone(&gate)))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    running
+        .discord
+        .respond_always(Method::Post, TYPING, MockResponse::no_content());
+    send(&mut running, 100, 40, "!report extra", "").await;
+    assert!(
+        posted(&running, 1).await[0]["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("❌")
+    );
+    send(&mut running, 101, 40, "!report", "").await;
+    let clock = RealClock::new();
+    timeout(LIMIT, async {
+        while running.discord.calls_to(Method::Post, TYPING).is_empty() {
+            clock.sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the indicator is shown");
+    gate.notify_one();
+    let bodies = posted(&running, 2).await;
+    assert_eq!(reply_to(&bodies, "101"), "report ready");
+    let typing = running.discord.calls_to(Method::Post, TYPING);
+    assert_eq!(
+        typing.len(),
+        1,
+        "once, and not for the use refused for its text"
+    );
+    assert!(
+        typing[0]
+            .path_and_query
+            .contains(&format!("/channels/{TEXT}/typing"))
+    );
+    running.stop_within(LIMIT).await;
+}

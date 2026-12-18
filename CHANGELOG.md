@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- A lasting typing indicator: `ctx.typing_guard()` and
+  `channel.typing_guard(&ctx)?` (`TypingExt`, in the prelude) return a
+  `TypingGuard` that sends Trigger Typing Indicator every eight seconds
+  (Discord shows it for ten) in a tracked task until it is dropped, the
+  bot shuts down or Discord refuses the request for good.
+  `#[command(prefix, typing)]` keeps it on while a prefix command runs.
+
 - `Ctx::prefix()` (the prefix a prefix command was invoked with, as
   typed; `None` for an interaction) and `Ctx::invocation()` (the
   command as the user typed it, without options: `"!cfg put"`,

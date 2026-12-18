@@ -293,6 +293,7 @@ pub mod prelude {
     pub use crate::cache::Cache;
     #[cfg(all(feature = "cache", feature = "framework"))]
     pub use crate::helpers::moderation::ModerationExt;
+    pub use crate::helpers::typing::{TypingExt, TypingGuard};
     pub use rda_http::builders::component::{
         Button, Component, Container, Section, Select, SelectOption,
     };

@@ -281,6 +281,29 @@ Errors no handler takes are answered as a reply to the invoking
 message: `❌` and the message for user errors, the generic text with a
 reference for internal ones.
 
+### Commands that take a while
+
+`ctx.defer()` shows the typing indicator once, for up to ten seconds.
+For longer work, keep it on with a guard: `ctx.typing_guard()` sends the
+indicator again every eight seconds until the guard is dropped (or the
+bot shuts down). `#[command(typing)]` does this for the whole run of a
+prefix command, from the moment its options are read:
+
+```rust
+/// Builds the monthly report
+#[command(prefix, typing)]
+async fn report(ctx: Ctx) -> Result {
+    let text = build_report().await?; // the indicator is on meanwhile
+    ctx.reply(text).await?;
+    Ok(())
+}
+```
+
+Outside a command, `channel.typing_guard(&ctx)?` (from the prelude's
+`TypingExt`) does the same in any channel with any context. Discord
+stops showing the indicator when the bot sends a message, and some
+clients keep it a few seconds after the guard is dropped.
+
 A prefix command runs like an event handler: in its channel's turn and
 with the event handler time limit (60 seconds by default). Spawn work that
 takes longer.
