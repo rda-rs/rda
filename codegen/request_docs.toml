@@ -1871,3 +1871,102 @@ The playback volume from 0 to 1."""
 A custom emoji shown with the sound."""
 "{SoundboardCreateRequest,SoundboardPatchRequestPartial}.emoji_name" = """
 The Unicode character of a standard emoji shown with the sound."""
+
+# ---------------------------------------------------------------------------
+# Applications, role connections, the bot user and test entitlements
+# discord: discord-api-docs developers/resources/application.mdx, "Edit
+# Current Application", "Install Params Object", "Application Integration
+# Type Configuration Object", "Application Event Webhook Status";
+# application-role-connection-metadata.mdx, "Application Role Connection
+# Metadata Object"; user.mdx, "Modify Current User", "Update Current User
+# Application Role Connection"; entitlement.mdx, "Create Test
+# Entitlement". `explicit_content_filter`, `max_participants`, `team_id`
+# and `type` on application edits are only described by the spec.
+"ApplicationUpdateFormPartial.description" = """
+The application's description. Discord documents a string; the request
+schema declares an object, so the value is passed on as raw JSON."""
+"ApplicationUpdateFormPartial.icon" = """
+The application's icon as a data URI."""
+"ApplicationUpdateFormPartial.cover_image" = """
+The default cover image of rich presence invites, as a data URI."""
+"ApplicationUpdateFormPartial.custom_install_url" = """
+The custom authorization URL used to add the app, if the app uses one;
+up to 2048 characters."""
+"ApplicationUpdateFormPartial.install_params" = """
+The scopes and permissions of the app's default in-app authorization
+link, if the app uses one."""
+"ApplicationUpdateFormPartial.integration_types_config" = """
+The default scopes and permissions per installation context, keyed by
+integration type (`"0"` for guild installs, `"1"` for user installs)."""
+"ApplicationUpdateFormPartial.flags" = """
+The application's public flags. Only the limited gateway intent flags
+(presence, guild members and message content) can be changed this way."""
+"ApplicationUpdateFormPartial.interactions_endpoint_url" = """
+The URL Discord sends interactions to over HTTP instead of the gateway,
+up to 2048 characters. Discord checks that the endpoint answers its
+validation requests before accepting it."""
+"ApplicationUpdateFormPartial.role_connections_verification_url" = """
+The URL users visit to link their account for linked roles, up to 2048
+characters."""
+"ApplicationUpdateFormPartial.tags" = """
+Up to 5 tags describing what the app does, each up to 20 characters."""
+"ApplicationUpdateFormPartial.event_webhooks_url" = """
+The URL Discord posts webhook events to, up to 2048 characters."""
+"ApplicationUpdateFormPartial.event_webhooks_status" = """
+Turns webhook events on or off."""
+"ApplicationUpdateFormPartial.event_webhooks_types" = """
+The webhook event types the app subscribes to."""
+"ApplicationUpdateFormPartial.explicit_content_filter" = """
+The explicit content filter setting of the application."""
+"ApplicationUpdateFormPartial.max_participants" = """
+The maximum number of participants of the application's activity;
+`-1` is the lowest value the schema allows."""
+"ApplicationUpdateFormPartial.team_id" = """
+The team that owns the application."""
+"ApplicationUpdateFormPartial.type" = """
+The application's type."""
+"ApplicationIntegrationTypeConfiguration.oauth2_install_params" = """
+The scopes and permissions of the default in-app authorization link for
+this installation context."""
+"ApplicationOAuth2InstallParams.scopes" = """
+The OAuth2 scopes the app is added with: `bot`, `applications.commands`
+or both."""
+"ApplicationOAuth2InstallParams.permissions" = """
+The permissions requested for the bot's role."""
+"ApplicationRoleConnectionsMetadataItemRequest.type" = """
+How a user's value is compared with the value a guild configures:
+integer comparisons, date comparisons in days before today, or boolean
+equality."""
+"ApplicationRoleConnectionsMetadataItemRequest.key" = """
+The key of the field in users' role connection metadata, 1 to 50
+characters of `a-z`, `0-9` and `_`. An application can define at most 5
+fields."""
+"ApplicationRoleConnectionsMetadataItemRequest.name" = """
+The field's name, 1 to 100 characters."""
+"ApplicationRoleConnectionsMetadataItemRequest.description" = """
+The field's description, 1 to 200 characters."""
+"ApplicationRoleConnectionsMetadataItemRequest.name_localizations" = """
+Translations of the name, keyed by locale."""
+"ApplicationRoleConnectionsMetadataItemRequest.description_localizations" = """
+Translations of the description, keyed by locale."""
+"UpdateApplicationUserRoleConnectionRequest.platform_name" = """
+The name of the platform the user connected, up to 50 characters."""
+"UpdateApplicationUserRoleConnectionRequest.platform_username" = """
+The user's name on that platform, up to 100 characters."""
+"UpdateApplicationUserRoleConnectionRequest.metadata" = """
+The user's values, keyed by the application's role connection metadata
+keys. Each value is a string of up to 100 characters: an integer, an
+ISO 8601 date, or `1`/`0` for booleans."""
+"BotAccountPatchRequest.username" = """
+The bot's new username, 2 to 32 characters. Changing it may give the
+account a new random discriminator."""
+"BotAccountPatchRequest.avatar" = """
+The bot's new avatar as a data URI."""
+"BotAccountPatchRequest.banner" = """
+The bot's new profile banner as a data URI."""
+"CreateEntitlementRequestData.sku_id" = """
+The SKU the test entitlement grants."""
+"CreateEntitlementRequestData.owner_id" = """
+The guild or user that receives the entitlement."""
+"CreateEntitlementRequestData.owner_type" = """
+Whether the owner ID names a guild or a user."""

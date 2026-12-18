@@ -2364,7 +2364,8 @@ impl ApplicationIntegrationTypeConfiguration {
             oauth2_install_params: None,
         }
     }
-    /// The `oauth2_install_params` field.
+    /// The scopes and permissions of the default in-app authorization link for
+    /// this installation context.
     pub fn oauth2_install_params(
         mut self,
         oauth2_install_params: crate::api::ApplicationOAuth2InstallParams,
@@ -2407,7 +2408,7 @@ impl ApplicationOAuth2InstallParams {
             scopes: None,
         }
     }
-    /// The `permissions` field.
+    /// The permissions requested for the bot's role.
     pub fn permissions(
         mut self,
         permissions: rda_model::permissions::Permissions,
@@ -2415,7 +2416,8 @@ impl ApplicationOAuth2InstallParams {
         self.permissions = Some(permissions);
         self
     }
-    /// The `scopes` field.
+    /// The OAuth2 scopes the app is added with: `bot`, `applications.commands`
+    /// or both.
     pub fn scopes(
         mut self,
         scopes: impl IntoIterator<Item = rda_model::application::OAuth2Scope>,
@@ -2462,6 +2464,17 @@ pub struct ApplicationRoleConnectionsMetadataItemRequest {
 }
 impl ApplicationRoleConnectionsMetadataItemRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: The field's description, 1 to 200 characters.
+    /// - `key`: The key of the field in users' role connection metadata, 1 to 50
+    ///   characters of `a-z`, `0-9` and `_`. An application can define at most 5
+    ///   fields.
+    /// - `name`: The field's name, 1 to 100 characters.
+    /// - `kind`: How a user's value is compared with the value a guild configures:
+    ///   integer comparisons, date comparisons in days before today, or boolean
+    ///   equality.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -2478,7 +2491,7 @@ impl ApplicationRoleConnectionsMetadataItemRequest {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// Translations of the description, keyed by locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -2489,7 +2502,7 @@ impl ApplicationRoleConnectionsMetadataItemRequest {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// Translations of the name, keyed by locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -2580,7 +2593,7 @@ impl ApplicationUpdateFormPartial {
             kind: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `cover_image` field.
+    /// The default cover image of rich presence invites, as a data URI.
     pub fn cover_image(mut self, cover_image: impl Into<rda_model::str::Str>) -> Self {
         self.cover_image = rda_model::patch::Patch::Set(cover_image.into());
         self
@@ -2591,7 +2604,8 @@ impl ApplicationUpdateFormPartial {
         self.cover_image = rda_model::patch::Patch::Null;
         self
     }
-    /// The `custom_install_url` field.
+    /// The custom authorization URL used to add the app, if the app uses one;
+    /// up to 2048 characters.
     pub fn custom_install_url(
         mut self,
         custom_install_url: impl Into<rda_model::str::Str>,
@@ -2607,7 +2621,8 @@ impl ApplicationUpdateFormPartial {
         self.custom_install_url = rda_model::patch::Patch::Null;
         self
     }
-    /// The `description` field.
+    /// The application's description. Discord documents a string; the request
+    /// schema declares an object, so the value is passed on as raw JSON.
     pub fn description(mut self, description: rda_model::raw::RawValue) -> Self {
         self.description = rda_model::patch::Patch::Set(description);
         self
@@ -2618,7 +2633,7 @@ impl ApplicationUpdateFormPartial {
         self.description = rda_model::patch::Patch::Null;
         self
     }
-    /// The `event_webhooks_status` field.
+    /// Turns webhook events on or off.
     pub fn event_webhooks_status(
         mut self,
         event_webhooks_status: rda_model::application::ApplicationEventWebhooksStatus,
@@ -2632,7 +2647,7 @@ impl ApplicationUpdateFormPartial {
         self.event_webhooks_status = rda_model::patch::Patch::Null;
         self
     }
-    /// The `event_webhooks_types` field.
+    /// The webhook event types the app subscribes to.
     pub fn event_webhooks_types(
         mut self,
         event_webhooks_types: impl IntoIterator<
@@ -2650,7 +2665,7 @@ impl ApplicationUpdateFormPartial {
         self.event_webhooks_types = rda_model::patch::Patch::Null;
         self
     }
-    /// The `event_webhooks_url` field.
+    /// The URL Discord posts webhook events to, up to 2048 characters.
     pub fn event_webhooks_url(
         mut self,
         event_webhooks_url: impl Into<rda_model::str::Str>,
@@ -2666,7 +2681,7 @@ impl ApplicationUpdateFormPartial {
         self.event_webhooks_url = rda_model::patch::Patch::Null;
         self
     }
-    /// The `explicit_content_filter` field.
+    /// The explicit content filter setting of the application.
     pub fn explicit_content_filter(
         mut self,
         explicit_content_filter: rda_model::application::ApplicationExplicitContentFilterType,
@@ -2682,7 +2697,8 @@ impl ApplicationUpdateFormPartial {
         self.explicit_content_filter = rda_model::patch::Patch::Null;
         self
     }
-    /// The `flags` field.
+    /// The application's public flags. Only the limited gateway intent flags
+    /// (presence, guild members and message content) can be changed this way.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
@@ -2693,7 +2709,7 @@ impl ApplicationUpdateFormPartial {
         self.flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `icon` field.
+    /// The application's icon as a data URI.
     pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
         self.icon = rda_model::patch::Patch::Set(icon.into());
         self
@@ -2704,7 +2720,8 @@ impl ApplicationUpdateFormPartial {
         self.icon = rda_model::patch::Patch::Null;
         self
     }
-    /// The `install_params` field.
+    /// The scopes and permissions of the app's default in-app authorization
+    /// link, if the app uses one.
     pub fn install_params(
         mut self,
         install_params: crate::api::ApplicationOAuth2InstallParams,
@@ -2718,7 +2735,8 @@ impl ApplicationUpdateFormPartial {
         self.install_params = rda_model::patch::Patch::Null;
         self
     }
-    /// The `integration_types_config` field.
+    /// The default scopes and permissions per installation context, keyed by
+    /// integration type (`"0"` for guild installs, `"1"` for user installs).
     pub fn integration_types_config(
         mut self,
         integration_types_config: std::collections::BTreeMap<
@@ -2737,7 +2755,9 @@ impl ApplicationUpdateFormPartial {
         self.integration_types_config = rda_model::patch::Patch::Null;
         self
     }
-    /// The `interactions_endpoint_url` field.
+    /// The URL Discord sends interactions to over HTTP instead of the gateway,
+    /// up to 2048 characters. Discord checks that the endpoint answers its
+    /// validation requests before accepting it.
     pub fn interactions_endpoint_url(
         mut self,
         interactions_endpoint_url: impl Into<rda_model::str::Str>,
@@ -2753,7 +2773,8 @@ impl ApplicationUpdateFormPartial {
         self.interactions_endpoint_url = rda_model::patch::Patch::Null;
         self
     }
-    /// The `max_participants` field.
+    /// The maximum number of participants of the application's activity;
+    /// `-1` is the lowest value the schema allows.
     pub fn max_participants(mut self, max_participants: i64) -> Self {
         self.max_participants = rda_model::patch::Patch::Set(max_participants);
         self
@@ -2764,7 +2785,8 @@ impl ApplicationUpdateFormPartial {
         self.max_participants = rda_model::patch::Patch::Null;
         self
     }
-    /// The `role_connections_verification_url` field.
+    /// The URL users visit to link their account for linked roles, up to 2048
+    /// characters.
     pub fn role_connections_verification_url(
         mut self,
         role_connections_verification_url: impl Into<rda_model::str::Str>,
@@ -2780,7 +2802,7 @@ impl ApplicationUpdateFormPartial {
         self.role_connections_verification_url = rda_model::patch::Patch::Null;
         self
     }
-    /// The `tags` field.
+    /// Up to 5 tags describing what the app does, each up to 20 characters.
     pub fn tags(mut self, tags: impl IntoIterator<Item = rda_model::str::Str>) -> Self {
         self.tags = rda_model::patch::Patch::Set(tags.into_iter().collect());
         self
@@ -2791,7 +2813,7 @@ impl ApplicationUpdateFormPartial {
         self.tags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `team_id` field.
+    /// The team that owns the application.
     pub fn team_id(
         mut self,
         team_id: rda_model::id::Id<rda_model::id::marker::TeamMarker>,
@@ -2805,7 +2827,7 @@ impl ApplicationUpdateFormPartial {
         self.team_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `type` field.
+    /// The application's type.
     pub fn kind(mut self, kind: rda_model::application::ApplicationType) -> Self {
         self.kind = rda_model::patch::Patch::Set(kind);
         self
@@ -3187,6 +3209,11 @@ pub struct BotAccountPatchRequest {
 }
 impl BotAccountPatchRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `username`: The bot's new username, 2 to 32 characters. Changing it may give the
+    ///   account a new random discriminator.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(username: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -3195,7 +3222,7 @@ impl BotAccountPatchRequest {
             username: username.into(),
         }
     }
-    /// The `avatar` field.
+    /// The bot's new avatar as a data URI.
     pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
         self.avatar = rda_model::patch::Patch::Set(avatar.into());
         self
@@ -3206,7 +3233,7 @@ impl BotAccountPatchRequest {
         self.avatar = rda_model::patch::Patch::Null;
         self
     }
-    /// The `banner` field.
+    /// The bot's new profile banner as a data URI.
     pub fn banner(mut self, banner: impl Into<rda_model::str::Str>) -> Self {
         self.banner = rda_model::patch::Patch::Set(banner.into());
         self
@@ -4622,6 +4649,12 @@ pub struct CreateEntitlementRequestData {
 }
 impl CreateEntitlementRequestData {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `owner_id`: The guild or user that receives the entitlement.
+    /// - `owner_type`: Whether the owner ID names a guild or a user.
+    /// - `sku_id`: The SKU the test entitlement grants.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         owner_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
@@ -15396,7 +15429,9 @@ impl UpdateApplicationUserRoleConnectionRequest {
             platform_username: None,
         }
     }
-    /// The `metadata` field.
+    /// The user's values, keyed by the application's role connection metadata
+    /// keys. Each value is a string of up to 100 characters: an integer, an
+    /// ISO 8601 date, or `1`/`0` for booleans.
     pub fn metadata(
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
@@ -15404,7 +15439,7 @@ impl UpdateApplicationUserRoleConnectionRequest {
         self.metadata = Some(metadata);
         self
     }
-    /// The `platform_name` field.
+    /// The name of the platform the user connected, up to 50 characters.
     pub fn platform_name(
         mut self,
         platform_name: impl Into<rda_model::str::Str>,
@@ -15412,7 +15447,7 @@ impl UpdateApplicationUserRoleConnectionRequest {
         self.platform_name = Some(platform_name.into());
         self
     }
-    /// The `platform_username` field.
+    /// The user's name on that platform, up to 100 characters.
     pub fn platform_username(
         mut self,
         platform_username: impl Into<rda_model::str::Str>,
