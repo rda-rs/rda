@@ -22,45 +22,48 @@ can run.
 5. [Messages](messages.md): sending, editing and deleting messages,
    embeds, files, reactions, formatting and mentions, webhooks, threads
    and forum posts, and permission checks.
-6. [Deploying](deploying.md): configuration, command sync, graceful
+6. [Guild features](guild-features.md): scheduled events, auto
+   moderation rules, stages, the soundboard, onboarding and the welcome
+   screen.
+7. [Deploying](deploying.md): configuration, command sync, graceful
    shutdown, several processes on Redis, metrics, dashboards and the
    container image, and the current limits.
-7. [OAuth2 and linked roles](oauth2.md): act on a user's behalf with the
+8. [OAuth2 and linked roles](oauth2.md): act on a user's behalf with the
    authorization code grant and PKCE, keep tokens fresh, and set up
    linked roles.
-8. [HTTP interactions and webhook events](http-interactions.md): receive
+9. [HTTP interactions and webhook events](http-interactions.md): receive
    interactions on an Interactions Endpoint URL instead of the gateway,
    and Discord's webhook events.
-9. [Per-guild settings](settings.md): a store, typed settings per
-   server, and safe concurrent updates.
-10. [Prefix commands](prefix-commands.md): hybrid commands that also run
+10. [Per-guild settings](settings.md): a store, typed settings per
+    server, and safe concurrent updates.
+11. [Prefix commands](prefix-commands.md): hybrid commands that also run
     from messages like `!roll 20`, and why new bots should not need them.
-11. [Background jobs](jobs.md): work that runs later and is retried
+12. [Background jobs](jobs.md): work that runs later and is retried
     until it succeeds: reminders, delayed clean-up, retries.
-12. [Premium apps](monetization.md): gate commands behind a SKU, the
+13. [Premium apps](monetization.md): gate commands behind a SKU, the
     premium button, checking and consuming entitlements, test
     entitlements and entitlement events.
-13. [Music with Lavalink](music.md): run a Lavalink server, join voice
+14. [Music with Lavalink](music.md): run a Lavalink server, join voice
     channels, play and queue tracks, filters, and failover between
     several nodes.
-14. [Flows](flows.md): one `async fn` that asks several questions in a
+15. [Flows](flows.md): one `async fn` that asks several questions in a
     row (buttons, selects, modals) and survives restarts.
-15. [The `rda` tool](cli.md): `rda new` for a new project, `rda dev`
+16. [The `rda` tool](cli.md): `rda new` for a new project, `rda dev`
     to rebuild and restart the bot on every change, command diffs,
     syncs and `commands.lock` checks, permission values and invite links,
     linked role metadata and test entitlements.
-16. [Recurring tasks](tasks.md): work on a schedule (fixed rate, fixed
+17. [Recurring tasks](tasks.md): work on a schedule (fixed rate, fixed
     delay, cron with time zones), singletons and cluster-wide tasks.
-17. [Voice without Lavalink](voice.md): join voice channels and play
+18. [Voice without Lavalink](voice.md): join voice channels and play
     Opus audio with `rda-voice`, and what it does not support yet.
-18. [Recording, replay and dry runs](debugging.md): record a production
+19. [Recording, replay and dry runs](debugging.md): record a production
     bot's traffic (redacted), replay an incident in a test with a fake
     clock, and run a new version against real traffic without sending
     changes.
-19. [Serverless and Cloudflare Workers](workers.md): HTTP-mode bots
+20. [Serverless and Cloudflare Workers](workers.md): HTTP-mode bots
     without the gateway, on Cloudflare Workers with `rda new --template
     http-worker`, and the platform's limits.
-20. [Cookbook](cookbook.md): complete bots for common tasks: welcome
+21. [Cookbook](cookbook.md): complete bots for common tasks: welcome
     messages, a role menu, tickets, moderation commands, reminders, a
     leaderboard, autocomplete, cooldowns and translations.
 
@@ -94,6 +97,7 @@ RDA_TOKEN=... cargo run -p rda-examples --example hello
 | `embeds` | Embeds: fields, footers and authors, colors, several embeds in one message |
 | `autocomplete` | Suggestions while the user types |
 | `buttons_poll` | Routed buttons that update a message, a select menu |
+| `components_v2` | Components V2 layouts: containers, sections, thumbnails, galleries, files |
 | `prompts` | A yes/no confirmation and a paginated list |
 | `modal_feedback` | Forms: routed `#[modal]` handlers and inline `ctx.modal()` |
 | `welcome_events` | Member and message events, collecting reactions |

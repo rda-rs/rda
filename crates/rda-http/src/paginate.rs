@@ -28,8 +28,8 @@ pub use cursor::{Bound, Cursor, CursorError, Key, KeyKind};
 pub use engine::{Order, PageRequest, Paginator};
 pub use lists::{
     ARCHIVED_THREADS_PAGE, ArchivedThreads, ChannelMessages, Entitlements, GuildBans, GuildMembers,
-    JoinedPrivateArchivedThreads, MAX_BANS_PAGE, MAX_ENTITLEMENTS_PAGE, MAX_MEMBERS_PAGE,
-    MAX_MESSAGES_PAGE, Walk,
+    JoinedPrivateArchivedThreads, MAX_BANS_PAGE, MAX_ENTITLEMENTS_PAGE, MAX_EVENT_USERS_PAGE,
+    MAX_MEMBERS_PAGE, MAX_MESSAGES_PAGE, ScheduledEventUsers, Walk,
 };
 
 // discord: developers/resources/poll.mdx, "Get Answer Voters": `limit` is

@@ -383,15 +383,24 @@ impl Check {
                 select.check_defaults(path)?;
             }
             Component::Button(button) => button.check(path)?,
-            Component::MediaGallery(gallery)
-                if !(1..=MAX_GALLERY_ITEMS).contains(&gallery.items.len()) =>
-            {
-                return Err(ValidationError::new(
-                    path,
-                    "media gallery items (1 to 10)",
-                    MAX_GALLERY_ITEMS,
-                    gallery.items.len(),
-                ));
+            Component::MediaGallery(gallery) => {
+                if !(1..=MAX_GALLERY_ITEMS).contains(&gallery.items.len()) {
+                    return Err(ValidationError::new(
+                        path,
+                        "media gallery items (1 to 10)",
+                        MAX_GALLERY_ITEMS,
+                        gallery.items.len(),
+                    ));
+                }
+                for (index, item) in gallery.items.iter().enumerate() {
+                    check_alt_text(
+                        &format!("{path}.items[{index}]"),
+                        item.description.as_deref(),
+                    )?;
+                }
+            }
+            Component::Thumbnail(thumbnail) => {
+                check_alt_text(path, thumbnail.description.as_deref())?;
             }
             Component::File(file) if !file.url.starts_with("attachment://") => {
                 return Err(ValidationError::invalid(
@@ -431,6 +440,26 @@ impl Check {
         }
         Ok(())
     }
+}
+
+// discord: developers/components/reference.mdx, "Thumbnail Structure" and
+// "Media Gallery Item Structure": alt text of at most 1024 characters.
+/// The longest alt text of a thumbnail or media gallery item.
+pub const MAX_ALT_TEXT_CHARS: usize = 1024;
+
+/// Fails when the alt text at `path` is longer than
+/// [`MAX_ALT_TEXT_CHARS`].
+fn check_alt_text(path: &str, description: Option<&str>) -> Result<(), ValidationError> {
+    let chars = description.map_or(0, |text| text.chars().count());
+    if chars > MAX_ALT_TEXT_CHARS {
+        return Err(ValidationError::new(
+            format!("{path}.description"),
+            "alt text characters",
+            MAX_ALT_TEXT_CHARS,
+            chars,
+        ));
+    }
+    Ok(())
 }
 
 macro_rules! into_component {
@@ -1195,7 +1224,9 @@ impl Thumbnail {
         }
     }
 
-    /// Alt text for the image.
+    /// Alt text for the image, read by screen readers (up to 1024
+    /// characters). Without it the accessibility check reports the
+    /// thumbnail.
     pub fn description(mut self, description: impl Into<Str>) -> Self {
         self.description = Some(description.into());
         self
@@ -1873,5 +1904,30 @@ mod tests {
             json(&IncomingWebhookUpdateRequestPartial::from(reply)),
             r#"{"allowed_mentions":{"parse":[]},"components":[{"type":10,"content":"hello"}],"content":null,"embeds":null,"flags":32768,"poll":null}"#
         );
+    }
+
+    #[test]
+    fn alt_text_over_1024_characters_is_refused() {
+        let long = "a".repeat(MAX_ALT_TEXT_CHARS + 1);
+        let fits = "a".repeat(MAX_ALT_TEXT_CHARS);
+        let thumbnail = |text: &str| {
+            Component::from(Section::new(
+                ["t"],
+                Thumbnail::new("https://x.y/a.png").description(text),
+            ))
+        };
+        let gallery = |text: &str| {
+            Component::from(MediaGallery::new([
+                MediaItem::new("https://x.y/a.png").description("A cat"),
+                MediaItem::new("https://x.y/b.png").description(text),
+            ]))
+        };
+
+        assert!(validate(&[thumbnail(&fits), gallery(&fits)]).is_ok());
+        let error = validate(&[thumbnail(&long)]).unwrap_err();
+        assert_eq!(error.path, "components[0].accessory.description");
+        assert_eq!((error.limit, error.actual), (1024, 1025));
+        let error = validate(&[gallery(&long)]).unwrap_err();
+        assert_eq!(error.path, "components[0].items[1].description");
     }
 }

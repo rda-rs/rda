@@ -81,6 +81,79 @@ All crates in the workspace share one version and one changelog.
   without the role gets the new `rda-missing-role` text (English and
   German). `rda-test`'s `Invocation::member_roles` sets the invoking
   member's roles.
+- A Components V2 section in the guide's "Components and modals" page
+  (containers, sections, text displays, thumbnails, media galleries,
+  files, separators and the rules of the `IS_COMPONENTS_V2` flag), and
+  the `components_v2` example.
+- Component validation refuses thumbnail and media gallery alt text over
+  1024 characters (`component::MAX_ALT_TEXT_CHARS`) before sending,
+  naming the item by its path.
+- The guide's "Guild features" page (`docs/guide/guild-features.md`):
+  scheduled events, auto moderation rules, stages, the soundboard,
+  onboarding and the welcome screen.
+- Onboarding and welcome screen helpers on `GuildIdExt`:
+  `fetch_onboarding`, `edit_onboarding` (`EditOnboarding`, with
+  `enabled`, `mode`, `default_channels`, `prompts` and `reason`),
+  `fetch_welcome_screen` and `edit_welcome_screen` (`EditWelcomeScreen`,
+  with `enabled`, `description`, `clear_description`, `channels` and
+  `reason`). Prompts are written as `PromptDraft` and
+  `PromptOptionDraft`; fetched prompts convert with `From` so they can
+  be kept when the list is replaced, and new prompts get placeholder IDs.
+  Welcome screen channels are `WelcomeChannel`s. Titles, descriptions
+  and list sizes outside their limits fail with a user error before
+  anything is sent; with the permission preflight on, Manage Guild (and
+  Manage Roles for onboarding) is checked first.
+- Soundboard helpers. On `GuildIdExt`: `fetch_soundboard_sounds`,
+  `fetch_soundboard_sound`, `create_soundboard_sound(name, sound)`
+  (`CreateSoundboardSound`, with `volume`, `emoji`, `custom_emoji` and
+  `reason`), `edit_soundboard_sound` (`EditSoundboardSound`, which can
+  also `clear_emoji`) and `delete_soundboard_sound`
+  (`DeleteSoundboardSound`). `ChannelIdExt::send_soundboard_sound`
+  (`SendSoundboardSound`, with `from_guild`) plays a sound in a voice
+  channel, and `rda::ext::default_soundboard_sounds` lists Discord's
+  default sounds. The sound is given as the bytes of an MP3 or Ogg file
+  (type read from its first bytes, sent as a data URI); names outside 2
+  to 32 characters, volumes outside 0 to 1, files over 512 KiB and other
+  file types fail with a user error before anything is sent. With the
+  permission preflight on, uploading checks Create Expressions and
+  playing checks Speak and Use Soundboard.
+- Stage instance helpers on `ChannelIdExt`:
+  `create_stage_instance(topic)` (`CreateStageInstance`, with
+  `notify_everyone`, `scheduled_event` and `reason`),
+  `fetch_stage_instance`, `edit_stage_instance` (`EditStageInstance`)
+  and `delete_stage_instance` (`DeleteStageInstance`). Topics outside 1
+  to 120 characters fail with a user error before anything is sent;
+  with the permission preflight on, the stage moderator permissions
+  (Manage Channels, Mute Members, Move Members) are checked first.
+- Auto moderation helpers on `GuildIdExt`: `fetch_automod_rules`,
+  `fetch_automod_rule`, `create_automod_rule(name, trigger)`
+  (`CreateAutoModRule`, with `action`, `enabled`, `exempt_roles`,
+  `exempt_channels` and `reason`), `edit_automod_rule`
+  (`EditAutoModRule`) and `delete_automod_rule` (`DeleteAutoModRule`).
+  `AutoModTrigger` describes the rule (`keywords` with `regex` and
+  `allow`, `spam`, `presets`, `mention_spam` with `raid_protection`) and
+  `AutoModAction` what it does (`block`, `block_with`, `alert`,
+  `timeout`). Names, list sizes and entry lengths, mention limits,
+  block messages, timeouts outside 28 days or on rules that cannot time
+  out, and settings a kind of rule does not have fail with a user error
+  before anything is sent; with the permission preflight on, Manage
+  Guild (and Moderate Members for a timeout) is checked first.
+- Scheduled event helpers on `GuildIdExt`: `fetch_scheduled_events`
+  and `fetch_scheduled_event` (with `with_user_count`),
+  `create_scheduled_event(name, start, location)` for a stage or voice
+  channel or an `EventLocation::External` place (`CreateScheduledEvent`,
+  with `end`, `description`, `image`, `recurrence` and `reason`),
+  `edit_scheduled_event` (`EditScheduledEvent`, which can also move the
+  event and `start`, `complete` or `cancel` it), `delete_scheduled_event`
+  and `scheduled_event_users` (the `ScheduledEventUsers` pager). Names,
+  descriptions and locations outside their lengths, external events
+  without an end time and unsupported cover images fail with a user
+  error before anything is sent; with the permission preflight on, the
+  create permissions for the event's location are checked first.
+- `Http::scheduled_event_users`, a `ScheduledEventUsers` pager over the
+  users subscribed to a guild scheduled event, in ascending user ID
+  order, with `with_member`, `after`, `limit`, `page_size` and
+  checkpoints like the other pagers.
 - The guide's "Commands" chapter documents error handlers per command,
   group and plugin (`on_error`, `App::on_error`) and the order the
   error chain runs in.

@@ -58,15 +58,20 @@ use rda_http::api::{
 };
 use rda_http::builders::Reply;
 use rda_http::client::Http;
-use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans};
-use rda_model::channel::{DmChannel, Thread};
-use rda_model::guild::{Emoji, GuildMember};
-use rda_model::id::{ChannelId, EmojiId, GuildId, MessageId, RoleId, UserId};
+use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEventUsers};
+use rda_model::automod::AutoModerationRule;
+use rda_model::channel::{DmChannel, StageInstance, Thread};
+use rda_model::guild::{Emoji, GuildMember, GuildWelcomeScreen, SoundboardSound};
+use rda_model::id::{
+    AutoModerationRuleId, ChannelId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId,
+    SoundboardSoundId, UserId,
+};
 use rda_model::invite::Invite;
 use rda_model::message::{Message, MessageFlags, MessageReferenceType, ReactionEmoji};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::{ChannelAction, MemberAction, RoleAction};
 use rda_model::timestamp::Timestamp;
+use rda_model::user::UserGuildOnboarding;
 use rda_model::webhook::Webhook;
 
 use crate::error::{Error, Result};
@@ -80,18 +85,26 @@ use crate::middleware::{Chain, OutgoingKind, point};
 use crate::setup::IntoCommands;
 
 mod audit_log;
+mod automod;
 mod channels;
 pub(crate) mod emojis;
 mod image;
 mod invites;
 mod members;
 mod message_ref;
+mod onboarding;
 mod overwrites;
 mod positions;
 mod roles;
+mod scheduled_events;
+mod soundboard;
+mod stage;
 mod webhooks;
 
 pub use audit_log::AuditLog;
+pub use automod::{
+    AutoModAction, AutoModTrigger, CreateAutoModRule, DeleteAutoModRule, EditAutoModRule,
+};
 pub use channels::{
     CreateChannel, CreatePost, CreateThread, DeleteChannel, EditChannel, EditThread, Purge,
 };
@@ -99,9 +112,21 @@ pub use emojis::{CreateEmoji, DeleteEmoji, EditEmoji};
 pub use invites::{CreateInvite, DeleteInvite};
 pub use members::{Prune, PruneDryRun, SearchMembers};
 pub use message_ref::{AsMessage, MessageRef, PollState};
+pub use onboarding::{
+    EditOnboarding, EditWelcomeScreen, PromptDraft, PromptOptionDraft, WelcomeChannel,
+};
 pub use overwrites::EditOverwrite;
 pub use positions::{SetChannelPosition, SetRolePosition};
 pub use roles::{CreateRole, DeleteRole, EditRole};
+pub use scheduled_events::{
+    CreateScheduledEvent, EditScheduledEvent, EventLocation, FetchScheduledEvent,
+    FetchScheduledEvents,
+};
+pub use soundboard::{
+    CreateSoundboardSound, DeleteSoundboardSound, EditSoundboardSound, SendSoundboardSound,
+    default_soundboard_sounds,
+};
+pub use stage::{CreateStageInstance, DeleteStageInstance, EditStageInstance};
 pub use webhooks::CreateWebhook;
 
 /// A least-privilege bot invite: [`Permissions::from_commands`] collects
@@ -946,6 +971,105 @@ pub trait ChannelIdExt {
     /// Discord rejects the request.
     // discord: developers/resources/webhook.mdx, "Get Channel Webhooks".
     fn fetch_webhooks(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Webhook>>>;
+
+    /// Starts a live stage in this stage channel with the topic `topic`
+    /// (1 to 120 characters). Notify `@everyone`, link a scheduled event
+    /// and set an audit log reason on the returned
+    /// [`CreateStageInstance`], then await it for the stage instance. The
+    /// bot must be a moderator of the stage: Manage Channels, Mute
+    /// Members and Move Members in the channel (checked by the
+    /// preflight). Discord ends a stage by itself some minutes after its
+    /// last speaker left.
+    ///
+    /// Low-level equivalent: [`Api::create_stage_instance`](rda_http::client::Api::create_stage_instance).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, stage: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// stage.create_stage_instance(&ctx, "Weekly Q&A").notify_everyone().await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/stage-instance.mdx, "Create Stage
+    // Instance" and "Auto Closing".
+    fn create_stage_instance(
+        self,
+        via: &impl AsHttp,
+        topic: impl Into<String>,
+    ) -> CreateStageInstance;
+
+    /// Fetches the live stage of this stage channel.
+    ///
+    /// Low-level equivalent: [`Api::get_stage_instance`](rda_http::client::Api::get_stage_instance).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example with an unknown stage
+    /// instance error when the stage is not live.
+    // discord: developers/resources/stage-instance.mdx, "Get Stage
+    // Instance".
+    fn fetch_stage_instance(self, via: &impl AsHttp) -> BoxFuture<'static, Result<StageInstance>>;
+
+    /// Changes the topic of the live stage in this channel on the
+    /// returned [`EditStageInstance`], then await it for the stage
+    /// instance. Needs the same moderator permissions as
+    /// [`create_stage_instance`](Self::create_stage_instance).
+    ///
+    /// Low-level equivalent: [`Api::update_stage_instance`](rda_http::client::Api::update_stage_instance).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, stage: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// stage.edit_stage_instance(&ctx).topic("Open questions").await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/stage-instance.mdx, "Modify Stage
+    // Instance".
+    fn edit_stage_instance(self, via: &impl AsHttp) -> EditStageInstance;
+
+    /// Ends the live stage in this channel. Set an audit log reason on the
+    /// returned [`DeleteStageInstance`], then await it. Needs the same
+    /// moderator permissions as
+    /// [`create_stage_instance`](Self::create_stage_instance).
+    ///
+    /// Low-level equivalent: [`Api::delete_stage_instance`](rda_http::client::Api::delete_stage_instance).
+    // discord: developers/resources/stage-instance.mdx, "Delete Stage
+    // Instance".
+    fn delete_stage_instance(self, via: &impl AsHttp) -> DeleteStageInstance;
+
+    /// Plays the soundboard sound `sound` in this voice channel, for
+    /// everyone connected to it. The bot must be connected to the channel
+    /// (`rda::voice` joins it) and not be muted, deafened or
+    /// suppressed, and needs Speak and Use Soundboard (checked by the
+    /// preflight). For a sound of another guild, name that guild with
+    /// [`from_guild`](SendSoundboardSound::from_guild); it needs Use
+    /// External Sounds too. Default sounds come from
+    /// [`default_soundboard_sounds`].
+    ///
+    /// Low-level equivalent: [`Api::send_soundboard_sound`](rda_http::client::Api::send_soundboard_sound).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, voice: rda::model::id::ChannelId,
+    /// # sound: rda::model::id::SoundboardSoundId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// voice.send_soundboard_sound(&ctx, sound).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/soundboard.mdx, "Send Soundboard
+    // Sound".
+    fn send_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> SendSoundboardSound;
 }
 
 /// The newest creation time, in Unix milliseconds on `http`'s clock, of a
@@ -1122,6 +1246,35 @@ impl ChannelIdExt for ChannelId {
             gate.channel(self, ChannelAction::Require(Permissions::MANAGE_WEBHOOKS))?;
             Ok(http.api().list_channel_webhooks(self).await?)
         })
+    }
+
+    fn create_stage_instance(
+        self,
+        via: &impl AsHttp,
+        topic: impl Into<String>,
+    ) -> CreateStageInstance {
+        CreateStageInstance::new(via.as_http().clone(), Gate::of(via), self, topic.into())
+    }
+
+    fn fetch_stage_instance(self, via: &impl AsHttp) -> BoxFuture<'static, Result<StageInstance>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().get_stage_instance(self).await?) })
+    }
+
+    fn edit_stage_instance(self, via: &impl AsHttp) -> EditStageInstance {
+        EditStageInstance::new(via.as_http().clone(), Gate::of(via), self)
+    }
+
+    fn delete_stage_instance(self, via: &impl AsHttp) -> DeleteStageInstance {
+        DeleteStageInstance::new(via.as_http().clone(), Gate::of(via), self)
+    }
+
+    fn send_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> SendSoundboardSound {
+        SendSoundboardSound::new(via.as_http().clone(), Gate::of(via), self, sound)
     }
 }
 
@@ -2399,6 +2552,465 @@ pub trait GuildIdExt {
     /// Discord rejects the request.
     // discord: developers/resources/webhook.mdx, "Get Guild Webhooks".
     fn fetch_webhooks(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Webhook>>>;
+
+    /// The guild's scheduled events. Ask for each event's subscriber count
+    /// with [`with_user_count`](FetchScheduledEvents::with_user_count) on
+    /// the returned [`FetchScheduledEvents`], then await it.
+    ///
+    /// Low-level equivalent: [`Api::list_guild_scheduled_events`](rda_http::client::Api::list_guild_scheduled_events).
+    // discord: developers/resources/guild-scheduled-event.mdx, "List
+    // Scheduled Events for Guild".
+    fn fetch_scheduled_events(self, via: &impl AsHttp) -> FetchScheduledEvents;
+
+    /// The scheduled event `event`. Ask for its subscriber count with
+    /// [`with_user_count`](FetchScheduledEvent::with_user_count) on the
+    /// returned [`FetchScheduledEvent`], then await it.
+    ///
+    /// Low-level equivalent: [`Api::get_guild_scheduled_event`](rda_http::client::Api::get_guild_scheduled_event).
+    // discord: developers/resources/guild-scheduled-event.mdx, "Get Guild
+    // Scheduled Event".
+    fn fetch_scheduled_event(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+    ) -> FetchScheduledEvent;
+
+    /// Schedules an event named `name` (1 to 100 characters) starting at
+    /// `start`, in a stage or voice channel or at an
+    /// [external](EventLocation::External) place. Set an end time,
+    /// description, cover image, recurrence and audit log reason on the
+    /// returned [`CreateScheduledEvent`], then await it for the event.
+    ///
+    /// An external event needs an [`end`](CreateScheduledEvent::end) time.
+    /// Creating the event needs Create Events, plus Manage Channels, Mute
+    /// Members and Move Members in a stage channel, or View Channel and
+    /// Connect in a voice channel; with the permission preflight on, these
+    /// are checked first. A guild can have at most 100 events that are
+    /// scheduled or active.
+    ///
+    /// Low-level equivalent: [`Api::create_guild_scheduled_event`](rda_http::client::Api::create_guild_scheduled_event).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, start: rda::model::timestamp::Timestamp,
+    /// # end: rda::model::timestamp::Timestamp) -> rda::Result {
+    /// use rda::ext::EventLocation;
+    /// use rda::prelude::*;
+    ///
+    /// let event = ctx
+    ///     .guild_id()?
+    ///     .create_scheduled_event(&ctx, "Meetup", start, EventLocation::external("Town hall"))
+    ///     .end(end)
+    ///     .description("Snacks provided")
+    ///     .await?;
+    /// # let _ = event;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild-scheduled-event.mdx, "Create
+    // Guild Scheduled Event" (100 SCHEDULED or ACTIVE events,
+    // X-Audit-Log-Reason) and "Guild Scheduled Event Permissions
+    // Requirements".
+    fn create_scheduled_event(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        start: Timestamp,
+        location: EventLocation,
+    ) -> CreateScheduledEvent;
+
+    /// Changes the scheduled event `event`: its name, description, times,
+    /// location or cover image, or its status. Set the changes and an
+    /// audit log reason on the returned [`EditScheduledEvent`], then await
+    /// it for the event as it is afterwards.
+    ///
+    /// The status moves one way: a scheduled event can be
+    /// [started](EditScheduledEvent::start) or
+    /// [canceled](EditScheduledEvent::cancel), an active one
+    /// [completed](EditScheduledEvent::complete); a completed or canceled
+    /// event cannot change status again. Discord also changes it by
+    /// itself: an external event starts and ends at its planned times, a
+    /// channel event ends some minutes after everyone left the channel,
+    /// and an event that never started is canceled some hours after its
+    /// start time.
+    ///
+    /// Needs Manage Events, or Create Events for an event the bot
+    /// created, plus the channel permissions of
+    /// [`create_scheduled_event`](Self::create_scheduled_event) for an
+    /// event in a channel. There is no preflight, as the cache cannot tell
+    /// who created the event.
+    ///
+    /// Low-level equivalent: [`Api::update_guild_scheduled_event`](rda_http::client::Api::update_guild_scheduled_event).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, event: rda::model::id::ScheduledEventId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?.edit_scheduled_event(&ctx, event).start().await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild-scheduled-event.mdx, "Modify
+    // Guild Scheduled Event", "Valid Guild Scheduled Event Status
+    // Transitions" and "Guild Scheduled Event Status Update Automation".
+    fn edit_scheduled_event(self, via: &impl AsHttp, event: ScheduledEventId)
+    -> EditScheduledEvent;
+
+    /// Deletes the scheduled event `event`. Needs Manage Events, or Create
+    /// Events for an event the bot created, plus the channel permissions
+    /// of [`create_scheduled_event`](Self::create_scheduled_event) for an
+    /// event in a channel.
+    ///
+    /// Low-level equivalent: [`Api::delete_guild_scheduled_event`](rda_http::client::Api::delete_guild_scheduled_event).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example for missing
+    /// permissions or an unknown event.
+    // discord: developers/resources/guild-scheduled-event.mdx, "Delete
+    // Guild Scheduled Event".
+    fn delete_scheduled_event(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+    ) -> BoxFuture<'static, Result>;
+
+    /// The users subscribed to the scheduled event `event`, in ascending
+    /// order of user ID, as a lazy [`ScheduledEventUsers`] pager: add
+    /// their member objects with
+    /// [`with_member`](ScheduledEventUsers::with_member), bound it with
+    /// [`limit`](ScheduledEventUsers::limit), then read it with `next` or
+    /// `collect`. Pages hold up to 100 users.
+    ///
+    /// Low-level equivalent: [`Api::list_guild_scheduled_event_users`](rda_http::client::Api::list_guild_scheduled_event_users).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, event: rda::model::id::ScheduledEventId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let users = ctx.guild_id()?.scheduled_event_users(&ctx, event).collect().await?;
+    /// ctx.reply(format!("{} people are interested", users.len())).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild-scheduled-event.mdx, "Get Guild
+    // Scheduled Event Users".
+    fn scheduled_event_users(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+    ) -> ScheduledEventUsers;
+
+    /// Fetches the guild's auto moderation rules. Needs the Manage Guild
+    /// permission.
+    ///
+    /// Low-level equivalent: [`Api::list_auto_moderation_rules`](rda_http::client::Api::list_auto_moderation_rules).
+    ///
+    /// # Errors
+    ///
+    /// A `MissingPermissions` user error when the client's permission
+    /// preflight knows the bot lacks Manage Guild; otherwise when Discord
+    /// rejects the request.
+    // discord: developers/resources/auto-moderation.mdx, "List Auto
+    // Moderation Rules for Guild" (MANAGE_GUILD).
+    fn fetch_automod_rules(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<Vec<AutoModerationRule>>>;
+
+    /// Fetches the auto moderation rule `rule`. Needs the Manage Guild
+    /// permission.
+    ///
+    /// Low-level equivalent: [`Api::get_auto_moderation_rule`](rda_http::client::Api::get_auto_moderation_rule).
+    ///
+    /// # Errors
+    ///
+    /// A `MissingPermissions` user error when the client's permission
+    /// preflight knows the bot lacks Manage Guild; otherwise when Discord
+    /// rejects the request, for example for an unknown rule.
+    // discord: developers/resources/auto-moderation.mdx, "Get Auto
+    // Moderation Rule" (MANAGE_GUILD).
+    fn fetch_automod_rule(
+        self,
+        via: &impl AsHttp,
+        rule: AutoModerationRuleId,
+    ) -> BoxFuture<'static, Result<AutoModerationRule>>;
+
+    /// Creates an auto moderation rule named `name` (1 to 100 characters)
+    /// that checks messages for `trigger`: keywords, spam, Discord's
+    /// preset word lists or mention spam. Add 1 to 5
+    /// [actions](CreateAutoModRule::action), turn it
+    /// [on](CreateAutoModRule::enabled) (Discord creates rules disabled),
+    /// exempt roles and channels and set an audit log reason on the
+    /// returned [`CreateAutoModRule`], then await it for the rule.
+    ///
+    /// Needs the Manage Guild permission, and Moderate Members for a
+    /// [timeout](AutoModAction::Timeout) action; with the permission
+    /// preflight on, they are checked first. A guild can have up to 6
+    /// keyword rules and one rule of each other kind.
+    ///
+    /// Low-level equivalent: [`Api::create_auto_moderation_rule`](rda_http::client::Api::create_auto_moderation_rule).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, log: rda::model::id::ChannelId) -> rda::Result {
+    /// use std::time::Duration;
+    ///
+    /// use rda::ext::{AutoModAction, AutoModTrigger};
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .create_automod_rule(&ctx, "No invites", AutoModTrigger::keywords(["discord.gg/*"]))
+    ///     .action(AutoModAction::block_with("Invites are not allowed here."))
+    ///     .action(AutoModAction::alert(log))
+    ///     .action(AutoModAction::timeout(Duration::from_secs(600)))
+    ///     .enabled(true)
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/auto-moderation.mdx, "Create Auto
+    // Moderation Rule" (MANAGE_GUILD, X-Audit-Log-Reason) and "Trigger
+    // Types" (rules per guild).
+    fn create_automod_rule(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        trigger: AutoModTrigger,
+    ) -> CreateAutoModRule;
+
+    /// Changes the auto moderation rule `rule`: its name, trigger
+    /// settings, actions, exempt roles and channels, or whether it is on.
+    /// Set the changes and an audit log reason on the returned
+    /// [`EditAutoModRule`], then await it for the rule as it is
+    /// afterwards. The kind of trigger cannot change. Needs the Manage
+    /// Guild permission (checked by the preflight).
+    ///
+    /// Low-level equivalent: [`Api::update_auto_moderation_rule`](rda_http::client::Api::update_auto_moderation_rule).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, rule: rda::model::id::AutoModerationRuleId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?.edit_automod_rule(&ctx, rule).enabled(false).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/auto-moderation.mdx, "Modify Auto
+    // Moderation Rule".
+    fn edit_automod_rule(self, via: &impl AsHttp, rule: AutoModerationRuleId) -> EditAutoModRule;
+
+    /// Deletes the auto moderation rule `rule`. Set an audit log reason on
+    /// the returned [`DeleteAutoModRule`], then await it. Needs the Manage
+    /// Guild permission (checked by the preflight).
+    ///
+    /// Low-level equivalent: [`Api::delete_auto_moderation_rule`](rda_http::client::Api::delete_auto_moderation_rule).
+    // discord: developers/resources/auto-moderation.mdx, "Delete Auto
+    // Moderation Rule".
+    fn delete_automod_rule(
+        self,
+        via: &impl AsHttp,
+        rule: AutoModerationRuleId,
+    ) -> DeleteAutoModRule;
+
+    /// Fetches the guild's soundboard sounds. Each sound's
+    /// [`user`](SoundboardSound::user), who uploaded it, is filled in only
+    /// when the bot has the Create Expressions or Manage Expressions
+    /// permission.
+    ///
+    /// Low-level equivalent: [`Api::list_guild_soundboard_sounds`](rda_http::client::Api::list_guild_soundboard_sounds).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example when the bot is not
+    /// in the guild.
+    // discord: developers/resources/soundboard.mdx, "List Guild Soundboard
+    // Sounds".
+    fn fetch_soundboard_sounds(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<Vec<SoundboardSound>>>;
+
+    /// Fetches the guild soundboard sound `sound`.
+    ///
+    /// Low-level equivalent: [`Api::get_guild_soundboard_sound`](rda_http::client::Api::get_guild_soundboard_sound).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example for an unknown sound.
+    // discord: developers/resources/soundboard.mdx, "Get Guild Soundboard
+    // Sound".
+    fn fetch_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> BoxFuture<'static, Result<SoundboardSound>>;
+
+    /// Uploads `sound`, the bytes of an MP3 or Ogg file of at most 512 KiB
+    /// and 5.2 seconds, as a soundboard sound named `name` (2 to 32
+    /// characters). Set its volume, an emoji and an audit log reason on
+    /// the returned [`CreateSoundboardSound`], then await it for the
+    /// sound. Needs the Create Expressions permission (checked by the
+    /// preflight).
+    ///
+    /// The file type is read from its first bytes; the length is checked
+    /// by Discord.
+    ///
+    /// Low-level equivalent: [`Api::create_guild_soundboard_sound`](rda_http::client::Api::create_guild_soundboard_sound).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let file = std::fs::read("assets/fanfare.mp3")?;
+    /// let sound = ctx
+    ///     .guild_id()?
+    ///     .create_soundboard_sound(&ctx, "fanfare", file)
+    ///     .volume(0.8)
+    ///     .emoji("🎺")
+    ///     .await?;
+    /// # let _ = sound;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/soundboard.mdx, "Create Guild
+    // Soundboard Sound" (CREATE_GUILD_EXPRESSIONS, 512kb, 5.2 seconds,
+    // X-Audit-Log-Reason).
+    fn create_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        sound: impl Into<Vec<u8>>,
+    ) -> CreateSoundboardSound;
+
+    /// Changes the soundboard sound `sound`: its name, volume or emoji.
+    /// Set the changes and an audit log reason on the returned
+    /// [`EditSoundboardSound`], then await it for the sound as it is
+    /// afterwards. Needs the Manage Expressions permission, or Create
+    /// Expressions for a sound the bot uploaded itself.
+    ///
+    /// Low-level equivalent: [`Api::update_guild_soundboard_sound`](rda_http::client::Api::update_guild_soundboard_sound).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, sound: rda::model::id::SoundboardSoundId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?.edit_soundboard_sound(&ctx, sound).volume(0.5).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/soundboard.mdx, "Modify Guild
+    // Soundboard Sound".
+    fn edit_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> EditSoundboardSound;
+
+    /// Deletes the soundboard sound `sound`. Set an audit log reason on
+    /// the returned [`DeleteSoundboardSound`], then await it. Needs the
+    /// Manage Expressions permission, or Create Expressions for a sound
+    /// the bot uploaded itself.
+    ///
+    /// Low-level equivalent: [`Api::delete_guild_soundboard_sound`](rda_http::client::Api::delete_guild_soundboard_sound).
+    // discord: developers/resources/soundboard.mdx, "Delete Guild
+    // Soundboard Sound".
+    fn delete_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> DeleteSoundboardSound;
+
+    /// Fetches the guild's onboarding: its prompts, default channels,
+    /// mode and whether it is on.
+    ///
+    /// Low-level equivalent: [`Api::get_guilds_onboarding`](rda_http::client::Api::get_guilds_onboarding).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request.
+    // discord: developers/resources/guild.mdx, "Get Guild Onboarding".
+    fn fetch_onboarding(self, via: &impl AsHttp)
+    -> BoxFuture<'static, Result<UserGuildOnboarding>>;
+
+    /// Changes the guild's onboarding: turn it on or off, set its mode,
+    /// default channels and prompts on the returned [`EditOnboarding`],
+    /// then await it for the onboarding as it is afterwards. Prompts are
+    /// replaced as a whole: fetch them first and pass the ones to keep
+    /// through [`PromptDraft::from`]. Needs the Manage Guild and Manage
+    /// Roles permissions (checked by the preflight).
+    ///
+    /// Low-level equivalent: [`Api::put_guilds_onboarding`](rda_http::client::Api::put_guilds_onboarding).
+    ///
+    /// # Examples
+    ///
+    /// Adding a prompt and keeping the existing ones:
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, gaming: rda::model::id::ChannelId,
+    /// # gamer: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::ext::{PromptDraft, PromptOptionDraft};
+    /// use rda::prelude::*;
+    ///
+    /// let guild = ctx.guild_id()?;
+    /// let current = guild.fetch_onboarding(&ctx).await?;
+    /// let mut prompts: Vec<PromptDraft> = current.prompts.iter().map(PromptDraft::from).collect();
+    /// prompts.push(
+    ///     PromptDraft::new("What do you play?").option(
+    ///         PromptOptionDraft::new("Games").emoji("🎮").channels([gaming]).roles([gamer]),
+    ///     ),
+    /// );
+    /// guild.edit_onboarding(&ctx).prompts(prompts).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Modify Guild Onboarding".
+    fn edit_onboarding(self, via: &impl AsHttp) -> EditOnboarding;
+
+    /// Fetches the guild's welcome screen. When it is off, this needs the
+    /// Manage Guild permission.
+    ///
+    /// Low-level equivalent: [`Api::get_guild_welcome_screen`](rda_http::client::Api::get_guild_welcome_screen).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request.
+    // discord: developers/resources/guild.mdx, "Get Guild Welcome Screen".
+    fn fetch_welcome_screen(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<GuildWelcomeScreen>>;
+
+    /// Changes the guild's welcome screen, shown to new members of a
+    /// Community guild: turn it on or off, set its description and up to
+    /// 5 [channels](WelcomeChannel) on the returned [`EditWelcomeScreen`],
+    /// then await it for the welcome screen as it is afterwards. Needs the
+    /// Manage Guild permission (checked by the preflight).
+    ///
+    /// Low-level equivalent: [`Api::update_guild_welcome_screen`](rda_http::client::Api::update_guild_welcome_screen).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, rules: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::ext::WelcomeChannel;
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .edit_welcome_screen(&ctx)
+    ///     .enabled(true)
+    ///     .description("A place for Rust bots")
+    ///     .channels([WelcomeChannel::new(rules, "Read the rules").emoji("📜")])
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Modify Guild Welcome
+    // Screen".
+    fn edit_welcome_screen(self, via: &impl AsHttp) -> EditWelcomeScreen;
 }
 
 impl GuildIdExt for GuildId {
@@ -2571,6 +3183,185 @@ impl GuildIdExt for GuildId {
             gate.guild(self, Permissions::MANAGE_WEBHOOKS)?;
             Ok(http.api().get_guild_webhooks(self).await?)
         })
+    }
+
+    fn fetch_scheduled_events(self, via: &impl AsHttp) -> FetchScheduledEvents {
+        FetchScheduledEvents::new(via.as_http().clone(), self)
+    }
+
+    fn fetch_scheduled_event(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+    ) -> FetchScheduledEvent {
+        FetchScheduledEvent::new(via.as_http().clone(), self, event)
+    }
+
+    fn create_scheduled_event(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        start: Timestamp,
+        location: EventLocation,
+    ) -> CreateScheduledEvent {
+        CreateScheduledEvent::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self,
+            name.into(),
+            start,
+            location,
+        )
+    }
+
+    fn edit_scheduled_event(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+    ) -> EditScheduledEvent {
+        EditScheduledEvent::new(via.as_http().clone(), self, event)
+    }
+
+    fn delete_scheduled_event(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+    ) -> BoxFuture<'static, Result> {
+        let http = via.as_http().clone();
+        Box::pin(async move {
+            http.api().delete_guild_scheduled_event(self, event).await?;
+            Ok(())
+        })
+    }
+
+    fn scheduled_event_users(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+    ) -> ScheduledEventUsers {
+        via.as_http().scheduled_event_users(self, event)
+    }
+
+    fn fetch_automod_rules(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<Vec<AutoModerationRule>>> {
+        let (http, gate) = (via.as_http().clone(), Gate::of(via));
+        Box::pin(async move {
+            gate.guild(self, Permissions::MANAGE_GUILD)?;
+            Ok(http.api().list_auto_moderation_rules(self).await?)
+        })
+    }
+
+    fn fetch_automod_rule(
+        self,
+        via: &impl AsHttp,
+        rule: AutoModerationRuleId,
+    ) -> BoxFuture<'static, Result<AutoModerationRule>> {
+        let (http, gate) = (via.as_http().clone(), Gate::of(via));
+        Box::pin(async move {
+            gate.guild(self, Permissions::MANAGE_GUILD)?;
+            Ok(http.api().get_auto_moderation_rule(self, rule).await?)
+        })
+    }
+
+    fn create_automod_rule(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        trigger: AutoModTrigger,
+    ) -> CreateAutoModRule {
+        CreateAutoModRule::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self,
+            name.into(),
+            trigger,
+        )
+    }
+
+    fn edit_automod_rule(self, via: &impl AsHttp, rule: AutoModerationRuleId) -> EditAutoModRule {
+        EditAutoModRule::new(via.as_http().clone(), Gate::of(via), self, rule)
+    }
+
+    fn delete_automod_rule(
+        self,
+        via: &impl AsHttp,
+        rule: AutoModerationRuleId,
+    ) -> DeleteAutoModRule {
+        DeleteAutoModRule::new(via.as_http().clone(), Gate::of(via), self, rule)
+    }
+
+    fn fetch_soundboard_sounds(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<Vec<SoundboardSound>>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().list_guild_soundboard_sounds(self).await?.items) })
+    }
+
+    fn fetch_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> BoxFuture<'static, Result<SoundboardSound>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().get_guild_soundboard_sound(self, sound).await?) })
+    }
+
+    fn create_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        sound: impl Into<Vec<u8>>,
+    ) -> CreateSoundboardSound {
+        CreateSoundboardSound::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self,
+            name.into(),
+            sound.into(),
+        )
+    }
+
+    fn edit_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> EditSoundboardSound {
+        EditSoundboardSound::new(via.as_http().clone(), self, sound)
+    }
+
+    fn delete_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> DeleteSoundboardSound {
+        DeleteSoundboardSound::new(via.as_http().clone(), self, sound)
+    }
+
+    fn fetch_onboarding(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<UserGuildOnboarding>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().get_guilds_onboarding(self).await?) })
+    }
+
+    fn edit_onboarding(self, via: &impl AsHttp) -> EditOnboarding {
+        EditOnboarding::new(via.as_http().clone(), Gate::of(via), self)
+    }
+
+    fn fetch_welcome_screen(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<GuildWelcomeScreen>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().get_guild_welcome_screen(self).await?) })
+    }
+
+    fn edit_welcome_screen(self, via: &impl AsHttp) -> EditWelcomeScreen {
+        EditWelcomeScreen::new(via.as_http().clone(), Gate::of(via), self)
     }
 }
 

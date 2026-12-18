@@ -445,3 +445,164 @@ async fn invites_and_webhooks_need_their_permissions() {
     }
     assert!(discord.calls().is_empty(), "nothing reached Discord");
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_external_scheduled_event_needs_create_events() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let start = rda_model::timestamp::Timestamp::from_unix_millis(0).unwrap();
+
+    let error = GuildId::new(GUILD)
+        .unwrap()
+        .create_scheduled_event(
+            &via,
+            "Meetup",
+            start,
+            rda::ext::EventLocation::external("Town hall"),
+        )
+        .end(start)
+        .await
+        .unwrap_err();
+    assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
+    assert!(
+        error.user_message().unwrap().contains("Create Events"),
+        "{:?}",
+        error.user_message()
+    );
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}
+
+#[tokio::test(start_paused = true)]
+async fn auto_moderation_needs_manage_guild_and_moderate_members_for_timeouts() {
+    use rda::ext::{AutoModAction, AutoModTrigger};
+
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let guild = GuildId::new(GUILD).unwrap();
+    let rule = rda_model::id::AutoModerationRuleId::new(30).unwrap();
+
+    let error = guild
+        .create_automod_rule(
+            &via,
+            "No invites",
+            AutoModTrigger::keywords(["discord.gg/*"]),
+        )
+        .action(AutoModAction::timeout(std::time::Duration::from_secs(60)))
+        .await
+        .unwrap_err();
+    let missing = error.user_message().unwrap();
+    assert!(
+        missing.contains("Manage Guild") && missing.contains("Timeout Members"),
+        "{missing}"
+    );
+    for error in [
+        guild.fetch_automod_rules(&via).await.unwrap_err(),
+        guild.fetch_automod_rule(&via, rule).await.unwrap_err(),
+        guild
+            .edit_automod_rule(&via, rule)
+            .enabled(false)
+            .await
+            .unwrap_err(),
+        guild.delete_automod_rule(&via, rule).await.unwrap_err(),
+    ] {
+        assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
+        assert!(
+            error.user_message().unwrap().contains("Manage Guild"),
+            "{:?}",
+            error.user_message()
+        );
+    }
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stage_needs_a_moderator() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    // The cache knows the channel; the bot has none of the moderator
+    // permissions in it.
+    let channel = ChannelId::new(TEXT).unwrap();
+
+    for error in [
+        channel
+            .create_stage_instance(&via, "Weekly Q&A")
+            .await
+            .unwrap_err(),
+        channel
+            .edit_stage_instance(&via)
+            .topic("Open questions")
+            .await
+            .unwrap_err(),
+        channel.delete_stage_instance(&via).await.unwrap_err(),
+    ] {
+        let missing = error.user_message().unwrap();
+        assert!(
+            missing.contains("Manage Channels")
+                && missing.contains("Mute Members")
+                && missing.contains("Move Members"),
+            "{missing}"
+        );
+    }
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}
+
+#[tokio::test(start_paused = true)]
+async fn soundboard_sounds_need_create_expressions_and_use_soundboard() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let sound = rda_model::id::SoundboardSoundId::new(60).unwrap();
+
+    let error = GuildId::new(GUILD)
+        .unwrap()
+        .create_soundboard_sound(&via, "fanfare", b"ID3\x04".to_vec())
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .user_message()
+            .unwrap()
+            .contains("Create Guild Expressions"),
+        "{:?}",
+        error.user_message()
+    );
+    let error = ChannelId::new(TEXT)
+        .unwrap()
+        .send_soundboard_sound(&via, sound)
+        .await
+        .unwrap_err();
+    let missing = error.user_message().unwrap();
+    assert!(
+        missing.contains("Speak") && missing.contains("Soundboard"),
+        "{missing}"
+    );
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}
+
+#[tokio::test(start_paused = true)]
+async fn onboarding_and_the_welcome_screen_need_manage_guild() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let guild = GuildId::new(GUILD).unwrap();
+
+    let error = guild
+        .edit_onboarding(&via)
+        .enabled(false)
+        .await
+        .unwrap_err();
+    let missing = error.user_message().unwrap();
+    assert!(
+        missing.contains("Manage Guild") && missing.contains("Manage Roles"),
+        "{missing}"
+    );
+    let error = guild
+        .edit_welcome_screen(&via)
+        .enabled(false)
+        .await
+        .unwrap_err();
+    assert!(
+        error.user_message().unwrap().contains("Manage Guild"),
+        "{:?}",
+        error.user_message()
+    );
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}

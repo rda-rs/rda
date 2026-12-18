@@ -1,6 +1,6 @@
-//! Image data for uploads that Discord takes inline in JSON (emojis,
-//! webhook avatars): a `data:` URI whose content type is read from the
-//! file's first bytes.
+//! Image and sound data for uploads that Discord takes inline in JSON
+//! (emojis, webhook avatars, event covers, soundboard sounds): a `data:`
+//! URI whose content type is read from the file's first bytes.
 
 use crate::error::{Error, Result};
 
@@ -48,6 +48,47 @@ pub(super) fn data_uri(bytes: &[u8], max_bytes: usize, what: &str) -> Result<Str
             "The {what} must be a PNG, JPEG, GIF, WebP or AVIF file."
         )));
     };
+    Ok(encode(kind, bytes))
+}
+
+/// The content type of the sound in `bytes`, from its signature: MP3 (an
+/// ID3 tag or an MPEG layer III frame) or Ogg. `None` for anything else.
+// discord: developers/resources/soundboard.mdx, "Create Guild Soundboard
+// Sound": the sound is MP3 or Ogg data, encoded like image data.
+fn sound_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"ID3") || matches!(bytes, [0xFF, second, ..] if second & 0xE6 == 0xE2) {
+        Some("audio/mpeg")
+    } else if bytes.starts_with(b"OggS") {
+        Some("audio/ogg")
+    } else {
+        None
+    }
+}
+
+/// `bytes`, an MP3 or Ogg file, as a `data:` URI (`data:audio/mpeg;base64,...`).
+///
+/// # Errors
+///
+/// A user error, naming `what`, for a file larger than `max_bytes` or one
+/// that is not an MP3 or Ogg file.
+pub(super) fn sound_data_uri(bytes: &[u8], max_bytes: usize, what: &str) -> Result<String> {
+    if bytes.len() > max_bytes {
+        return Err(Error::user(format!(
+            "The {what} is {} KiB; it can be at most {} KiB.",
+            bytes.len().div_ceil(1024),
+            max_bytes / 1024
+        )));
+    }
+    let Some(kind) = sound_type(bytes) else {
+        return Err(Error::user(format!(
+            "The {what} must be an MP3 or Ogg file."
+        )));
+    };
+    Ok(encode(kind, bytes))
+}
+
+/// `bytes` as a base64 `data:` URI of content type `kind`.
+fn encode(kind: &str, bytes: &[u8]) -> String {
     let mut out = String::with_capacity(kind.len() + 13 + bytes.len().div_ceil(3) * 4);
     out.push_str("data:");
     out.push_str(kind);
@@ -65,7 +106,7 @@ pub(super) fn data_uri(bytes: &[u8], max_bytes: usize, what: &str) -> Result<Str
             }
         }
     }
-    Ok(out)
+    out
 }
 
 #[cfg(test)]
@@ -108,6 +149,30 @@ mod tests {
         let error = data_uri(b"plain text", 100, "emoji image").unwrap_err();
         assert!(error.is_user(), "{error}");
         let error = data_uri(&[0xFF, 0xD8, 0xFF, 0], 3, "emoji image").unwrap_err();
+        assert!(error.is_user(), "{error}");
+    }
+
+    #[test]
+    fn mp3_and_ogg_sounds_become_data_uris() {
+        assert_eq!(
+            sound_data_uri(b"ID3\x04", 100, "sound").unwrap(),
+            "data:audio/mpeg;base64,SUQzBA=="
+        );
+        for frame in [[0xFF, 0xFB], [0xFF, 0xF3], [0xFF, 0xE2]] {
+            assert!(
+                sound_data_uri(&frame, 100, "sound")
+                    .unwrap()
+                    .starts_with("data:audio/mpeg;")
+            );
+        }
+        assert!(
+            sound_data_uri(b"OggS\0", 100, "sound")
+                .unwrap()
+                .starts_with("data:audio/ogg;")
+        );
+        let error = sound_data_uri(b"RIFF\0\0\0\0WAVE", 100, "sound").unwrap_err();
+        assert!(error.is_user(), "{error}");
+        let error = sound_data_uri(b"OggS\0", 4, "sound").unwrap_err();
         assert!(error.is_user(), "{error}");
     }
 }
