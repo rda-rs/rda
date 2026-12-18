@@ -352,8 +352,9 @@ The cache keeps the entitlements it has seen in these events (and,
 with an `EntitlementEvents` stream, in webhook events and
 reconciliation):
 `cache.entitlement(id)`, `cache.user_entitlements(user)` and
-`cache.guild_entitlements(guild)`. It starts empty and only learns from
-events, so it does not know about purchases made before the bot
-connected; list them from Discord when you need a complete answer. A
+`cache.guild_entitlements(guild)`. It starts empty. Without a stream it
+only learns from gateway events, so it does not know about purchases
+made before the bot connected; a stream's reconciliation fills it in,
+and otherwise list them from Discord when you need a complete answer. A
 default sweeper removes ended entitlements; turn the resource off with
 `CachePolicy::default().entitlements(false)`.

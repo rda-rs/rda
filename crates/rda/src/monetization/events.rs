@@ -327,6 +327,27 @@ impl EntitlementEvents {
         self.shared.attached.notify(usize::MAX);
     }
 
+    /// Drops the REST client and the cache the client attached, when the
+    /// client shuts down: the REST client's background task ends only once
+    /// every clone of it is gone, and shutdown waits for it. A delivery
+    /// after this waits for a REST client again.
+    #[cfg(feature = "gateway")]
+    pub(crate) fn detach(&self) {
+        *self
+            .shared
+            .http
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        #[cfg(feature = "cache")]
+        {
+            *self
+                .shared
+                .cache
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = None;
+        }
+    }
+
     /// Sets the REST client unless one is set already: an `HttpBot`
     /// serving the stream's webhook events gives it its own client this
     /// way without replacing one given with [`http`](Self::http).

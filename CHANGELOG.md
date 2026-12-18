@@ -4310,6 +4310,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A gateway client with an entitlement stream
+  (`ClientBuilder::entitlement_events`) no longer waits ten seconds at
+  shutdown and then reports handlers still running: the stream kept the
+  client's REST client alive, whose background task shutdown waits for.
+  The stream now lets go of the client's REST client and cache when the
+  client stops.
 - The guide's compatibility page lists every feature flag of `rda`
   (`memstats`, `persistent-views`, `flows`, `config-file`, `persist`,
   `cron`, `local-store`, `redis`, `postgres` and `tokio-postgres-07`
