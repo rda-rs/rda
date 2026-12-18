@@ -1,13 +1,17 @@
 //! Pagers over guild members, bans, channel messages, archived threads
-//! (all of a channel's, or the private ones the bot joined) and an
-//! application's entitlements.
+//! (all of a channel's, or the private ones the bot joined), an
+//! application's entitlements and the users subscribed to a scheduled
+//! event.
 
 use rda_model::channel::Thread;
 use rda_model::guild::{GuildBan, GuildMember};
 use rda_model::id::marker::{ChannelMarker, EntitlementMarker, MessageMarker, UserMarker};
-use rda_model::id::{ApplicationId, ChannelId, EntitlementId, GuildId, MessageId, SkuId, UserId};
+use rda_model::id::{
+    ApplicationId, ChannelId, EntitlementId, GuildId, MessageId, ScheduledEventId, SkuId, UserId,
+};
 use rda_model::message::Message;
 use rda_model::monetization::Entitlement;
+use rda_model::scheduled_event::ScheduledEventUser;
 use rda_model::timestamp::Timestamp;
 
 use super::{Cursor, CursorError, Key, KeyKind, Order, PageRequest, Paginator};
@@ -35,6 +39,11 @@ pub const ARCHIVED_THREADS_PAGE: u16 = 100;
 // IDs.
 /// The most entitlements Discord returns in one page.
 pub const MAX_ENTITLEMENTS_PAGE: u16 = 100;
+// discord: developers/resources/guild-scheduled-event.mdx, "Get Guild
+// Scheduled Event Users": `limit` up to 100 (default 100); users always
+// come in ascending user ID order.
+/// The most scheduled event subscribers Discord returns in one page.
+pub const MAX_EVENT_USERS_PAGE: u16 = 100;
 
 /// The methods every pager here shares; `$item` names what it walks,
 /// `$kind` the [`KeyKind`] of its cursor.
@@ -137,8 +146,8 @@ macro_rules! pager_methods {
 /// What one of the paged lists here yields and how its items are sorted.
 ///
 /// Implemented by [`GuildMembers`], [`GuildBans`], [`ChannelMessages`],
-/// [`ArchivedThreads`], [`JoinedPrivateArchivedThreads`] and
-/// [`Entitlements`]; their `next` and `collect`
+/// [`ArchivedThreads`], [`JoinedPrivateArchivedThreads`],
+/// [`Entitlements`] and [`ScheduledEventUsers`]; their `next` and `collect`
 /// return `Self::Item`. The key keeps the walk going from the last item
 /// seen, so items that arrive or go away meanwhile neither repeat nor
 /// stop it.
@@ -703,6 +712,86 @@ impl Entitlements {
     }
 }
 
+/// The users subscribed to a guild scheduled event, a page at a time, in
+/// ascending order of user ID. From [`Http::scheduled_event_users`].
+///
+/// Each item says who subscribed; with
+/// [`with_member`](Self::with_member) it also carries the user's guild
+/// member object when they are still in the guild. Users who subscribe or
+/// unsubscribe during the walk may or may not show up.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(http: rda_http::client::Http, guild: rda_model::id::GuildId,
+/// # event: rda_model::id::ScheduledEventId) -> Result<(), rda_http::error::HttpError> {
+/// let mut users = http.scheduled_event_users(guild, event).with_member();
+/// while let Some(subscriber) = users.next().await {
+///     println!("{} is interested", subscriber?.user_id);
+/// }
+/// # Ok(())
+/// # }
+/// ```
+#[must_use = "a pager does nothing until `next` or `collect` is awaited"]
+#[derive(Debug)]
+pub struct ScheduledEventUsers {
+    http: Http,
+    guild: GuildId,
+    event: ScheduledEventId,
+    with_member: bool,
+    pages: Paginator<ScheduledEventUser>,
+}
+
+impl Walk for ScheduledEventUsers {
+    type Item = ScheduledEventUser;
+    fn key(user: &ScheduledEventUser) -> Key {
+        Key::from(user.user_id)
+    }
+}
+
+impl ScheduledEventUsers {
+    /// Includes each user's guild member object, when they are still a
+    /// member of the guild.
+    pub fn with_member(mut self) -> Self {
+        self.with_member = true;
+        self
+    }
+
+    /// Starts after the user `user`: only users with a higher ID are
+    /// given.
+    pub fn after(mut self, user: UserId) -> Self {
+        self.pages.set_start(Some(user.into()));
+        self
+    }
+
+    pager_methods!("users", 100, KeyKind::Id);
+
+    async fn fetch(
+        &self,
+        page: PageRequest,
+    ) -> Result<(Vec<ScheduledEventUser>, Option<bool>), HttpError> {
+        // Always page with `after`, from the lowest possible ID on the
+        // first page, so every page continues in ascending user ID order.
+        let after = page
+            .from
+            .and_then(Key::id::<UserMarker>)
+            .unwrap_or(UserId::from_nonzero(std::num::NonZeroU64::MIN));
+        let mut request = self
+            .http
+            .api()
+            .list_guild_scheduled_event_users(self.guild, self.event)
+            .after(after)
+            .limit(page.size.into());
+        if self.with_member {
+            request = request.with_member(true);
+        }
+        if let Some(priority) = page.priority {
+            request = request.priority(priority);
+        }
+        Ok((request.await?, None))
+    }
+}
+
 impl Http {
     /// The members of `guild`, as a lazy [`GuildMembers`] pager over
     /// [`list_guild_members`](crate::client::Api::list_guild_members).
@@ -809,6 +898,27 @@ impl Http {
                 Order::Ascending,
                 MAX_ENTITLEMENTS_PAGE,
                 <Entitlements as Walk>::key,
+            ),
+        }
+    }
+
+    /// The users subscribed to the scheduled event `event` of `guild`, as
+    /// a lazy [`ScheduledEventUsers`] pager over
+    /// [`list_guild_scheduled_event_users`](crate::client::Api::list_guild_scheduled_event_users).
+    pub fn scheduled_event_users(
+        &self,
+        guild: GuildId,
+        event: ScheduledEventId,
+    ) -> ScheduledEventUsers {
+        ScheduledEventUsers {
+            http: self.clone(),
+            guild,
+            event,
+            with_member: false,
+            pages: Paginator::new(
+                Order::Ascending,
+                MAX_EVENT_USERS_PAGE,
+                <ScheduledEventUsers as Walk>::key,
             ),
         }
     }

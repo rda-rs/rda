@@ -1,12 +1,12 @@
-//! The member, ban, message and archived thread pagers against a mock
-//! Discord.
+//! The member, ban, message, archived thread and scheduled event user
+//! pagers against a mock Discord.
 
 use std::sync::Arc;
 
 use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::route::Method;
-use rda_model::id::{ChannelId, GuildId, MessageId};
+use rda_model::id::{ChannelId, GuildId, MessageId, ScheduledEventId};
 use rda_model::secret::Token;
 use rda_model::timestamp::Timestamp;
 use rda_rt::test::TestClock;
@@ -18,6 +18,7 @@ const BANS: &str = "/guilds/{guild_id}/bans";
 const MESSAGES: &str = "/channels/{channel_id}/messages";
 const PUBLIC_ARCHIVED: &str = "/channels/{channel_id}/threads/archived/public";
 const JOINED_PRIVATE_ARCHIVED: &str = "/channels/{channel_id}/users/@me/threads/archived/private";
+const EVENT_USERS: &str = "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users";
 
 fn client(discord: &MockDiscord) -> Http {
     let runtime = TokioRuntime::new(TaskTracker::new());
@@ -326,4 +327,44 @@ async fn joined_private_archived_threads_start_before_a_thread() {
 
 fn percent(text: &str) -> String {
     text.replace(':', "%3A").replace('+', "%2B")
+}
+
+fn event_users(ids: impl IntoIterator<Item = u64>) -> MockResponse {
+    list(ids.into_iter().map(|id| {
+        format!(
+            r#"{{"guild_scheduled_event_id": "9", "user_id": "{id}", "response": 1,
+            "user": {}}}"#,
+            user(id)
+        )
+    }))
+}
+
+#[tokio::test(start_paused = true)]
+async fn scheduled_event_users_are_walked_by_user_id() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, EVENT_USERS, event_users(1..=2));
+    discord.respond(Method::Get, EVENT_USERS, event_users([2, 5]));
+    discord.respond(Method::Get, EVENT_USERS, event_users([]));
+    let http = client(&discord);
+
+    let all = http
+        .scheduled_event_users(GuildId::new(1).unwrap(), ScheduledEventId::new(9).unwrap())
+        .with_member()
+        .page_size(2)
+        .collect()
+        .await
+        .unwrap();
+    let ids: Vec<u64> = all.iter().map(|user| user.user_id.get()).collect();
+    assert_eq!(ids, [1, 2, 5], "the repeated user is given once");
+
+    let calls = discord.calls_to(Method::Get, EVENT_USERS);
+    assert_eq!(
+        calls[0].path_and_query,
+        "/api/v10/guilds/1/scheduled-events/9/users?after=1&limit=2&with_member=true"
+    );
+    assert_eq!(
+        calls[2].path_and_query,
+        "/api/v10/guilds/1/scheduled-events/9/users?after=5&limit=2&with_member=true"
+    );
+    assert_eq!(calls.len(), 3, "the empty page ends the walk");
 }
