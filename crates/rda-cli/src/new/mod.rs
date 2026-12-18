@@ -29,9 +29,13 @@ Templates:
                defaults, a role hierarchy check and audit log reasons
   http-worker  A Cloudflare Worker that receives interactions over HTTP,
                with wrangler.toml; the token is a Worker secret
+  production   A sharded bot for Kubernetes: Redis store, a shard range
+               per pod, saved sessions, JSON logs, health and metrics,
+               a Dockerfile and a StatefulSet
 
 Options:
-  --template <NAME>   standard, minimal, moderation or http-worker
+  --template <NAME>   standard, minimal, moderation, http-worker or
+                      production
                       [default: standard]
   --path <DIR>        Create the project in DIR instead of ./NAME
   --rda-path <DIR>    Depend on a local RDA checkout (its root folder)
@@ -49,6 +53,8 @@ pub(crate) enum Template {
     Moderation,
     /// A Cloudflare Worker in HTTP mode, with `wrangler.toml`.
     HttpWorker,
+    /// A sharded bot on Redis with a Dockerfile and a StatefulSet.
+    Production,
 }
 
 /// The files every template has: (path in the project, template text).
@@ -99,6 +105,48 @@ const MODERATION: &[(&str, &str)] = &[
     ),
 ];
 
+/// Every file of the production template: the shared manifest, ignore
+/// list, CI workflow and commands, and its own setup and deployment files.
+const PRODUCTION: &[(&str, &str)] = &[
+    (
+        "Cargo.toml",
+        include_str!("../../templates/Cargo.toml.tmpl"),
+    ),
+    (
+        ".env.example",
+        include_str!("../../templates/production/env.example.tmpl"),
+    ),
+    (".gitignore", include_str!("../../templates/gitignore.tmpl")),
+    (
+        ".dockerignore",
+        include_str!("../../templates/production/dockerignore.tmpl"),
+    ),
+    (
+        ".github/workflows/ci.yml",
+        include_str!("../../templates/ci.yml.tmpl"),
+    ),
+    (
+        "README.md",
+        include_str!("../../templates/production/README.md.tmpl"),
+    ),
+    (
+        "Dockerfile",
+        include_str!("../../templates/production/Dockerfile.tmpl"),
+    ),
+    (
+        "k8s/statefulset.yaml",
+        include_str!("../../templates/production/statefulset.yaml.tmpl"),
+    ),
+    (
+        "src/main.rs",
+        include_str!("../../templates/production/main.rs.tmpl"),
+    ),
+    (
+        "src/commands.rs",
+        include_str!("../../templates/standard/commands.rs.tmpl"),
+    ),
+];
+
 /// How the README of a gateway template ends: what to try first.
 fn try_it(template: Template) -> &'static str {
     match template {
@@ -109,7 +157,7 @@ fn try_it(template: Template) -> &'static str {
              members with the Ban Members, Kick Members or Moderate Members permission; \
              server admins can change that in Server Settings › Integrations."
         }
-        Template::Minimal | Template::Standard | Template::HttpWorker => {
+        Template::Minimal | Template::Standard | Template::HttpWorker | Template::Production => {
             "Then type `/ping` in your server."
         }
     }
@@ -253,13 +301,14 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         "minimal" => Template::Minimal,
         "moderation" => Template::Moderation,
         "http-worker" => Template::HttpWorker,
+        "production" => Template::Production,
         other => {
             return usage_error(
                 streams,
                 USAGE,
                 &format!(
                     "unknown template `{other}`; \
-                     use `standard`, `minimal`, `moderation` or `http-worker`"
+                     use `standard`, `minimal`, `moderation`, `http-worker` or `production`"
                 ),
             );
         }
@@ -287,6 +336,10 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
             "set DISCORD_PUBLIC_KEY in wrangler.toml\n  \
              npx wrangler secret put DISCORD_TOKEN\n  \
              npx wrangler deploy  (then see README.md)"
+        }
+        Template::Production => {
+            "start Redis, copy .env.example to .env and set DISCORD_TOKEN\n  \
+             rda dev  (see README.md for Docker and Kubernetes)"
         }
         Template::Minimal | Template::Standard | Template::Moderation => {
             "copy .env.example to .env and set DISCORD_TOKEN (and RDA_DEV_GUILD)\n  \
@@ -357,6 +410,7 @@ pub(crate) fn render(
         Template::Standard => (COMMON, STANDARD),
         Template::Moderation => (COMMON, MODERATION),
         Template::HttpWorker => (&[][..], HTTP_WORKER),
+        Template::Production => (&[][..], PRODUCTION),
     };
     Ok(common
         .iter()
@@ -422,6 +476,7 @@ fn dependencies(template: Template, source: &Source) -> Result<String, String> {
     Ok(match template {
         Template::Minimal | Template::Moderation => dependency("rda", true, &[])?,
         Template::Standard => dependency("rda", true, &["persist", "local-store"])?,
+        Template::Production => dependency("rda", true, &["persist", "redis", "telemetry"])?,
         // No gateway, no runtime: the Worker runs on the JavaScript event
         // loop.
         Template::HttpWorker => {

@@ -127,7 +127,7 @@ fn usage_mistakes_are_explained() {
 fn generated_projects_build() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let root = std::path::absolute(root).unwrap();
-    for template in ["minimal", "standard", "moderation"] {
+    for template in ["minimal", "standard", "moderation", "production"] {
         let dir = temp_path(&format!("new-build-{template}"));
         let output = rda(&[
             "new",

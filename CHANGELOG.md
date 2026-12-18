@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda new --template production` creates a bot set up to run sharded
+  on Kubernetes: a Redis store, the shard range of each pod from
+  `BOT_POD_ORDINAL`, `BOT_SHARDS_PER_POD` and `BOT_SHARD_TOTAL`, saved
+  sessions, leader-only command sync, `rda::telemetry` logs and the
+  health server with metrics, together with a distroless `Dockerfile`,
+  a `.dockerignore` and a `k8s/statefulset.yaml` that sets those
+  variables and reads the token and the Redis URL from a secret.
 - `rda webhooks enable --url <URL> [--events <TYPES>]` sets the
   application's webhook events URL and event types and turns the events
   on; `rda webhooks disable` turns them off and `rda webhooks status`

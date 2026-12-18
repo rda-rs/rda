@@ -220,3 +220,73 @@ fn the_worker_template_builds_for_workers_without_secrets_in_files() {
         file(&files, "Cargo.toml")
     );
 }
+
+#[test]
+fn the_production_template_deploys_sharded_on_redis() {
+    let files = render(Template::Production, "big-bot", &Source::Registry).unwrap();
+    let paths: Vec<_> = files.iter().map(|(path, _)| *path).collect();
+    assert_eq!(
+        paths,
+        [
+            "Cargo.toml",
+            ".env.example",
+            ".gitignore",
+            ".dockerignore",
+            ".github/workflows/ci.yml",
+            "README.md",
+            "Dockerfile",
+            "k8s/statefulset.yaml",
+            "src/main.rs",
+            "src/commands.rs",
+        ]
+    );
+    for (path, content) in &files {
+        assert!(!content.contains("{{"), "{path} has a placeholder left");
+        assert!(content.ends_with('\n'), "{path}");
+    }
+    let manifest = file(&files, "Cargo.toml");
+    assert!(
+        manifest.contains("features = [\"persist\", \"redis\", \"telemetry\"] }\n"),
+        "{manifest}"
+    );
+    let main = file(&files, "src/main.rs");
+    for needle in [
+        "rda::telemetry::init()?",
+        "Store::redis(&redis_url()?).await?",
+        "ShardRange::from_ordinal(",
+        "CommandSyncPolicy::leader(store.lease(\"command-sync\"))",
+        ".health_server(health)",
+        ".persist_sessions(Persistence::new())",
+    ] {
+        assert!(main.contains(needle), "{needle}: {main}");
+    }
+    // The variables the binary reads are the ones the manifest sets.
+    let statefulset = file(&files, "k8s/statefulset.yaml");
+    for variable in [
+        "RDA_TOKEN_FILE",
+        "BOT_REDIS_URL_FILE",
+        "BOT_POD_ORDINAL",
+        "BOT_SHARDS_PER_POD",
+        "BOT_SHARD_TOTAL",
+        "BOT_HEALTH_LISTEN",
+    ] {
+        assert!(
+            statefulset.contains(&format!("- name: {variable}\n")),
+            "{variable}"
+        );
+        assert!(
+            variable.starts_with("RDA_") || main.contains(&format!("\"{variable}\"")),
+            "{variable}"
+        );
+    }
+    assert!(statefulset.contains("\n  name: big-bot\n"), "{statefulset}");
+    assert!(
+        !statefulset.contains("DISCORD_TOKEN"),
+        "no token in the file"
+    );
+    let dockerfile = file(&files, "Dockerfile");
+    assert!(dockerfile.contains("--bin big-bot"), "{dockerfile}");
+    assert!(dockerfile.contains("distroless"), "{dockerfile}");
+    assert!(file(&files, ".dockerignore").contains(".env\n"));
+    assert!(file(&files, ".env.example").contains("\nBOT_REDIS_URL="));
+}
