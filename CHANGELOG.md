@@ -4360,6 +4360,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The `Responder` no longer sends an initial response a second time
+  after an ambiguous failure (a server error or a dropped connection)
+  when the interaction is already past 2.8 seconds by Discord's clock:
+  the time it spent reaching the bot (`age_at_receipt`, from the clock
+  skew estimate) now counts toward that budget, as it already did for
+  the automatic defer.
 - A gateway client with an entitlement stream
   (`ClientBuilder::entitlement_events`) no longer waits ten seconds at
   shutdown and then reports handlers still running: the stream kept the

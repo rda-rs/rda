@@ -211,6 +211,43 @@ async fn an_ambiguous_failure_is_sent_once_more_and_concurrent_calls_send_one_in
     assert_eq!(discord.calls_to(Method::Post, CALLBACK).len(), 1);
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_ambiguous_failure_is_not_sent_again_when_the_interaction_arrived_old() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Post,
+        CALLBACK,
+        MockResponse::error(502, 0, "bad gateway"),
+    );
+    discord.respond(Method::Post, CALLBACK, MockResponse::no_content());
+    let tracker = TaskTracker::new();
+    let runtime = TokioRuntime::new(tracker.clone());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    // Already 2.9 s old on arrival: past the budget for a second try.
+    let target = InteractionTarget::new(
+        InteractionId::new(7).unwrap(),
+        ApplicationId::new(3).unwrap(),
+        "tok",
+        InteractionKind::Command,
+        clock.mono(),
+    )
+    .age_at_receipt(Duration::from_millis(2900));
+    let responder = Responder::new(http, target, clock, tracker);
+    responder.defer(false).await.unwrap();
+    assert_eq!(
+        discord.calls_to(Method::Post, CALLBACK).len(),
+        1,
+        "taken as sent"
+    );
+}
+
 fn responder_for(discord: &MockDiscord) -> Responder {
     responder(discord, InteractionKind::Command, false)
 }
