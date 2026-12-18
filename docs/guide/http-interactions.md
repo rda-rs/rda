@@ -50,8 +50,12 @@ the WebSocket stack:
 
 ```toml
 [dependencies]
-rda = { version = "0.1", default-features = false, features = ["http-mode"] }
+rda = { version = "0.1", default-features = false, features = ["http-mode", "tls-aws-lc"] }
 ```
+
+A native build needs a TLS backend for its REST calls and signature
+checks: `tls-aws-lc` (the default one) or `tls-ring`. On wasm32 neither is
+needed.
 
 Without the gateway, what needs gateway events does not exist: event
 handlers, prefix commands, tasks, jobs, the cache, and waiting for a click

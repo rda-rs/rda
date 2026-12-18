@@ -20,9 +20,14 @@ unstable-broker = ["dep:rda-gateway", "rda-gateway/unstable-event-source", "dep:
 # events (`RedisCacheProjection`), readable as an `rda_cache::ExternalStore`.
 projection = ["dep:rda-cache", "dep:rda-model"]
 ratelimit = ["dep:rda-http"]
-# `rediss://` URLs: TLS through rustls with the aws-lc-rs provider and the
-# operating system's root certificates.
-tls = ["redis/tokio-rustls-comp", "dep:rustls"]
+# `rediss://` URLs: TLS through rustls with the operating system's root
+# certificates. redis builds its rustls configuration from rustls's
+# process-wide provider, so it needs exactly one backend (or a provider
+# installed by the application when both are on).
+tls = ["redis/tokio-rustls-comp", "dep:rustls", "rda-rt/tls"]
+# `tls` with the aws-lc-rs or the ring backend (see `rda_rt::tls`).
+tls-aws-lc = ["tls", "rda-rt/tls-aws-lc", "rda-gateway?/tls-aws-lc"]
+tls-ring = ["tls", "rda-rt/tls-ring", "rda-gateway?/tls-ring"]
 
 [dependencies]
 bytes = { workspace = true, optional = true }
@@ -36,7 +41,7 @@ rda-model = { workspace = true, optional = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
 redis = { workspace = true }
-# Only for its `aws_lc_rs` feature: the crypto provider redis' TLS uses.
+# Checks that redis' TLS can find a process-wide provider.
 rustls = { workspace = true, optional = true }
 # Runs the task that listens for the queues' wake-up signals; the broker
 # also uses its macros.

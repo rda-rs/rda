@@ -22,6 +22,40 @@ All crates in the workspace share one version and one changelog.
   `#[derive(ViewAction)]` implements `ViewAction` for a fieldless enum
   with `snake_case` names. `view`, `action`, `ViewAction` and (with
   `persistent-views`) `PersistentView` are in the prelude.
+- The `voice` feature of `rda`: RDA's own voice client (`rda-voice`) as
+  `rda::voice::Voice` and friends, and `ClientBuilder::voice(voice)`,
+  which makes it the voice backend and provides it as `State<Voice>` in
+  one call (instead of `.voice_connector(Arc::new(voice.clone()))
+  .state(voice)`). `voice-receive` adds receiving audio.
+- The `full` feature of `rda`: every stable feature with the preferred
+  backends (all but `tls-ring`, `compress-zstd`, `worker-09`, the
+  `unstable-*` features and `test-util`).
+- The `tls-ring` feature of `rda`: TLS and signature checks through ring
+  instead of aws-lc-rs, for builds without aws-lc's C library (faster
+  clean builds; no post-quantum key exchange). With `default-features =
+  false` and `tls-ring`, aws-lc-rs is not in the dependency tree.
+  `rda::tls::TlsBackend::selected()` tells which backend a build uses.
+  The lower-level crates (`rda-http`, `rda-gateway`, `rda-voice`,
+  `rda-lavalink`, `rda-redis`, `rda-postgres`, `rda-nats`, `rda-kafka`,
+  `rda-test`) have the same `tls-aws-lc` and `tls-ring` features.
+- `rda_rt::tls`: the rustls client configuration of RDA's connections,
+  with the crypto provider named explicitly instead of taken from
+  rustls's process-wide default. The features `tls-aws-lc` and
+  `tls-ring` of `rda-rt` pick the backend; `tls-aws-lc` wins when both
+  are on (`TlsBackend::selected`). With `tls-ring` alone, `rda_rt::crypto`
+  uses ring on native targets too.
+- The `anyhow` feature of `rda`: `rda::Error::downcast_ref` sees through
+  an `anyhow::Error` to the error it was made from, and
+  `From<rda::Error> for anyhow::Error` (native targets) lets helpers that
+  return `anyhow::Result` use `?` on RDA's results; an RDA error that goes
+  through `anyhow` and back keeps its kind, so a user error is still
+  shown to the user.
+- Internal handler errors are visible without a logger: when no
+  `tracing` subscriber is installed, an error that shows the user
+  "Something went wrong (ref ...)" is also written to standard error,
+  once, with the handler's name, the same reference and the error's
+  causes. Installing a subscriber (for example `rda::telemetry::init()`)
+  turns the fallback off.
 - `HttpBuilder::global_limit_split(processes)` shares the bot's global
   limit evenly between processes that each run their own rate limiter
   with the same token: each allows `global_limit / processes` requests
@@ -3672,6 +3706,33 @@ All crates in the workspace share one version and one changelog.
   `Views::open` and `Ctx::open_view` return `Result`, since a render can
   name an action that is not the View's. Flow prompts use `Ui` with
   `NamedActions`, so `flow.ask(..)` is unchanged.
+- The `persistent-views` feature is gone: persistent Views
+  (`rda::interaction::persistent`, `ClientBuilder::view`,
+  `ClientBuilder::custom_id_signer`) are part of `gateway`. Their signing
+  uses the TLS backend's library, so this adds no dependency. Remove
+  `persistent-views` from the feature list.
+- TLS backend selection is a feature: `tls-aws-lc` is a new default
+  feature of `rda` (and of `rda-http`, `rda-gateway`, `rda-voice`,
+  `rda-lavalink`, `rda-nats`, `rda-kafka` and `rda-test`). A native
+  build with `default-features = false` must enable `tls-aws-lc` or
+  `tls-ring`: `rda_rt::crypto` and the gateway do not build without one,
+  and `ReqwestTransport::new` fails. When both are enabled, aws-lc-rs is
+  used.
+- Every TLS connection (REST, gateway, voice, Lavalink, Postgres, NATS)
+  uses a rustls configuration with its crypto provider named explicitly,
+  never rustls's process-wide default, so enabling both backends (or a
+  dependency that enables rustls's other provider) no longer makes the
+  first connection panic. The Redis client cannot be given a
+  configuration: with both backends and no provider installed by the
+  application, a `rediss://` store now fails to connect with an error
+  that says what to do, instead of panicking.
+- `rda-redis` and `rda-postgres` gain `tls-aws-lc` and `tls-ring`
+  (each implies `tls`); `tls` alone no longer selects aws-lc-rs.
+- `rda::Error` converts from anything that converts into
+  `Box<dyn std::error::Error + Send + Sync>` (on wasm32,
+  `Box<dyn std::error::Error>`), not only from `std::error::Error`
+  types: `anyhow::Error`, boxed errors, `String` and `&str` now work with
+  `?` too, as internal errors.
 - **Breaking:** the `Section` and `File` variants of
   `rda_model::component::MessageComponent` and `ContainerChild` hold
   their component in a `Box` (`Section(Box<SectionComponent>)`). They

@@ -265,7 +265,16 @@ impl NatsLogBuilder {
     /// read, the server cannot be reached, JetStream is not enabled on it,
     /// or a stream cannot be created.
     pub async fn connect(self) -> Result<NatsLog, StoreError> {
-        let mut options = async_nats::ConnectOptions::new().name("rda");
+        // TLS where a `tls://` or `wss://` URL or the server asks for it,
+        // always with RDA's configuration (`rda_rt::tls`), never with
+        // rustls's process-wide provider.
+        let tls = rda_rt::tls::client_config(&[]).map_err(|error| {
+            StoreError::unavailable("cannot set up TLS for NATS").with_source(error)
+        })?;
+        let mut options = async_nats::ConnectOptions::new()
+            .name("rda")
+            .tls_client_config(tls)
+            .tls_optional();
         if let Some(path) = &self.credentials {
             options = options.credentials_file(path).await.map_err(|error| {
                 StoreError::unavailable("cannot read the NATS credentials file").with_source(error)

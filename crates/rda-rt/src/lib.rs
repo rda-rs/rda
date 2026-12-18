@@ -17,8 +17,11 @@
 //! - `wasm` (on `wasm32` only): the JavaScript clock, the event loop runtime
 //!   and a task tracker with cancellation.
 //!
-//! TLS
-//! configuration and the health endpoint follow. Bot authors normally use these
+//! - [`tls`](mod@crate::tls) (feature `tls`, native targets): the rustls
+//!   configuration of every connection RDA opens, with the crypto
+//!   provider picked by the features `tls-aws-lc` and `tls-ring`.
+//!
+//! The health endpoint follows. Bot authors normally use these
 //! through the `rda` crate.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
@@ -29,6 +32,8 @@ pub mod crypto;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod timer;
+#[cfg(all(feature = "tls", not(target_arch = "wasm32")))]
+pub mod tls;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tokio;
 

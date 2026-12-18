@@ -39,7 +39,7 @@
 //! # Feature flags
 //!
 //! Items that need a feature say so in their documentation. The defaults
-//! are `gateway`, `framework`, `cache` and `compress-zlib`.
+//! are `gateway`, `framework`, `cache`, `compress-zlib` and `tls-aws-lc`.
 //!
 //! | Feature | Enables |
 //! |---|---|
@@ -53,20 +53,25 @@
 //! | `webhook-events` | Discord's webhook events received over HTTP |
 //! | `i18n` | Command localization and translated messages from Fluent files |
 //! | `telemetry` | `telemetry::init()`: one-call log setup |
-//! | `persistent-views` | Views whose state survives restarts |
 //! | `flows` | Flows: one `async fn` that spans several interactions |
 //! | `config-file` | Reading `rda.toml` with typed user sections |
 //! | `persist` | Saving gateway sessions on shutdown and resuming them at the next start |
 //! | `lavalink` | Music through Lavalink v4 servers |
+//! | `voice` | Voice channels without Lavalink: `voice::Voice`, `ClientBuilder::voice` (builds libopus: needs CMake) |
+//! | `voice-receive` | Receiving other members' audio, with their consent |
 //! | `cron` | Cron schedules for recurring tasks |
 //! | `local-store` | `Store::local`: the bot's store in one file on disk |
 //! | `redis` | Redis as the bot's store |
 //! | `postgres` | Postgres as the bot's store |
 //! | `tokio-postgres-07` | Transactional jobs in a `tokio_postgres` 0.7 transaction of your own |
 //! | `memstats` | Estimated cache memory per resource |
+//! | `tls-aws-lc` | TLS and signature checks through aws-lc-rs (default; needs a C toolchain) |
+//! | `tls-ring` | The same through ring; with `tls-aws-lc` also on, aws-lc-rs is used |
+//! | `full` | Every stable feature with the preferred backends (not `tls-ring`, `compress-zstd`, `worker-09`, `unstable-*`, `test-util`) |
 //! | `record` | Recording a running bot's traffic for replay in tests |
 //! | `unstable-event-source` | Events from an external source (workers of a split deployment); may change in a minor release |
 //! | `unstable-broker`, `unstable-nats`, `unstable-kafka` | Workers fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`; may change in a minor release |
+//! | `anyhow` | Downcasting through `anyhow::Error`, and `From<rda::Error> for anyhow::Error` |
 //! | `test-util` | Test helpers (never in production builds) |
 //!
 #![cfg_attr(feature = "gateway", doc = "[`Client`]: client::Client")]
@@ -105,7 +110,7 @@ compile_error!(
 use rda_store as _;
 
 #[cfg(all(
-    any(feature = "persistent-views", feature = "flows"),
+    any(feature = "gateway", feature = "flows"),
     not(target_arch = "wasm32")
 ))]
 mod base64url;
@@ -243,7 +248,7 @@ pub mod prelude {
     #[cfg(feature = "cache")]
     pub use crate::interaction::ctx::{CurrentChannel, CurrentGuild};
     pub use crate::interaction::modal::{Modal, ModalCtx};
-    #[cfg(feature = "persistent-views")]
+    #[cfg(feature = "gateway")]
     pub use crate::interaction::persistent::PersistentView;
     #[cfg(feature = "gateway")]
     pub use crate::interaction::prefix::{EphemeralFallback, PrefixConfig};
@@ -363,6 +368,23 @@ pub use rda_postgres as postgres;
 /// # Ok(()) }
 /// ```
 pub use rda_http as http;
+
+/// The TLS backend of the bot's connections (native targets): which
+/// crypto library the features `tls-aws-lc` (the default) and `tls-ring`
+/// selected. Every connection names its provider explicitly, so enabling
+/// both never makes rustls's process-wide default ambiguous for RDA;
+/// aws-lc-rs is used then.
+///
+/// ```
+/// match rda::tls::TlsBackend::selected() {
+///     Some(backend) => println!("TLS through {backend} (feature `{}`)", backend.feature()),
+///     None => println!("no TLS backend: REST and the gateway cannot connect"),
+/// }
+/// ```
+#[cfg(not(target_arch = "wasm32"))]
+pub mod tls {
+    pub use rda_rt::tls::{TlsBackend, TlsError};
+}
 
 /// Message, component, embed and modal builders (from `rda-http`).
 pub use rda_http::builders;
@@ -679,7 +701,7 @@ pub use rda_macros::component;
 ///
 /// Keys: `persistent` also implements
 /// [`PersistentView`](crate::interaction::persistent::PersistentView)
-/// (feature `persistent-views`; the type must implement serde's
+/// (feature `gateway`; the type must implement serde's
 /// `Serialize` and `Deserialize`), with `name = ".."` (default: the type
 /// name; changing it ends the open Views of the type), `version = N`,
 /// `state_in_kv` and `remove_on_expiry`. A `fn ttl(&self) -> Duration` in
@@ -1219,7 +1241,7 @@ pub mod __private {
     pub use crate::interaction::ctx::sealed::EntryImpl;
     pub use crate::interaction::ctx::{Ctx, Entry, Extract, HybridExtract};
     pub use crate::interaction::modal::Modal;
-    #[cfg(feature = "persistent-views")]
+    #[cfg(feature = "gateway")]
     pub use crate::interaction::persistent::PersistentView;
     pub use crate::interaction::prefix::param::{
         PrefixParam, PrefixRest, check_bounds, prefix_args, prefix_finish, prefix_text,

@@ -146,7 +146,7 @@ const INVALID: &str = "This button is no longer valid.";
 /// [`on_action`](Self::on_action) as an `async fn`. The same trait drives
 /// in-memory Views (opened with
 /// [`Ctx::reply_view`](super::ctx::Ctx::reply_view)) and, together with
-/// `PersistentView` (feature `persistent-views`), Views whose state is
+/// `PersistentView` (feature `gateway`), Views whose state is
 /// kept in the message.
 pub trait View: MaybeSend + Sized + 'static {
     /// What the View's components do: usually an enum with one variant
@@ -411,10 +411,7 @@ enum Ids {
     /// An in-memory View's: the View's prefix, then the action.
     Prefix(String),
     /// Any other kind of View's (such as a persistent one).
-    #[cfg_attr(
-        not(any(feature = "persistent-views", feature = "flows")),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(any(feature = "gateway", feature = "flows")), allow(dead_code))]
     Custom(Box<dyn for<'a> SharedFn<&'a str, String>>),
 }
 
@@ -438,10 +435,7 @@ impl<V: ViewActions> Ui<V> {
     }
 
     /// A `Ui` whose custom IDs `ids` makes from the action texts.
-    #[cfg_attr(
-        not(any(feature = "persistent-views", feature = "flows")),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(any(feature = "gateway", feature = "flows")), allow(dead_code))]
     pub(crate) fn with_ids(ids: impl Fn(&str) -> String + MaybeSend + MaybeSync + 'static) -> Self {
         Self::new(Ids::Custom(Box::new(ids)))
     }

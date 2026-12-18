@@ -23,9 +23,11 @@ serde_json = { workspace = true }
 tracing = { workspace = true }
 
 # The HTTP client behind `ReqwestTransport`. Its types never appear in the
-# public API. `rustls` selects rustls with aws-lc-rs and the platform verifier.
+# public API. It gets its rustls configuration (provider, platform
+# verifier) from rda-rt's `tls`, so it is built without a provider.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-reqwest = { workspace = true, features = ["rustls", "http2"] }
+reqwest = { workspace = true, features = ["rustls-no-provider", "http2"] }
+rda-rt = { workspace = true, features = ["tls"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `FetchTransport` (feature `fetch`): the JavaScript runtime's `fetch`.
@@ -36,6 +38,12 @@ wasm-bindgen-futures = { workspace = true, optional = true }
 web-sys = { workspace = true, optional = true, features = ["AbortSignal", "Headers", "Request", "RequestInit", "RequestRedirect", "Response"] }
 
 [features]
+default = ["tls-aws-lc"]
+# The TLS backend of `ReqwestTransport` (see `rda_rt::tls`): aws-lc-rs,
+# which needs a C compiler, or ring. aws-lc-rs wins when both are on;
+# without either, `ReqwestTransport::new` fails.
+tls-aws-lc = ["rda-rt/tls-aws-lc"]
+tls-ring = ["rda-rt/tls-ring"]
 # `transport::FetchTransport`, the default transport on wasm32: requests
 # through the JavaScript runtime's `fetch` (Cloudflare Workers, Deno,
 # Node.js). On native targets the feature enables nothing.

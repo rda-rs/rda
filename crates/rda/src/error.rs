@@ -12,6 +12,31 @@
 //!
 //! [`Error::kind`] tells finer cases apart (missing permissions, an expired
 //! interaction, a rate limit) for code that wants to react to them.
+//!
+//! Text converts too: `Err("the cache file is corrupt")?` (a `&str`,
+//! `String` or `Box<dyn std::error::Error + Send + Sync>`) is an internal
+//! error. Text for the user always goes through `bail!` or
+//! [`Error::user`].
+//!
+//! # Working with `anyhow`
+//!
+//! An `anyhow::Error` converts with `?` like any other error: it becomes an
+//! internal error whose causes are its context chain, so helpers written
+//! with `anyhow` can be called from handlers as they are. The `anyhow`
+//! feature adds two things:
+//!
+//! - [`Error::downcast_ref`] sees through it to the error it was made
+//!   from (`err.downcast_ref::<std::io::Error>()`);
+//! - on native targets, `From<rda::Error> for anyhow::Error`, so a function
+//!   returning `anyhow::Result` can use `?` on RDA's results. An RDA error
+//!   that goes through `anyhow` and back keeps its kind: a user error made
+//!   in a helper is still shown to the user.
+//!
+//! [`bail!`](crate::bail) and `anyhow::bail!` mean different things:
+//! RDA's makes a user error, shown to the user as is; anyhow's makes an
+//! `anyhow::Error`, which is an internal error once it reaches a handler
+//! (and only compiles in a function returning `anyhow::Result`). When both
+//! are used in one file, write `anyhow::bail!` with its path.
 
 /// The two classification axes of every error (from `rda-base`): see
 /// [`Error::retry_class`] and [`Error::culprit`].
@@ -22,7 +47,6 @@ use std::error::Error as StdError;
 use std::fmt;
 use std::time::Duration;
 
-use rda_base::rt::{MaybeSend, MaybeSync};
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use rda_gateway::shard::close::FatalReason;
 use rda_http::error::HttpError;
@@ -152,7 +176,9 @@ pub type ErrorSource = dyn StdError + 'static;
 ///
 /// Any `std::error::Error + Send + Sync + 'static` converts into it with
 /// `?` (on wasm32 any `std::error::Error + 'static`; see
-/// [`ErrorSource`]). It deliberately does not implement `std::error::Error` itself (that
+/// [`ErrorSource`]), and so does anything else that converts into a
+/// boxed [`ErrorSource`]: `anyhow::Error`, `Box<dyn Error + Send + Sync>`,
+/// `String` and `&str`, all as internal errors. It deliberately does not implement `std::error::Error` itself (that
 /// would conflict with the conversion); use [`source`](Self::source) or
 /// [`downcast_ref`](Self::downcast_ref) to look inside.
 pub struct Error {
@@ -645,6 +671,30 @@ impl Error {
         self
     }
 
+    /// The underlying causes that [`Display`](fmt::Display) does not
+    /// show, outermost first: the source chain below the part the error's
+    /// own text already names.
+    #[cfg_attr(
+        not(any(
+            feature = "framework",
+            all(feature = "anyhow", not(target_arch = "wasm32"))
+        )),
+        allow(dead_code)
+    )]
+    pub(crate) fn causes(&self) -> impl Iterator<Item = &(dyn StdError + 'static)> {
+        let source = self
+            .inner
+            .source
+            .as_deref()
+            .map(|source| source as &(dyn StdError + 'static));
+        // Without a message, Display shows the source itself.
+        let first = match self.inner.message {
+            Some(_) => source,
+            None => source.and_then(StdError::source),
+        };
+        std::iter::successors(first, |cause: &&(dyn StdError + 'static)| (*cause).source())
+    }
+
     /// A short reference for this error, six hex digits, shown to the user
     /// with an internal error and written to the log with it, so the two
     /// can be matched.
@@ -657,39 +707,117 @@ impl Error {
     }
 }
 
-impl<E: StdError + MaybeSend + MaybeSync + 'static> From<E> for Error {
+impl<E> From<E> for Error
+where
+    E: Into<Box<ErrorSource>> + 'static,
+{
     fn from(error: E) -> Self {
+        #[cfg(feature = "anyhow")]
+        let error = {
+            let mut slot = Some(error);
+            if let Some(error) = (&mut slot as &mut dyn std::any::Any)
+                .downcast_mut::<Option<anyhow::Error>>()
+                .and_then(Option::take)
+            {
+                return Self::from_source(anyhow_interop::into_source(error));
+            }
+            // The slot is only emptied above, for an `anyhow::Error`.
+            let Some(error) = slot else {
+                return Self::internal("unknown error");
+            };
+            error
+        };
+        Self::from_source(error.into())
+    }
+}
+
+impl Error {
+    /// The error for a boxed underlying error, classified by its type.
+    fn from_source(source: Box<ErrorSource>) -> Self {
         // A reply an outgoing middleware stopped carries the middleware's
         // own error: give that back as is, so a user error stays one.
         #[cfg(feature = "framework")]
-        let error = {
-            use crate::interaction::ResponseError;
-            let mut slot = Some(error);
-            if let Some(response) =
-                (&mut slot as &mut dyn std::any::Any).downcast_mut::<Option<ResponseError>>()
-                && let Some(ResponseError::Rejected(inner)) =
-                    response.take_if(|error| matches!(error, ResponseError::Rejected(_)))
-            {
-                return *inner;
-            }
-            match slot {
-                Some(error) => error,
-                None => unreachable!("the slot is only emptied for a rejected response"),
-            }
+        let source = match source.downcast::<crate::interaction::ResponseError>() {
+            Ok(response) => match *response {
+                crate::interaction::ResponseError::Rejected(inner) => return *inner,
+                other => Box::new(other) as Box<ErrorSource>,
+            },
+            Err(source) => source,
+        };
+        // An error that went through `anyhow` and back keeps its kind.
+        #[cfg(all(feature = "anyhow", not(target_arch = "wasm32")))]
+        let source = match source.downcast::<anyhow_interop::Carried>() {
+            Ok(carried) => return carried.0,
+            Err(source) => source,
         };
         // A forward of a message the bot cannot read: tell the user why,
         // and keep Discord's error as the source for the log.
-        if let Some(http) = (&error as &(dyn StdError + 'static)).downcast_ref::<HttpError>()
+        if let Some(http) = source.downcast_ref::<HttpError>()
             && http.code() == Some(CANNOT_FORWARD_UNREADABLE)
         {
             return Self::new(
                 ErrorKind::User,
                 Some(CANNOT_FORWARD_TEXT.to_owned()),
-                Some(Box::new(error)),
+                Some(source),
             );
         }
-        let kind = classify(&error);
-        Self::new(kind, None, Some(Box::new(error)))
+        let kind = classify(&*source);
+        Self::new(kind, None, Some(source))
+    }
+}
+
+/// The bridge to `anyhow` (feature `anyhow`).
+#[cfg(feature = "anyhow")]
+mod anyhow_interop {
+    #[cfg(not(target_arch = "wasm32"))]
+    use super::Error;
+    use super::ErrorSource;
+    #[cfg(not(target_arch = "wasm32"))]
+    use std::error::Error as StdError;
+    #[cfg(not(target_arch = "wasm32"))]
+    use std::fmt;
+
+    /// `error` as an underlying error that downcasts to the type it was
+    /// made from, with its context chain as the source chain.
+    pub(super) fn into_source(error: anyhow::Error) -> Box<ErrorSource> {
+        error.reallocate_into_boxed_dyn_error_without_backtrace()
+    }
+
+    /// An [`Error`] carried inside an `anyhow::Error`, so that it comes
+    /// back unchanged (a user error stays one) when converted again.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) struct Carried(pub(super) Error);
+
+    #[cfg(not(target_arch = "wasm32"))]
+    impl fmt::Display for Carried {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            fmt::Display::fmt(&self.0, f)
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    impl fmt::Debug for Carried {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            fmt::Debug::fmt(&self.0, f)
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    impl StdError for Carried {
+        fn source(&self) -> Option<&(dyn StdError + 'static)> {
+            self.0.causes().next()
+        }
+    }
+}
+
+/// Puts an RDA error into an `anyhow::Error` (feature `anyhow`, native
+/// targets), so a helper that returns `anyhow::Result` can use `?` on
+/// RDA's own results. The error keeps its kind: converted back into an
+/// [`Error`] with `?`, a user error is still shown to the user as is.
+#[cfg(all(feature = "anyhow", not(target_arch = "wasm32")))]
+impl From<Error> for anyhow::Error {
+    fn from(error: Error) -> Self {
+        anyhow::Error::new(anyhow_interop::Carried(error))
     }
 }
 
@@ -911,6 +1039,85 @@ macro_rules! ensure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_and_boxed_errors_convert_into_internal_errors() {
+        fn text() -> Result {
+            Err("the cache file is corrupt")?;
+            Ok(())
+        }
+        fn boxed() -> Result {
+            let error: Box<dyn StdError + Send + Sync> = Box::new(std::io::Error::other("gone"));
+            Err(error)?;
+            Ok(())
+        }
+        let error = text().unwrap_err();
+        assert!(
+            !error.is_user(),
+            "only `bail!` and friends make user errors"
+        );
+        assert_eq!(error.to_string(), "the cache file is corrupt");
+        let error = boxed().unwrap_err();
+        assert_eq!(*error.kind(), ErrorKind::Internal);
+        assert!(error.downcast_ref::<std::io::Error>().is_some());
+    }
+
+    #[test]
+    fn anyhow_errors_convert_with_question_mark() {
+        fn load() -> anyhow::Result<u32> {
+            let value: u32 = "x".parse()?;
+            Ok(value)
+        }
+        fn handler() -> Result {
+            load()
+                .map(drop)
+                .map_err(|error| error.context("reading the limit"))?;
+            Ok(())
+        }
+        let error = handler().unwrap_err();
+        assert!(!error.is_user());
+        assert_eq!(*error.kind(), ErrorKind::Internal);
+        assert_eq!(error.to_string(), "reading the limit");
+        let causes: Vec<String> = error.causes().map(ToString::to_string).collect();
+        assert_eq!(causes, ["invalid digit found in string"]);
+    }
+
+    #[test]
+    #[cfg(feature = "anyhow")]
+    fn errors_from_anyhow_downcast_to_their_original_type() {
+        let error = Error::from(anyhow::Error::new(std::io::Error::other("refused")));
+        assert_eq!(
+            error
+                .downcast_ref::<std::io::Error>()
+                .map(ToString::to_string)
+                .as_deref(),
+            Some("refused")
+        );
+    }
+
+    #[test]
+    #[cfg(all(feature = "anyhow", not(target_arch = "wasm32")))]
+    fn rda_errors_keep_their_kind_through_anyhow() {
+        fn check(amount: u32) -> Result {
+            if amount > 10 {
+                return Err(Error::user("At most 10."));
+            }
+            Ok(())
+        }
+        fn helper(amount: u32) -> anyhow::Result<()> {
+            check(amount)?;
+            Ok(())
+        }
+        fn handler() -> Result {
+            helper(11)?;
+            Ok(())
+        }
+        let through_anyhow = helper(11).unwrap_err();
+        assert_eq!(through_anyhow.to_string(), "At most 10.");
+        let error = handler().unwrap_err();
+        assert!(error.is_user(), "still shown to the user");
+        assert_eq!(error.user_message(), Some("At most 10."));
+    }
 
     #[test]
     fn errors_classify_by_their_source_first_then_by_kind() {

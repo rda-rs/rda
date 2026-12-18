@@ -9,7 +9,8 @@
 //! [`Voice`] is a
 //! [`VoiceConnector`](rda_model::gateway::voice::VoiceConnector): the
 //! `rda` client hands it the bot's voice events and a way to send voice
-//! states (`ClientBuilder::voice_connector`).
+//! states. With the `voice` feature of `rda`, this crate is `rda::voice`,
+//! and `ClientBuilder::voice(voice)` connects it.
 //!
 //! The crate speaks voice gateway version 8 with resume and buffered
 //! `seq_ack`, discovers the external UDP address, and encrypts packets
@@ -46,9 +47,6 @@
 //! - Decoding compressed formats other than Opus (MP3, AAC, FLAC) and
 //!   resampling: inputs must be Opus or 48 kHz PCM.
 #![cfg_attr(docsrs, feature(doc_cfg))]
-
-// Linked for its features only: the TLS crypto provider of the websocket.
-use rustls as _;
 
 mod call;
 #[cfg(any(feature = "mixer", feature = "receive"))]

@@ -50,10 +50,27 @@ jobs:
       # on rda's), so the facade is also checked on its own.
       - name: Clippy (rda without default features)
         run: cargo +stable clippy -p rda --no-default-features -- -D warnings
+      # Native builds need a TLS backend (`tls-aws-lc` or `tls-ring`).
       - name: Clippy (rda, HTTP mode without the gateway)
-        run: cargo +stable clippy -p rda --no-default-features --features http-mode -- -D warnings
+        run: cargo +stable clippy -p rda --no-default-features --features http-mode,tls-aws-lc -- -D warnings
       - name: Clippy (rda, gateway without the defaults)
-        run: cargo +stable clippy -p rda --no-default-features --features gateway -- -D warnings
+        run: cargo +stable clippy -p rda --no-default-features --features gateway,tls-aws-lc -- -D warnings
+      # The default feature set with ring in place of aws-lc-rs.
+      - name: Clippy (rda, defaults with tls-ring)
+        run: cargo +stable clippy -p rda --all-targets --no-default-features --features gateway,framework,cache,compress-zlib,tls-ring -- -D warnings
+      - name: Clippy (rda, full)
+        run: cargo +stable clippy -p rda --all-targets --features full -- -D warnings
+      # Voice takes its transport encryption from the TLS backend.
+      - name: Clippy (voice with tls-ring)
+        run: cargo +stable clippy -p rda-voice --all-targets --no-default-features --features dave,mixer,tls-ring -- -D warnings
+      - name: aws-lc-rs is not built with tls-ring
+        run: |
+          if cargo +stable tree -p rda -e normal --no-default-features \
+              --features gateway,framework,cache,compress-zlib,tls-ring \
+              | grep -E "aws-lc-(rs|sys)"; then
+            echo "aws-lc-rs is in the dependency tree of a tls-ring build"
+            exit 1
+          fi
       - name: Clippy (test kit without the gateway)
         run: cargo +stable clippy -p rda-test --all-targets --no-default-features -- -D warnings
 
@@ -86,7 +103,13 @@ jobs:
         run: cargo +stable test -p rda-model --features json-simd
       - name: Test runtime (test-util, crypto)
         shell: bash
-        run: cargo +stable test -p rda-rt --features test-util,crypto
+        run: cargo +stable test -p rda-rt --features test-util,crypto,tls-aws-lc
+      - name: Test runtime (test-util, crypto, tls-ring)
+        shell: bash
+        run: cargo +stable test -p rda-rt --features test-util,crypto,tls-ring
+      - name: Test rda (defaults with tls-ring)
+        shell: bash
+        run: cargo +stable test -p rda --no-default-features --features gateway,framework,cache,compress-zlib,tls-ring
 
   msrv:
     name: Minimum Rust version
@@ -120,7 +143,7 @@ jobs:
       - name: Docs (rda, default features)
         run: cargo +stable doc -p rda --no-deps
       - name: Docs (rda, HTTP mode without the gateway)
-        run: cargo +stable doc -p rda --no-default-features --features http-mode --no-deps
+        run: cargo +stable doc -p rda --no-default-features --features http-mode,tls-aws-lc --no-deps
 
   wasm:
     name: wasm32 build

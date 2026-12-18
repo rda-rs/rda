@@ -21,7 +21,9 @@ use rda_base::time::Clock;
 use rda_rt::tokio::Cancellation;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
-use tokio_websockets::{ClientBuilder, CloseCode, MaybeTlsStream, Message, WebSocketStream};
+use tokio_websockets::{
+    ClientBuilder, CloseCode, Connector, MaybeTlsStream, Message, WebSocketStream,
+};
 
 use crate::model::message::{Incoming, Stats};
 use crate::rest::Rest;
@@ -334,6 +336,19 @@ pub(crate) async fn run(
     }
 }
 
+/// The TLS connector for `url`: RDA's own rustls configuration
+/// (`rda_rt::tls`, never rustls's process-wide default) for `wss://`,
+/// none for `ws://`.
+fn tls_connector(url: &str) -> Result<Option<Connector>, rda_rt::tls::TlsError> {
+    let secure = url
+        .get(..6)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("wss://"));
+    if !secure {
+        return Ok(None);
+    }
+    Ok(Some(Connector::Rustls(rda_rt::tls::connector()?)))
+}
+
 /// Opens the websocket, offering `session` to resume.
 async fn connect(
     config: &NodeConfig,
@@ -351,8 +366,11 @@ async fn connect(
     // lavalink: lavalink.dev/api/websocket, "Opening a connection":
     // Authorization (password), User-Id (bot user ID), Client-Name
     // (NAME/VERSION) and, to resume, Session-Id.
+    let url = config.websocket_url();
+    let connector = tls_connector(&url)
+        .map_err(|error| tokio_websockets::Error::Io(std::io::Error::other(error)))?;
     let mut builder = ClientBuilder::new()
-        .uri(&config.websocket_url())
+        .uri(&url)
         .map_err(|_| {
             tokio_websockets::Error::Io(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
@@ -370,6 +388,9 @@ async fn connect(
         )?;
     if let Some(session) = session {
         builder = builder.add_header(HeaderName::from_static("session-id"), header(session)?)?;
+    }
+    if let Some(connector) = &connector {
+        builder = builder.connector(connector);
     }
     let (socket, _response) = builder.connect().await?;
     Ok(socket)

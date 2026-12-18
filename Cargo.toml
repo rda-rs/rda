@@ -17,25 +17,28 @@ readme = "README.md"
 # on internal crates are path-only (`{ path = "../rda-rt" }`, no version), so
 # publishing strips them and never needs a dev-dependency on crates.io first.
 # `rda-test` is deliberately not listed here for that reason (it depends on
-# `rda` itself). `rda-voice` is added here when `rda` gains its optional
-# edge to it. `cargo xtask publish-check` verifies these rules.
+# `rda` itself). `cargo xtask publish-check` verifies these rules.
 [workspace.dependencies]
 rda = { path = "crates/rda", version = "=0.1.0", default-features = false }
 rda-base = { path = "crates/rda-base", version = "=0.1.0" }
 rda-cache = { path = "crates/rda-cache", version = "=0.1.0" }
 rda-gateway = { path = "crates/rda-gateway", version = "=0.1.0", default-features = false }
-rda-http = { path = "crates/rda-http", version = "=0.1.0" }
-rda-lavalink = { path = "crates/rda-lavalink", version = "=0.1.0" }
+rda-http = { path = "crates/rda-http", version = "=0.1.0", default-features = false }
+rda-lavalink = { path = "crates/rda-lavalink", version = "=0.1.0", default-features = false }
 rda-macros = { path = "crates/rda-macros", version = "=0.1.0" }
 rda-model = { path = "crates/rda-model", version = "=0.1.0" }
-rda-kafka = { path = "crates/rda-kafka", version = "=0.1.0" }
-rda-nats = { path = "crates/rda-nats", version = "=0.1.0" }
+rda-kafka = { path = "crates/rda-kafka", version = "=0.1.0", default-features = false }
+rda-nats = { path = "crates/rda-nats", version = "=0.1.0", default-features = false }
 rda-postgres = { path = "crates/rda-postgres", version = "=0.1.0", default-features = false }
 rda-redis = { path = "crates/rda-redis", version = "=0.1.0", default-features = false }
 rda-rt = { path = "crates/rda-rt", version = "=0.1.0" }
 rda-store = { path = "crates/rda-store", version = "=0.1.0" }
+rda-voice = { path = "crates/rda-voice", version = "=0.1.0", default-features = false }
 
 # External dependencies, shared versions for the whole workspace.
+# `From` conversions between `rda::Error` and `anyhow::Error` (the `anyhow`
+# feature of `rda`); never used by the library itself.
+anyhow = { version = "1.0.105", default-features = false, features = ["std"] }
 bitflags = "2.13.2"
 bytes = "1.12.2"
 # Cron patterns with time zones (the `cron` feature of `rda`).
@@ -58,6 +61,8 @@ js-sys = "0.3.107"
 # Windows and read from the system elsewhere.
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-platform", "tzdb-zoneinfo", "tzdb-concatenated"] }
 aws-lc-rs = { version = "1.20.0", default-features = false }
+# The `tls-ring` backend of rda-rt (TLS provider and native `crypto`).
+ring = { version = "0.17.14", default-features = false }
 # DAVE (end-to-end encryption of voice) for rda-voice: the MLS group and
 # the media frame cryptor. Kept out of rda-voice's public API.
 davey = { version = "0.2.1", default-features = false }
@@ -93,8 +98,9 @@ quote = "1.0.47"
 # (EVALSHA with EVAL fallback) and the reconnecting connection manager.
 redis = { version = "1.8.5", default-features = false, features = ["script", "tokio-comp", "connection-manager"] }
 # NATS client of rda-nats (JetStream, `.creds` files, TLS through rustls
-# with aws-lc-rs), kept out of its public API.
-async-nats = { version = "0.53.0", default-features = false, features = ["jetstream", "nkeys", "server_2_10", "aws-lc-rs"] }
+# with rda-rt's configuration), kept out of its public API. rda-nats
+# enables `aws-lc-rs` or `ring` for its hashing.
+async-nats = { version = "0.53.0", default-features = false, features = ["jetstream", "nkeys", "server_2_10"] }
 # Kafka client of rda-kafka, pure Rust (no librdkafka), kept out of its
 # public API. No compression and no TLS: both would pull in C code (zstd,
 # lz4, ring).
@@ -110,7 +116,9 @@ reqwest = { version = "0.13.5", default-features = false }
 # The suspend-aware boot clock of rda-rt on Linux, Android and Apple
 # platforms (`clock_gettime` without `unsafe`), kept out of its public API.
 rustix = { version = "1.1.6", default-features = false, features = ["std", "time"] }
-rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+# TLS for every connection RDA opens. No crypto provider here: rda-rt's
+# `tls-aws-lc` and `tls-ring` features pick one.
+rustls = { version = "0.23.49", default-features = false, features = ["std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_core = "1.0.230"
 serde_json = "1.0.157"
@@ -122,7 +130,11 @@ sha2 = "0.11.3"
 subtle = "2.6.1"
 tokio = { version = "1.54.1", default-features = false }
 tokio-util = { version = "0.7.20", default-features = false }
-tokio-websockets = { version = "0.13.4", default-features = false, features = ["client", "fastrand", "aws_lc_rs", "rustls-platform-verifier"] }
+# The TLS connector comes from rda-rt (`rustls-bring-your-own-connector`);
+# crates enable `aws_lc_rs` or `ring` for the handshake's SHA-1.
+tokio-websockets = { version = "0.13.4", default-features = false, features = ["client", "fastrand", "rustls-bring-your-own-connector"] }
+# rda-rt's TLS connector for stream clients; the version tokio-websockets uses.
+tokio-rustls = { version = "0.26.6", default-features = false }
 syn = { version = "3.0.10", features = ["full"] }
 toml = { version = "1.2.3", default-features = false }
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }

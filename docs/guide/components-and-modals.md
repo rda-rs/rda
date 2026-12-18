@@ -345,7 +345,7 @@ with `#[derive(ViewAction)]`, a type of your own that implements
 
 A **persistent View** keeps its state in the message instead of in
 memory, so its buttons keep working after a restart. It needs the
-feature `persistent-views`, serde for the state, `#[view(persistent)]`
+`gateway` feature (on by default), serde for the state, `#[view(persistent)]`
 and a signing key that stays the same across restarts:
 
 ```rust

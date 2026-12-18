@@ -8,8 +8,8 @@
 //! `xsalsa20_*` and non-rtpsize modes were discontinued and are not
 //! supported.
 //!
-//! AES-256-GCM and ChaCha20-Poly1305 come from aws-lc-rs, which has no
-//! XChaCha20 variant. XChaCha20-Poly1305 is ChaCha20-Poly1305 under a
+//! AES-256-GCM and ChaCha20-Poly1305 come from the library of the TLS
+//! backend (aws-lc-rs or ring), neither of which has an XChaCha20 variant. XChaCha20-Poly1305 is ChaCha20-Poly1305 under a
 //! subkey derived with HChaCha20 from the first 16 nonce bytes, with the
 //! last 8 nonce bytes as the ChaCha20 nonce (draft-irtf-cfrg-xchacha-03,
 //! sections 2.2 and 2.3); HChaCha20 is implemented here and checked
@@ -17,7 +17,10 @@
 
 use std::fmt;
 
-use aws_lc_rs::aead::{AES_256_GCM, Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
+// The library of the TLS backend (aws-lc-rs or ring), which share this API.
+use rda_rt::tls::library::aead::{
+    AES_256_GCM, Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey,
+};
 
 /// The length of the voice secret key.
 pub(crate) const KEY_LEN: usize = 32;
@@ -178,6 +181,11 @@ impl Cipher {
 }
 
 /// A borrowed AES key or a per-packet ChaCha20 subkey.
+#[allow(
+    clippy::large_enum_variant,
+    reason = "lives on the stack for one packet; ring's key is large, and boxing it would \
+              allocate per packet"
+)]
 enum KeyRef<'a> {
     Borrowed(&'a LessSafeKey),
     Owned(LessSafeKey),

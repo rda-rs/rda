@@ -74,7 +74,7 @@ and the defaults all enable, so existing feature sets keep compiling. A bot
 that only receives interactions over HTTP can now drop the gateway client:
 
 ```toml
-rda = { version = "1", default-features = false, features = ["http-mode"] }
+rda = { version = "1", default-features = false, features = ["http-mode", "tls-aws-lc"] }
 ```
 
 Without `gateway`, event handlers, prefix commands, tasks, jobs,
@@ -401,7 +401,7 @@ Prelude changes:
   duration expressions of macro attributes (`cooldown = ms(1500)`).
 - New in the prelude: `ErrorCtx`, `TaskCtx`, `JobCtx`, `Job`, `Flow`
   (feature `flows`), `GuildConfig`, `GuildState`, `View`, `Ui`, `ViewAction`,
-  `view`, `action`, `PersistentView` (feature `persistent-views`), `Embed`,
+  `view`, `action`, `PersistentView` (feature `gateway`), `Embed`,
   `Upload`, `TextInput`, `Attachment`, `Channel`, `Guild`, `Emoji`,
   `Color`, `Timestamp`, `MessageFlags` and the `rda::context` traits. If a
   glob import of the prelude now clashes with a type of your own, import

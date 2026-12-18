@@ -72,10 +72,13 @@
 //! hold a lease. The fence protects the writes RDA makes; make your own
 //! effects safe to repeat.
 //!
-//! `rediss://` URLs need the feature `tls`: rustls with the aws-lc-rs
-//! provider, checking the server's certificate against the operating
-//! system's root certificates. Without the feature such a URL fails to
-//! connect with an error that says so.
+//! `rediss://` URLs need the feature `tls-aws-lc` or `tls-ring` (which
+//! include `tls`): rustls with that backend, checking the server's
+//! certificate against the operating system's root certificates. Without
+//! them such a URL fails to connect with an error that says so. redis
+//! takes rustls's process-wide crypto provider, which rustls picks by
+//! itself only when one backend is compiled in; with both, install one at
+//! the start of `main` or the connection fails with an error that says so.
 //!
 //! The account needs the commands the scripts use (`EVALSHA`, `EVAL`,
 //! `TIME`, `TYPE`, `PUBLISH`, `SUBSCRIBE` and the hash, sorted set, list and
@@ -117,9 +120,32 @@ use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 
 #[cfg(not(feature = "unstable-broker"))]
 use rda_rt as _;
-// Selects the aws-lc-rs crypto provider for the TLS of redis' connections.
+
+/// Checks that redis' TLS will find a crypto provider. redis builds its
+/// rustls configuration from rustls's process-wide provider, which rustls
+/// picks by itself only when exactly one is compiled in; with both
+/// backends and none installed it would panic at the first connection.
 #[cfg(feature = "tls")]
-use rustls as _;
+fn tls_provider_ready() -> Result<(), StoreError> {
+    use rda_rt::tls::TlsBackend;
+
+    if rustls::crypto::CryptoProvider::get_default().is_some() {
+        return Ok(());
+    }
+    match TlsBackend::selected() {
+        None => Err(StoreError::unavailable(
+            "redis: `rediss://` needs a TLS backend: enable the feature `tls-aws-lc` or \
+             `tls-ring` of rda-redis",
+        )),
+        Some(_) if TlsBackend::ambiguous() => Err(StoreError::unavailable(
+            "redis: `rediss://` uses rustls's process-wide crypto provider, which rustls \
+             cannot choose with both `tls-aws-lc` and `tls-ring` enabled: install one at the \
+             start of `main` (`rustls::crypto::aws_lc_rs::default_provider().install_default()`) \
+             or enable only one of the features",
+        )),
+        Some(_) => Ok(()),
+    }
+}
 
 /// How long after their logical expiry Redis drops expired records.
 const SLACK: Duration = Duration::from_secs(60);
@@ -292,6 +318,14 @@ impl RedisStoreBuilder {
     /// written in a newer format by a later release of rda-redis (the
     /// message names it), or its format record is damaged.
     pub async fn connect(self) -> Result<RedisStore, StoreError> {
+        #[cfg(feature = "tls")]
+        if self
+            .url
+            .get(..9)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("rediss://"))
+        {
+            tls_provider_ready()?;
+        }
         let client = redis::Client::open(self.url.as_str()).map_err(unavailable)?;
         let config = ConnectionManagerConfig::new()
             .set_connection_timeout(Some(Duration::from_secs(5)))

@@ -12,9 +12,6 @@
 //! from a broker instead of the process's own shards.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
-// Linked for its crypto provider feature only.
-use rustls as _;
-
 pub mod dispatch;
 pub mod persist;
 pub mod pipeline;

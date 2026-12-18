@@ -19,7 +19,7 @@ pub(crate) fn encode(bytes: &[u8]) -> String {
 }
 
 /// The bytes of unpadded base64url `text`, or `None` when it is not.
-#[cfg_attr(not(feature = "persistent-views"), allow(dead_code))]
+#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
 pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(text.len() * 3 / 4);
     for chunk in text.as_bytes().chunks(4) {

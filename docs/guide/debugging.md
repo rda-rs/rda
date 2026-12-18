@@ -11,6 +11,31 @@ RDA has three tools for them:
 - a **dry run**, in which a bot runs against the real gateway but sends no
   change to Discord.
 
+## Start with the log
+
+Before recording anything, make sure the log reaches you. Enable the
+`telemetry` feature and call `rda::telemetry::init()` as the first line
+of `main`:
+
+```rust
+#[rda::main]
+async fn main() -> Result {
+    rda::telemetry::init()?;
+    // ...
+}
+```
+
+It writes to standard error, filtered by `RUST_LOG`
+(`RUST_LOG=rda=debug` shows what the client does step by step);
+`Telemetry::json()` writes JSON lines for a log collector instead.
+
+Every internal error a handler returns is logged with the reference the
+user was shown ("Something went wrong (ref `1a2b3c`)."), so search the
+log for the reference from a report. A bot that installs no `tracing`
+subscriber at all still gets these errors on standard error, one block
+per error with its causes; installing a subscriber replaces that
+fallback.
+
 ## Recording a bot
 
 Enable the `record` feature of `rda` and give the client a `Recorder`:

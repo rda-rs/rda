@@ -390,8 +390,52 @@ pub(crate) fn log_handler_error(handler: Option<&str>, error: &Error) {
         _ if error.is_user() => {
             tracing::info!(handler, %reference, %error, "the handler answered with an error");
         }
-        _ => tracing::warn!(handler, %reference, error = ?error, "the handler failed"),
+        _ => {
+            tracing::warn!(handler, %reference, error = ?error, "the handler failed");
+            if !logging_installed() {
+                report_to_stderr(handler, &reference, error);
+            }
+        }
     }
+}
+
+/// Whether a `tracing` subscriber receives the log: a global one, or one
+/// set for the current thread. Without one, the log lines of a failed
+/// handler go nowhere.
+fn logging_installed() -> bool {
+    !tracing::dispatcher::get_default(|dispatch| dispatch.is::<tracing::subscriber::NoSubscriber>())
+}
+
+/// Writes an internal handler error to standard error, for a bot that has
+/// not installed a `tracing` subscriber: otherwise the user sees
+/// "Something went wrong (ref …)" and the developer sees nothing. The
+/// reference is the one the user was shown.
+#[expect(
+    clippy::print_stderr,
+    reason = "the only place the error can go when no tracing subscriber is installed"
+)]
+fn report_to_stderr(handler: &str, reference: &str, error: &Error) {
+    // wasm32-unknown-unknown has no standard error; Workers log through
+    // `tracing` (rda::workers) instead.
+    if cfg!(not(target_arch = "wasm32")) {
+        eprintln!("{}", stderr_report(handler, reference, error));
+    }
+}
+
+/// The text [`report_to_stderr`] writes: one line with the handler, the
+/// reference and the error, then one indented line per underlying cause,
+/// and a hint to set up logging.
+fn stderr_report(handler: &str, reference: &str, error: &Error) -> String {
+    use std::fmt::Write as _;
+    let mut text = format!("rda: the handler `{handler}` failed (ref {reference}): {error}");
+    for cause in error.causes() {
+        let _ = write!(text, "\n  caused by: {cause}");
+    }
+    text.push_str(
+        "\n  (no tracing subscriber is installed: call `rda::telemetry::init()` \
+         (feature `telemetry`) or install your own to get the full log)",
+    );
+    text
 }
 
 type SettingsFn = Box<dyn for<'a> SharedFn<&'a IncomingInteraction, ResponseSettings>>;
@@ -1489,6 +1533,70 @@ mod tests {
         assert!(breaker.close_if_over(at(31)));
         assert!(!breaker.close_if_over(at(32)), "closed once");
         assert_eq!(breaker.label.as_deref(), Some("crash"));
+    }
+
+    /// A subscriber that drops everything, to stand for an installed one.
+    struct Installed;
+
+    impl tracing::Subscriber for Installed {
+        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+            false
+        }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+        fn event(&self, _: &tracing::Event<'_>) {}
+        fn enter(&self, _: &tracing::span::Id) {}
+        fn exit(&self, _: &tracing::span::Id) {}
+    }
+
+    #[test]
+    fn stderr_reports_only_stand_in_for_a_missing_subscriber() {
+        // No test in this binary installs a global subscriber.
+        assert!(!logging_installed());
+        tracing::subscriber::with_default(Installed, || assert!(logging_installed()));
+    }
+
+    #[test]
+    fn a_stderr_report_names_the_handler_the_reference_and_every_cause() {
+        let io = std::io::Error::other("connection reset");
+        let error = Error::from(io).context("loading the profile");
+        let reference = error.reference();
+        let text = stderr_report("profile", &reference, &error);
+        let mut lines = text.lines();
+        assert_eq!(
+            lines.next(),
+            Some(
+                format!(
+                    "rda: the handler `profile` failed (ref {reference}): \
+                     loading the profile: connection reset"
+                )
+                .as_str()
+            )
+        );
+        assert!(lines.next().unwrap().contains("rda::telemetry::init()"));
+        assert_eq!(lines.next(), None);
+
+        #[derive(Debug)]
+        struct Outer(std::io::Error);
+        impl fmt::Display for Outer {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("the query failed")
+            }
+        }
+        impl std::error::Error for Outer {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.0)
+            }
+        }
+        let error = Error::from(Outer(std::io::Error::other("timed out")));
+        let text = stderr_report("stats", &error.reference(), &error);
+        assert!(
+            text.contains("): the query failed\n  caused by: timed out\n"),
+            "{text}"
+        );
     }
 
     #[test]

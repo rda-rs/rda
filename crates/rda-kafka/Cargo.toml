@@ -11,6 +11,13 @@ documentation = "https://docs.rs/rda-kafka"
 keywords = ["discord", "bot", "discord-api", "kafka"]
 categories = ["api-bindings", "asynchronous"]
 
+[features]
+default = ["tls-aws-lc"]
+# The TLS backend of the gateway crate this one builds on (see
+# `rda_rt::tls`); Kafka connections themselves have no TLS.
+tls-aws-lc = ["rda-gateway/tls-aws-lc"]
+tls-ring = ["rda-gateway/tls-ring"]
+
 [dependencies]
 bytes = { workspace = true }
 rda-base = { workspace = true }

@@ -1,15 +1,22 @@
 # Voice without Lavalink
 
-The `rda-voice` crate connects the bot to voice channels itself, without a
-Lavalink server. It plays Opus, Ogg Opus, WAV and raw PCM audio, mixes
+The `voice` feature of `rda` connects the bot to voice channels itself,
+without a Lavalink server. It plays Opus, Ogg Opus, WAV and raw PCM audio, mixes
 several tracks with their own volume, and speaks Discord's end-to-end
 encryption (DAVE), which Discord requires in voice channels. Read
 [What works and what does not](#what-works-and-what-does-not) before you
 build on it. For music bots that need MP3/AAC decoding or search,
 [Lavalink](music.md) is the way to go today.
 
-`rda-voice` is not released on crates.io yet; depend on it from the
-repository.
+Enable the feature:
+
+```toml
+[dependencies]
+rda = { version = "0.1", features = ["voice"] }
+```
+
+The voice client lives in `rda::voice` (it is the `rda-voice` crate). It
+builds libopus from source, so besides the C toolchain it needs CMake.
 
 ## Connecting the voice manager
 
@@ -20,25 +27,20 @@ wait behind other events) and lets it send voice states on the right
 shard:
 
 ```rust
-use std::sync::Arc;
-
 use rda::prelude::*;
-use rda_voice::Voice;
+use rda::voice::Voice;
 
-let voice = Voice::new();
-let client = Client::from_env()?
-    .voice_connector(Arc::new(voice.clone()))
-    .state(voice)
-    .build()?;
+let client = Client::from_env()?.voice(Voice::new()).build()?;
 ```
 
-`voice_connector` also adds the `GUILD_VOICE_STATES` intent.
+`.voice(..)` makes the manager the client's voice backend, provides it to
+handlers as `State<Voice>` and adds the `GUILD_VOICE_STATES` intent.
 
 ## Joining and playing
 
 ```rust
-use rda_voice::input::Input;
-use rda_voice::Voice;
+use rda::voice::input::Input;
+use rda::voice::Voice;
 
 /// Plays the intro in your voice channel
 #[command(guild_only)]
@@ -80,7 +82,7 @@ async fn intro(ctx: Ctx, State(voice): State<Voice>) -> Result {
 A call plays any number of tracks at once:
 
 ```rust
-use rda_voice::input::Input;
+use rda::voice::input::Input;
 
 let music = call.play(Input::bytes(std::fs::read("music.opus")?)?);
 music.set_volume(0.3);
@@ -163,8 +165,8 @@ Discord's DAVE protocol: the members of a call form an MLS group, and
 every sender encrypts each audio frame with its own key derived from the
 group, so the voice server forwards frames it cannot read.
 
-`rda-voice` implements DAVE protocol version 1 behind its `dave` feature,
-which is on by default:
+`rda::voice` implements DAVE protocol version 1; the `voice` feature
+always includes it:
 
 - The bot announces DAVE support when it connects. The voice server
   then either starts the call end-to-end encrypted, or without it when
@@ -194,11 +196,13 @@ leaves the channel.
 ## Receiving and recording
 
 Receiving is off by default: the bot joins deafened and Discord sends it
-no audio. Turn on the `receive` feature and build the manager with
-`receive()`:
+no audio. Turn on the `voice-receive` feature of `rda` and build the
+manager with `receive()`:
 
 ```rust
-let voice = Arc::new(Voice::builder().receive().build());
+let client = Client::from_env()?
+    .voice(Voice::builder().receive().build())
+    .build()?;
 ```
 
 The bot then joins undeafened. Calls report `CallEvent::SpeakingStart`
@@ -210,7 +214,7 @@ recording only starts with a `Consent`:
 
 ```rust
 use rda_http::api::MessageCreateRequest;
-use rda_voice::receive::{Consent, Recording};
+use rda::voice::receive::{Consent, Recording};
 
 let consent = Consent::announced("This channel is being recorded.", move |notice| {
     let http = http.clone();
@@ -254,5 +258,5 @@ knowledge.
 | End-to-end encryption (DAVE), sending | Works (protocol version 1) |
 | Voice privacy codes and member verification | Not yet |
 | Decoding MP3, AAC, FLAC; resampling | Not yet: inputs must be Opus or 48 kHz PCM |
-| Receiving and recording audio, with consent | Works (`receive` feature) |
+| Receiving and recording audio, with consent | Works (`voice-receive` feature) |
 | Saving recordings to files (Ogg, WAV) | Not yet: `Recording::next` hands out frames |

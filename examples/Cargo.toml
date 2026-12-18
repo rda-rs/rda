@@ -8,7 +8,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-rda = { workspace = true, features = ["gateway", "cache", "compress-zlib", "telemetry", "lavalink", "i18n", "local-store"] }
+rda = { workspace = true, features = ["gateway", "cache", "compress-zlib", "tls-aws-lc", "telemetry", "lavalink", "i18n", "local-store"] }
 # Job payloads of the `cookbook_reminders` example.
 serde = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

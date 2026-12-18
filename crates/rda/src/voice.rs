@@ -1,10 +1,11 @@
 //! Forwards the bot's voice events to a voice backend, and lets the backend
 //! send the bot's voice state.
 //!
-//! A voice backend (such as the Lavalink client of the `lavalink` feature)
-//! implements [`VoiceConnector`]; add it with
+//! A voice backend (such as the Lavalink client of the `lavalink` feature,
+//! or [`Voice`] of the `voice` feature) implements [`VoiceConnector`]; add
+//! it with
 //! [`ClientBuilder::voice_connector`](crate::client::ClientBuilder::voice_connector)
-//! (or [`ClientBuilder::lavalink`]).
+//! (or [`ClientBuilder::lavalink`], [`ClientBuilder::voice`]).
 //! While the client runs:
 //!
 //! - the backend gets a [`VoiceShardSender`] that sends opcode 4 on the
@@ -24,6 +25,19 @@
     not(feature = "lavalink"),
     doc = "[`ClientBuilder::lavalink`]: crate#feature-flags"
 )]
+#![cfg_attr(
+    feature = "voice",
+    doc = "[`ClientBuilder::voice`]: crate::client::ClientBuilder::voice"
+)]
+#![cfg_attr(
+    not(feature = "voice"),
+    doc = "[`ClientBuilder::voice`]: crate#feature-flags"
+)]
+#![cfg_attr(not(feature = "voice"), doc = "[`Voice`]: crate#feature-flags")]
+//!
+//! With the feature `voice`, this module also holds RDA's own voice client
+//! (the `rda-voice` crate): [`Voice`], `Call`, tracks, inputs and, with
+//! `voice-receive`, receiving audio.
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
@@ -39,6 +53,9 @@ use rda_model::id::{ChannelId, GuildId, UserId};
 pub use rda_model::gateway::voice::{
     ShardSessionChange, VoiceConnector, VoiceSendError, VoiceShardSender,
 };
+/// RDA's voice client (feature `voice`): see the `rda-voice` crate.
+#[cfg(feature = "voice")]
+pub use rda_voice::*;
 
 /// The running shards' handles, by shard number; empty while the client
 /// is not running.
@@ -411,6 +428,19 @@ mod tests {
             .unwrap();
         let client = crate::client::Client::builder(Token::new("token").unwrap())
             .lavalink(lavalink)
+            .build()
+            .unwrap();
+        assert!(client.intents().contains(Intents::GUILD_VOICE_STATES));
+    }
+
+    #[cfg(feature = "voice")]
+    #[tokio::test]
+    async fn the_builder_connects_the_voice_client() {
+        use rda_model::gateway::Intents;
+        use rda_model::secret::Token;
+
+        let client = crate::client::Client::builder(Token::new("token").unwrap())
+            .voice(super::Voice::new())
             .build()
             .unwrap();
         assert!(client.intents().contains(Intents::GUILD_VOICE_STATES));

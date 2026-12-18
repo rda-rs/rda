@@ -25,7 +25,14 @@ changelog.
 
 Building needs a C toolchain for the default TLS backend (aws-lc-rs): `cc`
 or `clang` on Linux and macOS, the Visual Studio build tools on Windows.
-Certificates are checked with the operating system's verifier.
+The `tls-ring` feature uses ring instead, which builds faster and needs
+only a basic C compiler for its small C and assembly parts; turn off the
+default features to leave aws-lc-rs out (see [the feature
+table](#feature-flags-of-rda)). A native build needs one of the two. If
+both are enabled, aws-lc-rs is used: every connection names its crypto
+provider, so RDA never depends on rustls's process-wide default (which is
+ambiguous with both). Certificates are checked with the operating
+system's verifier.
 
 ## Discord
 
@@ -42,10 +49,12 @@ Fields Discord adds later do not break parsing.
 
 | Feature | Default | What it enables |
 |---|---|---|
-| `gateway` | yes | The gateway `Client`, event handlers, prefix commands, tasks and jobs (native targets). Implies `framework`. |
+| `gateway` | yes | The gateway `Client`, event handlers, prefix commands, tasks and jobs, and persistent Views (`rda::interaction::persistent`, whose buttons keep working after a restart; see [Views that survive a restart](components-and-modals.md#views-that-survive-a-restart)) (native targets). Implies `framework`. |
 | `framework` | yes | Commands, components, modals, middleware and the prelude: the part gateway bots and HTTP-mode bots share. |
 | `cache` | yes | The in-memory cache (`rda::cache`, `Arc<Cache>` parameters, old values on update events). |
 | `memstats` | no | Estimated cache memory per resource: `cache.stats().bytes_by_resource()` and the `rda_cache_bytes_estimate` metric. Implies `cache`. |
+| `tls-aws-lc` | yes | TLS (REST, gateway, voice, Lavalink, `rediss://`, Postgres) and signature checks through aws-lc-rs; needs a C toolchain. Takes precedence over `tls-ring` when both are on. Native builds need it or `tls-ring`. |
+| `tls-ring` | no | The same through ring: faster to build and fewer requirements, but no post-quantum key exchange. Use with `default-features = false` to leave aws-lc-rs out. With both backends on, a `rediss://` store needs a crypto provider installed at the start of `main`, because the Redis client takes rustls's process-wide one. |
 | `compress-zlib` | yes | zlib-stream compression of gateway traffic (pure Rust). |
 | `compress-zstd` | no | zstd-stream compression of gateway traffic; compiles the C zstd library. |
 | `i18n` | no | Translations from Fluent files: command names, descriptions and choices for every Discord locale, and `Ctx::t` for replies in the user's language. |
@@ -53,11 +62,12 @@ Fields Discord adds later do not break parsing.
 | `http-mode` | no | `rda::http_mode::HttpBot`: receive interactions on an Interactions Endpoint URL with the same commands, components and modals. Implies `framework`, not `gateway`: an HTTP-only bot builds without the gateway stack; enable both for a bot that runs either way. |
 | `worker-09` | no | `rda::workers`: answer interactions from a Cloudflare Worker's `fetch` handler, on the `worker` 0.9 crate (`wasm32` only; adds nothing elsewhere). Implies `http-mode`. See [Serverless and Cloudflare Workers](workers.md). |
 | `webhook-events` | no | `rda::webhook_events`: receive webhook events (app authorizations, entitlements and more) over HTTP. |
-| `persistent-views` | no | `rda::interaction::persistent`: Views whose state lives in signed custom IDs (or the store), so their buttons keep working after a restart. Implies `gateway`. See [Views that survive a restart](components-and-modals.md#views-that-survive-a-restart). |
 | `flows` | no | `rda::flow`: one `async fn` that spans several interactions and is resumed after a restart by replaying its recorded steps. Implies `gateway`. See [Flows](flows.md). |
 | `config-file` | no | `Config::load` also reads `rda.toml`, with typed sections of your own that are read again on a reload. Implies `gateway`. See [Deploying](deploying.md#configuration). |
 | `persist` | no | `rda::persist`: zero-downtime deploys that save the gateway sessions on shutdown and resume them at the next start. Implies `gateway`. See [Zero-downtime deploys](deploying.md#zero-downtime-deploys). |
 | `lavalink` | no | `rda::lavalink` and `ClientBuilder::lavalink`: play music through Lavalink v4 servers (implies `gateway`). See [Music with Lavalink](music.md). |
+| `voice` | no | `rda::voice::Voice` and `ClientBuilder::voice`: join voice channels and play audio without Lavalink, with DAVE end-to-end encryption. Builds libopus from source: needs CMake and a C compiler. Implies `gateway`. See [Voice without Lavalink](voice.md). |
+| `voice-receive` | no | Receiving and recording other members' audio, with their consent (`rda::voice::receive`). Implies `voice`. |
 | `cron` | no | Cron schedules with IANA time zones for recurring tasks (`rda::tasks::Cron`, `#[task(cron = .., tz = ..)]`). Implies `gateway`. See [Recurring tasks](tasks.md). |
 | `local-store` | no | `Store::local`: the bot's store in one file on disk, for a bot that runs in one process. Not available on `wasm32`. See [Choosing a store](deploying.md#choosing-a-store). |
 | `redis` | no | `Store::redis` and `rda::redis`: Redis as the bot's store (state, leases, queues and identify pacing shared by several processes; `rediss://` URLs use TLS), and the Redis cache projection for `rda::resolve`. |
@@ -66,6 +76,8 @@ Fields Discord adds later do not break parsing.
 | `record` | no | `rda::record` and `ClientBuilder::record`: write a redacted recording of the bot's gateway dispatches and REST calls, for replay with the `replay` feature of `rda-test`. See [Recording, replay and dry runs](debugging.md). |
 | `unstable-event-source` | no | `ClientBuilder::source`: events from an external source instead of the client's own shards (workers of a split deployment). Unstable: may change in a minor release. |
 | `unstable-broker`, `unstable-nats`, `unstable-kafka` | no | `rda::broker`: workers fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`. Unstable like `unstable-event-source`. See [Deploying](deploying.md#several-processes-the-gateway-proxy-and-workers). |
+| `anyhow` | no | Interop with `anyhow` 1.x: `rda::Error::downcast_ref` sees through an `anyhow::Error` to the error it was made from, and `From<rda::Error> for anyhow::Error` lets helpers returning `anyhow::Result` use `?` on RDA's results, keeping user errors user errors. An `anyhow::Error` converts into `rda::Error` with `?` without this feature. |
+| `full` | no | Every stable feature above with the preferred backends: everything except `tls-ring`, `compress-zstd`, `worker-09` (wasm32 only), the `unstable-*` features and `test-util`. Needs a C toolchain and CMake. |
 | `test-util` | no | Test helpers such as a controllable clock. Never enable it in production builds. |
 
 Features are additive: enabling one never removes or changes anything

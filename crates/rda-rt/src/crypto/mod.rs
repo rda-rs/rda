@@ -1,10 +1,11 @@
 //! Cryptography for Discord-facing code: request signatures and signed IDs.
 //!
-//! On native targets every primitive comes from
-//! [aws-lc-rs](https://docs.rs/aws-lc-rs), the same library the default TLS
-//! stack uses. On `wasm32`, where aws-lc-rs does not build, the same
-//! operations come from pure-Rust crates: `ed25519-dalek` (strict
-//! verification), `hmac` with `sha2`, and `subtle`. Nothing here implements
+//! On native targets every primitive comes from the library of the TLS
+//! backend: [aws-lc-rs](https://docs.rs/aws-lc-rs) with the feature
+//! `tls-aws-lc` (which wins when both are on), [ring](https://docs.rs/ring)
+//! with `tls-ring`; one of them must be on. On `wasm32`, where neither
+//! builds, the same operations come from pure-Rust crates: `ed25519-dalek`
+//! (strict verification), `hmac` with `sha2`, and `subtle`. Nothing here implements
 //! cryptography by hand, and no backend type appears in this API, so the
 //! backend can change without breaking callers.
 //!
