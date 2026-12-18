@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rda_base::rt::BoxFuture;
+use rda_base::time::Clock;
 use rda_http::builders::Reply;
 use rda_model::gateway::MessageCreate;
 use rda_model::id::UserId;
@@ -12,6 +13,7 @@ use rda_model::message::MessageType;
 use rda_model::permissions::Permissions;
 use rda_model::utils::args::find_trigger;
 
+use super::edits::{Edited, Tracked, Tracker};
 use super::overwrites::Overwrites;
 use super::{MessageSource, PrefixConfig, PrefixSpec};
 use crate::error::{Error, ErrorKind, Result};
@@ -206,6 +208,9 @@ pub(crate) struct PrefixDispatch {
     /// The servers' command permission overwrites; `None` when
     /// [`PrefixConfig::command_permissions`] is off.
     overwrites: Option<Arc<Overwrites>>,
+    /// The remembered invocations; `None` without edit tracking.
+    tracker: Option<Arc<Tracker>>,
+    clock: Arc<dyn Clock>,
 }
 
 impl PrefixDispatch {
@@ -250,6 +255,10 @@ impl PrefixDispatch {
         }
         Self {
             overwrites: config.command_permissions.then(Arc::default),
+            tracker: config
+                .edit_tracking
+                .map(|tracking| Arc::new(Tracker::new(tracking))),
+            clock: router.clock(),
             config,
             routes: table,
             bot_id: Arc::default(),
@@ -289,8 +298,89 @@ impl PrefixDispatch {
         message: crate::event::MessageCreate,
         event: &EventCtx,
     ) -> BoxFuture<'static, Result> {
+        self.run(message.into_payload(), event, None)
+    }
+
+    /// Whether edit tracking is on.
+    #[cfg(feature = "gateway")]
+    pub(crate) fn tracks_edits(&self) -> bool {
+        self.tracker.is_some()
+    }
+
+    /// Runs the command of an edited invocation again, when edit
+    /// tracking remembers it and its text changed.
+    #[cfg(feature = "gateway")]
+    pub(crate) fn edited(
+        &self,
+        update: crate::event::MessageUpdate,
+        event: &EventCtx,
+    ) -> BoxFuture<'static, Result> {
+        let Some(tracker) = &self.tracker else {
+            return Box::pin(async { Ok(()) });
+        };
+        let message = update.new;
+        match tracker.edited(message.id, &message.content, self.clock.mono()) {
+            Edited::Rerun(tracked) => self.run(message, event, Some(tracked)),
+            Edited::Ignore => Box::pin(async { Ok(()) }),
+        }
+    }
+
+    /// Forgets a deleted invocation and, with
+    /// [`EditTracking::track_deletion`](super::EditTracking::track_deletion),
+    /// deletes the bot's answer.
+    #[cfg(feature = "gateway")]
+    pub(crate) fn deleted(
+        &self,
+        delete: &rda_model::gateway::MessageDelete,
+        event: &EventCtx,
+    ) -> BoxFuture<'static, Result> {
+        let answer = self
+            .tracker
+            .as_ref()
+            .and_then(|tracker| tracker.deleted(delete.id, self.clock.mono()));
+        let Some((channel, message)) = answer else {
+            return Box::pin(async { Ok(()) });
+        };
+        let http = event.http().clone();
+        Box::pin(async move {
+            // Deleted by hand meanwhile is fine; other failures are only
+            // logged, the invocation is gone either way.
+            if let Err(error) = http.api().delete_message(channel, message).await {
+                let error = Error::from(error);
+                if !error.is_not_found() {
+                    tracing::debug!(%error, "the answer to a deleted command could not be deleted");
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Runs the command `message` invokes, if any; `tracked` is the
+    /// remembered invocation for a re-run after an edit.
+    #[cfg(feature = "gateway")]
+    fn run(
+        &self,
+        message: Arc<MessageCreate>,
+        event: &EventCtx,
+        tracked: Option<Arc<Tracked>>,
+    ) -> BoxFuture<'static, Result> {
         let bot = UserId::new(self.bot_id.load(Ordering::Relaxed));
-        let Some((resolved, arguments)) = self.find(&message, bot) else {
+        let Some((name, arguments)) = self.trigger(&message, bot) else {
+            return Box::pin(async { Ok(()) });
+        };
+        let tracked = match (&self.tracker, tracked) {
+            (_, Some(tracked)) => Some(tracked),
+            (Some(tracker), None) => {
+                Some(tracker.track(message.id, &message.content, self.clock.mono()))
+            }
+            (None, None) => None,
+        };
+        let route = if self.config.case_insensitive {
+            self.routes.get(&name.to_lowercase())
+        } else {
+            self.routes.get(&name)
+        };
+        let Some(resolved) = route.map(Arc::clone) else {
             return Box::pin(async { Ok(()) });
         };
         let (path, arguments, usage) =
@@ -303,7 +393,7 @@ impl PrefixDispatch {
         };
         let route = Arc::clone(&resolved.route);
         let source = MessageSource {
-            message: message.into_payload(),
+            message,
             http: event.http().clone(),
             states: event.states().clone(),
             outgoing: used.outgoing.clone(),
@@ -312,6 +402,8 @@ impl PrefixDispatch {
             arguments,
             ephemeral: self.config.ephemeral,
             ephemeral_by_default: used.ephemeral,
+            tracked,
+            answered: std::sync::atomic::AtomicBool::new(false),
         };
         let ctx = Ctx::from_message(source);
         let overwrites = self.overwrites.clone();
@@ -368,11 +460,7 @@ impl PrefixDispatch {
 
     /// The route `message` invokes and the text after the command name.
     #[cfg(feature = "gateway")]
-    fn find(
-        &self,
-        message: &crate::event::MessageCreate,
-        bot: Option<UserId>,
-    ) -> Option<(Arc<Resolved>, String)> {
+    fn trigger(&self, message: &MessageCreate, bot: Option<UserId>) -> Option<(String, String)> {
         // Only what a user typed: not bots (the bot itself included), not
         // webhooks, not system messages such as pins or joins.
         // discord: developers/resources/message.mdx, "Message Types": only
@@ -391,12 +479,7 @@ impl PrefixDispatch {
         let mention = if self.config.mention { bot } else { None };
         let trigger = find_trigger(&message.content, &prefixes, mention)?;
         let (name, arguments) = trigger.split_command()?;
-        let route = if self.config.case_insensitive {
-            self.routes.get(&name.to_lowercase())
-        } else {
-            self.routes.get(name)
-        }?;
-        Some((Arc::clone(route), arguments.to_owned()))
+        Some((name.to_owned(), arguments.to_owned()))
     }
 }
 

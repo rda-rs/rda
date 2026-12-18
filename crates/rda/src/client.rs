@@ -1655,6 +1655,20 @@ fn add_prefix_dispatch(
             async { Ok(()) }
         },
     );
+    if dispatch.tracks_edits() {
+        let on_edit = Arc::clone(&dispatch);
+        events.add(
+            move |update: crate::event::MessageUpdate, ctx: crate::event::EventCtx| {
+                on_edit.edited(update, &ctx)
+            },
+        );
+        let on_delete = Arc::clone(&dispatch);
+        events.add(
+            move |delete: crate::event::MessageDelete, ctx: crate::event::EventCtx| {
+                on_delete.deleted(&delete, &ctx)
+            },
+        );
+    }
     events.add(
         move |message: crate::event::MessageCreate, ctx: crate::event::EventCtx| {
             dispatch.handle(message, &ctx)

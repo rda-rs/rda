@@ -94,6 +94,36 @@ with the subcommands to choose from. The group's checks, permissions,
 middleware and error handler apply to every subcommand, as for slash
 uses. `prefix_only` on a group keeps the whole group off Discord.
 
+## Re-running edited commands
+
+With edit tracking on, a user who fixes a command message gets the
+answer fixed too: the command runs again and edits the bot's earlier
+answer instead of posting a second one.
+
+```rust
+use std::time::Duration;
+use rda::interaction::prefix::{EditTracking, PrefixConfig};
+
+let config = PrefixConfig::new()
+    .prefix("!")
+    .edit_tracking(EditTracking::new(Duration::from_secs(5 * 60)).track_deletion());
+```
+
+- Only edits within the window (here five minutes after sending) count,
+  and only when the text changed; Discord also sends edits for link
+  previews and pins, which run nothing.
+- Every message starting with a trigger is remembered, so turning
+  `!rol 6` into `!roll 6` works. Memory is bounded by the window and by
+  `capacity` (1000 by default).
+- The re-run's first message replaces the earlier answer completely
+  (text, embeds, components, files). A poll cannot be added by an edit,
+  so such an answer is posted new, as is one whose predecessor was
+  deleted.
+- `track_deletion` deletes the answer when the invocation is deleted
+  within the window.
+- The re-run passes the same checks, cooldowns and middleware as any
+  use; a cooldown can therefore refuse it.
+
 ## Triggers
 
 `PrefixConfig` decides what starts a command:

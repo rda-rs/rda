@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Edit tracking for prefix commands: `PrefixConfig::edit_tracking` with
+  `EditTracking` runs a command again when its message text is edited
+  within a window, editing the earlier answer instead of posting a new
+  one, and optionally deletes the answer with the invocation. Memory is
+  bounded by the window and a capacity; time comes from the client's
+  clock.
 - Prefix groups: `#[group(prefix, aliases = [..])]` (and `prefix_only`)
   invokes subcommands from messages (`!config set lang de`), matching
   subcommand names and aliases, applying the groups' checks,

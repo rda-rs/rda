@@ -1100,3 +1100,155 @@ fn group_subcommands_without_a_prefix_form_do_not_build() {
         "{error}"
     );
 }
+
+async fn edit(running: &mut Running, id: u64, content: &str) {
+    running
+        .connection
+        .dispatch("MESSAGE_UPDATE", &message(id, &user(40), content, ""))
+        .await
+        .unwrap();
+}
+
+/// Waits until `count` calls of `method` to `route` were made.
+async fn calls(
+    running: &Running,
+    method: Method,
+    route: &str,
+    count: usize,
+) -> Vec<rda_test::mock::MockCall> {
+    let clock = RealClock::new();
+    timeout(LIMIT, async {
+        loop {
+            let calls = running.discord.calls_to(method, route);
+            if calls.len() >= count {
+                return calls;
+            }
+            clock.sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the calls are made")
+}
+
+/// Real time, with monotonic time moved forward on demand: the client
+/// keeps working on real sockets while edit tracking sees time pass.
+struct ShiftedClock {
+    real: RealClock,
+    shift: std::sync::atomic::AtomicU64,
+}
+
+impl ShiftedClock {
+    fn shift(&self) -> std::time::Duration {
+        std::time::Duration::from_nanos(self.shift.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    fn advance(&self, by: std::time::Duration) {
+        let nanos = u64::try_from(by.as_nanos()).unwrap();
+        self.shift
+            .fetch_add(nanos, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl rda_base::time::Clock for ShiftedClock {
+    fn mono(&self) -> rda_base::time::Mono {
+        self.real.mono() + self.shift()
+    }
+    fn wall(&self) -> rda_base::time::Wall {
+        self.real.wall()
+    }
+    fn boot(&self) -> rda_base::time::Boot {
+        self.real.boot()
+    }
+    fn sleep_until(&self, deadline: rda_base::time::Mono) -> rda_base::time::Sleep {
+        let real = deadline.checked_sub(self.shift()).unwrap_or(deadline);
+        self.real.sleep_until(real)
+    }
+    fn epoch(&self) -> rda_base::time::ClockEpoch {
+        self.real.epoch()
+    }
+    fn subscribe_jumps(&self) -> rda_base::time::ClockJumps {
+        self.real.subscribe_jumps()
+    }
+}
+
+#[tokio::test]
+async fn edited_invocations_run_again_and_edit_the_answer() {
+    use rda::interaction::prefix::EditTracking;
+
+    let clock = Arc::new(ShiftedClock {
+        real: RealClock::new(),
+        shift: std::sync::atomic::AtomicU64::new(0),
+    });
+    let tracking = EditTracking::new(std::time::Duration::from_secs(60)).track_deletion();
+    let client = builder(PrefixConfig::new().prefix("!").edit_tracking(tracking))
+        .clock(clock.clone())
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    running.discord.respond_always(
+        Method::Patch,
+        MESSAGE,
+        MockResponse::json(200, message(900, &user(1), "edited", "")),
+    );
+    running
+        .discord
+        .respond_always(Method::Delete, MESSAGE, MockResponse::no_content());
+
+    send(&mut running, 100, 40, "!roll 6", "").await;
+    posted(&running, 1).await;
+    // Same text (a link preview, a pin): nothing runs.
+    edit(&mut running, 100, "!roll 6").await;
+    edit(&mut running, 100, "!roll 8").await;
+    let patches = calls(&running, Method::Patch, MESSAGE, 1).await;
+    let body: serde_json::Value = serde_json::from_slice(&patches[0].body).unwrap();
+    assert_eq!(body["content"], "message 100: d8");
+    assert_eq!(
+        body["embeds"],
+        serde_json::json!([]),
+        "the answer is replaced"
+    );
+    assert_eq!(body["attachments"], serde_json::json!([]));
+    assert!(
+        patches[0].path_and_query.ends_with("/messages/900"),
+        "{}",
+        patches[0].path_and_query
+    );
+
+    // A typo fixed by an edit runs the command it now names.
+    send(&mut running, 101, 40, "!rol 4", "").await;
+    edit(&mut running, 101, "!roll 4").await;
+    let bodies = posted(&running, 2).await;
+    assert_eq!(reply_to(&bodies, "101"), "message 101: d4");
+
+    // Past the window, edits are ignored and deletions keep the answer.
+    clock.advance(std::time::Duration::from_secs(61));
+    edit(&mut running, 100, "!roll 9").await;
+    running
+        .connection
+        .dispatch(
+            "MESSAGE_DELETE",
+            &format!(r#"{{"id": "101", "channel_id": "{TEXT}"}}"#),
+        )
+        .await
+        .unwrap();
+    // A new invocation, deleted within the window, takes its answer along.
+    send(&mut running, 102, 40, "!roll", "").await;
+    posted(&running, 3).await;
+    running
+        .connection
+        .dispatch(
+            "MESSAGE_DELETE",
+            &format!(r#"{{"id": "102", "channel_id": "{TEXT}"}}"#),
+        )
+        .await
+        .unwrap();
+    let deletes = calls(&running, Method::Delete, MESSAGE, 1).await;
+    assert!(
+        deletes[0].path_and_query.ends_with("/messages/900"),
+        "{}",
+        deletes[0].path_and_query
+    );
+    assert_eq!(running.discord.calls_to(Method::Patch, MESSAGE).len(), 1);
+    assert_eq!(running.discord.calls_to(Method::Delete, MESSAGE).len(), 1);
+    running.stop_within(LIMIT).await;
+}

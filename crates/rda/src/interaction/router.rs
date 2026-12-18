@@ -616,6 +616,11 @@ impl Router {
         self.states.clone()
     }
 
+    /// The clock of the routes.
+    pub(crate) fn clock(&self) -> Arc<dyn Clock> {
+        Arc::clone(&self.clock)
+    }
+
     /// Uses `clock` instead of the one given to [`new`](Self::new).
     pub(crate) fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = clock;
