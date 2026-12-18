@@ -51,7 +51,7 @@ pub(crate) enum Template {
     Minimal,
     /// Commands in a module, a store on disk and session persistence.
     Standard,
-    /// Moderation commands in a module, with the permission preflight.
+    /// Moderation commands in a module.
     Moderation,
     /// A Cloudflare Worker in HTTP mode, with `wrangler.toml`.
     HttpWorker,

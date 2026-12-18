@@ -50,7 +50,8 @@ pub(crate) fn check(states: &States, components: &[&'static str], problems: &mut
     if states.get::<CustomIdSigner>().is_err() {
         problems.push(
             "flows are registered but there is no custom ID signer to sign their components; \
-             give the client one with `ClientBuilder::custom_id_signer`"
+             give the client one with `ClientBuilder::views_secret_from_env` or \
+             `ClientBuilder::custom_id_signer`"
                 .to_owned(),
         );
     }
@@ -110,7 +111,7 @@ impl Turn {
         let signer = states.get::<CustomIdSigner>().map_err(|_| {
             Error::internal(
                 "flows need a custom ID signer: give the client one with \
-                 `ClientBuilder::custom_id_signer`",
+                 `ClientBuilder::views_secret_from_env` or `ClientBuilder::custom_id_signer`",
             )
         })?;
         let store = states.get::<Store>().map_err(|_| {

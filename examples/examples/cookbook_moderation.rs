@@ -9,7 +9,6 @@
 
 use std::sync::Arc;
 
-use rda::model::format::TimestampStyle;
 use rda::prelude::*;
 
 /// Fails with a message for the moderator unless both they and the bot
@@ -48,12 +47,7 @@ fn audit_reason(ctx: &Ctx, reason: Option<&str>) -> String {
 }
 
 /// Bans a member
-#[command(
-    guild_only,
-    default_permissions = BAN_MEMBERS,
-    user_permissions = BAN_MEMBERS,
-    bot_permissions = BAN_MEMBERS,
-)]
+#[command(guild_only, permissions = BAN_MEMBERS)]
 async fn ban(
     ctx: Ctx,
     cache: Arc<Cache>,
@@ -80,12 +74,7 @@ async fn ban(
 }
 
 /// Kicks a member
-#[command(
-    guild_only,
-    default_permissions = KICK_MEMBERS,
-    user_permissions = KICK_MEMBERS,
-    bot_permissions = KICK_MEMBERS,
-)]
+#[command(guild_only, permissions = KICK_MEMBERS)]
 async fn kick(
     ctx: Ctx,
     cache: Arc<Cache>,
@@ -108,12 +97,7 @@ async fn kick(
 }
 
 /// Times a member out
-#[command(
-    guild_only,
-    default_permissions = MODERATE_MEMBERS,
-    user_permissions = MODERATE_MEMBERS,
-    bot_permissions = MODERATE_MEMBERS,
-)]
+#[command(guild_only, permissions = MODERATE_MEMBERS)]
 async fn timeout(
     ctx: Ctx,
     cache: Arc<Cache>,
@@ -128,9 +112,7 @@ async fn timeout(
     );
     check_target(&ctx, &cache, &member, ModerationAction::Timeout)?;
     // Shown as "in 2 hours", in each reader's language and kept current.
-    let ends = Timestamp::from_wall(ctx.now().to_wall().saturating_add(duration))
-        .or_user("That is too far in the future.")?
-        .format(TimestampStyle::Relative);
+    let ends = (ctx.now() + duration).relative();
     let question = format!("Time out {}? It ends {ends}.", member.display_name());
     if !ctx.confirm(question).yes("Time out").danger().await? {
         ctx.followup("Nobody was timed out.").ephemeral().await?;
@@ -151,10 +133,6 @@ async fn timeout(
 #[rda::main]
 async fn main() -> Result {
     Client::from_env()?
-        // The bot cannot act on members whose highest role is at or above
-        // its own; the preflight catches that from the cache and answers
-        // with a clear message instead of sending a request that fails.
-        .preflight()
         .commands((ban, kick, timeout))
         .run()
         .await

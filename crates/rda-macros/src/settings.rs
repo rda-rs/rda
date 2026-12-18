@@ -31,6 +31,10 @@ pub(crate) struct TopLevel {
     user_permissions: Option<Expr>,
     /// `bot_permissions = BAN_MEMBERS`: what the bot needs.
     bot_permissions: Option<Expr>,
+    /// `permissions = BAN_MEMBERS`: the default member permissions, the
+    /// user's and the bot's requirement at once; each separate key wins
+    /// over it.
+    shorthand: Option<Expr>,
     /// `owners_only`: only the application's owners may use it.
     owners_only: bool,
     /// `hidden`: left out of help listings.
@@ -46,7 +50,7 @@ pub(crate) struct TopLevel {
 }
 
 /// The keys [`TopLevel::parse`] accepts, for error messages.
-pub(crate) const KEYS: &str = "guild_only, nsfw, default_permissions, user_permissions, bot_permissions, owners_only, requires_sku, contexts, \
+pub(crate) const KEYS: &str = "guild_only, nsfw, permissions, default_permissions, user_permissions, bot_permissions, owners_only, requires_sku, contexts, \
      install, check, cooldown, concurrency, defer, ephemeral, hidden, on_error, middleware";
 
 // discord: developers/interactions/application-commands.mdx, "Interaction
@@ -139,6 +143,21 @@ fn mentions_admins_only(expr: &Expr) -> bool {
 }
 
 impl TopLevel {
+    /// The `default_permissions` value, or the `permissions` shorthand's.
+    fn default_permissions(&self) -> Option<&Expr> {
+        self.permissions.as_ref().or(self.shorthand.as_ref())
+    }
+
+    /// The `user_permissions` value, or the `permissions` shorthand's.
+    fn user_permissions(&self) -> Option<&Expr> {
+        self.user_permissions.as_ref().or(self.shorthand.as_ref())
+    }
+
+    /// The `bot_permissions` value, or the `permissions` shorthand's.
+    fn bot_permissions(&self) -> Option<&Expr> {
+        self.bot_permissions.as_ref().or(self.shorthand.as_ref())
+    }
+
     /// Parses `key` if it is a top-level key; `false` if it is not one.
     pub(crate) fn parse(&mut self, key: &str, meta: &ParseNestedMeta<'_>) -> syn::Result<bool> {
         match key {
@@ -151,6 +170,7 @@ impl TopLevel {
                 self.permissions = Some(expr);
             }
             "user_permissions" => self.user_permissions = Some(required(meta, key)?),
+            "permissions" => self.shorthand = Some(required(meta, key)?),
             "owners_only" => self.owners_only = true,
             "requires_sku" => self.requires_sku = Some(meta.value()?.parse()?),
             "bot_permissions" => self.bot_permissions = Some(required(meta, key)?),
@@ -215,7 +235,7 @@ impl TopLevel {
     pub(crate) fn has_spec_settings(&self) -> bool {
         self.guild_only
             || self.nsfw
-            || self.permissions.is_some()
+            || self.default_permissions().is_some()
             || self.contexts.is_some()
             || self.install.is_some()
     }
@@ -320,19 +340,19 @@ impl TopLevel {
     /// `user_permissions` and `bot_permissions`, or `None` when neither is
     /// set (the trait's default then applies).
     pub(crate) fn required_permissions(&self, private: &TokenStream) -> Option<TokenStream> {
-        if self.user_permissions.is_none()
-            && self.bot_permissions.is_none()
+        if self.user_permissions().is_none()
+            && self.bot_permissions().is_none()
             && !self.owners_only
             && self.requires_sku.is_none()
         {
             return None;
         }
         let mut tokens = quote!(#private::RequiredPermissions::new());
-        if let Some(expr) = &self.user_permissions {
+        if let Some(expr) = self.user_permissions() {
             let flags = permissions(expr, private).unwrap_or_default();
             tokens.extend(quote!(.user(#flags)));
         }
-        if let Some(expr) = &self.bot_permissions {
+        if let Some(expr) = self.bot_permissions() {
             let flags = permissions(expr, private).unwrap_or_default();
             tokens.extend(quote!(.bot(#flags)));
         }
@@ -392,7 +412,7 @@ impl TopLevel {
                 quote!(.integration_types([#(#private::ApplicationIntegrationType::#install),*])),
             );
         }
-        if let Some(expr) = &self.permissions {
+        if let Some(expr) = self.default_permissions() {
             let flags = permissions(expr, private).unwrap_or_default();
             tokens.extend(quote!(.default_member_permissions(#flags)));
         }
@@ -428,7 +448,7 @@ impl TopLevel {
         if self.nsfw {
             tokens.extend(quote!(.nsfw()));
         }
-        if let Some(expr) = &self.permissions {
+        if let Some(expr) = self.default_permissions() {
             let flags = permissions(expr, private).unwrap_or_default();
             tokens.extend(quote!(.default_permissions(#flags)));
         }
@@ -562,5 +582,55 @@ mod tests {
         assert!(tokens(syn::parse_quote!(requires_role(A, B))).is_err());
         assert!(tokens(syn::parse_quote!(any_role())).is_err());
         assert!(tokens(syn::parse_quote!(has_role(A))).is_err());
+    }
+
+    fn top_level(attr: proc_macro2::TokenStream) -> syn::Result<TopLevel> {
+        let mut top = TopLevel::default();
+        let parser = syn::meta::parser(|meta| {
+            let key = meta
+                .path
+                .get_ident()
+                .map(ToString::to_string)
+                .unwrap_or_default();
+            assert!(top.parse(&key, &meta)?, "{key} is a top-level key");
+            Ok(())
+        });
+        syn::parse::Parser::parse2(parser, attr)?;
+        Ok(top)
+    }
+
+    #[test]
+    fn the_permissions_shorthand_sets_all_three() {
+        let top = top_level(quote!(permissions = BAN_MEMBERS)).unwrap();
+        let spec = top.tokens(&quote!(p)).to_string();
+        assert!(
+            spec.contains("default_member_permissions (p :: Permissions :: BAN_MEMBERS)"),
+            "{spec}"
+        );
+        let required = top.required_permissions(&quote!(p)).unwrap().to_string();
+        assert!(
+            required.contains(". user (p :: Permissions :: BAN_MEMBERS)"),
+            "{required}"
+        );
+        assert!(
+            required.contains(". bot (p :: Permissions :: BAN_MEMBERS)"),
+            "{required}"
+        );
+        assert!(top.has_spec_settings());
+
+        // A separate key wins over the shorthand, in any order.
+        let top = top_level(quote!(
+            bot_permissions = BAN_MEMBERS | MANAGE_ROLES,
+            permissions = BAN_MEMBERS
+        ))
+        .unwrap();
+        let required = top.required_permissions(&quote!(p)).unwrap().to_string();
+        assert!(
+            required.contains(". user (p :: Permissions :: BAN_MEMBERS)"),
+            "{required}"
+        );
+        assert!(required.contains("MANAGE_ROLES"), "{required}");
+
+        assert!(top_level(quote!(permissions = admins_only)).is_err());
     }
 }

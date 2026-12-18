@@ -5,8 +5,8 @@
 //! `#[option(autocomplete = path)]` is an
 //! `async fn(ctx: AutocompleteCtx, typed: String) -> impl IntoSuggestions`:
 //! it gets what was typed so far, can read the other options' partial
-//! values with [`AutocompleteCtx::option`], and returns up to 25
-//! suggestions. Hand-written handlers answer through [`suggest`]. Autocomplete requests
+//! values typed with [`AutocompleteCtx::option`], and returns up to 25
+//! suggestions; [`filter`] picks them from a list. Hand-written handlers answer through [`suggest`]. Autocomplete requests
 //! cannot be deferred: the answer must come within about 2.5 seconds, and a
 //! late one is dropped (Discord shows only the latest request anyway).
 //!
@@ -89,6 +89,32 @@ impl AutocompleteCtx {
 
     /// The partial value of option `name` (usually a sibling of the focused
     /// one), or `None` if it is not filled in yet or not a valid `T`.
+    ///
+    /// `T` is any option type and is read exactly as a command parameter
+    /// of that type would be: a `#[derive(Choice)]` enum, a number, a
+    /// [`Duration`](std::time::Duration), a resolved user or channel, and
+    /// so on. Unlike the command, it never fails: a value that does not
+    /// parse yet reads as `None`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::interaction::autocomplete::AutocompleteCtx;
+    ///
+    /// #[derive(rda::Choice, Clone, Copy)]
+    /// enum Kind {
+    ///     Fruit,
+    ///     Vegetable,
+    /// }
+    ///
+    /// async fn complete_name(ctx: AutocompleteCtx, typed: String) -> Vec<&'static str> {
+    ///     let list: &[&'static str] = match ctx.option::<Kind>("kind") {
+    ///         Some(Kind::Vegetable) => &["Carrot", "Leek"],
+    ///         _ => &["Apple", "Banana"],
+    ///     };
+    ///     rda::interaction::autocomplete::filter(list.iter().copied(), &typed)
+    /// }
+    /// ```
     pub fn option<T: SlashOption>(&self, name: &str) -> Option<T> {
         self.ctx.options().partial(name)
     }
@@ -172,6 +198,87 @@ impl Suggestion {
             name: text,
         }
     }
+}
+
+/// The candidates that match what the user typed, best matches first:
+/// those starting with `typed`, then those containing it elsewhere, each
+/// group in the candidates' order. Matching ignores case; an empty
+/// `typed` matches everything. At most [`MAX_SUGGESTIONS`] (25, Discord's
+/// limit) are returned.
+///
+/// The common completer body: return the result directly, since
+/// `Vec<&str>` and `Vec<String>` are [`IntoSuggestions`]. For candidates
+/// that are not text (pairs, structs), use [`filter_by`].
+///
+/// Lower-level equivalent: filter the candidates yourself and answer with
+/// [`suggest`].
+///
+/// # Examples
+///
+/// ```
+/// use rda::interaction::autocomplete::filter;
+///
+/// let fruits = ["Apple", "Pineapple", "Apricot", "Banana"];
+/// assert_eq!(filter(fruits, "ap"), ["Apple", "Apricot", "Pineapple"]);
+/// assert_eq!(filter(fruits, "").len(), 4);
+/// ```
+///
+/// In a completer:
+///
+/// ```no_run
+/// use rda::interaction::autocomplete::{AutocompleteCtx, filter};
+///
+/// const FRUITS: &[&str] = &["Apple", "Apricot", "Banana"];
+///
+/// async fn complete_fruit(_ctx: AutocompleteCtx, typed: String) -> Vec<&'static str> {
+///     filter(FRUITS.iter().copied(), &typed)
+/// }
+/// ```
+pub fn filter<I>(candidates: I, typed: &str) -> Vec<I::Item>
+where
+    I: IntoIterator,
+    I::Item: AsRef<str>,
+{
+    filter_by(candidates, typed, |candidate| candidate.as_ref())
+}
+
+/// [`filter`] for candidates that are not text: `name` gives the text of
+/// each candidate to match `typed` against (usually what the user sees).
+///
+/// # Examples
+///
+/// ```
+/// use rda::interaction::autocomplete::filter_by;
+///
+/// const ZONES: &[(&str, &str)] = &[
+///     ("Berlin (Europe)", "Europe/Berlin"),
+///     ("Tokyo (Asia)", "Asia/Tokyo"),
+/// ];
+/// let found = filter_by(ZONES.iter().copied(), "asia", |(name, _)| name);
+/// assert_eq!(found, [("Tokyo (Asia)", "Asia/Tokyo")]);
+/// ```
+pub fn filter_by<I, F>(candidates: I, typed: &str, mut name: F) -> Vec<I::Item>
+where
+    I: IntoIterator,
+    F: FnMut(&I::Item) -> &str,
+{
+    let typed = typed.to_lowercase();
+    let mut starts = Vec::new();
+    let mut contains = Vec::new();
+    for candidate in candidates {
+        let text = name(&candidate).to_lowercase();
+        if text.starts_with(&typed) {
+            // Enough prefix matches: nothing later can rank higher.
+            if starts.len() < MAX_SUGGESTIONS {
+                starts.push(candidate);
+            }
+        } else if contains.len() + starts.len() < MAX_SUGGESTIONS && text.contains(&typed) {
+            contains.push(candidate);
+        }
+    }
+    starts.extend(contains);
+    starts.truncate(MAX_SUGGESTIONS);
+    starts
 }
 
 /// What an autocomplete handler can return: `Vec<String>`, `Vec<&str>`,
@@ -312,6 +419,35 @@ mod tests {
         assert!(
             json.contains(&format!(r#""name":"{}","value":7"#, "x".repeat(100))),
             "{json}"
+        );
+    }
+
+    #[test]
+    fn filter_ranks_prefixes_first_and_caps() {
+        let names = ["Grape", "Apple", "pineapple", "APRICOT", "Banana"];
+        assert_eq!(
+            filter(names, "AP"),
+            ["Apple", "APRICOT", "Grape", "pineapple"]
+        );
+        assert_eq!(filter(names, "xyz"), Vec::<&str>::new());
+        assert_eq!(filter(names, ""), names);
+        // Non-ASCII letters match regardless of case too.
+        assert_eq!(filter(["Über", "Unter"], "üb"), ["Über"]);
+
+        let many: Vec<String> = (0..40).map(|i| format!("item {i:02} x")).collect();
+        let mut with_prefix = many.clone();
+        with_prefix.push("x first".to_owned());
+        let found = filter(with_prefix, "x");
+        assert_eq!(found.len(), MAX_SUGGESTIONS);
+        assert_eq!(
+            found[0], "x first",
+            "a later prefix match still ranks first"
+        );
+
+        let pairs = [("Tokyo", 1_i64), ("Kyoto", 2)];
+        assert_eq!(
+            filter_by(pairs, "kyo", |(name, _)| name),
+            [("Kyoto", 2), ("Tokyo", 1)]
         );
     }
 

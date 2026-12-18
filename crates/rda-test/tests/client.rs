@@ -434,15 +434,15 @@ async fn handlers_read_the_cache_the_client_fills() {
 }
 
 #[tokio::test]
-async fn preflight_reaches_handler_contexts_only_when_on() {
+async fn preflight_reaches_handler_contexts_unless_turned_off() {
     use rda::event::{EventCtx, MessageCreate};
     use rda::ext::AsHttp as _;
 
     for on in [false, true] {
         let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<bool>();
         let mut builder = Client::builder(Token::new("test.token").unwrap());
-        if on {
-            builder = builder.preflight();
+        if !on {
+            builder = builder.preflight(false);
         }
         let client = builder
             .on(move |_message: MessageCreate, ctx: EventCtx| {

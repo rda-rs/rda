@@ -203,6 +203,39 @@ impl CommandBuilder {
         self
     }
 
+    /// The usual permission setup in one call (the `permissions` key):
+    /// hides the command from members without `permissions` by default
+    /// (the definition's
+    /// [default member permissions](CommandSpec::default_member_permissions),
+    /// which server admins can change), requires them of the invoking user
+    /// ([`user_permissions`](Self::user_permissions)) and of the bot
+    /// ([`bot_permissions`](Self::bot_permissions)).
+    ///
+    /// A moderation command that bans needs `BAN_MEMBERS` on all three
+    /// sides; use the separate methods when they differ. The default
+    /// member permissions are replaced; the user's and the bot's
+    /// requirements are added to. Only for a top-level command: a
+    /// subcommand cannot have default member permissions, so give the
+    /// group [`GroupBuilder::permissions`] instead.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::interaction::builder::CommandBuilder;
+    /// use rda::interaction::ctx::Ctx;
+    /// use rda::model::permissions::Permissions;
+    ///
+    /// let ban = CommandBuilder::slash("ban", "Bans a member")
+    ///     .permissions(Permissions::BAN_MEMBERS)
+    ///     .handler(async |_: Ctx| Ok(()));
+    /// # let _ = ban;
+    /// ```
+    pub fn permissions(mut self, permissions: Permissions) -> Self {
+        self.spec = self.spec.default_member_permissions(permissions);
+        self.user_permissions(permissions)
+            .bot_permissions(permissions)
+    }
+
     /// Requires the invoking user to have `permissions` in the channel
     /// (the `user_permissions` key). Checked from the interaction payload
     /// before checks and cooldowns; skipped outside servers. Calling it
@@ -749,6 +782,17 @@ impl GroupBuilder {
         self.check(super::checks::any_role(roles).into_fn())
     }
 
+    /// The usual permission setup for every subcommand in one call (the
+    /// `permissions` key on a group): the group's default member
+    /// permissions (replaced), and the user's and the bot's requirement
+    /// for every subcommand (added to); see
+    /// [`CommandBuilder::permissions`].
+    pub fn permissions(mut self, permissions: Permissions) -> Self {
+        self.spec = self.spec.default_member_permissions(permissions);
+        self.user_permissions(permissions)
+            .bot_permissions(permissions)
+    }
+
     /// Requires the invoking user to have `permissions` for every
     /// subcommand (the `user_permissions` key on a group); a subcommand's
     /// own requirement adds to it.
@@ -1051,6 +1095,40 @@ mod tests {
             .ephemeral_if(false);
         assert_eq!(off.settings.ephemeral, Some(false));
         assert!(!off.permissions.owners_only);
+    }
+
+    #[test]
+    fn the_permissions_shorthand_sets_all_three() {
+        let handler = async |_: Ctx| Ok(());
+        let ban = CommandBuilder::slash("ban", "Ban a member")
+            .bot_permissions(Permissions::EMBED_LINKS)
+            .permissions(Permissions::BAN_MEMBERS)
+            .handler(handler);
+        let json = ban.spec().normalized().to_json();
+        let ban_bit = Permissions::BAN_MEMBERS.bits().to_string();
+        assert!(
+            json.contains(&format!(r#""default_member_permissions":"{ban_bit}""#)),
+            "{json}"
+        );
+        let required = Command::permissions(&ban);
+        assert_eq!(required.user, Permissions::BAN_MEMBERS);
+        assert_eq!(
+            required.bot,
+            Permissions::BAN_MEMBERS | Permissions::EMBED_LINKS
+        );
+
+        let group = GroupBuilder::new("mod", "Moderation")
+            .permissions(Permissions::KICK_MEMBERS)
+            .subcommand(CommandBuilder::slash("kick", "Kick a member").handler(handler))
+            .build();
+        assert_eq!(group.spec().validate(), Ok(()));
+        assert!(
+            group
+                .spec()
+                .normalized()
+                .to_json()
+                .contains("default_member_permissions"),
+        );
     }
 
     #[test]

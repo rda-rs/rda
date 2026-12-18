@@ -28,8 +28,7 @@ use rda::ext::EventLocation;
 /// Plans tonight's movie night
 #[command(guild_only)]
 async fn movie_night(ctx: Ctx, channel: ChannelId) -> Result {
-    let start = Timestamp::from_wall(ctx.now().to_wall().saturating_add(hours(3)))
-        .or_user("That is too far in the future.")?;
+    let start = ctx.now() + hours(3);
     ctx.guild_id()?
         .create_scheduled_event(&ctx, "Movie night", start, EventLocation::Voice(channel))
         .description("Popcorn optional")

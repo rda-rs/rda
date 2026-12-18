@@ -1249,3 +1249,123 @@ async fn a_user_menu_leaves_the_slash_command_autocomplete_alone() {
         Some("Weather for the member")
     );
 }
+
+/// Picks a language
+#[rda::command]
+async fn language(
+    interaction: IncomingInteraction,
+    #[option(desc = "Language code", default = "en")] code: String,
+    #[option(desc = "How many", min = 1, max = 5, default = 1)] copies: u8,
+    place: Region,
+) -> rda::Result {
+    interaction
+        .responder
+        .reply(Reply::new().content(format!(
+            "{code} x{copies} in {} ({})",
+            place.region, place.zone
+        )))
+        .await?;
+    Ok(())
+}
+
+#[derive(rda::Args)]
+struct Region {
+    /// Region name
+    #[option(default = "eu")]
+    region: String,
+    /// Time zone offset
+    #[option(default = 0)]
+    zone: i64,
+}
+
+#[tokio::test(start_paused = true)]
+async fn defaults_fill_options_that_are_left_out() {
+    let spec = language.spec();
+    assert_eq!(spec.validate(), Ok(()));
+    let json = spec.normalized().to_json();
+    assert!(!json.contains(r#""required""#), "defaulted options: {json}");
+    assert!(json.contains(r#""max_value":5,"min_value":1"#), "{json}");
+
+    let bot = TestBot::new(|router| router.register(language));
+    let out = bot.slash("language").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("en x1 in eu (0)"));
+    let out = bot
+        .slash("language")
+        .option("code", "de")
+        .option("copies", 3)
+        .option("zone", 2)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("de x3 in eu (2)"));
+}
+
+#[derive(rda::Choice, Debug, PartialEq, Clone, Copy)]
+enum Produce {
+    Fruit,
+    Vegetable,
+}
+
+async fn produce_names(
+    ctx: rda::interaction::autocomplete::AutocompleteCtx,
+    typed: String,
+) -> Vec<&'static str> {
+    let list: &[&'static str] = match ctx.option::<Produce>("kind") {
+        Some(Produce::Vegetable) => &["Carrot", "Leek", "Pepper"],
+        _ => &["Apple", "Pineapple", "Apricot"],
+    };
+    let limit = ctx
+        .option::<i64>("limit")
+        .map_or(25, |limit| limit as usize);
+    let mut found = rda::interaction::autocomplete::filter(list.iter().copied(), &typed);
+    found.truncate(limit);
+    found
+}
+
+/// Picks produce
+#[rda::command]
+async fn produce(
+    interaction: IncomingInteraction,
+    #[option(desc = "Kind")] kind: Produce,
+    #[option(desc = "Name", autocomplete = produce_names)] name: String,
+    #[option(desc = "Limit")] limit: Option<i64>,
+) -> rda::Result {
+    let _ = (kind, limit);
+    interaction
+        .responder
+        .reply(Reply::new().content(name))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn completers_read_sibling_options_typed() {
+    let bot = TestBot::new(|router| router.register(produce));
+    let names = |out: &rda_test::bot::TestOutcome| -> Vec<String> {
+        out.suggestions()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    };
+    let out = bot
+        .autocomplete("produce")
+        .focused("name", "ap")
+        .send()
+        .await;
+    assert_eq!(names(&out), ["Apple", "Apricot", "Pineapple"]);
+    let out = bot
+        .autocomplete("produce")
+        .option("kind", "vegetable")
+        .option("limit", 1)
+        .focused("name", "e")
+        .send()
+        .await;
+    assert_eq!(names(&out), ["Leek"]);
+    // A value the choice does not know reads as not filled in.
+    let out = bot
+        .autocomplete("produce")
+        .option("kind", "mineral")
+        .focused("name", "")
+        .send()
+        .await;
+    assert_eq!(names(&out), ["Apple", "Pineapple", "Apricot"]);
+}

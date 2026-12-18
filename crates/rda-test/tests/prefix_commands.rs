@@ -29,13 +29,12 @@ const MOD: u64 = 30;
 
 /// Rolls a die
 #[command(prefix, aliases = ["r"])]
-async fn roll(ctx: Ctx, #[option(min = 2, max = 100)] sides: Option<i64>) -> Result {
+async fn roll(ctx: Ctx, #[option(min = 2, max = 100, default = 6)] sides: i64) -> Result {
     let from = match ctx.origin() {
         Origin::Message(message) => format!("message {}", message.id),
         _ => "interaction".to_owned(),
     };
-    ctx.reply(format!("{from}: d{}", sides.unwrap_or(6)))
-        .await?;
+    ctx.reply(format!("{from}: d{sides}")).await?;
     Ok(())
 }
 

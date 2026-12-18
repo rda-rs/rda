@@ -19,8 +19,8 @@
 //!
 //! # Permission preflight
 //!
-//! With [`ClientBuilder::preflight`]
-//! on, the helpers called through a handler context first check against
+//! Unless [`ClientBuilder::preflight`] turns it
+//! off, the helpers called through a handler context first check against
 //! the cache whether Discord would refuse the request for lack of
 //! permissions, and fail with a
 //! [`MissingPermissions`](crate::error::ErrorKind::MissingPermissions)
