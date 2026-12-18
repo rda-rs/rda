@@ -645,6 +645,24 @@ impl Error {
         self
     }
 
+    /// The underlying causes that [`Display`](fmt::Display) does not
+    /// show, outermost first: the source chain below the part the error's
+    /// own text already names.
+    #[cfg_attr(not(feature = "framework"), allow(dead_code))]
+    pub(crate) fn causes(&self) -> impl Iterator<Item = &(dyn StdError + 'static)> {
+        let source = self
+            .inner
+            .source
+            .as_deref()
+            .map(|source| source as &(dyn StdError + 'static));
+        // Without a message, Display shows the source itself.
+        let first = match self.inner.message {
+            Some(_) => source,
+            None => source.and_then(StdError::source),
+        };
+        std::iter::successors(first, |cause: &&(dyn StdError + 'static)| (*cause).source())
+    }
+
     /// A short reference for this error, six hex digits, shown to the user
     /// with an internal error and written to the log with it, so the two
     /// can be matched.

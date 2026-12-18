@@ -58,8 +58,11 @@ crates.io yet, so depend on the repository:
 
 ```toml
 [dependencies]
-rda = { git = "https://github.com/rda-rs/rda" }
+rda = { git = "https://github.com/rda-rs/rda", features = ["telemetry"] }
 ```
+
+The `telemetry` feature adds `rda::telemetry::init()`, which sets up
+logging in one call (see [Seeing what went wrong](#seeing-what-went-wrong)).
 
 The default TLS backend compiles a small C library, so you need a C
 toolchain (on Windows, the Visual Studio build tools).
@@ -81,6 +84,7 @@ async fn hello(ctx: Ctx) -> Result {
 
 #[rda::main]
 async fn main() -> Result {
+    rda::telemetry::init()?;
     Client::from_env()?
         .commands(hello)
         .on(async |ready: Ready| {
@@ -102,6 +106,9 @@ What happens here:
   dependency needed). When `main` returns an error, it is printed and the
   process exits with a code that tells a wrong setup (78) from a failure
   worth retrying later (75).
+- `rda::telemetry::init()` writes RDA's log to standard error, filtered
+  by `RUST_LOG` (RDA's own messages from `info` up when it is not set).
+  Call it first, so the start of the bot is logged too.
 - `Client::from_env()` sets up the bot with the token from the
   environment; `.commands(..)` registers commands, `.on(..)` registers an
   event handler. To take the token from somewhere else, use
@@ -149,6 +156,19 @@ RDA_TOKEN=your-token RDA_DEV_GUILD=your-server-id cargo run
 bot with an error naming the variable. To set the server in code
 instead, call `.dev_guild(guild)` on the builder. The dev guild only
 applies to debug builds; a release build always syncs globally. See [Deploying](deploying.md#command-sync).
+
+### Seeing what went wrong
+
+When a command fails with an error that is not meant for the user (a
+database error, a failed request), the user sees "Something went wrong
+(ref `1a2b3c`)." and the full error goes to the log with the same
+reference, so you can find it.
+
+With `rda::telemetry::init()` the log is written to standard error;
+`RUST_LOG=debug cargo run` shows more of it. If you install no logger at
+all, RDA still prints these errors to standard error, with the reference
+and their causes, so a failing command is never silent. Installing a
+logger replaces that fallback with the full log.
 
 ## Keeping the token safe
 

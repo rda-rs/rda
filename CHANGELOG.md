@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Internal handler errors are visible without a logger: when no
+  `tracing` subscriber is installed, an error that shows the user
+  "Something went wrong (ref ...)" is also written to standard error,
+  once, with the handler's name, the same reference and the error's
+  causes. Installing a subscriber (for example `rda::telemetry::init()`)
+  turns the fallback off.
 - `HttpBuilder::global_limit_split(processes)` shares the bot's global
   limit evenly between processes that each run their own rate limiter
   with the same token: each allows `global_limit / processes` requests
