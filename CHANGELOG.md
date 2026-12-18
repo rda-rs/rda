@@ -3391,6 +3391,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Every setter and constructor argument of the generated `rda-http`
+  request bodies is documented with what the field does, its limits and
+  units, and what happens when it is left unset, instead of a generic
+  one-line description.
 - `RedisStore` records the format version of the data under its prefix
   in the hash `<prefix>format` (with the rda-redis release that wrote
   it) and checks it on connect. A new prefix, or one with data written

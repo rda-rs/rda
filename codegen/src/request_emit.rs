@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
-use crate::emit::sentence;
+use crate::emit::{docs, sentence};
 use crate::naming;
 use crate::openapi::{Schema, Spec};
 use crate::overrides::Overrides;
@@ -349,7 +349,7 @@ pub fn json_body(operation: &crate::openapi::Operation) -> Option<&Schema> {
 ///
 /// # Errors
 ///
-/// Fails when a field cannot be resolved.
+/// Fails when a field cannot be resolved or has no `[field_doc]` entry.
 pub fn emit(
     requests: &Requests,
     spec: &Spec,
@@ -383,6 +383,8 @@ fn emit_one(
     };
     let mut fields = Vec::new();
     let mut params = Vec::new();
+    // The docs of the required fields `new` takes, one list item each.
+    let mut arguments = Vec::new();
     let mut inits = Vec::new();
     let mut setters = Vec::new();
     let mut writes = Vec::new();
@@ -407,8 +409,15 @@ fn emit_one(
         }
         let field = format_ident!("{rust}");
         let inner = http_tokens(&ty);
-        let doc = format!(" The `{json}` field.");
         let item = format!("{}.{json}", def.source);
+        let Some(text) = overrides.field_doc.get(&item).map(|text| text.trim()) else {
+            return Err(format!(
+                "request field `{item}` has no documentation: add it to \
+                 [field_doc] in {}",
+                crate::overrides::REQUEST_DOCS
+            ));
+        };
+        let doc = docs(text);
         let deprecated = overrides.deprecations.attribute(&item);
         let record = overrides.deprecations.record(&item, &http);
         let required = def.required.iter().any(|r| r == json);
@@ -426,6 +435,7 @@ fn emit_one(
             };
             fields.push(quote! { #field: #full, });
             params.push(quote! { #field: #arg });
+            arguments.push(argument_doc(&rust, text));
             if field == convert.to_string() {
                 inits.push(quote! { #field, });
             } else {
@@ -434,17 +444,20 @@ fn emit_one(
             writes.push(quote! { state.serialize_entry(#json, &self.#field)?; });
         } else if def.patch && nullable {
             let clear = format_ident!("clear_{rust}");
-            let clear_doc = format!(" Sends `{json}` as `null`, which clears it.");
+            let clear_doc = docs(&format!(
+                "Sends `{json}` as `null`, which clears it.\n\
+                 See [`{rust}`](Self::{rust}) for what the field holds."
+            ));
             fields.push(quote! { #field: rda_model::patch::Patch<#inner>, });
             inits.push(quote! { #field: rda_model::patch::Patch::Absent, });
             setters.push(quote! {
-                #[doc = #doc]
+                #doc
                 #deprecated
                 pub fn #field(mut self, #field: #arg) -> Self {
                     self.#field = rda_model::patch::Patch::Set(#convert);
                     self
                 }
-                #[doc = #clear_doc]
+                #clear_doc
                 pub fn #clear(mut self) -> Self {
                     self.#field = rda_model::patch::Patch::Null;
                     self
@@ -466,7 +479,7 @@ fn emit_one(
             fields.push(quote! { #field: Option<#inner>, });
             inits.push(quote! { #field: None, });
             setters.push(quote! {
-                #[doc = #doc]
+                #doc
                 #deprecated
                 pub fn #field(mut self, #field: #arg) -> Self {
                     self.#field = Some(#convert);
@@ -488,9 +501,13 @@ fn emit_one(
         }
     }
     let new_doc = if params.is_empty() {
-        " An empty body; set fields with the setters.".to_owned()
+        docs("An empty body; set fields with the setters.")
     } else {
-        " A body with the required fields; set the others with the setters.".to_owned()
+        docs(&format!(
+            "A body with the required fields; set the others with the setters.\n\n\
+             # Arguments\n\n{}",
+            arguments.join("\n")
+        ))
     };
     // Only the endpoints that take this body directly call it, so a body
     // used only inside another one leaves it unused.
@@ -524,7 +541,7 @@ fn emit_one(
         }
 
         impl #name {
-            #[doc = #new_doc]
+            #new_doc
             #[allow(clippy::new_without_default, clippy::too_many_arguments)]
             pub fn new(#( #params ),*) -> Self {
                 Self { #( #inits )* }
@@ -546,6 +563,35 @@ fn emit_one(
             }
         }
     })
+}
+
+/// A list item for the `# Arguments` section of `new`: the argument name
+/// and the first paragraph of its field doc, with continuation lines
+/// indented so they stay in the item.
+fn argument_doc(rust: &str, text: &str) -> String {
+    let first = text.split("\n\n").next().unwrap_or_default();
+    let mut lines = first.lines();
+    let mut item = format!("- `{rust}`: {}", lines.next().unwrap_or_default());
+    for line in lines {
+        item.push_str("\n  ");
+        item.push_str(line);
+    }
+    item
+}
+
+/// The properties of an operation's inline JSON body, or of one entry when
+/// the body is a list of inline objects; `None` when the body is a named
+/// schema or there is no JSON body. Their `[field_doc]` entries are keyed
+/// by the operation ID.
+pub fn inline_properties(operation: &crate::openapi::Operation) -> Option<&[(String, Schema)]> {
+    let body = json_body(operation)?;
+    match body {
+        Schema::Object { properties, .. } => Some(properties),
+        other => match array_items(other)? {
+            Schema::Object { properties, .. } => Some(properties),
+            _ => None,
+        },
+    }
 }
 
 /// Adjusts a resolved type for a request: images are uploaded as data URIs
@@ -739,5 +785,102 @@ fn refs(schema: &Schema, out: &mut Vec<String>) {
         }
         Schema::Fixed { inner, .. } => refs(inner, out),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::openapi::Operation;
+
+    fn text(nullable: bool) -> Schema {
+        let mut types = vec!["string".to_owned()];
+        if nullable {
+            types.push("null".to_owned());
+        }
+        Schema::Primitive {
+            types,
+            format: None,
+        }
+    }
+
+    /// A spec with one `PATCH /shapes` operation whose inline body has a
+    /// required `name`, a clearable `color` and an optional `label`.
+    pub(crate) fn shape_spec() -> Spec {
+        let body = Schema::Object {
+            properties: vec![
+                ("name".to_owned(), text(false)),
+                ("color".to_owned(), text(true)),
+                ("label".to_owned(), text(false)),
+            ],
+            required: vec!["name".to_owned()],
+            additional: None,
+        };
+        let mut spec = Spec::default();
+        spec.operations.push(Operation {
+            id: "update_shape".to_owned(),
+            method: "PATCH".to_owned(),
+            path: "/shapes".to_owned(),
+            parameters: Vec::new(),
+            request: vec![body],
+            responses: Vec::new(),
+            params: Vec::new(),
+            success: None,
+            security: Vec::new(),
+            scopes: Vec::new(),
+            content_types: vec!["application/json".to_owned()],
+        });
+        spec
+    }
+
+    #[test]
+    fn field_docs_document_setters_and_constructor_arguments() {
+        let spec = shape_spec();
+        let overrides: Overrides = toml::from_str(
+            "[field_doc]\n\
+             \"update_shape.name\" = \"The shape's name.\\n\\nSecond paragraph.\"\n\
+             \"update_shape.color\" = \"The fill color.\"\n\
+             \"update_shape.label\" = \"A label.\"\n",
+        )
+        .unwrap();
+        let requests = collect(&spec, &BTreeMap::new(), &BTreeSet::new(), &overrides).unwrap();
+        let code = emit(&requests, &spec, &Unions::new(), &overrides)
+            .unwrap()
+            .to_string();
+        assert!(code.contains("\" The fill color.\""), "{code}");
+        // Only the first paragraph goes into the argument list.
+        assert!(code.contains("\" # Arguments\""), "{code}");
+        assert!(code.contains("\" - `name`: The shape's name.\""), "{code}");
+        assert!(!code.contains("Second paragraph"), "{code}");
+        assert!(
+            code.contains("See [`color`](Self::color) for what the field holds"),
+            "{code}"
+        );
+    }
+
+    #[test]
+    fn request_fields_without_docs_are_an_error() {
+        let spec = shape_spec();
+        let overrides: Overrides = toml::from_str(
+            "[field_doc]\n\
+             \"update_shape.name\" = \"The shape's name.\"\n\
+             \"update_shape.color\" = \"The fill color.\"\n",
+        )
+        .unwrap();
+        let requests = collect(&spec, &BTreeMap::new(), &BTreeSet::new(), &overrides).unwrap();
+        let error = emit(&requests, &spec, &Unions::new(), &overrides).unwrap_err();
+        assert!(error.contains("`update_shape.label`"), "{error}");
+        assert!(error.contains(crate::overrides::REQUEST_DOCS), "{error}");
+    }
+
+    #[test]
+    fn inline_bodies_expose_their_properties() {
+        let spec = shape_spec();
+        let names: Vec<&str> = inline_properties(&spec.operations[0])
+            .unwrap()
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(names, ["name", "color", "label"]);
     }
 }

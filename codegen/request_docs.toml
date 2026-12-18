@@ -1,0 +1,2056 @@
+# Docs for the fields of request bodies, merged into the `[field_doc]` table
+# of overrides.toml. Keys are `Schema.field`; a field of an inline request
+# body (one without a schema of its own) is keyed by the operation ID, as
+# `operation_id.field`. A key may name several bodies whose field means
+# exactly the same, as `{A,B}.field`. The setter of each field gets the doc;
+# the docs of required fields are listed on the body's `new`. Every
+# request field needs a doc: generation fails for a field without one.
+# Docs are written for RDA, not copied from Discord's documentation.
+#
+# Shared conventions:
+# - Images are sent as data URIs (`data:image/png;base64,...`); Discord
+#   accepts PNG, JPEG and GIF image data.
+#   discord: discord-api-docs developers/reference.mdx, "Image Data"
+# - In an edit (`PATCH`) body, a field that is left unset keeps its current
+#   value; a field with a `clear_` method can be sent as `null` to reset it.
+[field_doc]
+
+# ---------------------------------------------------------------------------
+# Guild settings
+# discord: discord-api-docs developers/resources/guild.mdx, "Modify Guild",
+# "Guild Object" (System Channel Flags, Guild Features, Mutable Guild
+# Features); spec schema GuildPatchRequestPartial.
+"GuildPatchRequestPartial.name" = """
+The guild's new name, 2 to 100 characters."""
+"GuildPatchRequestPartial.region" = """
+The ID of the voice region for the guild. Deprecated: voice regions are
+picked per voice channel now (`rtc_region` on the channel)."""
+"GuildPatchRequestPartial.verification_level" = """
+What a member needs before they can talk in the guild: nothing, a
+verified email, an account older than 5 minutes, guild membership for over
+10 minutes, or a verified phone number."""
+"GuildPatchRequestPartial.default_message_notifications" = """
+Whether members who never changed their notification settings are
+notified of every message or only of mentions."""
+"GuildPatchRequestPartial.explicit_content_filter" = """
+Which members' messages Discord scans for explicit media: nobody's, those
+of members without roles, or everyone's."""
+"GuildPatchRequestPartial.afk_channel_id" = """
+The voice channel members are moved to after being idle for
+[`afk_timeout`](Self::afk_timeout). Clearing it turns AFK moving off."""
+"GuildPatchRequestPartial.afk_timeout" = """
+How long a member may stay idle in voice before being moved to the AFK
+channel. Only 1, 5, 15, 30 or 60 minutes are allowed, which is why the
+type is an enum rather than a number of seconds."""
+"GuildPatchRequestPartial.icon" = """
+The guild icon as a data URI, 1024x1024 pixels, PNG, JPEG or GIF. An
+animated GIF only animates when the guild has the `ANIMATED_ICON` feature.
+Clearing it removes the icon."""
+"GuildPatchRequestPartial.splash" = """
+The invite splash image as a 16:9 PNG or JPEG data URI. Only guilds with
+the `INVITE_SPLASH` feature can set it; clearing it removes the splash."""
+"GuildPatchRequestPartial.discovery_splash" = """
+The image shown for the guild in Server Discovery, as a 16:9 PNG or JPEG
+data URI. Needs the `DISCOVERABLE` feature; clearing it removes the image."""
+"GuildPatchRequestPartial.banner" = """
+The guild banner as a 16:9 PNG or JPEG data URI. Needs the `BANNER`
+feature; an animated GIF banner also needs `ANIMATED_BANNER`. Clearing it
+removes the banner."""
+"GuildPatchRequestPartial.home_header" = """
+The header image of the guild's home page. Discord's API reference does
+not describe this field; it is listed only in the request schema."""
+"GuildPatchRequestPartial.system_channel_id" = """
+The text channel Discord posts system messages to, such as member joins
+and server boosts. Clearing it stops those messages."""
+"GuildPatchRequestPartial.system_channel_flags" = """
+Bits that turn kinds of system message off: `1 << 0` member joins,
+`1 << 1` server boosts, `1 << 2` server setup tips, `1 << 3` the sticker
+reply button on join messages, `1 << 4` role subscription purchases and
+renewals, `1 << 5` the sticker reply button on those. Send the whole set:
+bits left out are turned back on."""
+"GuildPatchRequestPartial.rules_channel_id" = """
+The channel a Community guild shows its rules or guidelines in."""
+"GuildPatchRequestPartial.public_updates_channel_id" = """
+The channel in a Community guild where Discord sends notices meant for
+admins and moderators."""
+"GuildPatchRequestPartial.safety_alerts_channel_id" = """
+The channel in a Community guild where Discord sends safety alerts, such
+as raid warnings, to admins and moderators."""
+"GuildPatchRequestPartial.preferred_locale" = """
+The main language of a Community guild, used in Server Discovery and in
+notices from Discord. Discord uses `en-US` when none is set."""
+"GuildPatchRequestPartial.features" = """
+The complete list of guild features after the edit. Only a few features
+can be switched this way: `COMMUNITY` and `DISCOVERABLE` (both need the
+`ADMINISTRATOR` permission; discovery also needs the guild to meet the
+discovery requirements), `INVITES_DISABLED` and `RAID_ALERTS_DISABLED`
+(`MANAGE_GUILD`). The list stands for the guild's features as a whole, so
+include the ones it already has."""
+"GuildPatchRequestPartial.description" = """
+The guild description shown in Server Discovery and on invites, up to 300
+characters. Clearing it removes the description."""
+"GuildPatchRequestPartial.premium_progress_bar_enabled" = """
+Whether the boost progress bar is shown under the guild name."""
+
+# ---------------------------------------------------------------------------
+# Incident actions and join requests
+# discord: discord-api-docs developers/resources/guild.mdx, "Modify Guild
+# Incident Actions", "Incidents Data Object"; spec operation
+# action_guild_join_request and schema GuildJoinRequestApplicationStatus.
+"GuildIncidentActionsRequest.invites_disabled_until" = """
+Pauses invites to the guild until this time, at most 24 hours from now.
+Discord lifts the pause when the field is `null`; this body leaves the
+field out when it is unset."""
+"GuildIncidentActionsRequest.dms_disabled_until" = """
+Turns direct messages in the guild off until this time, at most 24 hours
+from now. Discord turns them back on when the field is `null`; this body
+leaves the field out when it is unset."""
+"action_guild_join_request.action" = """
+The decision on the join request: approve it to let the applicant in, or
+reject it."""
+"action_guild_join_request.rejection_reason" = """
+Why the request was rejected, up to 160 characters. Only used when
+[`action`](Self::action) rejects the request."""
+
+# ---------------------------------------------------------------------------
+# Members
+# discord: discord-api-docs developers/resources/guild.mdx, "Add Guild
+# Member", "Modify Guild Member", "Modify Current Member", "Guild Member
+# Object" (Guild Member Flags).
+"BotAddGuildMemberRequest.access_token" = """
+An OAuth2 access token of the user to add, granted to this bot's
+application with the `guilds.join` scope. The request itself must be
+authorized with the same application's bot token, and the bot must be in
+the guild with the `CREATE_INSTANT_INVITE` permission."""
+"{BotAddGuildMemberRequest,update_guild_member}.nick" = """
+The member's nickname in the guild, up to 32 characters. Needs the
+`MANAGE_NICKNAMES` permission."""
+"BotAddGuildMemberRequest.roles" = """
+The roles the member joins with, up to 250. Needs the `MANAGE_ROLES`
+permission."""
+"BotAddGuildMemberRequest.mute" = """
+Whether the member joins server-muted in voice channels. Needs the
+`MUTE_MEMBERS` permission."""
+"BotAddGuildMemberRequest.deaf" = """
+Whether the member joins server-deafened in voice channels. Needs the
+`DEAFEN_MEMBERS` permission."""
+"BotAddGuildMemberRequest.flags" = """
+Guild member flags to give the new member. The only flag apps may set is
+`BYPASSES_VERIFICATION` (`1 << 2`), which lets the member talk without
+meeting the guild's verification level."""
+"update_guild_member.roles" = """
+The member's complete role list after the edit, up to 350 roles; roles
+left out are taken away. Needs the `MANAGE_ROLES` permission, and the bot
+can only hand out roles below its own highest role."""
+"update_guild_member.mute" = """
+Whether the member is server-muted in voice channels. Needs the
+`MUTE_MEMBERS` permission; Discord answers 400 when the member is not
+connected to voice."""
+"update_guild_member.deaf" = """
+Whether the member is server-deafened in voice channels. Needs the
+`DEAFEN_MEMBERS` permission; Discord answers 400 when the member is not
+connected to voice."""
+"update_guild_member.channel_id" = """
+The voice channel to move the member to, when they are connected to
+voice. Needs `MOVE_MEMBERS` and permission to connect to that channel.
+Clearing it disconnects the member from voice."""
+"update_guild_member.communication_disabled_until" = """
+Times the member out until this moment, at most 28 days ahead; until
+then they cannot communicate in the guild. Clearing it ends the timeout
+early. Needs `MODERATE_MEMBERS`; members with `ADMINISTRATOR` and
+the guild owner cannot be timed out (Discord answers 403)."""
+"update_guild_member.flags" = """
+The member's guild member flags. Only `BYPASSES_VERIFICATION` (`1 << 2`)
+can be changed. Needs `MANAGE_GUILD`, `MANAGE_ROLES`, or all of
+`MODERATE_MEMBERS`, `KICK_MEMBERS` and `BAN_MEMBERS`."""
+"update_my_guild_member.nick" = """
+The bot's own nickname in the guild, up to 32 characters. Needs the
+`CHANGE_NICKNAME` permission; clearing it goes back to the username."""
+"update_my_guild_member.avatar" = """
+A guild-only avatar for the bot, as a data URI. Clearing it goes back to
+the bot's global avatar."""
+"update_my_guild_member.banner" = """
+A guild-only profile banner for the bot, as a data URI. Clearing it goes
+back to the global banner."""
+"update_my_guild_member.bio" = """
+A guild-only "about me" text for the bot, up to 300 characters. Clearing
+it goes back to the global one."""
+
+# ---------------------------------------------------------------------------
+# Bans and pruning
+# discord: discord-api-docs developers/resources/guild.mdx, "Create Guild
+# Ban", "Bulk Guild Ban", "Begin Guild Prune".
+"BanUserFromGuildRequest.delete_message_days" = """
+How many days of the user's recent messages to delete, 0 to 7. Deprecated:
+use [`delete_message_seconds`](Self::delete_message_seconds), which allows
+finer steps."""
+"{BanUserFromGuildRequest,BulkBanUsersRequest}.delete_message_seconds" = """
+How far back to delete the banned user's messages, in seconds, from 0 to
+604800 (7 days). Nothing is deleted when it is unset or 0."""
+"BulkBanUsersRequest.user_ids" = """
+The users to ban, at most 200. Users that cannot be banned, or are
+banned already, are listed as failed in the response rather than failing
+the request; Discord fails the request only when none could be banned."""
+"PruneGuildRequest.days" = """
+How many days without activity make a member prunable, 1 to 30. Discord
+uses 7 when it is unset."""
+"PruneGuildRequest.compute_prune_count" = """
+Whether the response says how many members were removed. Counting is
+slow in large guilds, so set it to `false` there; the count is then
+`null`. Discord counts by default."""
+"PruneGuildRequest.include_roles" = """
+Roles whose members may be pruned too, up to 100 IDs. By default members
+with any role are kept; with this set, a member is pruned only when all of
+their roles are in the list. The spec allows a list of IDs or a
+comma-separated string, so the value is raw JSON."""
+
+# ---------------------------------------------------------------------------
+# Roles
+# discord: discord-api-docs developers/topics/permissions.mdx, "Role Colors
+# Object"; developers/resources/guild.mdx, "Create Guild Role", "Modify
+# Guild Role", "Modify Guild Role Positions"; topics/permissions.mdx,
+# "Permission Hierarchy".
+"{CreateRoleRequest,UpdateRoleRequestPartial}.name" = """
+The role's name, 1 to 100 characters. A new role is called "new role"
+when it is unset."""
+"{CreateRoleRequest,UpdateRoleRequestPartial}.permissions" = """
+The permissions the role grants. A new role gets the permissions of
+`@everyone` when it is unset. The bot can only give a role permissions it
+has itself, and only edit roles below its highest role."""
+"{CreateRoleRequest,UpdateRoleRequestPartial}.color" = """
+The role color as an RGB integer (`0xRRGGBB`); 0 means no color.
+Deprecated in favor of [`colors`](Self::colors), which also supports
+gradients."""
+"{CreateRoleRequest,UpdateRoleRequestPartial}.colors" = """
+The role's colors: one primary color, or a gradient when secondary and
+tertiary colors are set. A new role has no color when it is unset."""
+"{CreateRoleRequest,UpdateRoleRequestPartial}.hoist" = """
+Whether members with the role are listed in their own group in the member
+list. Off by default."""
+"{CreateRoleRequest,UpdateRoleRequestPartial}.icon" = """
+The role icon as a data URI. Needs the `ROLE_ICONS` guild feature; see
+[`unicode_emoji`](Self::unicode_emoji) for a standard emoji instead."""
+"{CreateRoleRequest,UpdateRoleRequestPartial}.unicode_emoji" = """
+A standard Unicode emoji shown as the role icon, up to 100 characters.
+Needs the `ROLE_ICONS` guild feature."""
+"{CreateRoleRequest,UpdateRoleRequestPartial}.mentionable" = """
+Whether anyone may mention the role with `@role`. Off by default."""
+"RoleColors.primary_color" = """
+The main role color as an RGB integer (`0xRRGGBB`), 0 to `0xFFFFFF`."""
+"RoleColors.secondary_color" = """
+A second color that turns the role color into a gradient from the primary
+color. Needs the `ENHANCED_ROLE_COLORS` guild feature."""
+"RoleColors.tertiary_color" = """
+A third color that makes the role holographic. Needs the
+`ENHANCED_ROLE_COLORS` guild feature. When it is set, Discord ignores the
+given values and uses its fixed holographic colors (11127295, 16759788
+and 16761760)."""
+"UpdateRolePositionsRequest.id" = """
+The role to move."""
+"UpdateRolePositionsRequest.position" = """
+The role's new position; higher is above. Roles that end up at the same
+position are ordered by ID."""
+
+# ---------------------------------------------------------------------------
+# Widget, welcome screen and onboarding
+# discord: discord-api-docs developers/resources/guild.mdx, "Guild Widget
+# Settings Object", "Modify Guild Welcome Screen", "Welcome Screen Object",
+# "Modify Guild Onboarding", "Guild Onboarding Object".
+"update_guild_widget_settings.enabled" = """
+Whether the guild widget (and its public JSON) is turned on."""
+"update_guild_widget_settings.channel_id" = """
+The channel the widget invites people to. Clearing it removes the
+channel."""
+"WelcomeScreenPatchRequestPartial.enabled" = """
+Whether new members see the welcome screen."""
+"WelcomeScreenPatchRequestPartial.welcome_channels" = """
+The channels the welcome screen recommends, at most 5, in display order.
+The list replaces the current one."""
+"WelcomeScreenPatchRequestPartial.description" = """
+The text at the top of the welcome screen, up to 140 characters."""
+"GuildWelcomeChannel.channel_id" = """
+The channel to recommend."""
+"GuildWelcomeChannel.description" = """
+The text shown next to the channel, 1 to 50 characters."""
+"GuildWelcomeChannel.emoji_id" = """
+The ID of a custom emoji shown with the channel. Leave it unset for a
+standard emoji and put the character in [`emoji_name`](Self::emoji_name)."""
+"GuildWelcomeChannel.emoji_name" = """
+The emoji shown with the channel: the Unicode character of a standard
+emoji, or the name of the custom emoji given in
+[`emoji_id`](Self::emoji_id). Unset means no emoji."""
+"UpdateGuildOnboardingRequest.prompts" = """
+The questions of the onboarding flow, at most 15. The list replaces the
+current prompts."""
+"UpdateGuildOnboardingRequest.default_channel_ids" = """
+The channels every new member is opted into, up to 500. While onboarding
+is enabled, Discord requires at least 7 of them, 5 of which `@everyone`
+can send messages in."""
+"UpdateGuildOnboardingRequest.enabled" = """
+Whether onboarding is turned on. Discord rejects turning it on while the
+default channel requirements are not met."""
+"UpdateGuildOnboardingRequest.mode" = """
+What counts toward the onboarding requirements: only the default channels,
+or the default channels and the prompts."""
+"UpdateOnboardingPromptRequest.id" = """
+The prompt's ID; use the existing ID to keep or change a prompt."""
+"UpdateOnboardingPromptRequest.type" = """
+How the prompt is shown: as multiple choice buttons or as a dropdown."""
+"UpdateOnboardingPromptRequest.options" = """
+The answers to choose from, 1 to 50."""
+"UpdateOnboardingPromptRequest.title" = """
+The question, 1 to 100 characters."""
+"UpdateOnboardingPromptRequest.single_select" = """
+Whether a member may pick only one option."""
+"UpdateOnboardingPromptRequest.required" = """
+Whether a member must answer the prompt to finish onboarding."""
+"UpdateOnboardingPromptRequest.in_onboarding" = """
+Whether the prompt is part of the onboarding flow. When `false` it only
+shows in the Channels & Roles page."""
+"OnboardingPromptOptionRequest.id" = """
+The option's ID. Set it to the existing ID to keep or change an option;
+the spec lets it be unset."""
+"OnboardingPromptOptionRequest.channel_ids" = """
+The channels a member is added to when choosing this option, up to 50."""
+"OnboardingPromptOptionRequest.role_ids" = """
+The roles a member gets when choosing this option, up to 50."""
+"OnboardingPromptOptionRequest.emoji_id" = """
+The ID of a custom emoji shown with the option. Requests set the emoji
+through these `emoji_*` fields, not an emoji object."""
+"OnboardingPromptOptionRequest.emoji_name" = """
+The emoji shown with the option: the Unicode character of a standard emoji
+or the name of the custom emoji in [`emoji_id`](Self::emoji_id), up to 100
+characters."""
+"OnboardingPromptOptionRequest.emoji_animated" = """
+Whether the custom emoji in [`emoji_id`](Self::emoji_id) is animated."""
+"OnboardingPromptOptionRequest.title" = """
+The option's label, 1 to 50 characters."""
+"OnboardingPromptOptionRequest.description" = """
+A line of text under the option, up to 100 characters."""
+
+# ---------------------------------------------------------------------------
+# Emojis, stickers and templates
+# discord: discord-api-docs developers/resources/emoji.mdx, "Create Guild
+# Emoji", "Modify Guild Emoji", "Create Application Emoji", "Modify
+# Application Emoji"; sticker.mdx, "Modify Guild Sticker";
+# guild-template.mdx, "Create Guild Template", "Modify Guild Template".
+"{create_guild_emoji,create_application_emoji}.name" = """
+The emoji's name, 2 to 32 characters; it is what goes between the colons
+in `:name:`."""
+"{update_guild_emoji,update_application_emoji}.name" = """
+The emoji's new name, 2 to 32 characters."""
+"{create_guild_emoji,create_application_emoji}.image" = """
+The emoji image as a data URI, 128x128 pixels. The file may be at most
+256 KiB; a GIF makes an animated emoji."""
+"create_guild_emoji.roles" = """
+The roles allowed to use the emoji. Everyone may use it when the list is
+unset or empty."""
+"update_guild_emoji.roles" = """
+The roles allowed to use the emoji; the list replaces the current one.
+Clearing it lets everyone use the emoji again."""
+"update_guild_sticker.name" = """
+The sticker's new name, 2 to 30 characters."""
+"update_guild_sticker.description" = """
+The sticker's description, 2 to 100 characters. Clearing it removes the
+description."""
+"update_guild_sticker.tags" = """
+Keywords that suggest the sticker while typing, up to 200 characters in
+all. Standard stickers use a comma-separated list, but that is only a
+convention; Discord's own client puts the name of a standard emoji here."""
+"{create_guild_template,update_guild_template}.name" = """
+The template's name, 1 to 100 characters."""
+"{create_guild_template,update_guild_template}.description" = """
+A description of the template, up to 120 characters."""
+
+# ---------------------------------------------------------------------------
+# Guild channels
+# discord: discord-api-docs developers/resources/guild.mdx, "Create Guild
+# Channel", "Modify Guild Channel Positions"; channel.mdx, "Modify Channel"
+# (Guild channel), "Channel Object" (Video Quality Modes, Channel Flags,
+# Sort Order Types, Forum Layout Types), "Default Reaction Object", "Forum
+# Tag Object", "Overwrite Object", "Edit Channel Permissions".
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.name" = """
+The channel name, 1 to 100 characters."""
+"CreateGuildChannelRequest.type" = """
+The kind of channel to create: text, voice, category, announcement, stage,
+forum or media."""
+"UpdateGuildChannelRequestPartial.type" = """
+Converts the channel to another type. Only switching between text and
+announcement channels is supported, and only in guilds with the `NEWS`
+feature."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.topic" = """
+The channel topic shown in the header: up to 1024 characters, or 4096 for
+forum and media channels (where it holds the post guidelines). Used by
+text, announcement, forum and media channels."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.bitrate" = """
+The audio bitrate of a voice or stage channel in bits per second, at
+least 8000. Voice channels allow up to 96000, 128000 at boost level 1,
+256000 at level 2, and 384000 at level 3 or with the `VIP_REGIONS`
+feature; stage channels allow up to 64000."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.user_limit" = """
+How many users may be connected to a voice or stage channel at once; 0
+means no limit. Voice channels allow at most 99, stage channels 10000."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.rate_limit_per_user" = """
+Slowmode: how many seconds a member must wait between messages, 0 to
+21600 (6 hours); 0 turns it off. Bots and members with `BYPASS_SLOWMODE`
+are not limited."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.position" = """
+The channel's place in the channel list; lower comes first. Channels with
+the same position are ordered by ID."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.permission_overwrites" = """
+The channel's permission overwrites; when editing, the list replaces the
+current one. The bot can only allow or deny permissions it has in the guild
+(or the parent category), unless it has a `MANAGE_ROLES` overwrite in the
+channel. Changing overwrites needs `MANAGE_ROLES`."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.parent_id" = """
+The category the channel sits in. Clearing it moves the channel out of
+its category."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.nsfw" = """
+Whether the channel is age-restricted."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.rtc_region" = """
+The voice region ID for a voice or stage channel. Unset or cleared means
+Discord picks the region automatically."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.video_quality_mode" = """
+The camera quality in a voice or stage channel: automatic, or full
+(720p)."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.default_auto_archive_duration" = """
+The archive delay Discord's clients preselect for new threads in the
+channel. The API does not apply it: threads created through the API use
+their own `auto_archive_duration`."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.default_reaction_emoji" = """
+The emoji on the add-reaction button of posts in a forum or media channel."""
+"CreateGuildChannelRequest.available_tags" = """
+The tags posts in a forum or media channel can carry, at most 20."""
+"UpdateGuildChannelRequestPartial.available_tags" = """
+The tags posts in a forum or media channel can carry, at most 20. The list
+replaces the current tags: give the ID of each tag to keep, and only a
+name for a new one."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.default_sort_order" = """
+How posts in a forum or media channel are sorted by default: by latest
+activity or by creation date."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.default_forum_layout" = """
+How a forum channel shows its posts by default: as a list or as a
+gallery."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.default_tag_setting" = """
+Whether searching a forum or media channel by several tags finds posts
+with any of them or only posts with all of them. Discord's API reference
+does not list this field; it is part of the request schema."""
+"{CreateGuildChannelRequest,UpdateGuildChannelRequestPartial}.default_thread_rate_limit_per_user" = """
+The slowmode, in seconds (0 to 21600), that new threads in the channel
+start with. It is copied when a thread is created; changing it later
+does not change existing threads."""
+"UpdateGuildChannelRequestPartial.flags" = """
+The channel's flags as a bit set. Settable here: `REQUIRE_TAG` (`1 << 4`,
+forum and media channels need a tag on every post),
+`HIDE_MEDIA_DOWNLOAD_OPTIONS` (`1 << 15`, media channels only) and
+`IS_SPOILER_CHANNEL` (`1 << 21`, members must opt in to see the content;
+only when the channel is not age-restricted)."""
+"bulk_update_guild_channels.id" = """
+The channel to move."""
+"bulk_update_guild_channels.position" = """
+The channel's new position; channels with the same position are ordered
+by ID. Reordering needs `MANAGE_CHANNELS` on the guild or the current
+category, and may include channels the bot cannot see."""
+"bulk_update_guild_channels.lock_permissions" = """
+When the channel moves to a new category, whether its permission
+overwrites are replaced with the category's."""
+"bulk_update_guild_channels.parent_id" = """
+The category to move the channel into; clearing it moves the channel out
+of its category. Only one entry per request may change the parent
+(Discord answers 400 with code 40009 otherwise), and moving needs
+`MANAGE_CHANNELS` on the channel and on the destination."""
+"{ChannelPermissionOverwriteRequest,set_channel_permission_overwrite}.allow" = """
+The permissions the overwrite grants. Unset means none (`0`)."""
+"{ChannelPermissionOverwriteRequest,set_channel_permission_overwrite}.deny" = """
+The permissions the overwrite takes away. Unset means none (`0`)."""
+"ChannelPermissionOverwriteRequest.id" = """
+The role or user the overwrite applies to; [`kind`](Self::kind) says
+which."""
+"ChannelPermissionOverwriteRequest.type" = """
+Whether `id` names a role or a member."""
+"set_channel_permission_overwrite.type" = """
+Whether the overwrite is for a role or for a member, matching the ID in
+the request path."""
+"{CreateOrUpdateThreadTagRequest,UpdateThreadTagRequest}.name" = """
+The tag's name. Discord documents a limit of 20 characters; the request
+schema allows up to 50."""
+"{CreateOrUpdateThreadTagRequest,UpdateThreadTagRequest}.moderated" = """
+Whether only members with `MANAGE_THREADS` may add the tag to a post or
+remove it."""
+"{CreateOrUpdateThreadTagRequest,UpdateThreadTagRequest}.emoji_id" = """
+The ID of a custom guild emoji shown on the tag. Set at most one of this
+and [`emoji_name`](Self::emoji_name)."""
+"{CreateOrUpdateThreadTagRequest,UpdateThreadTagRequest}.emoji_name" = """
+A standard Unicode emoji shown on the tag. Set at most one of this and
+[`emoji_id`](Self::emoji_id)."""
+"UpdateThreadTagRequest.id" = """
+The ID of an existing tag to keep or change; leave it unset to create a
+new tag."""
+"UpdateDefaultReactionEmojiRequest.emoji_id" = """
+The ID of a custom guild emoji. Set exactly one of this and
+[`emoji_name`](Self::emoji_name)."""
+"UpdateDefaultReactionEmojiRequest.emoji_name" = """
+A standard Unicode emoji. Set exactly one of this and
+[`emoji_id`](Self::emoji_id)."""
+
+# ---------------------------------------------------------------------------
+# Threads
+# discord: discord-api-docs developers/resources/channel.mdx, "Modify
+# Channel" (Thread), "Start Thread from Message", "Start Thread without
+# Message", "Start Thread in Forum or Media Channel", "Channel Flags".
+"{CreateTextThreadWithMessageRequest,CreateTextThreadWithoutMessageRequest,CreateForumThreadRequest}.name" = """
+The thread name, 1 to 100 characters."""
+"{CreateTextThreadWithMessageRequest,CreateTextThreadWithoutMessageRequest,CreateForumThreadRequest}.auto_archive_duration" = """
+After how many minutes without activity the thread is archived and
+leaves the channel list: 60, 1440 (1 day), 4320 (3 days) or 10080 (7
+days)."""
+"{CreateTextThreadWithMessageRequest,CreateTextThreadWithoutMessageRequest,CreateForumThreadRequest}.rate_limit_per_user" = """
+Slowmode in the thread: seconds a member must wait between messages, 0 to
+21600."""
+"CreateTextThreadWithoutMessageRequest.type" = """
+The kind of thread: public, private or announcement. Discord creates a
+private thread when it is unset, to stay compatible with its first thread
+release; a future API version will make the field required."""
+"CreateTextThreadWithoutMessageRequest.invitable" = """
+For a private thread, whether members without `MANAGE_THREADS` may add
+other members to it."""
+"CreateForumThreadRequest.message" = """
+The first message of the post. It needs at least one of content, embeds,
+stickers, components or files; only the `SUPPRESS_EMBEDS`,
+`SUPPRESS_NOTIFICATIONS` and `IS_COMPONENTS_V2` flags may be set."""
+"CreateForumThreadRequest.applied_tags" = """
+The channel tags to put on the post, at most 5. Required when the channel
+has the `REQUIRE_TAG` flag."""
+"UpdateThreadRequestPartial.name" = """
+The thread name, 1 to 100 characters."""
+"UpdateThreadRequestPartial.archived" = """
+Whether the thread is archived. Other changes need the thread to be
+unarchived already or to be unarchived by this request."""
+"UpdateThreadRequestPartial.auto_archive_duration" = """
+After how many minutes without activity the thread is archived: 60, 1440,
+4320 or 10080."""
+"UpdateThreadRequestPartial.locked" = """
+Whether the thread is locked; only members with `MANAGE_THREADS` can
+unarchive a locked thread. Unarchiving an unlocked thread needs only
+`SEND_MESSAGES_IN_THREADS`; other changes need `MANAGE_THREADS`."""
+"UpdateThreadRequestPartial.invitable" = """
+Whether members without `MANAGE_THREADS` may add others to the thread.
+Private threads only."""
+"UpdateThreadRequestPartial.rate_limit_per_user" = """
+Slowmode in the thread: seconds a member must wait between messages, 0 to
+21600. Bots and members with `BYPASS_SLOWMODE` are not limited."""
+"UpdateThreadRequestPartial.flags" = """
+The thread's channel flags as a bit set. `PINNED` (`1 << 1`) pins a post
+to the top of its forum or media channel and is only allowed there."""
+"UpdateThreadRequestPartial.applied_tags" = """
+The parent channel's tags on a forum or media post, at most 5. The list
+replaces the current tags."""
+"UpdateThreadRequestPartial.bitrate" = """
+An audio bitrate in bits per second, at least 8000. The request schema
+lists it for threads too; Discord's thread documentation does not."""
+"UpdateThreadRequestPartial.user_limit" = """
+A user limit, 0 to 99. The request schema lists it for threads too;
+Discord's thread documentation does not."""
+"UpdateThreadRequestPartial.rtc_region" = """
+A voice region ID. The request schema lists it for threads too; Discord's
+thread documentation does not."""
+"UpdateThreadRequestPartial.video_quality_mode" = """
+A camera quality mode. The request schema lists it for threads too;
+Discord's thread documentation does not."""
+
+# ---------------------------------------------------------------------------
+# Direct messages and group DMs
+# discord: discord-api-docs developers/resources/user.mdx, "Create DM",
+# "Create Group DM"; channel.mdx, "Modify Channel" (Group DM), "Group DM
+# Add Recipient"; spec schemas UpdateDMRequestPartial and
+# CreateGroupDMInviteRequest.
+"CreatePrivateChannelRequest.recipient_id" = """
+The user to open a DM with. Discord returns the existing DM channel when
+there already is one. Open DMs in response to a user action: opening many
+quickly can get the bot rate limited or blocked."""
+"CreatePrivateChannelRequest.access_tokens" = """
+For a group DM: OAuth2 access tokens of the users to add, each granted to
+this app with the `gdm.join` scope. An app may have at most 10 active
+group DMs."""
+"CreatePrivateChannelRequest.nicks" = """
+For a group DM: nicknames for the members, keyed by user ID."""
+"UpdateDMRequestPartial.name" = """
+The channel name, up to 100 characters. Discord's API reference does not
+describe renaming a one-to-one DM; the field is in the request schema."""
+"UpdateGroupDMRequestPartial.name" = """
+The group DM's name, up to 100 characters."""
+"UpdateGroupDMRequestPartial.icon" = """
+The group DM's icon as a data URI."""
+"add_group_dm_user.access_token" = """
+An OAuth2 access token of the user to add, granted to this app with the
+`gdm.join` scope."""
+"add_group_dm_user.nick" = """
+The nickname the added user gets in the group DM."""
+"CreateGroupDMInviteRequest.max_age" = """
+Seconds until the invite expires, 1 to 2592000 (30 days), per the
+request schema."""
+
+# ---------------------------------------------------------------------------
+# Invites, followers and voice channel status
+# discord: discord-api-docs developers/resources/channel.mdx, "Create
+# Channel Invite", "Follow Announcement Channel", "Set Voice Channel
+# Status"; invite.mdx, "Bulk-Add Target Users", "Bulk-Delete Target Users".
+"CreateGuildInviteRequest.max_age" = """
+Seconds until the invite expires; 0 means never. Discord documents 0 to
+604800 (7 days) and uses 86400 (24 hours) when it is unset; the request
+schema allows up to 5184000."""
+"CreateGuildInviteRequest.max_uses" = """
+How many times the invite can be used, 0 to 100; 0 (the default) means
+no limit."""
+"CreateGuildInviteRequest.temporary" = """
+Whether the invite only grants temporary membership. Off by default."""
+"CreateGuildInviteRequest.unique" = """
+Whether to always make a new invite instead of reusing a similar existing
+one. Use it when creating many single-use invites. Off by default."""
+"CreateGuildInviteRequest.target_type" = """
+What a voice channel invite opens: a user's stream or an embedded
+application (Activity)."""
+"CreateGuildInviteRequest.target_user_id" = """
+The user whose stream the invite shows. Required when the target type is
+a stream; the user must be streaming in the channel."""
+"CreateGuildInviteRequest.target_application_id" = """
+The embedded application the invite opens. Required when the target type
+is an embedded application; the application must have the `EMBEDDED`
+flag."""
+"CreateGuildInviteRequest.target_user_ids" = """
+Limits the invite to these users, at most 1000: only they can see and
+accept it. Raw JSON, because the spec also allows a string here."""
+"CreateGuildInviteRequest.role_ids" = """
+Roles that people who accept the invite are given, up to 250. Needs
+`MANAGE_ROLES`, and the roles may not have more permissions than the bot.
+Raw JSON, because the spec also allows a string here."""
+"bulk_add_invite_target_users.user_ids" = """
+The users to add to the invite's allowed users, 1 to 1000. Needs the bot
+to be the inviter or to have `MANAGE_GUILD`."""
+"bulk_remove_invite_target_users.user_ids" = """
+The users to remove from the invite's allowed users, 1 to 1000. Needs the
+bot to be the inviter or to have `MANAGE_GUILD`."""
+"follow_channel.webhook_channel_id" = """
+The channel that receives the announcement channel's messages, through a
+webhook Discord creates there. Needs `MANAGE_WEBHOOKS` in that channel."""
+"update_voice_channel_status.status" = """
+The status text of the voice channel, up to 500 characters. Needs `SET_VOICE_CHANNEL_STATUS`, plus
+`MANAGE_CHANNELS` when the bot is not connected to the channel."""
+
+# ---------------------------------------------------------------------------
+# Stage instances and voice states
+# discord: discord-api-docs developers/resources/stage-instance.mdx,
+# "Create Stage Instance", "Modify Stage Instance", "Privacy Level";
+# voice.mdx, "Modify Current User Voice State", "Modify User Voice State".
+"create_stage_instance.channel_id" = """
+The stage channel to start the stage in."""
+"{create_stage_instance,update_stage_instance}.topic" = """
+The stage's topic, 1 to 120 characters."""
+"{create_stage_instance,update_stage_instance}.privacy_level" = """
+Who can see the stage. Only guild members (`GUILD_ONLY`) is still
+supported, and it is the default; public stages are deprecated."""
+"create_stage_instance.send_start_notification" = """
+Whether `@everyone` is notified that the stage started. The notification
+is only sent when the bot has the `MENTION_EVERYONE` permission."""
+"create_stage_instance.guild_scheduled_event_id" = """
+The scheduled event this stage belongs to."""
+"UpdateSelfVoiceStateRequestPartial.channel_id" = """
+The stage channel the bot is in. It must be a stage channel the bot has
+already joined."""
+"UpdateSelfVoiceStateRequestPartial.suppress" = """
+Whether the bot is suppressed (an audience member) on the stage.
+Unsuppressing itself needs `MUTE_MEMBERS`; suppressing is always allowed."""
+"UpdateSelfVoiceStateRequestPartial.request_to_speak_timestamp" = """
+Raises the bot's hand on the stage at this time, which may be now or in
+the future. Needs `REQUEST_TO_SPEAK`; clearing it lowers the hand, which
+is always allowed."""
+"UpdateVoiceStateRequestPartial.channel_id" = """
+The stage channel the user is in. It must be a stage channel the user has
+already joined."""
+"UpdateVoiceStateRequestPartial.suppress" = """
+Whether the user is suppressed (an audience member) on the stage. Needs
+`MUTE_MEMBERS`. Unsuppressing a non-bot user sets their request to speak
+to now; suppressing removes it."""
+
+# ---------------------------------------------------------------------------
+# Messages
+# discord: discord-api-docs developers/resources/message.mdx, "Create
+# Message", "Edit Message", "Bulk Delete Messages", "Message Reference
+# Structure", "Message Reference Types", "Allowed Mentions Object",
+# "Attachment Request Structure", "Shared Client Theme Object";
+# channel.mdx, "Forum and Media Thread Message Params Object".
+"MessageCreateRequest.content" = """
+The message text. Discord documents a limit of 2000 characters; the
+request schema allows 4000. A message needs at least one of content,
+embeds, stickers, components, files, a poll or a shared client theme (a
+forward only needs [`message_reference`](Self::message_reference)), and
+may not have content when the `IS_COMPONENTS_V2` flag is set. Discord may
+strip characters it considers invalid or disruptive."""
+"BaseCreateMessageCreateRequest.content" = """
+The text of the post's first message. Discord documents a limit of 2000
+characters; the request schema allows 4000. The message needs at least one
+of content, embeds, stickers, components or files."""
+"MessageEditRequestPartial.content" = """
+The new message text, up to 2000 characters per Discord's documentation
+(the request schema allows 4000); clearing it removes the text. New
+content rebuilds the message's mentions, following this request's
+[`allowed_mentions`](Self::allowed_mentions), or the default rules when that
+is unset. Only the author can change it."""
+"MessageCreateRequest.nonce" = """
+A value of up to 25 characters (or an integer) that comes back in the
+`MESSAGE_CREATE` event, so the bot can recognize its own message. See
+[`enforce_nonce`](Self::enforce_nonce) to also prevent duplicates."""
+"MessageCreateRequest.enforce_nonce" = """
+When `true` and a [`nonce`](Self::nonce) is set, Discord checks the nonce
+against the author's messages of the last few minutes and returns the
+earlier message instead of sending a duplicate."""
+"MessageCreateRequest.tts" = """
+Whether the message is read out by text-to-speech. Needs the
+`SEND_TTS_MESSAGES` permission."""
+"{MessageCreateRequest,BaseCreateMessageCreateRequest}.embeds" = """
+Rich embeds to show, at most 10. All embeds of a message together may have
+at most 6000 characters of text."""
+"MessageEditRequestPartial.embeds" = """
+The message's embeds after the edit, at most 10; the list replaces the
+current embeds and clearing it removes them. Only the author can change
+them."""
+"{MessageCreateRequest,BaseCreateMessageCreateRequest}.allowed_mentions" = """
+Which mentions in the content notify anyone. Unset means every mention in
+the text notifies (users, roles, `@everyone` and `@here`). Set it when the
+content contains user input."""
+"MessageEditRequestPartial.allowed_mentions" = """
+Which mentions in the new content notify anyone. When unset, the edited
+content is parsed with the default rules, whatever the original message
+allowed."""
+"MessageCreateRequest.message_reference" = """
+Makes the message a reply to, or a forward of, another message. Replying
+needs `READ_MESSAGE_HISTORY`, and the target cannot be a system message."""
+"{MessageCreateRequest,BaseCreateMessageCreateRequest}.components" = """
+Interactive or layout components, up to 40 in total. With the
+`IS_COMPONENTS_V2` flag, components are the only content the message may
+have."""
+"MessageEditRequestPartial.components" = """
+The message's components after the edit; the list replaces the current
+ones and clearing it removes them. Only the author can change them."""
+"{MessageCreateRequest,BaseCreateMessageCreateRequest}.sticker_ids" = """
+Up to 3 stickers of the guild to send with the message."""
+"MessageEditRequestPartial.sticker_ids" = """
+Stickers on the message. The request schema lists this field for edits;
+Discord's edit documentation does not."""
+"{MessageCreateRequest,BaseCreateMessageCreateRequest}.attachments" = """
+Metadata for the files uploaded with the message, at most 10: each entry's
+`id` matches the index of its file part. Files themselves are sent as
+`multipart/form-data`."""
+"MessageEditRequestPartial.attachments" = """
+Every attachment the message keeps after the edit, existing (by ID) and
+newly uploaded; attachments left out are removed. Newly uploaded files
+are added even when the list is unset."""
+"MessageCreateRequest.flags" = """
+Message flags. Only `SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS`,
+`IS_VOICE_MESSAGE` and `IS_COMPONENTS_V2` can be set; with
+`IS_COMPONENTS_V2` the message may only contain components."""
+"BaseCreateMessageCreateRequest.flags" = """
+Message flags. Only `SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS` and
+`IS_COMPONENTS_V2` can be set."""
+"MessageEditRequestPartial.flags" = """
+The message's flags after the edit; include the flags already set, since
+the value replaces them. Only `SUPPRESS_EMBEDS` and `IS_COMPONENTS_V2` can
+be changed, and other users than the author need `MANAGE_MESSAGES` to
+change them. Changes to other flags are ignored."""
+"{MessageCreateRequest,BaseCreateMessageCreateRequest}.poll" = """
+A poll to attach to the message."""
+"{MessageCreateRequest,BaseCreateMessageCreateRequest}.shared_client_theme" = """
+A custom client color theme to share in the message."""
+"MessageReferenceRequest.type" = """
+Whether the message replies to the referenced message or forwards it.
+Unset means a reply, as before reference types existed; a future API
+version will require it. Forwarding needs the bot to be able to read the
+original's content, and only plain user and command messages without a
+poll, call or activity can be forwarded."""
+"MessageReferenceRequest.message_id" = """
+The message being replied to or forwarded."""
+"MessageReferenceRequest.channel_id" = """
+The channel of the referenced message. Optional for a reply, required for
+a forward."""
+"MessageReferenceRequest.guild_id" = """
+The guild of the referenced message."""
+"MessageReferenceRequest.fail_if_not_exists" = """
+Whether sending fails when the referenced message does not exist. With
+`false`, the message is sent as a normal message instead of a reply.
+Discord treats it as `true` when unset."""
+"MessageAllowedMentionsRequest.parse" = """
+The kinds of mention Discord finds in the content by itself: users, roles
+and `@everyone`/`@here`. An empty list (with no ID lists) suppresses every
+mention. A kind in this list and the ID list of the same kind
+([`users`](Self::users), [`roles`](Self::roles)) exclude each other:
+Discord rejects a body that has both."""
+"MessageAllowedMentionsRequest.roles" = """
+The roles that may be mentioned, at most 100. IDs that the content does not
+mention are ignored."""
+"MessageAllowedMentionsRequest.users" = """
+The users that may be mentioned, at most 100. IDs that the content does not
+mention are ignored."""
+"MessageAllowedMentionsRequest.replied_user" = """
+For a reply, whether the author of the replied message is notified. Off
+by default."""
+"MessageAttachmentRequest.id" = """
+For a new file, the index `n` of its `files[n]` part in the upload; when
+editing, the ID of an existing attachment to keep."""
+"MessageAttachmentRequest.filename" = """
+The file name to show, 1 to 1024 characters."""
+"MessageAttachmentRequest.title" = """
+A title for the file."""
+"MessageAttachmentRequest.description" = """
+Alt text for the file, up to 1024 characters. Can be changed on existing
+attachments when editing."""
+"MessageAttachmentRequest.duration_secs" = """
+The length of an audio or video file in seconds. Required for voice
+messages."""
+"MessageAttachmentRequest.waveform" = """
+A sampled waveform of a voice message as base64-encoded bytes, up to 400
+characters. Required for voice messages."""
+"MessageAttachmentRequest.is_spoiler" = """
+Whether the file is blurred until clicked (the `IS_SPOILER` attachment
+flag). Can be changed on existing attachments when editing."""
+"CustomClientThemeShareRequest.colors" = """
+The theme's colors as six-digit hex strings without `#` (such as
+`5865F2`), 1 to 5 of them."""
+"CustomClientThemeShareRequest.gradient_angle" = """
+The direction of the color gradient in degrees, 0 to 360."""
+"CustomClientThemeShareRequest.base_mix" = """
+How strongly the colors are mixed into the base theme, 0 to 100."""
+"CustomClientThemeShareRequest.base_theme" = """
+The base mode the colors are applied to: dark, light, darker or midnight.
+Unset means dark."""
+"bulk_delete_messages.messages" = """
+The messages to delete, 2 to 100 IDs. IDs that do not exist still count
+toward the limits. Discord rejects the whole request when an ID is
+repeated or a message is older than two weeks."""
+
+# ---------------------------------------------------------------------------
+# Lobby messages
+# discord: discord-api-docs developers/resources/lobby.mdx, "Send Lobby
+# Message"; spec schema SDKMessageRequest.
+"SDKMessageRequest.content" = """
+The message text; it must not be empty. The message is also forwarded to
+the lobby's linked channel, if it has one."""
+"SDKMessageRequest.flags" = """
+Message flags; only flags the Social SDK can create are accepted."""
+"SDKMessageRequest.allowed_mentions" = """
+Allowed mentions. Listed in the request schema; Discord's lobby message
+documentation does not describe it."""
+"SDKMessageRequest.attachments" = """
+Attachment metadata. Listed in the request schema; Discord's lobby
+message documentation does not describe it."""
+"SDKMessageRequest.components" = """
+Message components. Listed in the request schema; Discord's lobby message
+documentation does not describe it."""
+"SDKMessageRequest.embeds" = """
+Embeds. Listed in the request schema; Discord's lobby message
+documentation does not describe it."""
+"SDKMessageRequest.enforce_nonce" = """
+Nonce deduplication. Listed in the request schema; Discord's lobby
+message documentation does not describe it."""
+"SDKMessageRequest.message_reference" = """
+A reply or forward reference. Listed in the request schema; Discord's
+lobby message documentation does not describe it."""
+"SDKMessageRequest.nonce" = """
+A nonce. Listed in the request schema; Discord's lobby message
+documentation does not describe it."""
+"SDKMessageRequest.poll" = """
+A poll. Listed in the request schema; Discord's lobby message
+documentation does not describe it."""
+"SDKMessageRequest.shared_client_theme" = """
+A shared client theme. Listed in the request schema; Discord's lobby
+message documentation does not describe it."""
+"SDKMessageRequest.sticker_ids" = """
+Stickers. Listed in the request schema; Discord's lobby message
+documentation does not describe it."""
+"SDKMessageRequest.tts" = """
+Text-to-speech. Listed in the request schema; Discord's lobby message
+documentation does not describe it."""
+
+# ---------------------------------------------------------------------------
+# Embeds
+# discord: discord-api-docs developers/resources/message.mdx, "Embed
+# Object" (Embed Structure, Embed Thumbnail/Image/Video/Author/Footer/
+# Field/Provider Structure, Embed Limits), "Create Message" (Limitations).
+# Discord ignores `type`, `provider`, `video` and image sizes on embeds
+# that apps send.
+"RichEmbed.title" = """
+The embed title, up to 256 characters."""
+"RichEmbed.type" = """
+The embed type. Embeds that apps send are always `rich`; Discord ignores
+other values."""
+"RichEmbed.description" = """
+The main text of the embed, up to 4096 characters."""
+"RichEmbed.url" = """
+The link the title points to. Embeds with the same URL in one message are
+merged: only the first is shown."""
+"RichEmbed.timestamp" = """
+A timestamp for the embed's content, shown with the embed."""
+"RichEmbed.color" = """
+The embed's accent color."""
+"RichEmbed.footer" = """
+The small text (and icon) at the bottom of the embed."""
+"RichEmbed.image" = """
+The embed's main image."""
+"RichEmbed.thumbnail" = """
+A small thumbnail image."""
+"RichEmbed.video" = """
+Video information. Discord ignores it on embeds that apps send."""
+"RichEmbed.audio" = """
+Audio information for the embed."""
+"RichEmbed.provider" = """
+The site that provided the embed. Discord ignores it on embeds that apps
+send."""
+"RichEmbed.author" = """
+The author line at the top of the embed, with an optional link and
+icon."""
+"RichEmbed.fields" = """
+Name and value pairs shown in the embed, at most 25."""
+"RichEmbedAuthor.name" = """
+The author's name, up to 256 characters."""
+"RichEmbedAuthor.url" = """
+A link on the author's name; only `http` and `https` URLs work."""
+"{RichEmbedAuthor,RichEmbedFooter}.icon_url" = """
+The URL of a small icon; `http`, `https` and `attachment://filename` URLs
+work."""
+"RichEmbedFooter.text" = """
+The footer text, up to 2048 characters."""
+"RichEmbedField.name" = """
+The field's title, up to 256 characters."""
+"RichEmbedField.value" = """
+The field's text, up to 1024 characters."""
+"RichEmbedField.inline" = """
+Whether the field may sit next to other inline fields instead of on its
+own line."""
+"RichEmbedProvider.name" = """
+The provider's name. Discord ignores providers on embeds that apps send."""
+"RichEmbedProvider.url" = """
+The provider's URL. Discord ignores providers on embeds that apps send."""
+"{RichEmbedImage,RichEmbedThumbnail}.url" = """
+The image URL; `http`, `https` and `attachment://filename` (a file
+uploaded with the message) work."""
+"RichEmbedVideo.url" = """
+The video URL."""
+"RichEmbedAudio.url" = """
+The audio URL."""
+"{RichEmbedImage,RichEmbedThumbnail,RichEmbedVideo}.width" = """
+The width in pixels. Discord ignores it on embeds that apps send."""
+"{RichEmbedImage,RichEmbedThumbnail,RichEmbedVideo}.height" = """
+The height in pixels. Discord ignores it on embeds that apps send."""
+"{RichEmbedImage,RichEmbedThumbnail,RichEmbedVideo,RichEmbedAudio}.description" = """
+A description (alt text) of the media, up to 4096 characters."""
+"{RichEmbedImage,RichEmbedThumbnail,RichEmbedVideo}.placeholder" = """
+A [thumbhash](https://evanw.github.io/thumbhash/) preview shown while the
+media loads, up to 64 characters."""
+"{RichEmbedImage,RichEmbedThumbnail,RichEmbedVideo}.placeholder_version" = """
+The version of the placeholder format."""
+"{RichEmbedImage,RichEmbedThumbnail,RichEmbedVideo}.is_animated" = """
+Whether the media is animated."""
+
+# ---------------------------------------------------------------------------
+# Polls
+# discord: discord-api-docs developers/resources/poll.mdx, "Poll Create
+# Request Object", "Layout Type", "Poll Media Object", "Poll Answer
+# Object".
+"PollCreateRequest.question" = """
+The question. Only its text is used (up to 300 characters); an emoji is
+not supported."""
+"PollCreateRequest.answers" = """
+The answers to vote on, 1 to 10."""
+"PollCreateRequest.duration" = """
+How many hours the poll stays open, 1 to 768 (32 days). Discord uses 24
+when it is unset."""
+"PollCreateRequest.allow_multiselect" = """
+Whether a user may vote for more than one answer. Off by default."""
+"PollCreateRequest.layout_type" = """
+How the poll is laid out. There is only the default layout so far, which
+is used when it is unset."""
+"PollAnswerCreateRequest.poll_media" = """
+The answer's text and optional emoji."""
+"{PollMedia,PollMediaCreateRequest}.text" = """
+The text: up to 300 characters for a question, 55 for an answer."""
+"{PollMedia,PollMediaCreateRequest}.emoji" = """
+An emoji shown with an answer; questions cannot have one."""
+"{PollEmoji,PollEmojiCreateRequest}.id" = """
+The ID of a custom emoji. Set only this for a custom emoji."""
+"{PollEmoji,PollEmojiCreateRequest}.name" = """
+The Unicode character of a standard emoji. Set only this for a standard
+emoji."""
+"{PollEmoji,PollEmojiCreateRequest}.animated" = """
+Whether the custom emoji is animated."""
+
+# ---------------------------------------------------------------------------
+# Webhooks
+# discord: discord-api-docs developers/resources/webhook.mdx, "Create
+# Webhook", "Modify Webhook", "Modify Webhook with Token", "Execute
+# Webhook", "Edit Webhook Message"; message.mdx, "Allowed Mentions Object"
+# (Default Settings for Allowed Mentions).
+"{create_webhook,update_webhook,update_webhook_by_token}.name" = """
+The webhook's default name, 1 to 80 characters. It may not contain
+`clyde` or `discord` (in any case) and must follow Discord's nickname
+rules."""
+"create_webhook.avatar" = """
+The webhook's default avatar as a data URI."""
+"{update_webhook,update_webhook_by_token}.avatar" = """
+The webhook's default avatar as a data URI; clearing it removes the
+custom avatar."""
+"update_webhook.channel_id" = """
+The channel to move the webhook to. Only possible with the bot token
+endpoint, not with the webhook's own token."""
+"IncomingWebhookRequestPartial.content" = """
+The message text, up to 2000 characters. The message needs at least one
+of content, embeds, components, files or a poll; with the
+`IS_COMPONENTS_V2` flag it may only have components."""
+"IncomingWebhookRequestPartial.username" = """
+A name to post under instead of the webhook's default name, 1 to 80
+characters. Not available for interaction followups."""
+"IncomingWebhookRequestPartial.avatar_url" = """
+The URL of an avatar to post with instead of the webhook's default
+avatar. Not available for interaction followups."""
+"IncomingWebhookRequestPartial.tts" = """
+Whether the message is read out by text-to-speech."""
+"IncomingWebhookRequestPartial.embeds" = """
+Rich embeds to show, at most 10."""
+"IncomingWebhookRequestPartial.allowed_mentions" = """
+Which mentions in the content notify anyone. Unset means only user
+mentions notify (roles, `@everyone` and `@here` do not)."""
+"IncomingWebhookRequestPartial.components" = """
+Components to show, up to 40 in total. Webhooks owned by an application
+can always send them; other webhooks can only send non-interactive ones,
+and only when the request sets `with_components`."""
+"IncomingWebhookRequestPartial.attachments" = """
+Metadata for the uploaded files, at most 10; each entry's `id` matches the
+index of its file part."""
+"IncomingWebhookRequestPartial.flags" = """
+Message flags. Only `SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS` and
+`IS_COMPONENTS_V2` can be set; for an interaction followup, `EPHEMERAL`
+(`1 << 6`) makes it visible to the user only."""
+"IncomingWebhookRequestPartial.thread_name" = """
+For a webhook in a forum or media channel: creates a post with this name
+and sends the message in it, up to 100 characters. Such a webhook needs
+either this or a thread ID in the request."""
+"IncomingWebhookRequestPartial.applied_tags" = """
+For a webhook in a forum or media channel: the tags of the new post, at
+most 5."""
+"IncomingWebhookRequestPartial.poll" = """
+A poll to attach to the message."""
+"IncomingWebhookUpdateRequestPartial.content" = """
+The new message text, up to 2000 characters; clearing it removes the
+text. New content rebuilds the message's mentions following this
+request's [`allowed_mentions`](Self::allowed_mentions)."""
+"IncomingWebhookUpdateRequestPartial.embeds" = """
+The message's embeds after the edit, at most 10; the list replaces the
+current embeds and clearing it removes them."""
+"IncomingWebhookUpdateRequestPartial.allowed_mentions" = """
+Which mentions in the new content notify anyone. When unset, the edited
+content is parsed with the default rules, whatever the original message
+allowed."""
+"IncomingWebhookUpdateRequestPartial.components" = """
+The message's components after the edit; the list replaces the current
+ones and clearing it removes them. Webhooks not owned by an application
+can only send non-interactive components, with `with_components` set."""
+"IncomingWebhookUpdateRequestPartial.attachments" = """
+Every attachment the message keeps after the edit, existing (by ID) and
+newly uploaded; attachments left out are removed."""
+"IncomingWebhookUpdateRequestPartial.flags" = """
+The message's flags. `SUPPRESS_EMBEDS` can be set and unset;
+`IS_COMPONENTS_V2` can only be set, and only after the content, embeds,
+files and poll of the message were cleared."""
+"IncomingWebhookUpdateRequestPartial.poll" = """
+A poll to add. Only possible when editing a deferred interaction
+response."""
+
+# ---------------------------------------------------------------------------
+# Interaction response messages
+# discord: discord-api-docs developers/interactions/receiving-and-
+# responding.mdx, "Interaction Callback Data Structure" (Messages),
+# "Interaction Callback Type"; message.mdx, "Allowed Mentions Object".
+"{IncomingWebhookInteractionRequest,IncomingWebhookUpdateForInteractionCallbackRequestPartial}.content" = """
+The message text, up to 2000 characters."""
+"IncomingWebhookInteractionRequest.tts" = """
+Whether the message is read out by text-to-speech."""
+"{IncomingWebhookInteractionRequest,IncomingWebhookUpdateForInteractionCallbackRequestPartial}.embeds" = """
+Rich embeds to show, at most 10."""
+"{IncomingWebhookInteractionRequest,IncomingWebhookUpdateForInteractionCallbackRequestPartial}.allowed_mentions" = """
+Which mentions in the content notify anyone. Unset means only user
+mentions notify. Set it when the response repeats user input."""
+"{IncomingWebhookInteractionRequest,IncomingWebhookUpdateForInteractionCallbackRequestPartial}.components" = """
+Components to show, up to 40 in total."""
+"{IncomingWebhookInteractionRequest,IncomingWebhookUpdateForInteractionCallbackRequestPartial}.attachments" = """
+Metadata for the uploaded files (file name and description), at most 10."""
+"IncomingWebhookInteractionRequest.flags" = """
+Message flags. Only `SUPPRESS_EMBEDS`, `EPHEMERAL` (visible to the user
+only), `IS_COMPONENTS_V2`, `IS_VOICE_MESSAGE` and `SUPPRESS_NOTIFICATIONS`
+can be set. A deferred response accepts only `EPHEMERAL`; send
+`IS_COMPONENTS_V2` with the later edit instead."""
+"IncomingWebhookUpdateForInteractionCallbackRequestPartial.flags" = """
+Message flags for the updated message."""
+"IncomingWebhookInteractionRequest.poll" = """
+A poll to attach to the message."""
+"CreateMessageInteractionCallbackRequest.type" = """
+How to answer: with a message now, or deferred (the user sees a loading
+state and the bot edits the response later)."""
+"CreateMessageInteractionCallbackRequest.data" = """
+The response message. Not needed for a deferred response, apart from the
+`EPHEMERAL` flag."""
+"UpdateMessageInteractionCallbackRequest.type" = """
+For component and modal interactions: edit the message the component is
+on now, or acknowledge and edit it later (no loading state is shown)."""
+"UpdateMessageInteractionCallbackRequest.data" = """
+The new message contents; not needed when deferring."""
+
+# ---------------------------------------------------------------------------
+# Slack- and GitHub-compatible webhooks
+# discord: discord-api-docs developers/resources/webhook.mdx, "Execute
+# Slack-Compatible Webhook", "Execute GitHub-Compatible Webhook". These
+# bodies follow the payload formats of Slack incoming webhooks and of
+# GitHub webhook events; Discord turns them into messages.
+"SlackWebhook.text" = """
+The message text, up to 2000 characters."""
+"SlackWebhook.username" = """
+A name to post under instead of the webhook's default name."""
+"SlackWebhook.icon_url" = """
+The URL of an avatar to post with instead of the webhook's default
+avatar."""
+"SlackWebhook.attachments" = """
+Slack attachments, which Discord shows as embeds."""
+"WebhookSlackEmbed.title" = """
+The attachment title."""
+"WebhookSlackEmbed.title_link" = """
+The link on the title."""
+"WebhookSlackEmbed.text" = """
+The main text of the attachment."""
+"WebhookSlackEmbed.pretext" = """
+Text shown before the attachment."""
+"WebhookSlackEmbed.color" = """
+The accent color as a hex string such as `#36a64f`, up to 7 characters."""
+"WebhookSlackEmbed.author_name" = """
+The author's name."""
+"WebhookSlackEmbed.author_link" = """
+A link on the author's name."""
+"WebhookSlackEmbed.author_icon" = """
+The URL of the author's icon."""
+"WebhookSlackEmbed.image_url" = """
+The URL of a large image."""
+"WebhookSlackEmbed.thumb_url" = """
+The URL of a thumbnail image."""
+"WebhookSlackEmbed.footer" = """
+The footer text."""
+"WebhookSlackEmbed.footer_icon" = """
+The URL of the footer icon."""
+"WebhookSlackEmbed.ts" = """
+A Unix timestamp in seconds."""
+"WebhookSlackEmbed.fields" = """
+Name and value pairs shown in the attachment."""
+"WebhookSlackEmbedField.name" = """
+The field's title."""
+"WebhookSlackEmbedField.value" = """
+The field's text."""
+"WebhookSlackEmbedField.inline" = """
+Whether the field may share a line with other inline fields."""
+"GithubWebhook.action" = """
+What happened in the event, such as `opened` or `created`."""
+"GithubWebhook.sender" = """
+The GitHub user who triggered the event."""
+"GithubWebhook.repository" = """
+The repository the event happened in."""
+"GithubWebhook.ref" = """
+The Git ref (branch or tag) the event concerns."""
+"GithubWebhook.ref_type" = """
+Whether [`ref`](Self::ref_) is a branch or a tag."""
+"GithubWebhook.commits" = """
+The pushed commits."""
+"GithubWebhook.head_commit" = """
+The newest pushed commit."""
+"GithubWebhook.compare" = """
+A link comparing the state before and after a push."""
+"GithubWebhook.forced" = """
+Whether the push was a force push."""
+"GithubWebhook.forkee" = """
+The new repository of a fork event."""
+"GithubWebhook.member" = """
+The user added as a collaborator."""
+"GithubWebhook.issue" = """
+The issue of an issue or issue comment event."""
+"GithubWebhook.pull_request" = """
+The pull request of a pull request event."""
+"GithubWebhook.comment" = """
+The comment of a comment event."""
+"GithubWebhook.review" = """
+The review of a pull request review event."""
+"GithubWebhook.release" = """
+The release of a release event."""
+"GithubWebhook.discussion" = """
+The discussion of a discussion event."""
+"GithubWebhook.answer" = """
+The comment marked as the answer of a discussion."""
+"GithubWebhook.check_run" = """
+The check run of a check run event."""
+"GithubWebhook.check_suite" = """
+The check suite of a check suite event."""
+"GithubUser.id" = """
+The user's numeric GitHub ID."""
+"GithubUser.login" = """
+The user's GitHub login name."""
+"GithubUser.html_url" = """
+The link to the user's GitHub profile."""
+"GithubUser.avatar_url" = """
+The URL of the user's avatar."""
+"GithubAuthor.name" = """
+The commit author's name."""
+"GithubAuthor.username" = """
+The commit author's GitHub login, when the author has an account."""
+"GithubRepository.id" = """
+The repository's numeric GitHub ID."""
+"GithubRepository.name" = """
+The repository's name."""
+"GithubRepository.full_name" = """
+The repository's name with its owner, as `owner/name`."""
+"GithubRepository.html_url" = """
+The link to the repository."""
+"GithubCommit.id" = """
+The commit hash."""
+"GithubCommit.message" = """
+The commit message."""
+"GithubCommit.url" = """
+The link to the commit."""
+"GithubCommit.author" = """
+The commit's author."""
+"{GithubIssue,GithubComment,GithubRelease}.id" = """
+The numeric GitHub ID."""
+"{GithubIssue,GithubDiscussion}.number" = """
+The number shown after `#` in the repository."""
+"{GithubIssue,GithubDiscussion}.title" = """
+The title."""
+"{GithubIssue,GithubDiscussion,GithubReview}.body" = """
+The text, in GitHub Markdown."""
+"{GithubIssue,GithubDiscussion,GithubComment,GithubReview,GithubRelease,GithubCheckRun}.html_url" = """
+The link to the item on GitHub."""
+"{GithubIssue,GithubDiscussion,GithubComment,GithubReview}.user" = """
+The GitHub user who wrote it."""
+"GithubIssue.pull_request" = """
+Present when the issue is a pull request; its contents are passed on as
+raw JSON."""
+"GithubDiscussion.answer_html_url" = """
+The link to the comment marked as the answer."""
+"GithubComment.body" = """
+The comment text, in GitHub Markdown."""
+"GithubComment.commit_id" = """
+The commit a commit comment is on."""
+"GithubReview.state" = """
+The review's verdict, such as `approved` or `changes_requested`."""
+"GithubRelease.tag_name" = """
+The tag the release is for."""
+"GithubRelease.author" = """
+The GitHub user who published the release."""
+"GithubCheckRun.name" = """
+The check's name."""
+"{GithubCheckRun,GithubCheckSuite}.conclusion" = """
+The result once finished, such as `success` or `failure`."""
+"GithubCheckRun.details_url" = """
+A link to more details from the check's provider."""
+"GithubCheckRun.output" = """
+The check's title and summary."""
+"{GithubCheckRun,GithubCheckSuite}.pull_requests" = """
+The pull requests the check ran for."""
+"GithubCheckRun.check_suite" = """
+The suite the check run belongs to."""
+"GithubCheckRunOutput.title" = """
+The title of the check's output."""
+"GithubCheckRunOutput.summary" = """
+The summary of the check's output."""
+"GithubCheckSuite.app" = """
+The GitHub App that ran the suite."""
+"GithubCheckSuite.head_branch" = """
+The branch the suite ran on."""
+"GithubCheckSuite.head_sha" = """
+The commit hash the suite ran on."""
+"GithubCheckApp.name" = """
+The app's name."""
+"GithubCheckPullRequest.number" = """
+The pull request's number."""
+
+# ---------------------------------------------------------------------------
+# Application commands
+# discord: discord-api-docs developers/interactions/application-commands.mdx,
+# "Application Command Naming", "Application Command Structure",
+# "Application Command Types", "Application Command Option Structure",
+# "Application Command Option Type", "Application Command Option Choice
+# Structure", "Entry Point Command Handler Types", "Permissions",
+# "Application Command Permissions Object", "Using Default Permissions",
+# "Edit Application Command Permissions", "Localization";
+# interactions/receiving-and-responding.mdx, "Interaction Context Types";
+# resources/application.mdx, "Application Integration Types".
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.name" = """
+The command name, 1 to 32 characters. Slash command names may only use
+lowercase letters (where a letter has a lowercase form), digits, `-` and
+`_`; user and message command names may use mixed case and spaces."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.name_localizations" = """
+The name in other languages, keyed by Discord locale (such as `de`). Each
+value follows the same rules as the name."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.description" = """
+What the command does, 1 to 100 characters, shown in the command picker.
+Required for slash and entry point commands; user and message commands
+use an empty description."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.description_localizations" = """
+The description in other languages, keyed by Discord locale. Each value
+follows the same rules as the description."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.options" = """
+The command's parameters or subcommands, at most 25; only slash commands
+have options. Required options must come before optional ones, and names
+must be unique within the list."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.default_member_permissions" = """
+The permissions a member needs to see and use the command by default.
+`0` hides it from everyone but administrators."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.dm_permission" = """
+Whether a global command can be used in DMs with the bot. Deprecated: use
+[`contexts`](Self::contexts) instead."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.integration_types" = """
+Where a global command is available: in guilds the app is installed in,
+for users who installed the app, or both. Unset uses the installation
+contexts configured for the app."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.contexts" = """
+Where a global command can be run: in guilds, in DMs with the bot, and in
+other DMs and group DMs. Guild commands cannot use the bot DM context."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest,ApplicationCommandPatchRequestPartial}.handler" = """
+Who handles a primary entry point command: the app itself, or Discord,
+which launches the Activity and posts a message without asking the app.
+Only for entry point commands of apps with an Activity (the `EMBEDDED`
+flag)."""
+"{ApplicationCommandCreateRequest,ApplicationCommandUpdateRequest}.type" = """
+The kind of command: slash command, user context menu, message context
+menu or primary entry point. Discord creates a slash command when it is
+unset."""
+"ApplicationCommandUpdateRequest.id" = """
+The ID of the existing command this entry stands for."""
+"{ApplicationCommandAttachmentOption,ApplicationCommandBooleanOption,ApplicationCommandChannelOption,ApplicationCommandIntegerOption,ApplicationCommandMentionableOption,ApplicationCommandNumberOption,ApplicationCommandRoleOption,ApplicationCommandStringOption,ApplicationCommandSubcommandGroupOption,ApplicationCommandSubcommandOption,ApplicationCommandUserOption}.type" = """
+The option type. Each option struct accepts only its own type."""
+"{ApplicationCommandAttachmentOption,ApplicationCommandBooleanOption,ApplicationCommandChannelOption,ApplicationCommandIntegerOption,ApplicationCommandMentionableOption,ApplicationCommandNumberOption,ApplicationCommandRoleOption,ApplicationCommandStringOption,ApplicationCommandSubcommandGroupOption,ApplicationCommandSubcommandOption,ApplicationCommandUserOption}.name" = """
+The option name, 1 to 32 characters, following the slash command name
+rules. Unique within its list."""
+"{ApplicationCommandAttachmentOption,ApplicationCommandBooleanOption,ApplicationCommandChannelOption,ApplicationCommandIntegerOption,ApplicationCommandMentionableOption,ApplicationCommandNumberOption,ApplicationCommandRoleOption,ApplicationCommandStringOption,ApplicationCommandSubcommandGroupOption,ApplicationCommandSubcommandOption,ApplicationCommandUserOption}.name_localizations" = """
+The option name in other languages, keyed by Discord locale."""
+"{ApplicationCommandAttachmentOption,ApplicationCommandBooleanOption,ApplicationCommandChannelOption,ApplicationCommandIntegerOption,ApplicationCommandMentionableOption,ApplicationCommandNumberOption,ApplicationCommandRoleOption,ApplicationCommandStringOption,ApplicationCommandSubcommandGroupOption,ApplicationCommandSubcommandOption,ApplicationCommandUserOption}.description" = """
+What the option is for, 1 to 100 characters."""
+"{ApplicationCommandAttachmentOption,ApplicationCommandBooleanOption,ApplicationCommandChannelOption,ApplicationCommandIntegerOption,ApplicationCommandMentionableOption,ApplicationCommandNumberOption,ApplicationCommandRoleOption,ApplicationCommandStringOption,ApplicationCommandSubcommandGroupOption,ApplicationCommandSubcommandOption,ApplicationCommandUserOption}.description_localizations" = """
+The option description in other languages, keyed by Discord locale."""
+"{ApplicationCommandAttachmentOption,ApplicationCommandBooleanOption,ApplicationCommandChannelOption,ApplicationCommandIntegerOption,ApplicationCommandMentionableOption,ApplicationCommandNumberOption,ApplicationCommandRoleOption,ApplicationCommandStringOption,ApplicationCommandUserOption}.required" = """
+Whether the user must fill in the option. Optional by default; required
+options must come before optional ones."""
+"{ApplicationCommandSubcommandGroupOption,ApplicationCommandSubcommandOption}.required" = """
+Listed in the request schema, but Discord does not use `required` for
+subcommands and subcommand groups."""
+"ApplicationCommandSubcommandGroupOption.options" = """
+The subcommands in the group, at most 25."""
+"ApplicationCommandSubcommandOption.options" = """
+The subcommand's parameters, at most 25. Subcommands cannot nest further."""
+"{ApplicationCommandIntegerOption,ApplicationCommandNumberOption,ApplicationCommandStringOption}.choices" = """
+Fixed values to pick from, at most 25; when set, they are the only values
+a user can send. Cannot be combined with
+[`autocomplete`](Self::autocomplete)."""
+"{ApplicationCommandIntegerOption,ApplicationCommandNumberOption,ApplicationCommandStringOption}.autocomplete" = """
+Whether the bot suggests values while the user types (through
+autocomplete interactions). The user may still send a value that was not
+suggested. Cannot be combined with [`choices`](Self::choices)."""
+"ApplicationCommandIntegerOption.min_value" = """
+The smallest allowed value. Integer options accept values between
+-2^53+1 and 2^53-1."""
+"ApplicationCommandIntegerOption.max_value" = """
+The largest allowed value. Integer options accept values between -2^53+1
+and 2^53-1."""
+"ApplicationCommandNumberOption.min_value" = """
+The smallest allowed value. Number options accept values between -2^53
+and 2^53."""
+"ApplicationCommandNumberOption.max_value" = """
+The largest allowed value. Number options accept values between -2^53 and
+2^53."""
+"ApplicationCommandStringOption.min_length" = """
+The shortest allowed input, 0 to 6000 characters."""
+"ApplicationCommandStringOption.max_length" = """
+The longest allowed input, 1 to 6000 characters."""
+"ApplicationCommandChannelOption.channel_types" = """
+The channel types the user can pick from. Unset allows every channel
+type, categories included."""
+"ApplicationCommandAttachmentOption.file_types" = """
+The kinds of file the picker offers, at most 10: `image`, `video`,
+`audio`, or a file extension with its dot such as `.pdf`. Only the file
+extension is checked."""
+"{ApplicationCommandOptionIntegerChoice,ApplicationCommandOptionNumberChoice,ApplicationCommandOptionStringChoice}.name" = """
+The text the user sees for the choice, 1 to 100 characters."""
+"{ApplicationCommandOptionIntegerChoice,ApplicationCommandOptionNumberChoice,ApplicationCommandOptionStringChoice}.name_localizations" = """
+The choice text in other languages, keyed by Discord locale."""
+"ApplicationCommandOptionIntegerChoice.value" = """
+The value the bot receives when this choice is picked."""
+"ApplicationCommandOptionNumberChoice.value" = """
+The value the bot receives when this choice is picked."""
+"ApplicationCommandOptionStringChoice.value" = """
+The value the bot receives when this choice is picked. Discord documents
+a limit of 100 characters; the request schema allows 6000."""
+"set_guild_application_command_permissions.permissions" = """
+The command's permission overwrites in the guild, at most 100; the list
+replaces all current overwrites. Only an OAuth2 Bearer token with the
+`applications.commands.permissions.update` scope can set them (a bot
+token is rejected), and the authorizing user needs `MANAGE_GUILD`,
+`MANAGE_ROLES` and access to the command."""
+"ApplicationCommandPermission.id" = """
+The role, user or channel the overwrite is for. The guild ID stands for
+`@everyone`, and the guild ID minus 1 for all channels."""
+"ApplicationCommandPermission.type" = """
+Whether `id` names a role, a user or a channel."""
+"ApplicationCommandPermission.permission" = """
+`true` allows the command for the target, `false` denies it."""
+
+# ---------------------------------------------------------------------------
+# Interaction responses
+# discord: discord-api-docs developers/interactions/receiving-and-
+# responding.mdx, "Interaction Callback Type", "Interaction Callback Data
+# Structure" (Autocomplete, Modal); spec schemas
+# SocialLayerSKUPurchaseEligibilityInteractionCallbackRequest and
+# SocialLayerSKUPurchaseEligibilityCallbackData.
+"PongInteractionCallbackRequest.type" = """
+Always the pong callback type: the answer to a ping interaction."""
+"LaunchActivityInteractionCallbackRequest.type" = """
+Always the launch activity callback type: opens the app's Activity. Only
+for apps with Activities enabled."""
+"ApplicationCommandAutocompleteCallbackRequest.type" = """
+Always the autocomplete result callback type."""
+"ApplicationCommandAutocompleteCallbackRequest.data" = """
+The suggested choices."""
+"{InteractionApplicationCommandAutocompleteCallbackIntegerData,InteractionApplicationCommandAutocompleteCallbackNumberData,InteractionApplicationCommandAutocompleteCallbackStringData}.choices" = """
+The suggestions to show, at most 25."""
+"ModalInteractionCallbackRequest.type" = """
+Always the modal callback type. Modals cannot answer a modal submit or a
+ping."""
+"ModalInteractionCallbackRequest.data" = """
+The modal to show."""
+"ModalInteractionCallbackRequestData.custom_id" = """
+An ID of the bot's choice, 1 to 100 characters, sent back with the modal
+submit interaction."""
+"ModalInteractionCallbackRequestData.title" = """
+The title at the top of the modal, 1 to 45 characters."""
+"ModalInteractionCallbackRequestData.components" = """
+The modal's components. Discord's response documentation allows 1 to 5;
+the request schema allows up to 40."""
+"SocialLayerSKUPurchaseEligibilityInteractionCallbackRequest.type" = """
+Always the SKU purchase eligibility callback type, used by the Social
+SDK. Discord's API reference does not describe it beyond the request
+schema."""
+"SocialLayerSKUPurchaseEligibilityInteractionCallbackRequest.data" = """
+The eligibility answer."""
+"SocialLayerSKUPurchaseEligibilityCallbackData.eligible" = """
+Whether the user may purchase the SKU."""
+"SocialLayerSKUPurchaseEligibilityCallbackData.ineligible_reason" = """
+Why the user may not purchase it, when `eligible` is `false`."""
+"SocialLayerSKUPurchaseEligibilityCallbackData.ineligible_reason_description" = """
+A text explaining why the user may not purchase it, up to 255
+characters."""
+
+# ---------------------------------------------------------------------------
+# Components
+# discord: discord-api-docs developers/components/reference.mdx, "Anatomy
+# of a Component" (Custom ID), "Action Row", "Button", "String Select",
+# "Text Input", "User Select", "Role Select", "Mentionable Select",
+# "Channel Select", "Section", "Text Display", "Thumbnail", "Media
+# Gallery", "File", "Separator", "Container", "Label", "File Upload",
+# "Radio Group", "Checkbox Group", "Checkbox", "Unfurled Media Item".
+# Layout and content components other than action rows need the
+# `IS_COMPONENTS_V2` message flag.
+"{ActionRowComponentForMessageRequest,ActionRowComponentForModalRequest,ButtonComponentForMessageRequest,ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,CheckboxComponentForModalRequest,CheckboxGroupComponentForModalRequest,ContainerComponentForMessageRequest,FileComponentForMessageRequest,FileUploadComponentForModalRequest,LabelComponentForModalRequest,MediaGalleryComponentForMessageRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RadioGroupComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,SectionComponentForMessageRequest,SeparatorComponentForMessageRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,TextDisplayComponentForMessageRequest,TextDisplayComponentForModalRequest,TextInputComponentForModalRequest,ThumbnailComponentForMessageRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.type" = """
+The component type. Each component struct accepts only its own type."""
+"{ActionRowComponentForMessageRequest,ActionRowComponentForModalRequest,ButtonComponentForMessageRequest,ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,CheckboxComponentForModalRequest,CheckboxGroupComponentForModalRequest,ContainerComponentForMessageRequest,FileComponentForMessageRequest,FileUploadComponentForModalRequest,LabelComponentForModalRequest,MediaGalleryComponentForMessageRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RadioGroupComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,SectionComponentForMessageRequest,SeparatorComponentForMessageRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,TextDisplayComponentForMessageRequest,TextDisplayComponentForModalRequest,TextInputComponentForModalRequest,ThumbnailComponentForMessageRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.id" = """
+A 32-bit number that identifies the component in interaction payloads.
+It must be unique within the message or modal. Unset (or 0) lets Discord
+number the components itself, skipping numbers already in use."""
+"{ButtonComponentForMessageRequest,ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,CheckboxComponentForModalRequest,CheckboxGroupComponentForModalRequest,FileUploadComponentForModalRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RadioGroupComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,TextInputComponentForModalRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.custom_id" = """
+An ID of the bot's choice, 1 to 100 characters, sent back in the
+interaction when a user uses the component; handy for carrying state. No
+two components of one message or modal may share it."""
+"ActionRowComponentForMessageRequest.components" = """
+The row's content: 1 to 5 buttons, or a single select menu."""
+"ActionRowComponentForModalRequest.components" = """
+The text inputs in the row. Action rows with text inputs in modals are
+deprecated; wrap inputs in a label component instead."""
+"ButtonComponentForMessageRequest.style" = """
+The button style. Primary, secondary, success and danger buttons need a
+[`custom_id`](Self::custom_id); link buttons need a [`url`](Self::url);
+premium buttons need a [`sku_id`](Self::sku_id). Link and premium buttons
+do not send interactions."""
+"ButtonComponentForMessageRequest.label" = """
+The text on the button, up to 80 characters. Premium buttons cannot have
+one."""
+"ButtonComponentForMessageRequest.emoji" = """
+An emoji shown on the button. Premium buttons cannot have one."""
+"ButtonComponentForMessageRequest.sku_id" = """
+The SKU a premium button sells. Only for premium buttons, which cannot
+have a custom ID, label, URL or emoji."""
+"ButtonComponentForMessageRequest.url" = """
+The link a link button opens, up to 512 characters. Only for link
+buttons."""
+"ButtonComponentForMessageRequest.disabled" = """
+Whether the button is shown greyed out and cannot be clicked. Off by
+default."""
+"{StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest}.options" = """
+The choices in the menu, 1 to 25."""
+"{ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.placeholder" = """
+Text shown while nothing is selected, up to 150 characters."""
+"{ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.min_values" = """
+How many items must be chosen at least, 0 to 25; 1 when unset. It may
+only be 0 when [`required`](Self::required) is `false`."""
+"{ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,StringSelectComponentForMessageRequest,StringSelectComponentForModalRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.max_values" = """
+How many items may be chosen at most, up to 25; 1 when unset."""
+"{ChannelSelectComponentForMessageRequest,MentionableSelectComponentForMessageRequest,RoleSelectComponentForMessageRequest,StringSelectComponentForMessageRequest,UserSelectComponentForMessageRequest}.required" = """
+Only used in modals; Discord ignores it in messages."""
+"{ChannelSelectComponentForModalRequest,MentionableSelectComponentForModalRequest,RoleSelectComponentForModalRequest,StringSelectComponentForModalRequest,UserSelectComponentForModalRequest}.required" = """
+Whether the user must make a choice to submit the modal. Required by
+default."""
+"{ChannelSelectComponentForMessageRequest,MentionableSelectComponentForMessageRequest,RoleSelectComponentForMessageRequest,StringSelectComponentForMessageRequest,UserSelectComponentForMessageRequest}.disabled" = """
+Whether the menu is shown greyed out and cannot be used. Off by
+default."""
+"{ChannelSelectComponentForModalRequest,MentionableSelectComponentForModalRequest,RoleSelectComponentForModalRequest,StringSelectComponentForModalRequest,UserSelectComponentForModalRequest}.disabled" = """
+Modals cannot contain disabled components: Discord rejects the modal when
+this is `true`."""
+"{ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest,MentionableSelectComponentForMessageRequest,MentionableSelectComponentForModalRequest,RoleSelectComponentForMessageRequest,RoleSelectComponentForModalRequest,UserSelectComponentForMessageRequest,UserSelectComponentForModalRequest}.default_values" = """
+Items selected in advance, at most 25. Their number must lie between the
+menu's minimum and maximum number of values."""
+"{ChannelSelectComponentForMessageRequest,ChannelSelectComponentForModalRequest}.channel_types" = """
+The channel types the menu offers. Unset offers every type."""
+"{ChannelSelectDefaultValue,RoleSelectDefaultValue,UserSelectDefaultValue}.id" = """
+The ID of the channel, role or user to preselect."""
+"{ChannelSelectDefaultValue,RoleSelectDefaultValue,UserSelectDefaultValue}.type" = """
+What the ID stands for. Each default value struct accepts only its own
+kind."""
+"StringSelectOptionForRequest.label" = """
+The text the user sees, 1 to 100 characters."""
+"StringSelectOptionForRequest.value" = """
+The value the bot receives when the option is chosen, 1 to 100
+characters."""
+"StringSelectOptionForRequest.description" = """
+A second line of text under the label, up to 100 characters."""
+"StringSelectOptionForRequest.emoji" = """
+An emoji shown with the option."""
+"StringSelectOptionForRequest.default" = """
+Whether the option is selected in advance."""
+"ComponentEmojiForRequest.id" = """
+The ID of a custom emoji; leave it unset for a standard emoji."""
+"ComponentEmojiForRequest.name" = """
+The name of the custom emoji, or the Unicode character of a standard
+emoji."""
+"TextInputComponentForModalRequest.style" = """
+Whether the input is a single line or a multi-line paragraph."""
+"TextInputComponentForModalRequest.label" = """
+A label above the input, up to 45 characters. Deprecated: put the input
+in a label component and use its label and description instead."""
+"TextInputComponentForModalRequest.min_length" = """
+The shortest allowed input, 0 to 4000 characters."""
+"TextInputComponentForModalRequest.max_length" = """
+The longest allowed input, 1 to 4000 characters."""
+"TextInputComponentForModalRequest.required" = """
+Whether the input must be filled in. Required by default."""
+"TextInputComponentForModalRequest.value" = """
+Text filled in in advance, up to 4000 characters."""
+"TextInputComponentForModalRequest.placeholder" = """
+Text shown while the input is empty, up to 100 characters."""
+"LabelComponentForModalRequest.label" = """
+The label text, 1 to 45 characters."""
+"LabelComponentForModalRequest.description" = """
+A help text for the input, up to 100 characters; depending on the
+platform it is shown above or below the input."""
+"LabelComponentForModalRequest.component" = """
+The input the label belongs to: a text input, a select menu, a file
+upload, a radio group, a checkbox group or a checkbox."""
+"FileUploadComponentForModalRequest.min_values" = """
+How many files must be uploaded at least, 0 to 10; 1 when unset. It may
+only be 0 when [`required`](Self::required) is `false`."""
+"FileUploadComponentForModalRequest.max_values" = """
+How many files may be uploaded at most, up to 10; 1 when unset."""
+"FileUploadComponentForModalRequest.required" = """
+Whether files must be uploaded to submit the modal. Required by
+default."""
+"FileUploadComponentForModalRequest.file_types" = """
+The kinds of file accepted, at most 10: `image`, `video`, `audio`, or a
+file extension with its dot such as `.pdf`. Only the extension is
+checked."""
+"RadioGroupComponentForModalRequest.options" = """
+The options, 2 to 10; the user picks exactly one."""
+"RadioGroupComponentForModalRequest.required" = """
+Whether a choice is needed to submit the modal. Required by default."""
+"CheckboxGroupComponentForModalRequest.options" = """
+The checkboxes, 1 to 10."""
+"CheckboxGroupComponentForModalRequest.min_values" = """
+How many boxes must be checked at least, 0 to 10; 1 when unset. It may
+only be 0 when [`required`](Self::required) is `false`."""
+"CheckboxGroupComponentForModalRequest.max_values" = """
+How many boxes may be checked at most, 1 to 10; all of them when unset."""
+"CheckboxGroupComponentForModalRequest.required" = """
+Whether checking boxes is needed to submit the modal. Required by
+default."""
+"{RadioGroupOptionForRequest,CheckboxGroupOptionForRequest}.value" = """
+The value the bot receives for the option, 1 to 100 characters."""
+"{RadioGroupOptionForRequest,CheckboxGroupOptionForRequest}.label" = """
+The text the user sees, 1 to 100 characters."""
+"{RadioGroupOptionForRequest,CheckboxGroupOptionForRequest}.description" = """
+A second line of text, up to 100 characters."""
+"{RadioGroupOptionForRequest,CheckboxGroupOptionForRequest}.default" = """
+Whether the option is selected in advance."""
+"CheckboxComponentForModalRequest.default" = """
+Whether the box is checked in advance. A single checkbox cannot be made
+required; use a checkbox group with one option for that."""
+"SectionComponentForMessageRequest.components" = """
+The section's text: 1 to 3 text displays."""
+"SectionComponentForMessageRequest.accessory" = """
+A button or thumbnail shown next to the text."""
+"{TextDisplayComponentForMessageRequest,TextDisplayComponentForModalRequest}.content" = """
+Markdown text, 1 to 4000 characters. All text displays of a message or
+modal together may hold at most 4000 characters. In a message, mentions
+notify according to the message's allowed mentions."""
+"ThumbnailComponentForMessageRequest.media" = """
+The image to show: a URL or an `attachment://filename` reference. Only
+images (including animated GIF and WebP) are supported."""
+"{ThumbnailComponentForMessageRequest,MediaGalleryItemForMessageRequest}.description" = """
+Alt text for the media, up to 1024 characters."""
+"{ThumbnailComponentForMessageRequest,MediaGalleryItemForMessageRequest}.spoiler" = """
+Whether the media is blurred until clicked. Off by default."""
+"MediaGalleryComponentForMessageRequest.items" = """
+The media to show in the gallery, 1 to 10."""
+"MediaGalleryItemForMessageRequest.media" = """
+The media: a URL or an `attachment://filename` reference."""
+"FileComponentForMessageRequest.file" = """
+The uploaded file to show. Only `attachment://filename` references to a
+file uploaded with the message work here."""
+"FileComponentForMessageRequest.spoiler" = """
+Whether the file is blurred until clicked. Off by default."""
+"SeparatorComponentForMessageRequest.divider" = """
+Whether a line is drawn. Drawn by default."""
+"SeparatorComponentForMessageRequest.spacing" = """
+How much space the separator takes: small (the default) or large."""
+"ContainerComponentForMessageRequest.components" = """
+The components inside the container: action rows, text displays,
+sections, media galleries, separators and files."""
+"ContainerComponentForMessageRequest.accent_color" = """
+The color of the bar on the container's edge, as RGB from `0x000000` to
+`0xFFFFFF`."""
+"ContainerComponentForMessageRequest.spoiler" = """
+Whether the whole container is blurred until clicked. Off by default."""
+"{UnfurledMediaRequest,UnfurledMediaRequestWithAttachmentReferenceRequired}.url" = """
+Any URL, or `attachment://filename` for a file uploaded with the
+message."""
+
+# ---------------------------------------------------------------------------
+# Auto moderation
+# discord: discord-api-docs developers/resources/auto-moderation.mdx, "Auto
+# Moderation Rule Object" (Trigger Types, Trigger Metadata, Trigger
+# Metadata Field Limits, Keyword Preset Types, Event Types, Keyword
+# Matching Strategies), "Auto Moderation Action Object" (Action Types,
+# Action Metadata), "Auto Moderation Permission Requirements", "Create
+# Auto Moderation Rule", "Modify Auto Moderation Rule". Every rule
+# endpoint needs `MANAGE_GUILD`.
+"{KeywordUpsertRequest,DefaultKeywordListUpsertRequest,MLSpamUpsertRequest,MentionSpamUpsertRequest,UserProfileUpsertRequest}.name" = """
+The rule's name, up to 100 characters."""
+"{KeywordUpsertRequestPartial,DefaultKeywordListUpsertRequestPartial,MLSpamUpsertRequestPartial,MentionSpamUpsertRequestPartial,UserProfileUpsertRequestPartial}.name" = """
+The rule's new name, up to 100 characters."""
+"{KeywordUpsertRequest,DefaultKeywordListUpsertRequest,MLSpamUpsertRequest,MentionSpamUpsertRequest,UserProfileUpsertRequest}.event_type" = """
+When the rule is checked: when a member sends or edits a message, or
+when a member edits their profile."""
+"{KeywordUpsertRequestPartial,DefaultKeywordListUpsertRequestPartial,MLSpamUpsertRequestPartial,MentionSpamUpsertRequestPartial,UserProfileUpsertRequestPartial}.event_type" = """
+When the rule is checked: when a member sends or edits a message, or
+when a member edits their profile."""
+"{KeywordUpsertRequest,DefaultKeywordListUpsertRequest,MLSpamUpsertRequest,MentionSpamUpsertRequest,UserProfileUpsertRequest}.trigger_type" = """
+What the rule looks for. Each rule struct accepts only its own trigger
+type. A guild may have up to 6 keyword rules and one rule of each other
+trigger type."""
+"{KeywordUpsertRequestPartial,DefaultKeywordListUpsertRequestPartial,MLSpamUpsertRequestPartial,MentionSpamUpsertRequestPartial,UserProfileUpsertRequestPartial}.trigger_type" = """
+The rule's trigger type. Discord's documentation of rule edits does not
+list this field; the request schema does."""
+"{KeywordUpsertRequest,DefaultKeywordListUpsertRequest,MLSpamUpsertRequest,MentionSpamUpsertRequest,UserProfileUpsertRequest,KeywordUpsertRequestPartial,DefaultKeywordListUpsertRequestPartial,MLSpamUpsertRequestPartial,MentionSpamUpsertRequestPartial,UserProfileUpsertRequestPartial}.actions" = """
+What happens when the rule triggers, 1 to 5 actions."""
+"{KeywordUpsertRequest,DefaultKeywordListUpsertRequest,MLSpamUpsertRequest,MentionSpamUpsertRequest,UserProfileUpsertRequest}.enabled" = """
+Whether the rule is active. A new rule is disabled when it is unset."""
+"{KeywordUpsertRequestPartial,DefaultKeywordListUpsertRequestPartial,MLSpamUpsertRequestPartial,MentionSpamUpsertRequestPartial,UserProfileUpsertRequestPartial}.enabled" = """
+Whether the rule is active."""
+"{KeywordUpsertRequest,DefaultKeywordListUpsertRequest,MLSpamUpsertRequest,MentionSpamUpsertRequest,UserProfileUpsertRequest,KeywordUpsertRequestPartial,DefaultKeywordListUpsertRequestPartial,MLSpamUpsertRequestPartial,MentionSpamUpsertRequestPartial,UserProfileUpsertRequestPartial}.exempt_roles" = """
+Roles whose members the rule ignores, at most 20."""
+"{KeywordUpsertRequest,DefaultKeywordListUpsertRequest,MLSpamUpsertRequest,MentionSpamUpsertRequest,UserProfileUpsertRequest,KeywordUpsertRequestPartial,DefaultKeywordListUpsertRequestPartial,MLSpamUpsertRequestPartial,MentionSpamUpsertRequestPartial,UserProfileUpsertRequestPartial}.exempt_channels" = """
+Channels the rule ignores, at most 50."""
+"{KeywordUpsertRequest,KeywordUpsertRequestPartial}.trigger_metadata" = """
+The keywords, patterns and allowed words the rule matches against."""
+"{DefaultKeywordListUpsertRequest,DefaultKeywordListUpsertRequestPartial}.trigger_metadata" = """
+The preset word lists to use and the words to allow anyway."""
+"{MLSpamUpsertRequest,MLSpamUpsertRequestPartial}.trigger_metadata" = """
+Metadata for the spam trigger, which Discord's documentation lists no
+fields for; it is passed on as raw JSON."""
+"{MentionSpamUpsertRequest,MentionSpamUpsertRequestPartial}.trigger_metadata" = """
+The mention limit and whether mention raids are detected."""
+"{UserProfileUpsertRequest,UserProfileUpsertRequestPartial}.trigger_metadata" = """
+The keywords, patterns and allowed words the rule matches against member
+profiles."""
+"{KeywordTriggerMetadata,UserProfileMetadata}.keyword_filter" = """
+Words or phrases to look for, at most 1000 of up to 60 characters each,
+matched case-insensitively. A `*` at the start or end of a keyword makes
+it match the end or the start of a word (`*cat`, `cat*`), `*` on both
+sides matches anywhere (`*cat*`), and a keyword without `*` only matches
+whole words or phrases."""
+"{KeywordTriggerMetadata,UserProfileMetadata}.regex_patterns" = """
+Regular expressions to match, at most 10 of up to 260 characters each.
+Discord evaluates them with Rust regex syntax."""
+"{KeywordTriggerMetadata,UserProfileMetadata}.allow_list" = """
+Words or phrases that never trigger the rule, at most 100 of up to 60
+characters each; `*` works as in the keyword filter."""
+"DefaultKeywordListTriggerMetadata.allow_list" = """
+Words or phrases that never trigger the rule, at most 1000 of up to 60
+characters each; `*` works as in keyword filters."""
+"DefaultKeywordListTriggerMetadata.presets" = """
+Discord's predefined word lists to check: profanity, sexual content
+and slurs."""
+"MentionSpamTriggerMetadata.mention_total_limit" = """
+How many distinct user and role mentions a message may have, at most 50."""
+"MentionSpamTriggerMetadata.mention_raid_protection_enabled" = """
+Whether Discord also detects mention raids on its own."""
+"BlockMessageAction.type" = """
+Always the block message action: the message is not posted."""
+"BlockMessageAction.metadata" = """
+An optional explanation shown to the member."""
+"BlockMessageActionMetadata.custom_message" = """
+The explanation members see when their message is blocked. Discord
+documents a limit of 150 characters; the request schema allows 300."""
+"FlagToChannelAction.type" = """
+Always the alert action: the flagged content is logged to a channel."""
+"FlagToChannelAction.metadata" = """
+The channel to log to."""
+"FlagToChannelActionMetadata.channel_id" = """
+The existing channel flagged content is logged to."""
+"UserCommunicationDisabledAction.type" = """
+Always the timeout action. Only keyword and mention spam rules can use it,
+and creating it needs the `MODERATE_MEMBERS` permission."""
+"UserCommunicationDisabledAction.metadata" = """
+How long the timeout lasts."""
+"UserCommunicationDisabledActionMetadata.duration_seconds" = """
+The timeout length in seconds, at most 2419200 (4 weeks)."""
+"QuarantineUserAction.type" = """
+Always the block member interaction action: the member can no longer use
+text, voice or other interactions."""
+"QuarantineUserAction.metadata" = """
+Metadata for the action, which Discord's documentation lists no fields
+for; it is passed on as raw JSON."""
+
+# ---------------------------------------------------------------------------
+# Scheduled events
+# discord: discord-api-docs developers/resources/guild-scheduled-event.mdx,
+# "Guild Scheduled Event Object" (Privacy Level, Entity Types, Field
+# Requirements By Entity Type, Status, Valid Status Transitions, Entity
+# Metadata), "Guild Scheduled Event Recurrence Rule Object" (structure,
+# System limitations, Weekday, N_Weekday Structure), "Create Guild
+# Scheduled Event", "Modify Guild Scheduled Event". Recurrence exceptions
+# are only described by the spec.
+"{ExternalScheduledEventCreateRequest,StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.name" = """
+The event's name, up to 100 characters."""
+"{ExternalScheduledEventCreateRequest,StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.description" = """
+A description of the event, up to 1000 characters."""
+"{ExternalScheduledEventCreateRequest,StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.privacy_level" = """
+Who can see the event; currently only guild members."""
+"{ExternalScheduledEventCreateRequest,StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest}.scheduled_start_time" = """
+When the event is planned to start."""
+"{ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.scheduled_start_time" = """
+When the event is planned to start."""
+"ExternalScheduledEventCreateRequest.scheduled_end_time" = """
+When the event is planned to end. Discord requires it for external
+events even though the request schema marks it optional."""
+"{StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest}.scheduled_end_time" = """
+When the event is planned to end. Optional for stage and voice events."""
+"{ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.scheduled_end_time" = """
+When the event is planned to end. Required when the event is changed
+into an external event."""
+"ExternalScheduledEventCreateRequest.entity_type" = """
+Always the external entity type: the event takes place somewhere other
+than a channel of the guild."""
+"StageScheduledEventCreateRequest.entity_type" = """
+Always the stage entity type: the event takes place in a stage channel."""
+"VoiceScheduledEventCreateRequest.entity_type" = """
+Always the voice entity type: the event takes place in a voice channel."""
+"ExternalScheduledEventPatchRequestPartial.entity_type" = """
+Set to the external entity type to turn the event into an external one.
+That also needs [`channel_id`](Self::channel_id) cleared, a location in
+the entity metadata and a [`scheduled_end_time`](Self::scheduled_end_time)."""
+"{StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.entity_type" = """
+Set to move the event into a channel of this kind; then
+[`channel_id`](Self::channel_id) must name a matching channel."""
+"ExternalScheduledEventCreateRequest.channel_id" = """
+External events have no channel; Discord expects this to stay unset or
+`null`."""
+"{StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest}.channel_id" = """
+The stage or voice channel the event takes place in. Discord requires it
+for these event types even though the request schema marks it
+optional."""
+"ExternalScheduledEventPatchRequestPartial.channel_id" = """
+The event's channel. When the event becomes external this must be sent
+as `null`."""
+"{StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.channel_id" = """
+The stage or voice channel the event takes place in."""
+"{ExternalScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial}.entity_metadata" = """
+Where the event takes place."""
+"{StageScheduledEventCreateRequest,StageScheduledEventPatchRequestPartial,VoiceScheduledEventCreateRequest,VoiceScheduledEventPatchRequestPartial}.entity_metadata" = """
+Entity metadata, passed on as raw JSON. Discord expects none for stage
+and voice events and discards it on edits of events that are not
+external."""
+"EntityMetadataExternal.location" = """
+Where the event takes place, 1 to 100 characters: an address, a link or
+any other description."""
+"{ExternalScheduledEventCreateRequest,StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.image" = """
+The cover image as a data URI."""
+"{ExternalScheduledEventCreateRequest,StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.recurrence_rule" = """
+How often the event repeats. Unset means it happens once."""
+"{ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.status" = """
+Moves the event through its life cycle: a scheduled event can become
+active or be canceled, an active event can be completed. Completed and
+canceled events cannot change status again."""
+"RecurrenceRule.start" = """
+When the recurrence begins."""
+"RecurrenceRule.end" = """
+When the recurrence ends. Discord does not let bots set it yet."""
+"RecurrenceRule.frequency" = """
+The basic unit of repetition: yearly, monthly, weekly or daily."""
+"RecurrenceRule.interval" = """
+How many frequency units lie between occurrences. Only weekly events may
+use a value other than 1, namely 2 for every other week."""
+"RecurrenceRule.by_weekday" = """
+The weekdays the event happens on; only for daily and weekly events. A
+weekly event takes exactly one day. A daily event takes one of the fixed
+sets Monday to Friday, Tuesday to Saturday, Sunday to Thursday, Friday
+and Saturday, Saturday and Sunday, or Sunday and Monday. Cannot be
+combined with [`by_n_weekday`](Self::by_n_weekday) or the month fields."""
+"RecurrenceRule.by_n_weekday" = """
+A weekday in a given week of the month, such as the second Tuesday; only
+for monthly events, and only one entry. Cannot be combined with the other
+`by_*` fields."""
+"RecurrenceRule.by_month" = """
+The month of a yearly event. Must be sent together with
+[`by_month_day`](Self::by_month_day), each with exactly one entry."""
+"RecurrenceRule.by_month_day" = """
+The day of the month of a yearly event. Must be sent together with
+[`by_month`](Self::by_month), each with exactly one entry."""
+"RecurrenceRule.by_year_day" = """
+Days of the year to repeat on. Discord does not let bots set it yet."""
+"RecurrenceRule.count" = """
+How many times the event repeats before it stops. Discord does not let
+bots set it yet."""
+"ByNWeekday.n" = """
+The week of the month, 1 to 5."""
+"ByNWeekday.day" = """
+The weekday within that week."""
+"GuildScheduledEventExceptionCreateRequest.original_scheduled_start_time" = """
+The start time the occurrence would have without the exception; it picks
+the occurrence of the recurring event to change."""
+"{GuildScheduledEventExceptionCreateRequest,GuildScheduledEventExceptionPatchRequestPartial}.scheduled_start_time" = """
+A different start time for this occurrence."""
+"{GuildScheduledEventExceptionCreateRequest,GuildScheduledEventExceptionPatchRequestPartial}.scheduled_end_time" = """
+A different end time for this occurrence."""
+"{GuildScheduledEventExceptionCreateRequest,GuildScheduledEventExceptionPatchRequestPartial}.is_canceled" = """
+Whether this occurrence is skipped."""
+
+# ---------------------------------------------------------------------------
+# Soundboard
+# discord: discord-api-docs developers/resources/soundboard.mdx, "Send
+# Soundboard Sound", "Create Guild Soundboard Sound", "Modify Guild
+# Soundboard Sound".
+"SoundboardSoundSendRequest.sound_id" = """
+The sound to play in the voice channel the bot is connected to."""
+"SoundboardSoundSendRequest.source_guild_id" = """
+The guild the sound belongs to. Needed for sounds from another guild,
+which also need the `USE_EXTERNAL_SOUNDS` permission."""
+"{SoundboardCreateRequest,SoundboardPatchRequestPartial}.name" = """
+The sound's name, 2 to 32 characters."""
+"SoundboardCreateRequest.sound" = """
+The MP3 or Ogg audio as a base64 data URI. Sounds may be at most 512 KB
+large and 5.2 seconds long."""
+"SoundboardCreateRequest.volume" = """
+The playback volume from 0 to 1; 1 when unset."""
+"SoundboardPatchRequestPartial.volume" = """
+The playback volume from 0 to 1."""
+"{SoundboardCreateRequest,SoundboardPatchRequestPartial}.emoji_id" = """
+A custom emoji shown with the sound."""
+"{SoundboardCreateRequest,SoundboardPatchRequestPartial}.emoji_name" = """
+The Unicode character of a standard emoji shown with the sound."""
+
+# ---------------------------------------------------------------------------
+# Applications, role connections, the bot user and test entitlements
+# discord: discord-api-docs developers/resources/application.mdx, "Edit
+# Current Application", "Install Params Object", "Application Integration
+# Type Configuration Object", "Application Event Webhook Status";
+# application-role-connection-metadata.mdx, "Application Role Connection
+# Metadata Object"; user.mdx, "Modify Current User", "Update Current User
+# Application Role Connection"; entitlement.mdx, "Create Test
+# Entitlement". `explicit_content_filter`, `max_participants`, `team_id`
+# and `type` on application edits are only described by the spec.
+"ApplicationUpdateFormPartial.description" = """
+The application's description. Discord documents a string; the request
+schema declares an object, so the value is passed on as raw JSON."""
+"ApplicationUpdateFormPartial.icon" = """
+The application's icon as a data URI."""
+"ApplicationUpdateFormPartial.cover_image" = """
+The default cover image of rich presence invites, as a data URI."""
+"ApplicationUpdateFormPartial.custom_install_url" = """
+The custom authorization URL used to add the app, if the app uses one;
+up to 2048 characters."""
+"ApplicationUpdateFormPartial.install_params" = """
+The scopes and permissions of the app's default in-app authorization
+link, if the app uses one."""
+"ApplicationUpdateFormPartial.integration_types_config" = """
+The default scopes and permissions per installation context, keyed by
+integration type (`"0"` for guild installs, `"1"` for user installs)."""
+"ApplicationUpdateFormPartial.flags" = """
+The application's public flags. Only the limited gateway intent flags
+(presence, guild members and message content) can be changed this way."""
+"ApplicationUpdateFormPartial.interactions_endpoint_url" = """
+The URL Discord sends interactions to over HTTP instead of the gateway,
+up to 2048 characters. Discord checks that the endpoint answers its
+validation requests before accepting it."""
+"ApplicationUpdateFormPartial.role_connections_verification_url" = """
+The URL users visit to link their account for linked roles, up to 2048
+characters."""
+"ApplicationUpdateFormPartial.tags" = """
+Up to 5 tags describing what the app does, each up to 20 characters."""
+"ApplicationUpdateFormPartial.event_webhooks_url" = """
+The URL Discord posts webhook events to, up to 2048 characters."""
+"ApplicationUpdateFormPartial.event_webhooks_status" = """
+Turns webhook events on or off."""
+"ApplicationUpdateFormPartial.event_webhooks_types" = """
+The webhook event types the app subscribes to."""
+"ApplicationUpdateFormPartial.explicit_content_filter" = """
+The explicit content filter setting of the application."""
+"ApplicationUpdateFormPartial.max_participants" = """
+The maximum number of participants of the application's activity;
+`-1` is the lowest value the schema allows."""
+"ApplicationUpdateFormPartial.team_id" = """
+The team that owns the application."""
+"ApplicationUpdateFormPartial.type" = """
+The application's type."""
+"ApplicationIntegrationTypeConfiguration.oauth2_install_params" = """
+The scopes and permissions of the default in-app authorization link for
+this installation context."""
+"ApplicationOAuth2InstallParams.scopes" = """
+The OAuth2 scopes the app is added with: `bot`, `applications.commands`
+or both."""
+"ApplicationOAuth2InstallParams.permissions" = """
+The permissions requested for the bot's role."""
+"ApplicationRoleConnectionsMetadataItemRequest.type" = """
+How a user's value is compared with the value a guild configures:
+integer comparisons, date comparisons in days before today, or boolean
+equality."""
+"ApplicationRoleConnectionsMetadataItemRequest.key" = """
+The key of the field in users' role connection metadata, 1 to 50
+characters of `a-z`, `0-9` and `_`. An application can define at most 5
+fields."""
+"ApplicationRoleConnectionsMetadataItemRequest.name" = """
+The field's name, 1 to 100 characters."""
+"ApplicationRoleConnectionsMetadataItemRequest.description" = """
+The field's description, 1 to 200 characters."""
+"ApplicationRoleConnectionsMetadataItemRequest.name_localizations" = """
+Translations of the name, keyed by locale."""
+"ApplicationRoleConnectionsMetadataItemRequest.description_localizations" = """
+Translations of the description, keyed by locale."""
+"UpdateApplicationUserRoleConnectionRequest.platform_name" = """
+The name of the platform the user connected, up to 50 characters."""
+"UpdateApplicationUserRoleConnectionRequest.platform_username" = """
+The user's name on that platform, up to 100 characters."""
+"UpdateApplicationUserRoleConnectionRequest.metadata" = """
+The user's values, keyed by the application's role connection metadata
+keys. Each value is a string of up to 100 characters: an integer, an
+ISO 8601 date, or `1`/`0` for booleans."""
+"BotAccountPatchRequest.username" = """
+The bot's new username, 2 to 32 characters. Changing it may give the
+account a new random discriminator."""
+"BotAccountPatchRequest.avatar" = """
+The bot's new avatar as a data URI."""
+"BotAccountPatchRequest.banner" = """
+The bot's new profile banner as a data URI."""
+"CreateEntitlementRequestData.sku_id" = """
+The SKU the test entitlement grants."""
+"CreateEntitlementRequestData.owner_id" = """
+The guild or user that receives the entitlement."""
+"CreateEntitlementRequestData.owner_type" = """
+Whether the owner ID names a guild or a user."""
+
+# ---------------------------------------------------------------------------
+# Lobbies and provisional accounts
+# discord: discord-api-docs developers/resources/lobby.mdx, "Lobby Member
+# Object" (Lobby Member Flags), "Create Lobby" (Member Limits), "Create
+# or Join Lobby", "Modify Lobby", "Add a Member to a Lobby", "Bulk Update
+# Lobby Members", "Link Channel to Lobby";
+# developers/discord-social-sdk/development-guides/provisional-accounts/
+# bot-token-endpoint.mdx, external-credentials-exchange.mdx,
+# unmerging-accounts.mdx. The lobby `name`, `flags` and
+# `override_event_webhooks_url` fields are only described by the spec.
+"{create_lobby,edit_lobby}.metadata" = """
+String key/value pairs stored on the lobby, at most 1000 characters in
+total. On an edit the map replaces the existing metadata."""
+"create_or_join_lobby.lobby_metadata" = """
+String key/value pairs stored on the lobby, at most 1000 characters in
+total; they replace any metadata the lobby already has."""
+"create_or_join_lobby.member_metadata" = """
+String key/value pairs stored on the calling user's membership, at most
+1000 characters in total."""
+"create_lobby.members" = """
+Users to add right away, at most 25 per request; Discord rejects longer
+lists. A lobby holds up to 1000 members; add the rest one by one or in
+bulk batches of 25."""
+"edit_lobby.members" = """
+The complete new member list, at most 25 users: members missing from the
+list are removed from the lobby."""
+"{create_lobby,edit_lobby,create_or_join_lobby}.idle_timeout_seconds" = """
+How long an idle lobby is kept before Discord shuts it down, 5 to 604800
+seconds (7 days)."""
+"{create_lobby,edit_lobby,create_or_join_lobby}.name" = """
+A name for the lobby."""
+"{create_lobby,edit_lobby,create_or_join_lobby}.flags" = """
+Lobby flags as a raw bit field."""
+"{create_lobby,edit_lobby}.override_event_webhooks_url" = """
+A URL that receives this lobby's webhook events instead of the
+application's event webhook URL."""
+"create_or_join_lobby.secret" = """
+The secret that identifies the lobby, up to 250 characters. If the
+application already has a lobby with this secret the user joins it;
+otherwise a new lobby is created."""
+"{LobbyMemberRequest,BulkLobbyMemberRequest}.id" = """
+The Discord user ID of the member."""
+"{LobbyMemberRequest,BulkLobbyMemberRequest,add_lobby_member}.metadata" = """
+String key/value pairs stored on the membership, at most 1000 characters
+in total."""
+"{LobbyMemberRequest,BulkLobbyMemberRequest,add_lobby_member}.flags" = """
+Lobby member flags as a raw bit field; bit 0 lets the member link a text
+channel to the lobby."""
+"{LobbyMemberRequest,BulkLobbyMemberRequest,add_lobby_member}.additional_name" = """
+A second display name for the member, such as a character name, 1 to 80
+characters. Only the HTTP API can set it. Leaving it unset keeps an
+existing member's current value."""
+"BulkLobbyMemberRequest.remove_member" = """
+Whether the user is removed from the lobby instead of added or updated.
+Off by default."""
+"edit_lobby_channel_link.channel_id" = """
+The guild channel to link to the lobby. Leaving it unset removes the
+current link."""
+"bot_partner_sdk_token.external_user_id" = """
+The user's unique ID in the game's own account system, 1 to 1024
+characters. Discord creates a provisional account for it if none exists
+yet. Call this only from a backend: the request uses the bot token."""
+"bot_partner_sdk_token.preferred_global_name" = """
+The display name to give the provisional account, 1 to 32 characters."""
+"bot_partner_sdk_token.provisional_user_id" = """
+The Discord ID of an existing provisional account to issue the token
+for."""
+"bot_partner_sdk_unmerge_provisional_account.external_user_id" = """
+The user's ID in the game's own account system, 1 to 1024 characters,
+whose Discord account is split off into a provisional account again."""
+"{partner_sdk_token,partner_sdk_unmerge_provisional_account}.client_id" = """
+The application's client ID."""
+"{partner_sdk_token,partner_sdk_unmerge_provisional_account}.client_secret" = """
+The application's client secret, up to 1024 characters. Keep it on a
+server; public clients leave it unset."""
+"{partner_sdk_token,partner_sdk_unmerge_provisional_account}.external_auth_type" = """
+The kind of external token: OIDC, Steam, Epic Online Services, Unity,
+Apple, PlayStation Network or a bot issued token. The identity provider
+must be configured for the application first."""
+"{partner_sdk_token,partner_sdk_unmerge_provisional_account}.external_auth_token" = """
+The token issued by the external identity provider, 1 to 10240
+characters."""

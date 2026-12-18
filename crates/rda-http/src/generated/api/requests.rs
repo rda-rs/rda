@@ -17,7 +17,8 @@ impl ActionGuildJoinRequestRequest {
             rejection_reason: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `action` field.
+    /// The decision on the join request: approve it to let the applicant in, or
+    /// reject it.
     pub fn action(
         mut self,
         action: rda_model::guild::GuildJoinRequestApplicationStatus,
@@ -25,7 +26,8 @@ impl ActionGuildJoinRequestRequest {
         self.action = Some(action);
         self
     }
-    /// The `rejection_reason` field.
+    /// Why the request was rejected, up to 160 characters. Only used when
+    /// [`action`](Self::action) rejects the request.
     pub fn rejection_reason(
         mut self,
         rejection_reason: impl Into<rda_model::str::Str>,
@@ -34,6 +36,7 @@ impl ActionGuildJoinRequestRequest {
         self
     }
     /// Sends `rejection_reason` as `null`, which clears it.
+    /// See [`rejection_reason`](Self::rejection_reason) for what the field holds.
     pub fn clear_rejection_reason(mut self) -> Self {
         self.rejection_reason = rda_model::patch::Patch::Null;
         self
@@ -70,6 +73,11 @@ pub struct ActionRowComponentForMessageRequest {
 }
 impl ActionRowComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `components`: The row's content: 1 to 5 buttons, or a single select menu.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         components: impl IntoIterator<
@@ -83,7 +91,9 @@ impl ActionRowComponentForMessageRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -114,6 +124,12 @@ pub struct ActionRowComponentForModalRequest {
 }
 impl ActionRowComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `components`: The text inputs in the row. Action rows with text inputs in modals are
+    ///   deprecated; wrap inputs in a label component instead.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         components: impl IntoIterator<
@@ -127,7 +143,9 @@ impl ActionRowComponentForModalRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -164,12 +182,13 @@ impl AddGroupDmUserRequest {
             nick: None,
         }
     }
-    /// The `access_token` field.
+    /// An OAuth2 access token of the user to add, granted to this app with the
+    /// `gdm.join` scope.
     pub fn access_token(mut self, access_token: impl Into<rda_model::str::Str>) -> Self {
         self.access_token = Some(access_token.into());
         self
     }
-    /// The `nick` field.
+    /// The nickname the added user gets in the group DM.
     pub fn nick(mut self, nick: impl Into<rda_model::str::Str>) -> Self {
         self.nick = Some(nick.into());
         self
@@ -216,7 +235,9 @@ impl AddLobbyMemberRequest {
             metadata: None,
         }
     }
-    /// The `additional_name` field.
+    /// A second display name for the member, such as a character name, 1 to 80
+    /// characters. Only the HTTP API can set it. Leaving it unset keeps an
+    /// existing member's current value.
     pub fn additional_name(
         mut self,
         additional_name: impl Into<rda_model::str::Str>,
@@ -224,12 +245,14 @@ impl AddLobbyMemberRequest {
         self.additional_name = Some(additional_name.into());
         self
     }
-    /// The `flags` field.
+    /// Lobby member flags as a raw bit field; bit 0 lets the member link a text
+    /// channel to the lobby.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `metadata` field.
+    /// String key/value pairs stored on the membership, at most 1000 characters
+    /// in total.
     pub fn metadata(
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
@@ -280,6 +303,13 @@ pub struct ApplicationCommandAttachmentOption {
 }
 impl ApplicationCommandAttachmentOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -296,7 +326,7 @@ impl ApplicationCommandAttachmentOption {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -307,7 +337,9 @@ impl ApplicationCommandAttachmentOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `file_types` field.
+    /// The kinds of file the picker offers, at most 10: `image`, `video`,
+    /// `audio`, or a file extension with its dot such as `.pdf`. Only the file
+    /// extension is checked.
     pub fn file_types(
         mut self,
         file_types: impl IntoIterator<Item = rda_model::str::Str>,
@@ -315,7 +347,7 @@ impl ApplicationCommandAttachmentOption {
         self.file_types = Some(file_types.into_iter().collect());
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -326,7 +358,8 @@ impl ApplicationCommandAttachmentOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -366,6 +399,11 @@ pub struct ApplicationCommandAutocompleteCallbackRequest {
 }
 impl ApplicationCommandAutocompleteCallbackRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `data`: The suggested choices.
+    /// - `kind`: Always the autocomplete result callback type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         data: impl Into<crate::api::AutocompleteCallbackData>,
@@ -403,6 +441,13 @@ pub struct ApplicationCommandBooleanOption {
 }
 impl ApplicationCommandBooleanOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -418,7 +463,7 @@ impl ApplicationCommandBooleanOption {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -429,7 +474,7 @@ impl ApplicationCommandBooleanOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -440,7 +485,8 @@ impl ApplicationCommandBooleanOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -486,6 +532,13 @@ pub struct ApplicationCommandChannelOption {
 }
 impl ApplicationCommandChannelOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -502,7 +555,8 @@ impl ApplicationCommandChannelOption {
             kind,
         }
     }
-    /// The `channel_types` field.
+    /// The channel types the user can pick from. Unset allows every channel
+    /// type, categories included.
     pub fn channel_types(
         mut self,
         channel_types: impl IntoIterator<Item = rda_model::channel::ChannelType>,
@@ -510,7 +564,7 @@ impl ApplicationCommandChannelOption {
         self.channel_types = Some(channel_types.into_iter().collect());
         self
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -521,7 +575,7 @@ impl ApplicationCommandChannelOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -532,7 +586,8 @@ impl ApplicationCommandChannelOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -585,6 +640,12 @@ pub struct ApplicationCommandCreateRequest {
 }
 impl ApplicationCommandCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The command name, 1 to 32 characters. Slash command names may only use
+    ///   lowercase letters (where a letter has a lowercase form), digits, `-` and
+    ///   `_`; user and message command names may use mixed case and spaces.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -601,7 +662,8 @@ impl ApplicationCommandCreateRequest {
             kind: None,
         }
     }
-    /// The `contexts` field.
+    /// Where a global command can be run: in guilds, in DMs with the bot, and in
+    /// other DMs and group DMs. Guild commands cannot use the bot DM context.
     pub fn contexts(
         mut self,
         contexts: impl IntoIterator<
@@ -611,7 +673,8 @@ impl ApplicationCommandCreateRequest {
         self.contexts = Some(contexts.into_iter().collect());
         self
     }
-    /// The `default_member_permissions` field.
+    /// The permissions a member needs to see and use the command by default.
+    /// `0` hides it from everyone but administrators.
     pub fn default_member_permissions(
         mut self,
         default_member_permissions: rda_model::permissions::Permissions,
@@ -619,12 +682,15 @@ impl ApplicationCommandCreateRequest {
         self.default_member_permissions = Some(default_member_permissions);
         self
     }
-    /// The `description` field.
+    /// What the command does, 1 to 100 characters, shown in the command picker.
+    /// Required for slash and entry point commands; user and message commands
+    /// use an empty description.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `description_localizations` field.
+    /// The description in other languages, keyed by Discord locale. Each value
+    /// follows the same rules as the description.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -635,12 +701,16 @@ impl ApplicationCommandCreateRequest {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `dm_permission` field.
+    /// Whether a global command can be used in DMs with the bot. Deprecated: use
+    /// [`contexts`](Self::contexts) instead.
     pub fn dm_permission(mut self, dm_permission: bool) -> Self {
         self.dm_permission = Some(dm_permission);
         self
     }
-    /// The `handler` field.
+    /// Who handles a primary entry point command: the app itself, or Discord,
+    /// which launches the Activity and posts a message without asking the app.
+    /// Only for entry point commands of apps with an Activity (the `EMBEDDED`
+    /// flag).
     pub fn handler(
         mut self,
         handler: rda_model::interaction::ApplicationCommandHandler,
@@ -648,7 +718,9 @@ impl ApplicationCommandCreateRequest {
         self.handler = Some(handler);
         self
     }
-    /// The `integration_types` field.
+    /// Where a global command is available: in guilds the app is installed in,
+    /// for users who installed the app, or both. Unset uses the installation
+    /// contexts configured for the app.
     pub fn integration_types(
         mut self,
         integration_types: impl IntoIterator<
@@ -658,7 +730,8 @@ impl ApplicationCommandCreateRequest {
         self.integration_types = Some(integration_types.into_iter().collect());
         self
     }
-    /// The `name_localizations` field.
+    /// The name in other languages, keyed by Discord locale (such as `de`). Each
+    /// value follows the same rules as the name.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -669,7 +742,9 @@ impl ApplicationCommandCreateRequest {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `options` field.
+    /// The command's parameters or subcommands, at most 25; only slash commands
+    /// have options. Required options must come before optional ones, and names
+    /// must be unique within the list.
     pub fn options(
         mut self,
         options: impl IntoIterator<
@@ -679,7 +754,9 @@ impl ApplicationCommandCreateRequest {
         self.options = Some(options.into_iter().map(Into::into).collect());
         self
     }
-    /// The `type` field.
+    /// The kind of command: slash command, user context menu, message context
+    /// menu or primary entry point. Discord creates a slash command when it is
+    /// unset.
     pub fn kind(mut self, kind: rda_model::interaction::ApplicationCommandType) -> Self {
         self.kind = Some(kind);
         self
@@ -747,6 +824,13 @@ pub struct ApplicationCommandIntegerOption {
 }
 impl ApplicationCommandIntegerOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -766,12 +850,16 @@ impl ApplicationCommandIntegerOption {
             kind,
         }
     }
-    /// The `autocomplete` field.
+    /// Whether the bot suggests values while the user types (through
+    /// autocomplete interactions). The user may still send a value that was not
+    /// suggested. Cannot be combined with [`choices`](Self::choices).
     pub fn autocomplete(mut self, autocomplete: bool) -> Self {
         self.autocomplete = Some(autocomplete);
         self
     }
-    /// The `choices` field.
+    /// Fixed values to pick from, at most 25; when set, they are the only values
+    /// a user can send. Cannot be combined with
+    /// [`autocomplete`](Self::autocomplete).
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
@@ -781,7 +869,7 @@ impl ApplicationCommandIntegerOption {
         self.choices = Some(choices.into_iter().collect());
         self
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -792,17 +880,19 @@ impl ApplicationCommandIntegerOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `max_value` field.
+    /// The largest allowed value. Integer options accept values between -2^53+1
+    /// and 2^53-1.
     pub fn max_value(mut self, max_value: i64) -> Self {
         self.max_value = Some(max_value);
         self
     }
-    /// The `min_value` field.
+    /// The smallest allowed value. Integer options accept values between
+    /// -2^53+1 and 2^53-1.
     pub fn min_value(mut self, min_value: i64) -> Self {
         self.min_value = Some(min_value);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -813,7 +903,8 @@ impl ApplicationCommandIntegerOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -870,6 +961,13 @@ pub struct ApplicationCommandMentionableOption {
 }
 impl ApplicationCommandMentionableOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -885,7 +983,7 @@ impl ApplicationCommandMentionableOption {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -896,7 +994,7 @@ impl ApplicationCommandMentionableOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -907,7 +1005,8 @@ impl ApplicationCommandMentionableOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -956,6 +1055,13 @@ pub struct ApplicationCommandNumberOption {
 }
 impl ApplicationCommandNumberOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -975,12 +1081,16 @@ impl ApplicationCommandNumberOption {
             kind,
         }
     }
-    /// The `autocomplete` field.
+    /// Whether the bot suggests values while the user types (through
+    /// autocomplete interactions). The user may still send a value that was not
+    /// suggested. Cannot be combined with [`choices`](Self::choices).
     pub fn autocomplete(mut self, autocomplete: bool) -> Self {
         self.autocomplete = Some(autocomplete);
         self
     }
-    /// The `choices` field.
+    /// Fixed values to pick from, at most 25; when set, they are the only values
+    /// a user can send. Cannot be combined with
+    /// [`autocomplete`](Self::autocomplete).
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
@@ -990,7 +1100,7 @@ impl ApplicationCommandNumberOption {
         self.choices = Some(choices.into_iter().collect());
         self
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -1001,17 +1111,19 @@ impl ApplicationCommandNumberOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `max_value` field.
+    /// The largest allowed value. Number options accept values between -2^53 and
+    /// 2^53.
     pub fn max_value(mut self, max_value: f64) -> Self {
         self.max_value = Some(max_value);
         self
     }
-    /// The `min_value` field.
+    /// The smallest allowed value. Number options accept values between -2^53
+    /// and 2^53.
     pub fn min_value(mut self, min_value: f64) -> Self {
         self.min_value = Some(min_value);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1022,7 +1134,8 @@ impl ApplicationCommandNumberOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -1074,6 +1187,11 @@ pub struct ApplicationCommandOptionIntegerChoice {
 }
 impl ApplicationCommandOptionIntegerChoice {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The text the user sees for the choice, 1 to 100 characters.
+    /// - `value`: The value the bot receives when this choice is picked.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>, value: i64) -> Self {
         Self {
@@ -1082,7 +1200,7 @@ impl ApplicationCommandOptionIntegerChoice {
             value,
         }
     }
-    /// The `name_localizations` field.
+    /// The choice text in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1121,6 +1239,11 @@ pub struct ApplicationCommandOptionNumberChoice {
 }
 impl ApplicationCommandOptionNumberChoice {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The text the user sees for the choice, 1 to 100 characters.
+    /// - `value`: The value the bot receives when this choice is picked.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>, value: f64) -> Self {
         Self {
@@ -1129,7 +1252,7 @@ impl ApplicationCommandOptionNumberChoice {
             value,
         }
     }
-    /// The `name_localizations` field.
+    /// The choice text in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1168,6 +1291,12 @@ pub struct ApplicationCommandOptionStringChoice {
 }
 impl ApplicationCommandOptionStringChoice {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The text the user sees for the choice, 1 to 100 characters.
+    /// - `value`: The value the bot receives when this choice is picked. Discord documents
+    ///   a limit of 100 characters; the request schema allows 6000.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         name: impl Into<rda_model::str::Str>,
@@ -1179,7 +1308,7 @@ impl ApplicationCommandOptionStringChoice {
             value: value.into(),
         }
     }
-    /// The `name_localizations` field.
+    /// The choice text in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1248,7 +1377,8 @@ impl ApplicationCommandPatchRequestPartial {
             options: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `contexts` field.
+    /// Where a global command can be run: in guilds, in DMs with the bot, and in
+    /// other DMs and group DMs. Guild commands cannot use the bot DM context.
     pub fn contexts(
         mut self,
         contexts: impl IntoIterator<
@@ -1259,11 +1389,13 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `contexts` as `null`, which clears it.
+    /// See [`contexts`](Self::contexts) for what the field holds.
     pub fn clear_contexts(mut self) -> Self {
         self.contexts = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_member_permissions` field.
+    /// The permissions a member needs to see and use the command by default.
+    /// `0` hides it from everyone but administrators.
     pub fn default_member_permissions(
         mut self,
         default_member_permissions: rda_model::permissions::Permissions,
@@ -1274,21 +1406,26 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `default_member_permissions` as `null`, which clears it.
+    /// See [`default_member_permissions`](Self::default_member_permissions) for what the field holds.
     pub fn clear_default_member_permissions(mut self) -> Self {
         self.default_member_permissions = rda_model::patch::Patch::Null;
         self
     }
-    /// The `description` field.
+    /// What the command does, 1 to 100 characters, shown in the command picker.
+    /// Required for slash and entry point commands; user and message commands
+    /// use an empty description.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = rda_model::patch::Patch::Set(description.into());
         self
     }
     /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
     pub fn clear_description(mut self) -> Self {
         self.description = rda_model::patch::Patch::Null;
         self
     }
-    /// The `description_localizations` field.
+    /// The description in other languages, keyed by Discord locale. Each value
+    /// follows the same rules as the description.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -1302,21 +1439,27 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `description_localizations` as `null`, which clears it.
+    /// See [`description_localizations`](Self::description_localizations) for what the field holds.
     pub fn clear_description_localizations(mut self) -> Self {
         self.description_localizations = rda_model::patch::Patch::Null;
         self
     }
-    /// The `dm_permission` field.
+    /// Whether a global command can be used in DMs with the bot. Deprecated: use
+    /// [`contexts`](Self::contexts) instead.
     pub fn dm_permission(mut self, dm_permission: bool) -> Self {
         self.dm_permission = rda_model::patch::Patch::Set(dm_permission);
         self
     }
     /// Sends `dm_permission` as `null`, which clears it.
+    /// See [`dm_permission`](Self::dm_permission) for what the field holds.
     pub fn clear_dm_permission(mut self) -> Self {
         self.dm_permission = rda_model::patch::Patch::Null;
         self
     }
-    /// The `handler` field.
+    /// Who handles a primary entry point command: the app itself, or Discord,
+    /// which launches the Activity and posts a message without asking the app.
+    /// Only for entry point commands of apps with an Activity (the `EMBEDDED`
+    /// flag).
     pub fn handler(
         mut self,
         handler: rda_model::interaction::ApplicationCommandHandler,
@@ -1325,11 +1468,14 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `handler` as `null`, which clears it.
+    /// See [`handler`](Self::handler) for what the field holds.
     pub fn clear_handler(mut self) -> Self {
         self.handler = rda_model::patch::Patch::Null;
         self
     }
-    /// The `integration_types` field.
+    /// Where a global command is available: in guilds the app is installed in,
+    /// for users who installed the app, or both. Unset uses the installation
+    /// contexts configured for the app.
     pub fn integration_types(
         mut self,
         integration_types: impl IntoIterator<
@@ -1342,16 +1488,20 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `integration_types` as `null`, which clears it.
+    /// See [`integration_types`](Self::integration_types) for what the field holds.
     pub fn clear_integration_types(mut self) -> Self {
         self.integration_types = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The command name, 1 to 32 characters. Slash command names may only use
+    /// lowercase letters (where a letter has a lowercase form), digits, `-` and
+    /// `_`; user and message command names may use mixed case and spaces.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `name_localizations` field.
+    /// The name in other languages, keyed by Discord locale (such as `de`). Each
+    /// value follows the same rules as the name.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1363,11 +1513,14 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `name_localizations` as `null`, which clears it.
+    /// See [`name_localizations`](Self::name_localizations) for what the field holds.
     pub fn clear_name_localizations(mut self) -> Self {
         self.name_localizations = rda_model::patch::Patch::Null;
         self
     }
-    /// The `options` field.
+    /// The command's parameters or subcommands, at most 25; only slash commands
+    /// have options. Required options must come before optional ones, and names
+    /// must be unique within the list.
     pub fn options(
         mut self,
         options: impl IntoIterator<
@@ -1380,6 +1533,7 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `options` as `null`, which clears it.
+    /// See [`options`](Self::options) for what the field holds.
     pub fn clear_options(mut self) -> Self {
         self.options = rda_model::patch::Patch::Null;
         self
@@ -1448,6 +1602,13 @@ pub struct ApplicationCommandPermission {
 }
 impl ApplicationCommandPermission {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The role, user or channel the overwrite is for. The guild ID stands for
+    ///   `@everyone`, and the guild ID minus 1 for all channels.
+    /// - `permission`: `true` allows the command for the target, `false` denies it.
+    /// - `kind`: Whether `id` names a role, a user or a channel.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -1487,6 +1648,13 @@ pub struct ApplicationCommandRoleOption {
 }
 impl ApplicationCommandRoleOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -1502,7 +1670,7 @@ impl ApplicationCommandRoleOption {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -1513,7 +1681,7 @@ impl ApplicationCommandRoleOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1524,7 +1692,8 @@ impl ApplicationCommandRoleOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -1573,6 +1742,13 @@ pub struct ApplicationCommandStringOption {
 }
 impl ApplicationCommandStringOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -1592,12 +1768,16 @@ impl ApplicationCommandStringOption {
             kind,
         }
     }
-    /// The `autocomplete` field.
+    /// Whether the bot suggests values while the user types (through
+    /// autocomplete interactions). The user may still send a value that was not
+    /// suggested. Cannot be combined with [`choices`](Self::choices).
     pub fn autocomplete(mut self, autocomplete: bool) -> Self {
         self.autocomplete = Some(autocomplete);
         self
     }
-    /// The `choices` field.
+    /// Fixed values to pick from, at most 25; when set, they are the only values
+    /// a user can send. Cannot be combined with
+    /// [`autocomplete`](Self::autocomplete).
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
@@ -1607,7 +1787,7 @@ impl ApplicationCommandStringOption {
         self.choices = Some(choices.into_iter().collect());
         self
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -1618,17 +1798,17 @@ impl ApplicationCommandStringOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `max_length` field.
+    /// The longest allowed input, 1 to 6000 characters.
     pub fn max_length(mut self, max_length: i64) -> Self {
         self.max_length = Some(max_length);
         self
     }
-    /// The `min_length` field.
+    /// The shortest allowed input, 0 to 6000 characters.
     pub fn min_length(mut self, min_length: i64) -> Self {
         self.min_length = Some(min_length);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1639,7 +1819,8 @@ impl ApplicationCommandStringOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -1697,6 +1878,13 @@ pub struct ApplicationCommandSubcommandGroupOption {
 }
 impl ApplicationCommandSubcommandGroupOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -1713,7 +1901,7 @@ impl ApplicationCommandSubcommandGroupOption {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -1724,7 +1912,7 @@ impl ApplicationCommandSubcommandGroupOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1735,7 +1923,7 @@ impl ApplicationCommandSubcommandGroupOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `options` field.
+    /// The subcommands in the group, at most 25.
     pub fn options(
         mut self,
         options: impl IntoIterator<Item = crate::api::ApplicationCommandSubcommandOption>,
@@ -1743,7 +1931,8 @@ impl ApplicationCommandSubcommandGroupOption {
         self.options = Some(options.into_iter().collect());
         self
     }
-    /// The `required` field.
+    /// Listed in the request schema, but Discord does not use `required` for
+    /// subcommands and subcommand groups.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -1792,6 +1981,13 @@ pub struct ApplicationCommandSubcommandOption {
 }
 impl ApplicationCommandSubcommandOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -1808,7 +2004,7 @@ impl ApplicationCommandSubcommandOption {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -1819,7 +2015,7 @@ impl ApplicationCommandSubcommandOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1830,7 +2026,7 @@ impl ApplicationCommandSubcommandOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `options` field.
+    /// The subcommand's parameters, at most 25. Subcommands cannot nest further.
     pub fn options(
         mut self,
         options: impl IntoIterator<Item = impl Into<crate::api::SubcommandOptionRequest>>,
@@ -1838,7 +2034,8 @@ impl ApplicationCommandSubcommandOption {
         self.options = Some(options.into_iter().map(Into::into).collect());
         self
     }
-    /// The `required` field.
+    /// Listed in the request schema, but Discord does not use `required` for
+    /// subcommands and subcommand groups.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -1892,6 +2089,12 @@ pub struct ApplicationCommandUpdateRequest {
 }
 impl ApplicationCommandUpdateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The command name, 1 to 32 characters. Slash command names may only use
+    ///   lowercase letters (where a letter has a lowercase form), digits, `-` and
+    ///   `_`; user and message command names may use mixed case and spaces.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -1909,7 +2112,8 @@ impl ApplicationCommandUpdateRequest {
             kind: None,
         }
     }
-    /// The `contexts` field.
+    /// Where a global command can be run: in guilds, in DMs with the bot, and in
+    /// other DMs and group DMs. Guild commands cannot use the bot DM context.
     pub fn contexts(
         mut self,
         contexts: impl IntoIterator<
@@ -1919,7 +2123,8 @@ impl ApplicationCommandUpdateRequest {
         self.contexts = Some(contexts.into_iter().collect());
         self
     }
-    /// The `default_member_permissions` field.
+    /// The permissions a member needs to see and use the command by default.
+    /// `0` hides it from everyone but administrators.
     pub fn default_member_permissions(
         mut self,
         default_member_permissions: rda_model::permissions::Permissions,
@@ -1927,12 +2132,15 @@ impl ApplicationCommandUpdateRequest {
         self.default_member_permissions = Some(default_member_permissions);
         self
     }
-    /// The `description` field.
+    /// What the command does, 1 to 100 characters, shown in the command picker.
+    /// Required for slash and entry point commands; user and message commands
+    /// use an empty description.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `description_localizations` field.
+    /// The description in other languages, keyed by Discord locale. Each value
+    /// follows the same rules as the description.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -1943,12 +2151,16 @@ impl ApplicationCommandUpdateRequest {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `dm_permission` field.
+    /// Whether a global command can be used in DMs with the bot. Deprecated: use
+    /// [`contexts`](Self::contexts) instead.
     pub fn dm_permission(mut self, dm_permission: bool) -> Self {
         self.dm_permission = Some(dm_permission);
         self
     }
-    /// The `handler` field.
+    /// Who handles a primary entry point command: the app itself, or Discord,
+    /// which launches the Activity and posts a message without asking the app.
+    /// Only for entry point commands of apps with an Activity (the `EMBEDDED`
+    /// flag).
     pub fn handler(
         mut self,
         handler: rda_model::interaction::ApplicationCommandHandler,
@@ -1956,7 +2168,7 @@ impl ApplicationCommandUpdateRequest {
         self.handler = Some(handler);
         self
     }
-    /// The `id` field.
+    /// The ID of the existing command this entry stands for.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -1964,7 +2176,9 @@ impl ApplicationCommandUpdateRequest {
         self.id = Some(id);
         self
     }
-    /// The `integration_types` field.
+    /// Where a global command is available: in guilds the app is installed in,
+    /// for users who installed the app, or both. Unset uses the installation
+    /// contexts configured for the app.
     pub fn integration_types(
         mut self,
         integration_types: impl IntoIterator<
@@ -1974,7 +2188,8 @@ impl ApplicationCommandUpdateRequest {
         self.integration_types = Some(integration_types.into_iter().collect());
         self
     }
-    /// The `name_localizations` field.
+    /// The name in other languages, keyed by Discord locale (such as `de`). Each
+    /// value follows the same rules as the name.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -1985,7 +2200,9 @@ impl ApplicationCommandUpdateRequest {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `options` field.
+    /// The command's parameters or subcommands, at most 25; only slash commands
+    /// have options. Required options must come before optional ones, and names
+    /// must be unique within the list.
     pub fn options(
         mut self,
         options: impl IntoIterator<
@@ -1995,7 +2212,9 @@ impl ApplicationCommandUpdateRequest {
         self.options = Some(options.into_iter().map(Into::into).collect());
         self
     }
-    /// The `type` field.
+    /// The kind of command: slash command, user context menu, message context
+    /// menu or primary entry point. Discord creates a slash command when it is
+    /// unset.
     pub fn kind(mut self, kind: rda_model::interaction::ApplicationCommandType) -> Self {
         self.kind = Some(kind);
         self
@@ -2062,6 +2281,13 @@ pub struct ApplicationCommandUserOption {
 }
 impl ApplicationCommandUserOption {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: What the option is for, 1 to 100 characters.
+    /// - `name`: The option name, 1 to 32 characters, following the slash command name
+    ///   rules. Unique within its list.
+    /// - `kind`: The option type. Each option struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -2077,7 +2303,7 @@ impl ApplicationCommandUserOption {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// The option description in other languages, keyed by Discord locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -2088,7 +2314,7 @@ impl ApplicationCommandUserOption {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// The option name in other languages, keyed by Discord locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -2099,7 +2325,8 @@ impl ApplicationCommandUserOption {
         self.name_localizations = Some(name_localizations);
         self
     }
-    /// The `required` field.
+    /// Whether the user must fill in the option. Optional by default; required
+    /// options must come before optional ones.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -2141,7 +2368,8 @@ impl ApplicationIntegrationTypeConfiguration {
             oauth2_install_params: None,
         }
     }
-    /// The `oauth2_install_params` field.
+    /// The scopes and permissions of the default in-app authorization link for
+    /// this installation context.
     pub fn oauth2_install_params(
         mut self,
         oauth2_install_params: crate::api::ApplicationOAuth2InstallParams,
@@ -2184,7 +2412,7 @@ impl ApplicationOAuth2InstallParams {
             scopes: None,
         }
     }
-    /// The `permissions` field.
+    /// The permissions requested for the bot's role.
     pub fn permissions(
         mut self,
         permissions: rda_model::permissions::Permissions,
@@ -2192,7 +2420,8 @@ impl ApplicationOAuth2InstallParams {
         self.permissions = Some(permissions);
         self
     }
-    /// The `scopes` field.
+    /// The OAuth2 scopes the app is added with: `bot`, `applications.commands`
+    /// or both.
     pub fn scopes(
         mut self,
         scopes: impl IntoIterator<Item = rda_model::application::OAuth2Scope>,
@@ -2239,6 +2468,17 @@ pub struct ApplicationRoleConnectionsMetadataItemRequest {
 }
 impl ApplicationRoleConnectionsMetadataItemRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `description`: The field's description, 1 to 200 characters.
+    /// - `key`: The key of the field in users' role connection metadata, 1 to 50
+    ///   characters of `a-z`, `0-9` and `_`. An application can define at most 5
+    ///   fields.
+    /// - `name`: The field's name, 1 to 100 characters.
+    /// - `kind`: How a user's value is compared with the value a guild configures:
+    ///   integer comparisons, date comparisons in days before today, or boolean
+    ///   equality.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         description: impl Into<rda_model::str::Str>,
@@ -2255,7 +2495,7 @@ impl ApplicationRoleConnectionsMetadataItemRequest {
             kind,
         }
     }
-    /// The `description_localizations` field.
+    /// Translations of the description, keyed by locale.
     pub fn description_localizations(
         mut self,
         description_localizations: std::collections::BTreeMap<
@@ -2266,7 +2506,7 @@ impl ApplicationRoleConnectionsMetadataItemRequest {
         self.description_localizations = Some(description_localizations);
         self
     }
-    /// The `name_localizations` field.
+    /// Translations of the name, keyed by locale.
     pub fn name_localizations(
         mut self,
         name_localizations: std::collections::BTreeMap<
@@ -2357,17 +2597,19 @@ impl ApplicationUpdateFormPartial {
             kind: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `cover_image` field.
+    /// The default cover image of rich presence invites, as a data URI.
     pub fn cover_image(mut self, cover_image: impl Into<rda_model::str::Str>) -> Self {
         self.cover_image = rda_model::patch::Patch::Set(cover_image.into());
         self
     }
     /// Sends `cover_image` as `null`, which clears it.
+    /// See [`cover_image`](Self::cover_image) for what the field holds.
     pub fn clear_cover_image(mut self) -> Self {
         self.cover_image = rda_model::patch::Patch::Null;
         self
     }
-    /// The `custom_install_url` field.
+    /// The custom authorization URL used to add the app, if the app uses one;
+    /// up to 2048 characters.
     pub fn custom_install_url(
         mut self,
         custom_install_url: impl Into<rda_model::str::Str>,
@@ -2378,21 +2620,24 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `custom_install_url` as `null`, which clears it.
+    /// See [`custom_install_url`](Self::custom_install_url) for what the field holds.
     pub fn clear_custom_install_url(mut self) -> Self {
         self.custom_install_url = rda_model::patch::Patch::Null;
         self
     }
-    /// The `description` field.
+    /// The application's description. Discord documents a string; the request
+    /// schema declares an object, so the value is passed on as raw JSON.
     pub fn description(mut self, description: rda_model::raw::RawValue) -> Self {
         self.description = rda_model::patch::Patch::Set(description);
         self
     }
     /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
     pub fn clear_description(mut self) -> Self {
         self.description = rda_model::patch::Patch::Null;
         self
     }
-    /// The `event_webhooks_status` field.
+    /// Turns webhook events on or off.
     pub fn event_webhooks_status(
         mut self,
         event_webhooks_status: rda_model::application::ApplicationEventWebhooksStatus,
@@ -2401,11 +2646,12 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `event_webhooks_status` as `null`, which clears it.
+    /// See [`event_webhooks_status`](Self::event_webhooks_status) for what the field holds.
     pub fn clear_event_webhooks_status(mut self) -> Self {
         self.event_webhooks_status = rda_model::patch::Patch::Null;
         self
     }
-    /// The `event_webhooks_types` field.
+    /// The webhook event types the app subscribes to.
     pub fn event_webhooks_types(
         mut self,
         event_webhooks_types: impl IntoIterator<
@@ -2418,11 +2664,12 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `event_webhooks_types` as `null`, which clears it.
+    /// See [`event_webhooks_types`](Self::event_webhooks_types) for what the field holds.
     pub fn clear_event_webhooks_types(mut self) -> Self {
         self.event_webhooks_types = rda_model::patch::Patch::Null;
         self
     }
-    /// The `event_webhooks_url` field.
+    /// The URL Discord posts webhook events to, up to 2048 characters.
     pub fn event_webhooks_url(
         mut self,
         event_webhooks_url: impl Into<rda_model::str::Str>,
@@ -2433,11 +2680,12 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `event_webhooks_url` as `null`, which clears it.
+    /// See [`event_webhooks_url`](Self::event_webhooks_url) for what the field holds.
     pub fn clear_event_webhooks_url(mut self) -> Self {
         self.event_webhooks_url = rda_model::patch::Patch::Null;
         self
     }
-    /// The `explicit_content_filter` field.
+    /// The explicit content filter setting of the application.
     pub fn explicit_content_filter(
         mut self,
         explicit_content_filter: rda_model::application::ApplicationExplicitContentFilterType,
@@ -2448,31 +2696,36 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `explicit_content_filter` as `null`, which clears it.
+    /// See [`explicit_content_filter`](Self::explicit_content_filter) for what the field holds.
     pub fn clear_explicit_content_filter(mut self) -> Self {
         self.explicit_content_filter = rda_model::patch::Patch::Null;
         self
     }
-    /// The `flags` field.
+    /// The application's public flags. Only the limited gateway intent flags
+    /// (presence, guild members and message content) can be changed this way.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
     }
     /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
     pub fn clear_flags(mut self) -> Self {
         self.flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `icon` field.
+    /// The application's icon as a data URI.
     pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
         self.icon = rda_model::patch::Patch::Set(icon.into());
         self
     }
     /// Sends `icon` as `null`, which clears it.
+    /// See [`icon`](Self::icon) for what the field holds.
     pub fn clear_icon(mut self) -> Self {
         self.icon = rda_model::patch::Patch::Null;
         self
     }
-    /// The `install_params` field.
+    /// The scopes and permissions of the app's default in-app authorization
+    /// link, if the app uses one.
     pub fn install_params(
         mut self,
         install_params: crate::api::ApplicationOAuth2InstallParams,
@@ -2481,11 +2734,13 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `install_params` as `null`, which clears it.
+    /// See [`install_params`](Self::install_params) for what the field holds.
     pub fn clear_install_params(mut self) -> Self {
         self.install_params = rda_model::patch::Patch::Null;
         self
     }
-    /// The `integration_types_config` field.
+    /// The default scopes and permissions per installation context, keyed by
+    /// integration type (`"0"` for guild installs, `"1"` for user installs).
     pub fn integration_types_config(
         mut self,
         integration_types_config: std::collections::BTreeMap<
@@ -2499,11 +2754,14 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `integration_types_config` as `null`, which clears it.
+    /// See [`integration_types_config`](Self::integration_types_config) for what the field holds.
     pub fn clear_integration_types_config(mut self) -> Self {
         self.integration_types_config = rda_model::patch::Patch::Null;
         self
     }
-    /// The `interactions_endpoint_url` field.
+    /// The URL Discord sends interactions to over HTTP instead of the gateway,
+    /// up to 2048 characters. Discord checks that the endpoint answers its
+    /// validation requests before accepting it.
     pub fn interactions_endpoint_url(
         mut self,
         interactions_endpoint_url: impl Into<rda_model::str::Str>,
@@ -2514,21 +2772,25 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `interactions_endpoint_url` as `null`, which clears it.
+    /// See [`interactions_endpoint_url`](Self::interactions_endpoint_url) for what the field holds.
     pub fn clear_interactions_endpoint_url(mut self) -> Self {
         self.interactions_endpoint_url = rda_model::patch::Patch::Null;
         self
     }
-    /// The `max_participants` field.
+    /// The maximum number of participants of the application's activity;
+    /// `-1` is the lowest value the schema allows.
     pub fn max_participants(mut self, max_participants: i64) -> Self {
         self.max_participants = rda_model::patch::Patch::Set(max_participants);
         self
     }
     /// Sends `max_participants` as `null`, which clears it.
+    /// See [`max_participants`](Self::max_participants) for what the field holds.
     pub fn clear_max_participants(mut self) -> Self {
         self.max_participants = rda_model::patch::Patch::Null;
         self
     }
-    /// The `role_connections_verification_url` field.
+    /// The URL users visit to link their account for linked roles, up to 2048
+    /// characters.
     pub fn role_connections_verification_url(
         mut self,
         role_connections_verification_url: impl Into<rda_model::str::Str>,
@@ -2539,21 +2801,23 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `role_connections_verification_url` as `null`, which clears it.
+    /// See [`role_connections_verification_url`](Self::role_connections_verification_url) for what the field holds.
     pub fn clear_role_connections_verification_url(mut self) -> Self {
         self.role_connections_verification_url = rda_model::patch::Patch::Null;
         self
     }
-    /// The `tags` field.
+    /// Up to 5 tags describing what the app does, each up to 20 characters.
     pub fn tags(mut self, tags: impl IntoIterator<Item = rda_model::str::Str>) -> Self {
         self.tags = rda_model::patch::Patch::Set(tags.into_iter().collect());
         self
     }
     /// Sends `tags` as `null`, which clears it.
+    /// See [`tags`](Self::tags) for what the field holds.
     pub fn clear_tags(mut self) -> Self {
         self.tags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `team_id` field.
+    /// The team that owns the application.
     pub fn team_id(
         mut self,
         team_id: rda_model::id::Id<rda_model::id::marker::TeamMarker>,
@@ -2562,16 +2826,18 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `team_id` as `null`, which clears it.
+    /// See [`team_id`](Self::team_id) for what the field holds.
     pub fn clear_team_id(mut self) -> Self {
         self.team_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `type` field.
+    /// The application's type.
     pub fn kind(mut self, kind: rda_model::application::ApplicationType) -> Self {
         self.kind = rda_model::patch::Patch::Set(kind);
         self
     }
     /// Sends `type` as `null`, which clears it.
+    /// See [`kind`](Self::kind) for what the field holds.
     pub fn clear_kind(mut self) -> Self {
         self.kind = rda_model::patch::Patch::Null;
         self
@@ -2675,12 +2941,15 @@ impl BanUserFromGuildRequest {
             delete_message_seconds: None,
         }
     }
-    /// The `delete_message_days` field.
+    /// How many days of the user's recent messages to delete, 0 to 7. Deprecated:
+    /// use [`delete_message_seconds`](Self::delete_message_seconds), which allows
+    /// finer steps.
     pub fn delete_message_days(mut self, delete_message_days: i64) -> Self {
         self.delete_message_days = Some(delete_message_days);
         self
     }
-    /// The `delete_message_seconds` field.
+    /// How far back to delete the banned user's messages, in seconds, from 0 to
+    /// 604800 (7 days). Nothing is deleted when it is unset or 0.
     pub fn delete_message_seconds(mut self, delete_message_seconds: i64) -> Self {
         self.delete_message_seconds = Some(delete_message_seconds);
         self
@@ -2737,7 +3006,9 @@ impl BaseCreateMessageCreateRequest {
             sticker_ids: None,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Which mentions in the content notify anyone. Unset means every mention in
+    /// the text notifies (users, roles, `@everyone` and `@here`). Set it when the
+    /// content contains user input.
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -2745,7 +3016,9 @@ impl BaseCreateMessageCreateRequest {
         self.allowed_mentions = Some(allowed_mentions);
         self
     }
-    /// The `attachments` field.
+    /// Metadata for the files uploaded with the message, at most 10: each entry's
+    /// `id` matches the index of its file part. Files themselves are sent as
+    /// `multipart/form-data`.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -2753,7 +3026,9 @@ impl BaseCreateMessageCreateRequest {
         self.attachments = Some(attachments.into_iter().collect());
         self
     }
-    /// The `components` field.
+    /// Interactive or layout components, up to 40 in total. With the
+    /// `IS_COMPONENTS_V2` flag, components are the only content the message may
+    /// have.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -2763,12 +3038,15 @@ impl BaseCreateMessageCreateRequest {
         self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
-    /// The `content` field.
+    /// The text of the post's first message. Discord documents a limit of 2000
+    /// characters; the request schema allows 4000. The message needs at least one
+    /// of content, embeds, stickers, components or files.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = Some(content.into());
         self
     }
-    /// The `embeds` field.
+    /// Rich embeds to show, at most 10. All embeds of a message together may have
+    /// at most 6000 characters of text.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -2776,17 +3054,18 @@ impl BaseCreateMessageCreateRequest {
         self.embeds = Some(embeds.into_iter().collect());
         self
     }
-    /// The `flags` field.
+    /// Message flags. Only `SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS` and
+    /// `IS_COMPONENTS_V2` can be set.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `poll` field.
+    /// A poll to attach to the message.
     pub fn poll(mut self, poll: crate::api::PollCreateRequest) -> Self {
         self.poll = Some(poll);
         self
     }
-    /// The `shared_client_theme` field.
+    /// A custom client color theme to share in the message.
     pub fn shared_client_theme(
         mut self,
         shared_client_theme: crate::api::CustomClientThemeShareRequest,
@@ -2794,7 +3073,7 @@ impl BaseCreateMessageCreateRequest {
         self.shared_client_theme = Some(shared_client_theme);
         self
     }
-    /// The `sticker_ids` field.
+    /// Up to 3 stickers of the guild to send with the message.
     pub fn sticker_ids(
         mut self,
         sticker_ids: impl IntoIterator<
@@ -2856,11 +3135,15 @@ pub struct BlockMessageAction {
 }
 impl BlockMessageAction {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `kind`: Always the block message action: the message is not posted.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(kind: rda_model::automod::AutomodActionType) -> Self {
         Self { metadata: None, kind }
     }
-    /// The `metadata` field.
+    /// An optional explanation shown to the member.
     pub fn metadata(mut self, metadata: crate::api::BlockMessageActionMetadata) -> Self {
         self.metadata = Some(metadata);
         self
@@ -2892,7 +3175,8 @@ impl BlockMessageActionMetadata {
     pub fn new() -> Self {
         Self { custom_message: None }
     }
-    /// The `custom_message` field.
+    /// The explanation members see when their message is blocked. Discord
+    /// documents a limit of 150 characters; the request schema allows 300.
     pub fn custom_message(
         mut self,
         custom_message: impl Into<rda_model::str::Str>,
@@ -2929,6 +3213,11 @@ pub struct BotAccountPatchRequest {
 }
 impl BotAccountPatchRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `username`: The bot's new username, 2 to 32 characters. Changing it may give the
+    ///   account a new random discriminator.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(username: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -2937,22 +3226,24 @@ impl BotAccountPatchRequest {
             username: username.into(),
         }
     }
-    /// The `avatar` field.
+    /// The bot's new avatar as a data URI.
     pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
         self.avatar = rda_model::patch::Patch::Set(avatar.into());
         self
     }
     /// Sends `avatar` as `null`, which clears it.
+    /// See [`avatar`](Self::avatar) for what the field holds.
     pub fn clear_avatar(mut self) -> Self {
         self.avatar = rda_model::patch::Patch::Null;
         self
     }
-    /// The `banner` field.
+    /// The bot's new profile banner as a data URI.
     pub fn banner(mut self, banner: impl Into<rda_model::str::Str>) -> Self {
         self.banner = rda_model::patch::Patch::Set(banner.into());
         self
     }
     /// Sends `banner` as `null`, which clears it.
+    /// See [`banner`](Self::banner) for what the field holds.
     pub fn clear_banner(mut self) -> Self {
         self.banner = rda_model::patch::Patch::Null;
         self
@@ -2988,6 +3279,13 @@ pub struct BotAddGuildMemberRequest {
 }
 impl BotAddGuildMemberRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `access_token`: An OAuth2 access token of the user to add, granted to this bot's
+    ///   application with the `guilds.join` scope. The request itself must be
+    ///   authorized with the same application's bot token, and the bot must be in
+    ///   the guild with the `CREATE_INSTANT_INVITE` permission.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(access_token: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -2999,27 +3297,33 @@ impl BotAddGuildMemberRequest {
             roles: None,
         }
     }
-    /// The `deaf` field.
+    /// Whether the member joins server-deafened in voice channels. Needs the
+    /// `DEAFEN_MEMBERS` permission.
     pub fn deaf(mut self, deaf: bool) -> Self {
         self.deaf = Some(deaf);
         self
     }
-    /// The `flags` field.
+    /// Guild member flags to give the new member. The only flag apps may set is
+    /// `BYPASSES_VERIFICATION` (`1 << 2`), which lets the member talk without
+    /// meeting the guild's verification level.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `mute` field.
+    /// Whether the member joins server-muted in voice channels. Needs the
+    /// `MUTE_MEMBERS` permission.
     pub fn mute(mut self, mute: bool) -> Self {
         self.mute = Some(mute);
         self
     }
-    /// The `nick` field.
+    /// The member's nickname in the guild, up to 32 characters. Needs the
+    /// `MANAGE_NICKNAMES` permission.
     pub fn nick(mut self, nick: impl Into<rda_model::str::Str>) -> Self {
         self.nick = Some(nick.into());
         self
     }
-    /// The `roles` field.
+    /// The roles the member joins with, up to 250. Needs the `MANAGE_ROLES`
+    /// permission.
     pub fn roles(
         mut self,
         roles: impl IntoIterator<
@@ -3066,6 +3370,12 @@ pub struct BotPartnerSdkTokenRequest {
 }
 impl BotPartnerSdkTokenRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `external_user_id`: The user's unique ID in the game's own account system, 1 to 1024
+    ///   characters. Discord creates a provisional account for it if none exists
+    ///   yet. Call this only from a backend: the request uses the bot token.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(external_user_id: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -3074,7 +3384,7 @@ impl BotPartnerSdkTokenRequest {
             provisional_user_id: None,
         }
     }
-    /// The `preferred_global_name` field.
+    /// The display name to give the provisional account, 1 to 32 characters.
     pub fn preferred_global_name(
         mut self,
         preferred_global_name: impl Into<rda_model::str::Str>,
@@ -3082,7 +3392,8 @@ impl BotPartnerSdkTokenRequest {
         self.preferred_global_name = Some(preferred_global_name.into());
         self
     }
-    /// The `provisional_user_id` field.
+    /// The Discord ID of an existing provisional account to issue the token
+    /// for.
     pub fn provisional_user_id(
         mut self,
         provisional_user_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -3116,6 +3427,11 @@ pub struct BotPartnerSdkUnmergeProvisionalAccountRequest {
 }
 impl BotPartnerSdkUnmergeProvisionalAccountRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `external_user_id`: The user's ID in the game's own account system, 1 to 1024 characters,
+    ///   whose Discord account is split off into a provisional account again.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(external_user_id: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -3142,6 +3458,11 @@ pub struct BulkAddInviteTargetUsersRequest {
 }
 impl BulkAddInviteTargetUsersRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `user_ids`: The users to add to the invite's allowed users, 1 to 1000. Needs the bot
+    ///   to be the inviter or to have `MANAGE_GUILD`.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         user_ids: impl IntoIterator<
@@ -3173,6 +3494,12 @@ pub struct BulkBanUsersRequest {
 }
 impl BulkBanUsersRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `user_ids`: The users to ban, at most 200. Users that cannot be banned, or are
+    ///   banned already, are listed as failed in the response rather than failing
+    ///   the request; Discord fails the request only when none could be banned.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         user_ids: impl IntoIterator<
@@ -3184,7 +3511,8 @@ impl BulkBanUsersRequest {
             user_ids: user_ids.into_iter().collect(),
         }
     }
-    /// The `delete_message_seconds` field.
+    /// How far back to delete the banned user's messages, in seconds, from 0 to
+    /// 604800 (7 days). Nothing is deleted when it is unset or 0.
     pub fn delete_message_seconds(mut self, delete_message_seconds: i64) -> Self {
         self.delete_message_seconds = Some(delete_message_seconds);
         self
@@ -3212,6 +3540,12 @@ pub struct BulkDeleteMessagesRequest {
 }
 impl BulkDeleteMessagesRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `messages`: The messages to delete, 2 to 100 IDs. IDs that do not exist still count
+    ///   toward the limits. Discord rejects the whole request when an ID is
+    ///   repeated or a message is older than two weeks.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         messages: impl IntoIterator<
@@ -3248,6 +3582,10 @@ pub struct BulkLobbyMemberRequest {
 }
 impl BulkLobbyMemberRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The Discord user ID of the member.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
         Self {
@@ -3258,7 +3596,9 @@ impl BulkLobbyMemberRequest {
             remove_member: None,
         }
     }
-    /// The `additional_name` field.
+    /// A second display name for the member, such as a character name, 1 to 80
+    /// characters. Only the HTTP API can set it. Leaving it unset keeps an
+    /// existing member's current value.
     pub fn additional_name(
         mut self,
         additional_name: impl Into<rda_model::str::Str>,
@@ -3266,12 +3606,14 @@ impl BulkLobbyMemberRequest {
         self.additional_name = Some(additional_name.into());
         self
     }
-    /// The `flags` field.
+    /// Lobby member flags as a raw bit field; bit 0 lets the member link a text
+    /// channel to the lobby.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `metadata` field.
+    /// String key/value pairs stored on the membership, at most 1000 characters
+    /// in total.
     pub fn metadata(
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
@@ -3279,7 +3621,8 @@ impl BulkLobbyMemberRequest {
         self.metadata = Some(metadata);
         self
     }
-    /// The `remove_member` field.
+    /// Whether the user is removed from the lobby instead of added or updated.
+    /// Off by default.
     pub fn remove_member(mut self, remove_member: bool) -> Self {
         self.remove_member = Some(remove_member);
         self
@@ -3316,6 +3659,11 @@ pub struct BulkRemoveInviteTargetUsersRequest {
 }
 impl BulkRemoveInviteTargetUsersRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `user_ids`: The users to remove from the invite's allowed users, 1 to 1000. Needs the
+    ///   bot to be the inviter or to have `MANAGE_GUILD`.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         user_ids: impl IntoIterator<
@@ -3360,7 +3708,7 @@ impl BulkUpdateGuildChannelsRequestItem {
             position: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `id` field.
+    /// The channel to move.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -3369,21 +3717,27 @@ impl BulkUpdateGuildChannelsRequestItem {
         self
     }
     /// Sends `id` as `null`, which clears it.
+    /// See [`id`](Self::id) for what the field holds.
     pub fn clear_id(mut self) -> Self {
         self.id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `lock_permissions` field.
+    /// When the channel moves to a new category, whether its permission
+    /// overwrites are replaced with the category's.
     pub fn lock_permissions(mut self, lock_permissions: bool) -> Self {
         self.lock_permissions = rda_model::patch::Patch::Set(lock_permissions);
         self
     }
     /// Sends `lock_permissions` as `null`, which clears it.
+    /// See [`lock_permissions`](Self::lock_permissions) for what the field holds.
     pub fn clear_lock_permissions(mut self) -> Self {
         self.lock_permissions = rda_model::patch::Patch::Null;
         self
     }
-    /// The `parent_id` field.
+    /// The category to move the channel into; clearing it moves the channel out
+    /// of its category. Only one entry per request may change the parent
+    /// (Discord answers 400 with code 40009 otherwise), and moving needs
+    /// `MANAGE_CHANNELS` on the channel and on the destination.
     pub fn parent_id(
         mut self,
         parent_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -3392,16 +3746,20 @@ impl BulkUpdateGuildChannelsRequestItem {
         self
     }
     /// Sends `parent_id` as `null`, which clears it.
+    /// See [`parent_id`](Self::parent_id) for what the field holds.
     pub fn clear_parent_id(mut self) -> Self {
         self.parent_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `position` field.
+    /// The channel's new position; channels with the same position are ordered
+    /// by ID. Reordering needs `MANAGE_CHANNELS` on the guild or the current
+    /// category, and may include channels the bot cannot see.
     pub fn position(mut self, position: i64) -> Self {
         self.position = rda_model::patch::Patch::Set(position);
         self
     }
     /// Sends `position` as `null`, which clears it.
+    /// See [`position`](Self::position) for what the field holds.
     pub fn clear_position(mut self) -> Self {
         self.position = rda_model::patch::Patch::Null;
         self
@@ -3450,6 +3808,14 @@ pub struct ButtonComponentForMessageRequest {
 }
 impl ButtonComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `style`: The button style. Primary, secondary, success and danger buttons need a
+    ///   [`custom_id`](Self::custom_id); link buttons need a [`url`](Self::url);
+    ///   premium buttons need a [`sku_id`](Self::sku_id). Link and premium buttons
+    ///   do not send interactions.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         style: rda_model::component::ButtonStyleType,
@@ -3467,32 +3833,39 @@ impl ButtonComponentForMessageRequest {
             url: None,
         }
     }
-    /// The `custom_id` field.
+    /// An ID of the bot's choice, 1 to 100 characters, sent back in the
+    /// interaction when a user uses the component; handy for carrying state. No
+    /// two components of one message or modal may share it.
     pub fn custom_id(mut self, custom_id: impl Into<rda_model::str::Str>) -> Self {
         self.custom_id = Some(custom_id.into());
         self
     }
-    /// The `disabled` field.
+    /// Whether the button is shown greyed out and cannot be clicked. Off by
+    /// default.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `emoji` field.
+    /// An emoji shown on the button. Premium buttons cannot have one.
     pub fn emoji(mut self, emoji: crate::api::ComponentEmojiForRequest) -> Self {
         self.emoji = Some(emoji);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `label` field.
+    /// The text on the button, up to 80 characters. Premium buttons cannot have
+    /// one.
     pub fn label(mut self, label: impl Into<rda_model::str::Str>) -> Self {
         self.label = Some(label.into());
         self
     }
-    /// The `sku_id` field.
+    /// The SKU a premium button sells. Only for premium buttons, which cannot
+    /// have a custom ID, label, URL or emoji.
     pub fn sku_id(
         mut self,
         sku_id: rda_model::id::Id<rda_model::id::marker::SkuMarker>,
@@ -3500,7 +3873,8 @@ impl ButtonComponentForMessageRequest {
         self.sku_id = Some(sku_id);
         self
     }
-    /// The `url` field.
+    /// The link a link button opens, up to 512 characters. Only for link
+    /// buttons.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
@@ -3548,6 +3922,11 @@ pub struct ByNWeekday {
 }
 impl ByNWeekday {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `day`: The weekday within that week.
+    /// - `n`: The week of the month, 1 to 5.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(day: rda_model::scheduled_event::RecurrenceRuleWeekday, n: i64) -> Self {
         Self { day, n }
@@ -3576,6 +3955,11 @@ pub struct ChannelPermissionOverwriteRequest {
 }
 impl ChannelPermissionOverwriteRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The role or user the overwrite applies to; [`kind`](Self::kind) says
+    ///   which.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
         Self {
@@ -3585,17 +3969,17 @@ impl ChannelPermissionOverwriteRequest {
             kind: None,
         }
     }
-    /// The `allow` field.
+    /// The permissions the overwrite grants. Unset means none (`0`).
     pub fn allow(mut self, allow: rda_model::permissions::Permissions) -> Self {
         self.allow = Some(allow);
         self
     }
-    /// The `deny` field.
+    /// The permissions the overwrite takes away. Unset means none (`0`).
     pub fn deny(mut self, deny: rda_model::permissions::Permissions) -> Self {
         self.deny = Some(deny);
         self
     }
-    /// The `type` field.
+    /// Whether `id` names a role or a member.
     pub fn kind(mut self, kind: rda_model::channel::PermissionOverwriteType) -> Self {
         self.kind = Some(kind);
         self
@@ -3638,6 +4022,13 @@ pub struct ChannelSelectComponentForMessageRequest {
 }
 impl ChannelSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -3656,7 +4047,7 @@ impl ChannelSelectComponentForMessageRequest {
             kind,
         }
     }
-    /// The `channel_types` field.
+    /// The channel types the menu offers. Unset offers every type.
     pub fn channel_types(
         mut self,
         channel_types: impl IntoIterator<Item = rda_model::channel::ChannelType>,
@@ -3664,7 +4055,8 @@ impl ChannelSelectComponentForMessageRequest {
         self.channel_types = Some(channel_types.into_iter().collect());
         self
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<Item = crate::api::ChannelSelectDefaultValue>,
@@ -3672,32 +4064,36 @@ impl ChannelSelectComponentForMessageRequest {
         self.default_values = Some(default_values.into_iter().collect());
         self
     }
-    /// The `disabled` field.
+    /// Whether the menu is shown greyed out and cannot be used. Off by
+    /// default.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Only used in modals; Discord ignores it in messages.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -3756,6 +4152,13 @@ pub struct ChannelSelectComponentForModalRequest {
 }
 impl ChannelSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -3774,7 +4177,7 @@ impl ChannelSelectComponentForModalRequest {
             kind,
         }
     }
-    /// The `channel_types` field.
+    /// The channel types the menu offers. Unset offers every type.
     pub fn channel_types(
         mut self,
         channel_types: impl IntoIterator<Item = rda_model::channel::ChannelType>,
@@ -3782,7 +4185,8 @@ impl ChannelSelectComponentForModalRequest {
         self.channel_types = Some(channel_types.into_iter().collect());
         self
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<Item = crate::api::ChannelSelectDefaultValue>,
@@ -3790,32 +4194,37 @@ impl ChannelSelectComponentForModalRequest {
         self.default_values = Some(default_values.into_iter().collect());
         self
     }
-    /// The `disabled` field.
+    /// Modals cannot contain disabled components: Discord rejects the modal when
+    /// this is `true`.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Whether the user must make a choice to submit the modal. Required by
+    /// default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -3866,6 +4275,12 @@ pub struct ChannelSelectDefaultValue {
 }
 impl ChannelSelectDefaultValue {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The ID of the channel, role or user to preselect.
+    /// - `kind`: What the ID stands for. Each default value struct accepts only its own
+    ///   kind.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -3897,6 +4312,13 @@ pub struct CheckboxComponentForModalRequest {
 }
 impl CheckboxComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -3909,12 +4331,15 @@ impl CheckboxComponentForModalRequest {
             kind,
         }
     }
-    /// The `default` field.
+    /// Whether the box is checked in advance. A single checkbox cannot be made
+    /// required; use a checkbox group with one option for that.
     pub fn default(mut self, default: bool) -> Self {
         self.default = Some(default);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -3952,6 +4377,14 @@ pub struct CheckboxGroupComponentForModalRequest {
 }
 impl CheckboxGroupComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `options`: The checkboxes, 1 to 10.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -3968,22 +4401,26 @@ impl CheckboxGroupComponentForModalRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many boxes may be checked at most, 1 to 10; all of them when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many boxes must be checked at least, 0 to 10; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `required` field.
+    /// Whether checking boxes is needed to submit the modal. Required by
+    /// default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -4025,6 +4462,11 @@ pub struct CheckboxGroupOptionForRequest {
 }
 impl CheckboxGroupOptionForRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `label`: The text the user sees, 1 to 100 characters.
+    /// - `value`: The value the bot receives for the option, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         label: impl Into<rda_model::str::Str>,
@@ -4037,12 +4479,12 @@ impl CheckboxGroupOptionForRequest {
             value: value.into(),
         }
     }
-    /// The `default` field.
+    /// Whether the option is selected in advance.
     pub fn default(mut self, default: bool) -> Self {
         self.default = Some(default);
         self
     }
-    /// The `description` field.
+    /// A second line of text, up to 100 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
@@ -4075,6 +4517,11 @@ pub struct ComponentEmojiForRequest {
 }
 impl ComponentEmojiForRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The name of the custom emoji, or the Unicode character of a standard
+    ///   emoji.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -4082,7 +4529,7 @@ impl ComponentEmojiForRequest {
             name: name.into(),
         }
     }
-    /// The `id` field.
+    /// The ID of a custom emoji; leave it unset for a standard emoji.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -4117,6 +4564,12 @@ pub struct ContainerComponentForMessageRequest {
 }
 impl ContainerComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `components`: The components inside the container: action rows, text displays,
+    ///   sections, media galleries, separators and files.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         components: impl IntoIterator<
@@ -4132,17 +4585,20 @@ impl ContainerComponentForMessageRequest {
             kind,
         }
     }
-    /// The `accent_color` field.
+    /// The color of the bar on the container's edge, as RGB from `0x000000` to
+    /// `0xFFFFFF`.
     pub fn accent_color(mut self, accent_color: i64) -> Self {
         self.accent_color = Some(accent_color);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `spoiler` field.
+    /// Whether the whole container is blurred until clicked. Off by default.
     pub fn spoiler(mut self, spoiler: bool) -> Self {
         self.spoiler = Some(spoiler);
         self
@@ -4178,6 +4634,13 @@ pub struct CreateApplicationEmojiRequest {
 }
 impl CreateApplicationEmojiRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `image`: The emoji image as a data URI, 128x128 pixels. The file may be at most
+    ///   256 KiB; a GIF makes an animated emoji.
+    /// - `name`: The emoji's name, 2 to 32 characters; it is what goes between the colons
+    ///   in `:name:`.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         image: impl Into<rda_model::str::Str>,
@@ -4211,6 +4674,12 @@ pub struct CreateEntitlementRequestData {
 }
 impl CreateEntitlementRequestData {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `owner_id`: The guild or user that receives the entitlement.
+    /// - `owner_type`: Whether the owner ID names a guild or a user.
+    /// - `sku_id`: The SKU the test entitlement grants.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         owner_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
@@ -4249,6 +4718,13 @@ pub struct CreateForumThreadRequest {
 }
 impl CreateForumThreadRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `message`: The first message of the post. It needs at least one of content, embeds,
+    ///   stickers, components or files; only the `SUPPRESS_EMBEDS`,
+    ///   `SUPPRESS_NOTIFICATIONS` and `IS_COMPONENTS_V2` flags may be set.
+    /// - `name`: The thread name, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         message: crate::api::BaseCreateMessageCreateRequest,
@@ -4262,7 +4738,8 @@ impl CreateForumThreadRequest {
             rate_limit_per_user: None,
         }
     }
-    /// The `applied_tags` field.
+    /// The channel tags to put on the post, at most 5. Required when the channel
+    /// has the `REQUIRE_TAG` flag.
     pub fn applied_tags(
         mut self,
         applied_tags: impl IntoIterator<
@@ -4272,7 +4749,9 @@ impl CreateForumThreadRequest {
         self.applied_tags = Some(applied_tags.into_iter().collect());
         self
     }
-    /// The `auto_archive_duration` field.
+    /// After how many minutes without activity the thread is archived and
+    /// leaves the channel list: 60, 1440 (1 day), 4320 (3 days) or 10080 (7
+    /// days).
     pub fn auto_archive_duration(
         mut self,
         auto_archive_duration: rda_model::channel::ThreadAutoArchiveDuration,
@@ -4280,7 +4759,8 @@ impl CreateForumThreadRequest {
         self.auto_archive_duration = Some(auto_archive_duration);
         self
     }
-    /// The `rate_limit_per_user` field.
+    /// Slowmode in the thread: seconds a member must wait between messages, 0 to
+    /// 21600.
     pub fn rate_limit_per_user(mut self, rate_limit_per_user: i64) -> Self {
         self.rate_limit_per_user = Some(rate_limit_per_user);
         self
@@ -4319,7 +4799,8 @@ impl CreateGroupDmInviteRequest {
     pub fn new() -> Self {
         Self { max_age: None }
     }
-    /// The `max_age` field.
+    /// Seconds until the invite expires, 1 to 2592000 (30 days), per the
+    /// request schema.
     pub fn max_age(mut self, max_age: i64) -> Self {
         self.max_age = Some(max_age);
         self
@@ -4369,6 +4850,10 @@ pub struct CreateGuildChannelRequest {
 }
 impl CreateGuildChannelRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The channel name, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -4393,7 +4878,7 @@ impl CreateGuildChannelRequest {
             video_quality_mode: None,
         }
     }
-    /// The `available_tags` field.
+    /// The tags posts in a forum or media channel can carry, at most 20.
     pub fn available_tags(
         mut self,
         available_tags: impl IntoIterator<
@@ -4403,12 +4888,17 @@ impl CreateGuildChannelRequest {
         self.available_tags = Some(available_tags.into_iter().collect());
         self
     }
-    /// The `bitrate` field.
+    /// The audio bitrate of a voice or stage channel in bits per second, at
+    /// least 8000. Voice channels allow up to 96000, 128000 at boost level 1,
+    /// 256000 at level 2, and 384000 at level 3 or with the `VIP_REGIONS`
+    /// feature; stage channels allow up to 64000.
     pub fn bitrate(mut self, bitrate: i64) -> Self {
         self.bitrate = Some(bitrate);
         self
     }
-    /// The `default_auto_archive_duration` field.
+    /// The archive delay Discord's clients preselect for new threads in the
+    /// channel. The API does not apply it: threads created through the API use
+    /// their own `auto_archive_duration`.
     pub fn default_auto_archive_duration(
         mut self,
         default_auto_archive_duration: rda_model::channel::ThreadAutoArchiveDuration,
@@ -4416,7 +4906,8 @@ impl CreateGuildChannelRequest {
         self.default_auto_archive_duration = Some(default_auto_archive_duration);
         self
     }
-    /// The `default_forum_layout` field.
+    /// How a forum channel shows its posts by default: as a list or as a
+    /// gallery.
     pub fn default_forum_layout(
         mut self,
         default_forum_layout: rda_model::channel::ForumLayout,
@@ -4424,7 +4915,7 @@ impl CreateGuildChannelRequest {
         self.default_forum_layout = Some(default_forum_layout);
         self
     }
-    /// The `default_reaction_emoji` field.
+    /// The emoji on the add-reaction button of posts in a forum or media channel.
     pub fn default_reaction_emoji(
         mut self,
         default_reaction_emoji: crate::api::UpdateDefaultReactionEmojiRequest,
@@ -4432,7 +4923,8 @@ impl CreateGuildChannelRequest {
         self.default_reaction_emoji = Some(default_reaction_emoji);
         self
     }
-    /// The `default_sort_order` field.
+    /// How posts in a forum or media channel are sorted by default: by latest
+    /// activity or by creation date.
     pub fn default_sort_order(
         mut self,
         default_sort_order: rda_model::channel::ThreadSortOrder,
@@ -4440,7 +4932,9 @@ impl CreateGuildChannelRequest {
         self.default_sort_order = Some(default_sort_order);
         self
     }
-    /// The `default_tag_setting` field.
+    /// Whether searching a forum or media channel by several tags finds posts
+    /// with any of them or only posts with all of them. Discord's API reference
+    /// does not list this field; it is part of the request schema.
     pub fn default_tag_setting(
         mut self,
         default_tag_setting: rda_model::channel::ThreadSearchTagSetting,
@@ -4448,7 +4942,9 @@ impl CreateGuildChannelRequest {
         self.default_tag_setting = Some(default_tag_setting);
         self
     }
-    /// The `default_thread_rate_limit_per_user` field.
+    /// The slowmode, in seconds (0 to 21600), that new threads in the channel
+    /// start with. It is copied when a thread is created; changing it later
+    /// does not change existing threads.
     pub fn default_thread_rate_limit_per_user(
         mut self,
         default_thread_rate_limit_per_user: i64,
@@ -4458,12 +4954,13 @@ impl CreateGuildChannelRequest {
         );
         self
     }
-    /// The `nsfw` field.
+    /// Whether the channel is age-restricted.
     pub fn nsfw(mut self, nsfw: bool) -> Self {
         self.nsfw = Some(nsfw);
         self
     }
-    /// The `parent_id` field.
+    /// The category the channel sits in. Clearing it moves the channel out of
+    /// its category.
     pub fn parent_id(
         mut self,
         parent_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -4471,7 +4968,10 @@ impl CreateGuildChannelRequest {
         self.parent_id = Some(parent_id);
         self
     }
-    /// The `permission_overwrites` field.
+    /// The channel's permission overwrites; when editing, the list replaces the
+    /// current one. The bot can only allow or deny permissions it has in the guild
+    /// (or the parent category), unless it has a `MANAGE_ROLES` overwrite in the
+    /// channel. Changing overwrites needs `MANAGE_ROLES`.
     pub fn permission_overwrites(
         mut self,
         permission_overwrites: impl IntoIterator<
@@ -4481,37 +4981,46 @@ impl CreateGuildChannelRequest {
         self.permission_overwrites = Some(permission_overwrites.into_iter().collect());
         self
     }
-    /// The `position` field.
+    /// The channel's place in the channel list; lower comes first. Channels with
+    /// the same position are ordered by ID.
     pub fn position(mut self, position: i64) -> Self {
         self.position = Some(position);
         self
     }
-    /// The `rate_limit_per_user` field.
+    /// Slowmode: how many seconds a member must wait between messages, 0 to
+    /// 21600 (6 hours); 0 turns it off. Bots and members with `BYPASS_SLOWMODE`
+    /// are not limited.
     pub fn rate_limit_per_user(mut self, rate_limit_per_user: i64) -> Self {
         self.rate_limit_per_user = Some(rate_limit_per_user);
         self
     }
-    /// The `rtc_region` field.
+    /// The voice region ID for a voice or stage channel. Unset or cleared means
+    /// Discord picks the region automatically.
     pub fn rtc_region(mut self, rtc_region: impl Into<rda_model::str::Str>) -> Self {
         self.rtc_region = Some(rtc_region.into());
         self
     }
-    /// The `topic` field.
+    /// The channel topic shown in the header: up to 1024 characters, or 4096 for
+    /// forum and media channels (where it holds the post guidelines). Used by
+    /// text, announcement, forum and media channels.
     pub fn topic(mut self, topic: impl Into<rda_model::str::Str>) -> Self {
         self.topic = Some(topic.into());
         self
     }
-    /// The `type` field.
+    /// The kind of channel to create: text, voice, category, announcement, stage,
+    /// forum or media.
     pub fn kind(mut self, kind: rda_model::channel::ChannelType) -> Self {
         self.kind = Some(kind);
         self
     }
-    /// The `user_limit` field.
+    /// How many users may be connected to a voice or stage channel at once; 0
+    /// means no limit. Voice channels allow at most 99, stage channels 10000.
     pub fn user_limit(mut self, user_limit: i64) -> Self {
         self.user_limit = Some(user_limit);
         self
     }
-    /// The `video_quality_mode` field.
+    /// The camera quality in a voice or stage channel: automatic, or full
+    /// (720p).
     pub fn video_quality_mode(
         mut self,
         video_quality_mode: rda_model::channel::VideoQualityMode,
@@ -4595,6 +5104,13 @@ pub struct CreateGuildEmojiRequest {
 }
 impl CreateGuildEmojiRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `image`: The emoji image as a data URI, 128x128 pixels. The file may be at most
+    ///   256 KiB; a GIF makes an animated emoji.
+    /// - `name`: The emoji's name, 2 to 32 characters; it is what goes between the colons
+    ///   in `:name:`.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         image: impl Into<rda_model::str::Str>,
@@ -4606,7 +5122,8 @@ impl CreateGuildEmojiRequest {
             roles: None,
         }
     }
-    /// The `roles` field.
+    /// The roles allowed to use the emoji. Everyone may use it when the list is
+    /// unset or empty.
     pub fn roles(
         mut self,
         roles: impl IntoIterator<
@@ -4664,22 +5181,29 @@ impl CreateGuildInviteRequest {
             unique: None,
         }
     }
-    /// The `max_age` field.
+    /// Seconds until the invite expires; 0 means never. Discord documents 0 to
+    /// 604800 (7 days) and uses 86400 (24 hours) when it is unset; the request
+    /// schema allows up to 5184000.
     pub fn max_age(mut self, max_age: i64) -> Self {
         self.max_age = Some(max_age);
         self
     }
-    /// The `max_uses` field.
+    /// How many times the invite can be used, 0 to 100; 0 (the default) means
+    /// no limit.
     pub fn max_uses(mut self, max_uses: i64) -> Self {
         self.max_uses = Some(max_uses);
         self
     }
-    /// The `role_ids` field.
+    /// Roles that people who accept the invite are given, up to 250. Needs
+    /// `MANAGE_ROLES`, and the roles may not have more permissions than the bot.
+    /// Raw JSON, because the spec also allows a string here.
     pub fn role_ids(mut self, role_ids: rda_model::raw::RawValue) -> Self {
         self.role_ids = Some(role_ids);
         self
     }
-    /// The `target_application_id` field.
+    /// The embedded application the invite opens. Required when the target type
+    /// is an embedded application; the application must have the `EMBEDDED`
+    /// flag.
     pub fn target_application_id(
         mut self,
         target_application_id: rda_model::id::Id<
@@ -4689,7 +5213,8 @@ impl CreateGuildInviteRequest {
         self.target_application_id = Some(target_application_id);
         self
     }
-    /// The `target_type` field.
+    /// What a voice channel invite opens: a user's stream or an embedded
+    /// application (Activity).
     pub fn target_type(
         mut self,
         target_type: rda_model::invite::InviteTargetType,
@@ -4697,7 +5222,8 @@ impl CreateGuildInviteRequest {
         self.target_type = Some(target_type);
         self
     }
-    /// The `target_user_id` field.
+    /// The user whose stream the invite shows. Required when the target type is
+    /// a stream; the user must be streaming in the channel.
     pub fn target_user_id(
         mut self,
         target_user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
@@ -4705,17 +5231,19 @@ impl CreateGuildInviteRequest {
         self.target_user_id = Some(target_user_id);
         self
     }
-    /// The `target_user_ids` field.
+    /// Limits the invite to these users, at most 1000: only they can see and
+    /// accept it. Raw JSON, because the spec also allows a string here.
     pub fn target_user_ids(mut self, target_user_ids: rda_model::raw::RawValue) -> Self {
         self.target_user_ids = Some(target_user_ids);
         self
     }
-    /// The `temporary` field.
+    /// Whether the invite only grants temporary membership. Off by default.
     pub fn temporary(mut self, temporary: bool) -> Self {
         self.temporary = Some(temporary);
         self
     }
-    /// The `unique` field.
+    /// Whether to always make a new invite instead of reusing a similar existing
+    /// one. Use it when creating many single-use invites. Off by default.
     pub fn unique(mut self, unique: bool) -> Self {
         self.unique = Some(unique);
         self
@@ -4772,6 +5300,10 @@ pub struct CreateGuildTemplateRequest {
 }
 impl CreateGuildTemplateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The template's name, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -4779,7 +5311,7 @@ impl CreateGuildTemplateRequest {
             name: name.into(),
         }
     }
-    /// The `description` field.
+    /// A description of the template, up to 120 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
@@ -4825,17 +5357,20 @@ impl CreateLobbyRequest {
             override_event_webhooks_url: None,
         }
     }
-    /// The `flags` field.
+    /// Lobby flags as a raw bit field.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `idle_timeout_seconds` field.
+    /// How long an idle lobby is kept before Discord shuts it down, 5 to 604800
+    /// seconds (7 days).
     pub fn idle_timeout_seconds(mut self, idle_timeout_seconds: i64) -> Self {
         self.idle_timeout_seconds = Some(idle_timeout_seconds);
         self
     }
-    /// The `members` field.
+    /// Users to add right away, at most 25 per request; Discord rejects longer
+    /// lists. A lobby holds up to 1000 members; add the rest one by one or in
+    /// bulk batches of 25.
     pub fn members(
         mut self,
         members: impl IntoIterator<Item = crate::api::LobbyMemberRequest>,
@@ -4843,7 +5378,8 @@ impl CreateLobbyRequest {
         self.members = Some(members.into_iter().collect());
         self
     }
-    /// The `metadata` field.
+    /// String key/value pairs stored on the lobby, at most 1000 characters in
+    /// total. On an edit the map replaces the existing metadata.
     pub fn metadata(
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
@@ -4851,12 +5387,13 @@ impl CreateLobbyRequest {
         self.metadata = Some(metadata);
         self
     }
-    /// The `name` field.
+    /// A name for the lobby.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `override_event_webhooks_url` field.
+    /// A URL that receives this lobby's webhook events instead of the
+    /// application's event webhook URL.
     pub fn override_event_webhooks_url(
         mut self,
         override_event_webhooks_url: impl Into<rda_model::str::Str>,
@@ -4907,11 +5444,17 @@ pub struct CreateMessageInteractionCallbackRequest {
 }
 impl CreateMessageInteractionCallbackRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `kind`: How to answer: with a message now, or deferred (the user sees a loading
+    ///   state and the bot edits the response later).
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(kind: rda_model::interaction::InteractionCallbackType) -> Self {
         Self { data: None, kind }
     }
-    /// The `data` field.
+    /// The response message. Not needed for a deferred response, apart from the
+    /// `EPHEMERAL` flag.
     pub fn data(mut self, data: crate::api::IncomingWebhookInteractionRequest) -> Self {
         self.data = Some(data);
         self
@@ -4948,6 +5491,12 @@ pub struct CreateOrJoinLobbyRequest {
 }
 impl CreateOrJoinLobbyRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `secret`: The secret that identifies the lobby, up to 250 characters. If the
+    ///   application already has a lobby with this secret the user joins it;
+    ///   otherwise a new lobby is created.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(secret: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -4959,17 +5508,19 @@ impl CreateOrJoinLobbyRequest {
             secret: secret.into(),
         }
     }
-    /// The `flags` field.
+    /// Lobby flags as a raw bit field.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `idle_timeout_seconds` field.
+    /// How long an idle lobby is kept before Discord shuts it down, 5 to 604800
+    /// seconds (7 days).
     pub fn idle_timeout_seconds(mut self, idle_timeout_seconds: i64) -> Self {
         self.idle_timeout_seconds = Some(idle_timeout_seconds);
         self
     }
-    /// The `lobby_metadata` field.
+    /// String key/value pairs stored on the lobby, at most 1000 characters in
+    /// total; they replace any metadata the lobby already has.
     pub fn lobby_metadata(
         mut self,
         lobby_metadata: std::collections::BTreeMap<
@@ -4980,7 +5531,8 @@ impl CreateOrJoinLobbyRequest {
         self.lobby_metadata = Some(lobby_metadata);
         self
     }
-    /// The `member_metadata` field.
+    /// String key/value pairs stored on the calling user's membership, at most
+    /// 1000 characters in total.
     pub fn member_metadata(
         mut self,
         member_metadata: std::collections::BTreeMap<
@@ -4991,7 +5543,7 @@ impl CreateOrJoinLobbyRequest {
         self.member_metadata = Some(member_metadata);
         self
     }
-    /// The `name` field.
+    /// A name for the lobby.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -5034,6 +5586,11 @@ pub struct CreateOrUpdateThreadTagRequest {
 }
 impl CreateOrUpdateThreadTagRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The tag's name. Discord documents a limit of 20 characters; the request
+    ///   schema allows up to 50.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -5043,7 +5600,8 @@ impl CreateOrUpdateThreadTagRequest {
             name: name.into(),
         }
     }
-    /// The `emoji_id` field.
+    /// The ID of a custom guild emoji shown on the tag. Set at most one of this
+    /// and [`emoji_name`](Self::emoji_name).
     pub fn emoji_id(
         mut self,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
@@ -5051,12 +5609,14 @@ impl CreateOrUpdateThreadTagRequest {
         self.emoji_id = Some(emoji_id);
         self
     }
-    /// The `emoji_name` field.
+    /// A standard Unicode emoji shown on the tag. Set at most one of this and
+    /// [`emoji_id`](Self::emoji_id).
     pub fn emoji_name(mut self, emoji_name: impl Into<rda_model::str::Str>) -> Self {
         self.emoji_name = Some(emoji_name.into());
         self
     }
-    /// The `moderated` field.
+    /// Whether only members with `MANAGE_THREADS` may add the tag to a post or
+    /// remove it.
     pub fn moderated(mut self, moderated: bool) -> Self {
         self.moderated = Some(moderated);
         self
@@ -5102,7 +5662,9 @@ impl CreatePrivateChannelRequest {
             recipient_id: None,
         }
     }
-    /// The `access_tokens` field.
+    /// For a group DM: OAuth2 access tokens of the users to add, each granted to
+    /// this app with the `gdm.join` scope. An app may have at most 10 active
+    /// group DMs.
     pub fn access_tokens(
         mut self,
         access_tokens: impl IntoIterator<Item = rda_model::str::Str>,
@@ -5110,7 +5672,7 @@ impl CreatePrivateChannelRequest {
         self.access_tokens = Some(access_tokens.into_iter().collect());
         self
     }
-    /// The `nicks` field.
+    /// For a group DM: nicknames for the members, keyed by user ID.
     pub fn nicks(
         mut self,
         nicks: std::collections::BTreeMap<
@@ -5121,7 +5683,9 @@ impl CreatePrivateChannelRequest {
         self.nicks = Some(nicks);
         self
     }
-    /// The `recipient_id` field.
+    /// The user to open a DM with. Discord returns the existing DM channel when
+    /// there already is one. Open DMs in response to a user action: opening many
+    /// quickly can get the bot rate limited or blocked.
     pub fn recipient_id(
         mut self,
         recipient_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
@@ -5182,37 +5746,45 @@ impl CreateRoleRequest {
             unicode_emoji: None,
         }
     }
-    /// The `color` field.
+    /// The role color as an RGB integer (`0xRRGGBB`); 0 means no color.
+    /// Deprecated in favor of [`colors`](Self::colors), which also supports
+    /// gradients.
     pub fn color(mut self, color: i64) -> Self {
         self.color = Some(color);
         self
     }
-    /// The `colors` field.
+    /// The role's colors: one primary color, or a gradient when secondary and
+    /// tertiary colors are set. A new role has no color when it is unset.
     pub fn colors(mut self, colors: crate::api::RoleColors) -> Self {
         self.colors = Some(colors);
         self
     }
-    /// The `hoist` field.
+    /// Whether members with the role are listed in their own group in the member
+    /// list. Off by default.
     pub fn hoist(mut self, hoist: bool) -> Self {
         self.hoist = Some(hoist);
         self
     }
-    /// The `icon` field.
+    /// The role icon as a data URI. Needs the `ROLE_ICONS` guild feature; see
+    /// [`unicode_emoji`](Self::unicode_emoji) for a standard emoji instead.
     pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
         self.icon = Some(icon.into());
         self
     }
-    /// The `mentionable` field.
+    /// Whether anyone may mention the role with `@role`. Off by default.
     pub fn mentionable(mut self, mentionable: bool) -> Self {
         self.mentionable = Some(mentionable);
         self
     }
-    /// The `name` field.
+    /// The role's name, 1 to 100 characters. A new role is called "new role"
+    /// when it is unset.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `permissions` field.
+    /// The permissions the role grants. A new role gets the permissions of
+    /// `@everyone` when it is unset. The bot can only give a role permissions it
+    /// has itself, and only edit roles below its highest role.
     pub fn permissions(
         mut self,
         permissions: rda_model::permissions::Permissions,
@@ -5220,7 +5792,8 @@ impl CreateRoleRequest {
         self.permissions = Some(permissions);
         self
     }
-    /// The `unicode_emoji` field.
+    /// A standard Unicode emoji shown as the role icon, up to 100 characters.
+    /// Needs the `ROLE_ICONS` guild feature.
     pub fn unicode_emoji(
         mut self,
         unicode_emoji: impl Into<rda_model::str::Str>,
@@ -5282,6 +5855,11 @@ pub struct CreateStageInstanceRequest {
 }
 impl CreateStageInstanceRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `channel_id`: The stage channel to start the stage in.
+    /// - `topic`: The stage's topic, 1 to 120 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -5295,7 +5873,7 @@ impl CreateStageInstanceRequest {
             topic: topic.into(),
         }
     }
-    /// The `guild_scheduled_event_id` field.
+    /// The scheduled event this stage belongs to.
     pub fn guild_scheduled_event_id(
         mut self,
         guild_scheduled_event_id: rda_model::id::Id<
@@ -5305,7 +5883,8 @@ impl CreateStageInstanceRequest {
         self.guild_scheduled_event_id = Some(guild_scheduled_event_id);
         self
     }
-    /// The `privacy_level` field.
+    /// Who can see the stage. Only guild members (`GUILD_ONLY`) is still
+    /// supported, and it is the default; public stages are deprecated.
     pub fn privacy_level(
         mut self,
         privacy_level: rda_model::channel::StageInstancePrivacyLevel,
@@ -5313,7 +5892,8 @@ impl CreateStageInstanceRequest {
         self.privacy_level = Some(privacy_level);
         self
     }
-    /// The `send_start_notification` field.
+    /// Whether `@everyone` is notified that the stage started. The notification
+    /// is only sent when the bot has the `MENTION_EVERYONE` permission.
     pub fn send_start_notification(mut self, send_start_notification: bool) -> Self {
         self.send_start_notification = Some(send_start_notification);
         self
@@ -5350,6 +5930,10 @@ pub struct CreateTextThreadWithMessageRequest {
 }
 impl CreateTextThreadWithMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The thread name, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -5358,7 +5942,9 @@ impl CreateTextThreadWithMessageRequest {
             rate_limit_per_user: None,
         }
     }
-    /// The `auto_archive_duration` field.
+    /// After how many minutes without activity the thread is archived and
+    /// leaves the channel list: 60, 1440 (1 day), 4320 (3 days) or 10080 (7
+    /// days).
     pub fn auto_archive_duration(
         mut self,
         auto_archive_duration: rda_model::channel::ThreadAutoArchiveDuration,
@@ -5366,7 +5952,8 @@ impl CreateTextThreadWithMessageRequest {
         self.auto_archive_duration = Some(auto_archive_duration);
         self
     }
-    /// The `rate_limit_per_user` field.
+    /// Slowmode in the thread: seconds a member must wait between messages, 0 to
+    /// 21600.
     pub fn rate_limit_per_user(mut self, rate_limit_per_user: i64) -> Self {
         self.rate_limit_per_user = Some(rate_limit_per_user);
         self
@@ -5401,6 +5988,10 @@ pub struct CreateTextThreadWithoutMessageRequest {
 }
 impl CreateTextThreadWithoutMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The thread name, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -5411,7 +6002,9 @@ impl CreateTextThreadWithoutMessageRequest {
             kind: None,
         }
     }
-    /// The `auto_archive_duration` field.
+    /// After how many minutes without activity the thread is archived and
+    /// leaves the channel list: 60, 1440 (1 day), 4320 (3 days) or 10080 (7
+    /// days).
     pub fn auto_archive_duration(
         mut self,
         auto_archive_duration: rda_model::channel::ThreadAutoArchiveDuration,
@@ -5419,17 +6012,21 @@ impl CreateTextThreadWithoutMessageRequest {
         self.auto_archive_duration = Some(auto_archive_duration);
         self
     }
-    /// The `invitable` field.
+    /// For a private thread, whether members without `MANAGE_THREADS` may add
+    /// other members to it.
     pub fn invitable(mut self, invitable: bool) -> Self {
         self.invitable = Some(invitable);
         self
     }
-    /// The `rate_limit_per_user` field.
+    /// Slowmode in the thread: seconds a member must wait between messages, 0 to
+    /// 21600.
     pub fn rate_limit_per_user(mut self, rate_limit_per_user: i64) -> Self {
         self.rate_limit_per_user = Some(rate_limit_per_user);
         self
     }
-    /// The `type` field.
+    /// The kind of thread: public, private or announcement. Discord creates a
+    /// private thread when it is unset, to stay compatible with its first thread
+    /// release; a future API version will make the field required.
     pub fn kind(mut self, kind: rda_model::channel::ChannelType) -> Self {
         self.kind = Some(kind);
         self
@@ -5467,6 +6064,12 @@ pub struct CreateWebhookRequest {
 }
 impl CreateWebhookRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The webhook's default name, 1 to 80 characters. It may not contain
+    ///   `clyde` or `discord` (in any case) and must follow Discord's nickname
+    ///   rules.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -5474,7 +6077,7 @@ impl CreateWebhookRequest {
             name: name.into(),
         }
     }
-    /// The `avatar` field.
+    /// The webhook's default avatar as a data URI.
     pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
         self.avatar = Some(avatar.into());
         self
@@ -5505,6 +6108,13 @@ pub struct CustomClientThemeShareRequest {
 }
 impl CustomClientThemeShareRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `base_mix`: How strongly the colors are mixed into the base theme, 0 to 100.
+    /// - `colors`: The theme's colors as six-digit hex strings without `#` (such as
+    ///   `5865F2`), 1 to 5 of them.
+    /// - `gradient_angle`: The direction of the color gradient in degrees, 0 to 360.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         base_mix: i64,
@@ -5518,7 +6128,8 @@ impl CustomClientThemeShareRequest {
             gradient_angle,
         }
     }
-    /// The `base_theme` field.
+    /// The base mode the colors are applied to: dark, light, darker or midnight.
+    /// Unset means dark.
     pub fn base_theme(
         mut self,
         base_theme: rda_model::message::MessageShareCustomUserThemeBaseTheme,
@@ -5559,7 +6170,8 @@ impl DefaultKeywordListTriggerMetadata {
             presets: None,
         }
     }
-    /// The `allow_list` field.
+    /// Words or phrases that never trigger the rule, at most 1000 of up to 60
+    /// characters each; `*` works as in keyword filters.
     pub fn allow_list(
         mut self,
         allow_list: impl IntoIterator<Item = rda_model::str::Str>,
@@ -5567,7 +6179,8 @@ impl DefaultKeywordListTriggerMetadata {
         self.allow_list = Some(allow_list.into_iter().collect());
         self
     }
-    /// The `presets` field.
+    /// Discord's predefined word lists to check: profanity, sexual content
+    /// and slurs.
     pub fn presets(
         mut self,
         presets: impl IntoIterator<Item = rda_model::automod::AutomodKeywordPresetType>,
@@ -5614,6 +6227,16 @@ pub struct DefaultKeywordListUpsertRequest {
 }
 impl DefaultKeywordListUpsertRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
+    ///   when a member edits their profile.
+    /// - `name`: The rule's name, up to 100 characters.
+    /// - `trigger_metadata`: The preset word lists to use and the words to allow anyway.
+    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
+    ///   type. A guild may have up to 6 keyword rules and one rule of each other
+    ///   trigger type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
@@ -5632,7 +6255,7 @@ impl DefaultKeywordListUpsertRequest {
             trigger_type,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -5642,12 +6265,12 @@ impl DefaultKeywordListUpsertRequest {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -5657,7 +6280,7 @@ impl DefaultKeywordListUpsertRequest {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -5724,7 +6347,7 @@ impl DefaultKeywordListUpsertRequestPartial {
             trigger_type: None,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -5734,12 +6357,13 @@ impl DefaultKeywordListUpsertRequestPartial {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or
+    /// when a member edits their profile.
     pub fn event_type(
         mut self,
         event_type: rda_model::automod::AutomodEventType,
@@ -5747,7 +6371,7 @@ impl DefaultKeywordListUpsertRequestPartial {
         self.event_type = Some(event_type);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -5757,7 +6381,7 @@ impl DefaultKeywordListUpsertRequestPartial {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -5767,12 +6391,12 @@ impl DefaultKeywordListUpsertRequestPartial {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `name` field.
+    /// The rule's new name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `trigger_metadata` field.
+    /// The preset word lists to use and the words to allow anyway.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: crate::api::DefaultKeywordListTriggerMetadata,
@@ -5780,7 +6404,8 @@ impl DefaultKeywordListUpsertRequestPartial {
         self.trigger_metadata = Some(trigger_metadata);
         self
     }
-    /// The `trigger_type` field.
+    /// The rule's trigger type. Discord's documentation of rule edits does not
+    /// list this field; the request schema does.
     pub fn trigger_type(
         mut self,
         trigger_type: rda_model::automod::AutomodTriggerType,
@@ -5844,7 +6469,8 @@ impl EditLobbyChannelLinkRequest {
             channel_id: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `channel_id` field.
+    /// The guild channel to link to the lobby. Leaving it unset removes the
+    /// current link.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -5853,6 +6479,7 @@ impl EditLobbyChannelLinkRequest {
         self
     }
     /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
     pub fn clear_channel_id(mut self) -> Self {
         self.channel_id = rda_model::patch::Patch::Null;
         self
@@ -5902,27 +6529,31 @@ impl EditLobbyRequest {
             override_event_webhooks_url: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `flags` field.
+    /// Lobby flags as a raw bit field.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
     }
     /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
     pub fn clear_flags(mut self) -> Self {
         self.flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `idle_timeout_seconds` field.
+    /// How long an idle lobby is kept before Discord shuts it down, 5 to 604800
+    /// seconds (7 days).
     pub fn idle_timeout_seconds(mut self, idle_timeout_seconds: i64) -> Self {
         self.idle_timeout_seconds = rda_model::patch::Patch::Set(idle_timeout_seconds);
         self
     }
     /// Sends `idle_timeout_seconds` as `null`, which clears it.
+    /// See [`idle_timeout_seconds`](Self::idle_timeout_seconds) for what the field holds.
     pub fn clear_idle_timeout_seconds(mut self) -> Self {
         self.idle_timeout_seconds = rda_model::patch::Patch::Null;
         self
     }
-    /// The `members` field.
+    /// The complete new member list, at most 25 users: members missing from the
+    /// list are removed from the lobby.
     pub fn members(
         mut self,
         members: impl IntoIterator<Item = crate::api::LobbyMemberRequest>,
@@ -5931,11 +6562,13 @@ impl EditLobbyRequest {
         self
     }
     /// Sends `members` as `null`, which clears it.
+    /// See [`members`](Self::members) for what the field holds.
     pub fn clear_members(mut self) -> Self {
         self.members = rda_model::patch::Patch::Null;
         self
     }
-    /// The `metadata` field.
+    /// String key/value pairs stored on the lobby, at most 1000 characters in
+    /// total. On an edit the map replaces the existing metadata.
     pub fn metadata(
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
@@ -5944,21 +6577,24 @@ impl EditLobbyRequest {
         self
     }
     /// Sends `metadata` as `null`, which clears it.
+    /// See [`metadata`](Self::metadata) for what the field holds.
     pub fn clear_metadata(mut self) -> Self {
         self.metadata = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// A name for the lobby.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = rda_model::patch::Patch::Set(name.into());
         self
     }
     /// Sends `name` as `null`, which clears it.
+    /// See [`name`](Self::name) for what the field holds.
     pub fn clear_name(mut self) -> Self {
         self.name = rda_model::patch::Patch::Null;
         self
     }
-    /// The `override_event_webhooks_url` field.
+    /// A URL that receives this lobby's webhook events instead of the
+    /// application's event webhook URL.
     pub fn override_event_webhooks_url(
         mut self,
         override_event_webhooks_url: impl Into<rda_model::str::Str>,
@@ -5969,6 +6605,7 @@ impl EditLobbyRequest {
         self
     }
     /// Sends `override_event_webhooks_url` as `null`, which clears it.
+    /// See [`override_event_webhooks_url`](Self::override_event_webhooks_url) for what the field holds.
     pub fn clear_override_event_webhooks_url(mut self) -> Self {
         self.override_event_webhooks_url = rda_model::patch::Patch::Null;
         self
@@ -6019,6 +6656,11 @@ pub struct EntityMetadataExternal {
 }
 impl EntityMetadataExternal {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `location`: Where the event takes place, 1 to 100 characters: an address, a link or
+    ///   any other description.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(location: impl Into<rda_model::str::Str>) -> Self {
         Self { location: location.into() }
@@ -6052,6 +6694,15 @@ pub struct ExternalScheduledEventCreateRequest {
 }
 impl ExternalScheduledEventCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `entity_metadata`: Where the event takes place.
+    /// - `entity_type`: Always the external entity type: the event takes place somewhere other
+    ///   than a channel of the guild.
+    /// - `name`: The event's name, up to 100 characters.
+    /// - `privacy_level`: Who can see the event; currently only guild members.
+    /// - `scheduled_start_time`: When the event is planned to start.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         entity_metadata: crate::api::EntityMetadataExternal,
@@ -6073,7 +6724,8 @@ impl ExternalScheduledEventCreateRequest {
             scheduled_start_time,
         }
     }
-    /// The `channel_id` field.
+    /// External events have no channel; Discord expects this to stay unset or
+    /// `null`.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -6081,17 +6733,17 @@ impl ExternalScheduledEventCreateRequest {
         self.channel_id = Some(channel_id);
         self
     }
-    /// The `description` field.
+    /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `image` field.
+    /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
         self.image = Some(image.into());
         self
     }
-    /// The `recurrence_rule` field.
+    /// How often the event repeats. Unset means it happens once.
     pub fn recurrence_rule(
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
@@ -6099,7 +6751,8 @@ impl ExternalScheduledEventCreateRequest {
         self.recurrence_rule = Some(recurrence_rule);
         self
     }
-    /// The `scheduled_end_time` field.
+    /// When the event is planned to end. Discord requires it for external
+    /// events even though the request schema marks it optional.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -6172,7 +6825,8 @@ impl ExternalScheduledEventPatchRequestPartial {
             status: None,
         }
     }
-    /// The `channel_id` field.
+    /// The event's channel. When the event becomes external this must be sent
+    /// as `null`.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -6180,12 +6834,12 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.channel_id = Some(channel_id);
         self
     }
-    /// The `description` field.
+    /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `entity_metadata` field.
+    /// Where the event takes place.
     pub fn entity_metadata(
         mut self,
         entity_metadata: crate::api::EntityMetadataExternal,
@@ -6193,7 +6847,9 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.entity_metadata = Some(entity_metadata);
         self
     }
-    /// The `entity_type` field.
+    /// Set to the external entity type to turn the event into an external one.
+    /// That also needs [`channel_id`](Self::channel_id) cleared, a location in
+    /// the entity metadata and a [`scheduled_end_time`](Self::scheduled_end_time).
     pub fn entity_type(
         mut self,
         entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
@@ -6201,17 +6857,17 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.entity_type = Some(entity_type);
         self
     }
-    /// The `image` field.
+    /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
         self.image = Some(image.into());
         self
     }
-    /// The `name` field.
+    /// The event's name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `privacy_level` field.
+    /// Who can see the event; currently only guild members.
     pub fn privacy_level(
         mut self,
         privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
@@ -6219,7 +6875,7 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.privacy_level = Some(privacy_level);
         self
     }
-    /// The `recurrence_rule` field.
+    /// How often the event repeats. Unset means it happens once.
     pub fn recurrence_rule(
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
@@ -6227,7 +6883,8 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.recurrence_rule = Some(recurrence_rule);
         self
     }
-    /// The `scheduled_end_time` field.
+    /// When the event is planned to end. Required when the event is changed
+    /// into an external event.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -6235,7 +6892,7 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.scheduled_end_time = Some(scheduled_end_time);
         self
     }
-    /// The `scheduled_start_time` field.
+    /// When the event is planned to start.
     pub fn scheduled_start_time(
         mut self,
         scheduled_start_time: rda_model::timestamp::Timestamp,
@@ -6243,7 +6900,9 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.scheduled_start_time = Some(scheduled_start_time);
         self
     }
-    /// The `status` field.
+    /// Moves the event through its life cycle: a scheduled event can become
+    /// active or be canceled, an active event can be completed. Completed and
+    /// canceled events cannot change status again.
     pub fn status(
         mut self,
         status: rda_model::scheduled_event::GuildScheduledEventStatus,
@@ -6311,6 +6970,12 @@ pub struct FileComponentForMessageRequest {
 }
 impl FileComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `file`: The uploaded file to show. Only `attachment://filename` references to a
+    ///   file uploaded with the message work here.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         file: crate::api::UnfurledMediaRequestWithAttachmentReferenceRequired,
@@ -6323,12 +6988,14 @@ impl FileComponentForMessageRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `spoiler` field.
+    /// Whether the file is blurred until clicked. Off by default.
     pub fn spoiler(mut self, spoiler: bool) -> Self {
         self.spoiler = Some(spoiler);
         self
@@ -6366,6 +7033,13 @@ pub struct FileUploadComponentForModalRequest {
 }
 impl FileUploadComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -6381,7 +7055,9 @@ impl FileUploadComponentForModalRequest {
             kind,
         }
     }
-    /// The `file_types` field.
+    /// The kinds of file accepted, at most 10: `image`, `video`, `audio`, or a
+    /// file extension with its dot such as `.pdf`. Only the extension is
+    /// checked.
     pub fn file_types(
         mut self,
         file_types: impl IntoIterator<Item = rda_model::str::Str>,
@@ -6389,22 +7065,26 @@ impl FileUploadComponentForModalRequest {
         self.file_types = Some(file_types.into_iter().collect());
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many files may be uploaded at most, up to 10; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many files must be uploaded at least, 0 to 10; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `required` field.
+    /// Whether files must be uploaded to submit the modal. Required by
+    /// default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -6446,6 +7126,11 @@ pub struct FlagToChannelAction {
 }
 impl FlagToChannelAction {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `metadata`: The channel to log to.
+    /// - `kind`: Always the alert action: the flagged content is logged to a channel.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         metadata: crate::api::FlagToChannelActionMetadata,
@@ -6474,6 +7159,10 @@ pub struct FlagToChannelActionMetadata {
 }
 impl FlagToChannelActionMetadata {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `channel_id`: The existing channel flagged content is logged to.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -6500,6 +7189,11 @@ pub struct FollowChannelRequest {
 }
 impl FollowChannelRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `webhook_channel_id`: The channel that receives the announcement channel's messages, through a
+    ///   webhook Discord creates there. Needs `MANAGE_WEBHOOKS` in that channel.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         webhook_channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -6527,6 +7221,10 @@ pub struct GithubAuthor {
 }
 impl GithubAuthor {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The commit author's name.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -6534,7 +7232,7 @@ impl GithubAuthor {
             username: None,
         }
     }
-    /// The `username` field.
+    /// The commit author's GitHub login, when the author has an account.
     pub fn username(mut self, username: impl Into<rda_model::str::Str>) -> Self {
         self.username = Some(username.into());
         self
@@ -6562,6 +7260,10 @@ pub struct GithubCheckApp {
 }
 impl GithubCheckApp {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The app's name.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self { name: name.into() }
@@ -6586,6 +7288,10 @@ pub struct GithubCheckPullRequest {
 }
 impl GithubCheckPullRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `number`: The pull request's number.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(number: i64) -> Self {
         Self { number }
@@ -6616,6 +7322,12 @@ pub struct GithubCheckRun {
 }
 impl GithubCheckRun {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `check_suite`: The suite the check run belongs to.
+    /// - `html_url`: The link to the item on GitHub.
+    /// - `name`: The check's name.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         check_suite: crate::api::GithubCheckSuite,
@@ -6632,22 +7344,22 @@ impl GithubCheckRun {
             pull_requests: None,
         }
     }
-    /// The `conclusion` field.
+    /// The result once finished, such as `success` or `failure`.
     pub fn conclusion(mut self, conclusion: impl Into<rda_model::str::Str>) -> Self {
         self.conclusion = Some(conclusion.into());
         self
     }
-    /// The `details_url` field.
+    /// A link to more details from the check's provider.
     pub fn details_url(mut self, details_url: impl Into<rda_model::str::Str>) -> Self {
         self.details_url = Some(details_url.into());
         self
     }
-    /// The `output` field.
+    /// The check's title and summary.
     pub fn output(mut self, output: crate::api::GithubCheckRunOutput) -> Self {
         self.output = Some(output);
         self
     }
-    /// The `pull_requests` field.
+    /// The pull requests the check ran for.
     pub fn pull_requests(
         mut self,
         pull_requests: impl IntoIterator<Item = crate::api::GithubCheckPullRequest>,
@@ -6694,12 +7406,12 @@ impl GithubCheckRunOutput {
     pub fn new() -> Self {
         Self { summary: None, title: None }
     }
-    /// The `summary` field.
+    /// The summary of the check's output.
     pub fn summary(mut self, summary: impl Into<rda_model::str::Str>) -> Self {
         self.summary = Some(summary.into());
         self
     }
-    /// The `title` field.
+    /// The title of the check's output.
     pub fn title(mut self, title: impl Into<rda_model::str::Str>) -> Self {
         self.title = Some(title.into());
         self
@@ -6738,6 +7450,11 @@ pub struct GithubCheckSuite {
 }
 impl GithubCheckSuite {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `app`: The GitHub App that ran the suite.
+    /// - `head_sha`: The commit hash the suite ran on.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         app: crate::api::GithubCheckApp,
@@ -6751,17 +7468,17 @@ impl GithubCheckSuite {
             pull_requests: None,
         }
     }
-    /// The `conclusion` field.
+    /// The result once finished, such as `success` or `failure`.
     pub fn conclusion(mut self, conclusion: impl Into<rda_model::str::Str>) -> Self {
         self.conclusion = Some(conclusion.into());
         self
     }
-    /// The `head_branch` field.
+    /// The branch the suite ran on.
     pub fn head_branch(mut self, head_branch: impl Into<rda_model::str::Str>) -> Self {
         self.head_branch = Some(head_branch.into());
         self
     }
-    /// The `pull_requests` field.
+    /// The pull requests the check ran for.
     pub fn pull_requests(
         mut self,
         pull_requests: impl IntoIterator<Item = crate::api::GithubCheckPullRequest>,
@@ -6803,6 +7520,13 @@ pub struct GithubComment {
 }
 impl GithubComment {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `body`: The comment text, in GitHub Markdown.
+    /// - `html_url`: The link to the item on GitHub.
+    /// - `id`: The numeric GitHub ID.
+    /// - `user`: The GitHub user who wrote it.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         body: impl Into<rda_model::str::Str>,
@@ -6818,7 +7542,7 @@ impl GithubComment {
             user,
         }
     }
-    /// The `commit_id` field.
+    /// The commit a commit comment is on.
     pub fn commit_id(mut self, commit_id: impl Into<rda_model::str::Str>) -> Self {
         self.commit_id = Some(commit_id.into());
         self
@@ -6852,6 +7576,13 @@ pub struct GithubCommit {
 }
 impl GithubCommit {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `author`: The commit's author.
+    /// - `id`: The commit hash.
+    /// - `message`: The commit message.
+    /// - `url`: The link to the commit.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         author: crate::api::GithubAuthor,
@@ -6894,6 +7625,13 @@ pub struct GithubDiscussion {
 }
 impl GithubDiscussion {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `html_url`: The link to the item on GitHub.
+    /// - `number`: The number shown after `#` in the repository.
+    /// - `title`: The title.
+    /// - `user`: The GitHub user who wrote it.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         html_url: impl Into<rda_model::str::Str>,
@@ -6910,7 +7648,7 @@ impl GithubDiscussion {
             user,
         }
     }
-    /// The `answer_html_url` field.
+    /// The link to the comment marked as the answer.
     pub fn answer_html_url(
         mut self,
         answer_html_url: impl Into<rda_model::str::Str>,
@@ -6918,7 +7656,7 @@ impl GithubDiscussion {
         self.answer_html_url = Some(answer_html_url.into());
         self
     }
-    /// The `body` field.
+    /// The text, in GitHub Markdown.
     pub fn body(mut self, body: impl Into<rda_model::str::Str>) -> Self {
         self.body = Some(body.into());
         self
@@ -6958,6 +7696,14 @@ pub struct GithubIssue {
 }
 impl GithubIssue {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `html_url`: The link to the item on GitHub.
+    /// - `id`: The numeric GitHub ID.
+    /// - `number`: The number shown after `#` in the repository.
+    /// - `title`: The title.
+    /// - `user`: The GitHub user who wrote it.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         html_url: impl Into<rda_model::str::Str>,
@@ -6976,12 +7722,13 @@ impl GithubIssue {
             user,
         }
     }
-    /// The `body` field.
+    /// The text, in GitHub Markdown.
     pub fn body(mut self, body: impl Into<rda_model::str::Str>) -> Self {
         self.body = Some(body.into());
         self
     }
-    /// The `pull_request` field.
+    /// Present when the issue is a pull request; its contents are passed on as
+    /// raw JSON.
     pub fn pull_request(mut self, pull_request: rda_model::raw::RawValue) -> Self {
         self.pull_request = Some(pull_request);
         self
@@ -7019,6 +7766,13 @@ pub struct GithubRelease {
 }
 impl GithubRelease {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `author`: The GitHub user who published the release.
+    /// - `html_url`: The link to the item on GitHub.
+    /// - `id`: The numeric GitHub ID.
+    /// - `tag_name`: The tag the release is for.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         author: crate::api::GithubUser,
@@ -7059,6 +7813,13 @@ pub struct GithubRepository {
 }
 impl GithubRepository {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `full_name`: The repository's name with its owner, as `owner/name`.
+    /// - `html_url`: The link to the repository.
+    /// - `id`: The repository's numeric GitHub ID.
+    /// - `name`: The repository's name.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         full_name: impl Into<rda_model::str::Str>,
@@ -7099,6 +7860,12 @@ pub struct GithubReview {
 }
 impl GithubReview {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `html_url`: The link to the item on GitHub.
+    /// - `state`: The review's verdict, such as `approved` or `changes_requested`.
+    /// - `user`: The GitHub user who wrote it.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         html_url: impl Into<rda_model::str::Str>,
@@ -7112,7 +7879,7 @@ impl GithubReview {
             user,
         }
     }
-    /// The `body` field.
+    /// The text, in GitHub Markdown.
     pub fn body(mut self, body: impl Into<rda_model::str::Str>) -> Self {
         self.body = Some(body.into());
         self
@@ -7145,6 +7912,13 @@ pub struct GithubUser {
 }
 impl GithubUser {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `avatar_url`: The URL of the user's avatar.
+    /// - `html_url`: The link to the user's GitHub profile.
+    /// - `id`: The user's numeric GitHub ID.
+    /// - `login`: The user's GitHub login name.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         avatar_url: impl Into<rda_model::str::Str>,
@@ -7201,6 +7975,10 @@ pub struct GithubWebhook {
 }
 impl GithubWebhook {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `sender`: The GitHub user who triggered the event.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(sender: crate::api::GithubUser) -> Self {
         Self {
@@ -7226,32 +8004,32 @@ impl GithubWebhook {
             sender,
         }
     }
-    /// The `action` field.
+    /// What happened in the event, such as `opened` or `created`.
     pub fn action(mut self, action: impl Into<rda_model::str::Str>) -> Self {
         self.action = Some(action.into());
         self
     }
-    /// The `answer` field.
+    /// The comment marked as the answer of a discussion.
     pub fn answer(mut self, answer: crate::api::GithubComment) -> Self {
         self.answer = Some(answer);
         self
     }
-    /// The `check_run` field.
+    /// The check run of a check run event.
     pub fn check_run(mut self, check_run: crate::api::GithubCheckRun) -> Self {
         self.check_run = Some(check_run);
         self
     }
-    /// The `check_suite` field.
+    /// The check suite of a check suite event.
     pub fn check_suite(mut self, check_suite: crate::api::GithubCheckSuite) -> Self {
         self.check_suite = Some(check_suite);
         self
     }
-    /// The `comment` field.
+    /// The comment of a comment event.
     pub fn comment(mut self, comment: crate::api::GithubComment) -> Self {
         self.comment = Some(comment);
         self
     }
-    /// The `commits` field.
+    /// The pushed commits.
     pub fn commits(
         mut self,
         commits: impl IntoIterator<Item = crate::api::GithubCommit>,
@@ -7259,67 +8037,67 @@ impl GithubWebhook {
         self.commits = Some(commits.into_iter().collect());
         self
     }
-    /// The `compare` field.
+    /// A link comparing the state before and after a push.
     pub fn compare(mut self, compare: impl Into<rda_model::str::Str>) -> Self {
         self.compare = Some(compare.into());
         self
     }
-    /// The `discussion` field.
+    /// The discussion of a discussion event.
     pub fn discussion(mut self, discussion: crate::api::GithubDiscussion) -> Self {
         self.discussion = Some(discussion);
         self
     }
-    /// The `forced` field.
+    /// Whether the push was a force push.
     pub fn forced(mut self, forced: bool) -> Self {
         self.forced = Some(forced);
         self
     }
-    /// The `forkee` field.
+    /// The new repository of a fork event.
     pub fn forkee(mut self, forkee: crate::api::GithubRepository) -> Self {
         self.forkee = Some(forkee);
         self
     }
-    /// The `head_commit` field.
+    /// The newest pushed commit.
     pub fn head_commit(mut self, head_commit: crate::api::GithubCommit) -> Self {
         self.head_commit = Some(head_commit);
         self
     }
-    /// The `issue` field.
+    /// The issue of an issue or issue comment event.
     pub fn issue(mut self, issue: crate::api::GithubIssue) -> Self {
         self.issue = Some(issue);
         self
     }
-    /// The `member` field.
+    /// The user added as a collaborator.
     pub fn member(mut self, member: crate::api::GithubUser) -> Self {
         self.member = Some(member);
         self
     }
-    /// The `pull_request` field.
+    /// The pull request of a pull request event.
     pub fn pull_request(mut self, pull_request: crate::api::GithubIssue) -> Self {
         self.pull_request = Some(pull_request);
         self
     }
-    /// The `ref` field.
+    /// The Git ref (branch or tag) the event concerns.
     pub fn ref_(mut self, ref_: impl Into<rda_model::str::Str>) -> Self {
         self.ref_ = Some(ref_.into());
         self
     }
-    /// The `ref_type` field.
+    /// Whether [`ref`](Self::ref_) is a branch or a tag.
     pub fn ref_type(mut self, ref_type: impl Into<rda_model::str::Str>) -> Self {
         self.ref_type = Some(ref_type.into());
         self
     }
-    /// The `release` field.
+    /// The release of a release event.
     pub fn release(mut self, release: crate::api::GithubRelease) -> Self {
         self.release = Some(release);
         self
     }
-    /// The `repository` field.
+    /// The repository the event happened in.
     pub fn repository(mut self, repository: crate::api::GithubRepository) -> Self {
         self.repository = Some(repository);
         self
     }
-    /// The `review` field.
+    /// The review of a pull request review event.
     pub fn review(mut self, review: crate::api::GithubReview) -> Self {
         self.review = Some(review);
         self
@@ -7409,7 +8187,9 @@ impl GuildIncidentActionsRequest {
             invites_disabled_until: None,
         }
     }
-    /// The `dms_disabled_until` field.
+    /// Turns direct messages in the guild off until this time, at most 24 hours
+    /// from now. Discord turns them back on when the field is `null`; this body
+    /// leaves the field out when it is unset.
     pub fn dms_disabled_until(
         mut self,
         dms_disabled_until: rda_model::timestamp::Timestamp,
@@ -7417,7 +8197,9 @@ impl GuildIncidentActionsRequest {
         self.dms_disabled_until = Some(dms_disabled_until);
         self
     }
-    /// The `invites_disabled_until` field.
+    /// Pauses invites to the guild until this time, at most 24 hours from now.
+    /// Discord lifts the pause when the field is `null`; this body leaves the
+    /// field out when it is unset.
     pub fn invites_disabled_until(
         mut self,
         invites_disabled_until: rda_model::timestamp::Timestamp,
@@ -7515,7 +8297,8 @@ impl GuildPatchRequestPartial {
             verification_level: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `afk_channel_id` field.
+    /// The voice channel members are moved to after being idle for
+    /// [`afk_timeout`](Self::afk_timeout). Clearing it turns AFK moving off.
     pub fn afk_channel_id(
         mut self,
         afk_channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -7524,31 +8307,39 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `afk_channel_id` as `null`, which clears it.
+    /// See [`afk_channel_id`](Self::afk_channel_id) for what the field holds.
     pub fn clear_afk_channel_id(mut self) -> Self {
         self.afk_channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `afk_timeout` field.
+    /// How long a member may stay idle in voice before being moved to the AFK
+    /// channel. Only 1, 5, 15, 30 or 60 minutes are allowed, which is why the
+    /// type is an enum rather than a number of seconds.
     pub fn afk_timeout(mut self, afk_timeout: rda_model::guild::AfkTimeout) -> Self {
         self.afk_timeout = rda_model::patch::Patch::Set(afk_timeout);
         self
     }
     /// Sends `afk_timeout` as `null`, which clears it.
+    /// See [`afk_timeout`](Self::afk_timeout) for what the field holds.
     pub fn clear_afk_timeout(mut self) -> Self {
         self.afk_timeout = rda_model::patch::Patch::Null;
         self
     }
-    /// The `banner` field.
+    /// The guild banner as a 16:9 PNG or JPEG data URI. Needs the `BANNER`
+    /// feature; an animated GIF banner also needs `ANIMATED_BANNER`. Clearing it
+    /// removes the banner.
     pub fn banner(mut self, banner: impl Into<rda_model::str::Str>) -> Self {
         self.banner = rda_model::patch::Patch::Set(banner.into());
         self
     }
     /// Sends `banner` as `null`, which clears it.
+    /// See [`banner`](Self::banner) for what the field holds.
     pub fn clear_banner(mut self) -> Self {
         self.banner = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_message_notifications` field.
+    /// Whether members who never changed their notification settings are
+    /// notified of every message or only of mentions.
     pub fn default_message_notifications(
         mut self,
         default_message_notifications: rda_model::user::UserNotificationSettings,
@@ -7559,21 +8350,25 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `default_message_notifications` as `null`, which clears it.
+    /// See [`default_message_notifications`](Self::default_message_notifications) for what the field holds.
     pub fn clear_default_message_notifications(mut self) -> Self {
         self.default_message_notifications = rda_model::patch::Patch::Null;
         self
     }
-    /// The `description` field.
+    /// The guild description shown in Server Discovery and on invites, up to 300
+    /// characters. Clearing it removes the description.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = rda_model::patch::Patch::Set(description.into());
         self
     }
     /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
     pub fn clear_description(mut self) -> Self {
         self.description = rda_model::patch::Patch::Null;
         self
     }
-    /// The `discovery_splash` field.
+    /// The image shown for the guild in Server Discovery, as a 16:9 PNG or JPEG
+    /// data URI. Needs the `DISCOVERABLE` feature; clearing it removes the image.
     pub fn discovery_splash(
         mut self,
         discovery_splash: impl Into<rda_model::str::Str>,
@@ -7582,11 +8377,13 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `discovery_splash` as `null`, which clears it.
+    /// See [`discovery_splash`](Self::discovery_splash) for what the field holds.
     pub fn clear_discovery_splash(mut self) -> Self {
         self.discovery_splash = rda_model::patch::Patch::Null;
         self
     }
-    /// The `explicit_content_filter` field.
+    /// Which members' messages Discord scans for explicit media: nobody's, those
+    /// of members without roles, or everyone's.
     pub fn explicit_content_filter(
         mut self,
         explicit_content_filter: rda_model::guild::GuildExplicitContentFilterType,
@@ -7597,11 +8394,17 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `explicit_content_filter` as `null`, which clears it.
+    /// See [`explicit_content_filter`](Self::explicit_content_filter) for what the field holds.
     pub fn clear_explicit_content_filter(mut self) -> Self {
         self.explicit_content_filter = rda_model::patch::Patch::Null;
         self
     }
-    /// The `features` field.
+    /// The complete list of guild features after the edit. Only a few features
+    /// can be switched this way: `COMMUNITY` and `DISCOVERABLE` (both need the
+    /// `ADMINISTRATOR` permission; discovery also needs the guild to meet the
+    /// discovery requirements), `INVITES_DISABLED` and `RAID_ALERTS_DISABLED`
+    /// (`MANAGE_GUILD`). The list stands for the guild's features as a whole, so
+    /// include the ones it already has.
     pub fn features(
         mut self,
         features: impl IntoIterator<Item = Option<rda_model::str::Str>>,
@@ -7610,36 +8413,43 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `features` as `null`, which clears it.
+    /// See [`features`](Self::features) for what the field holds.
     pub fn clear_features(mut self) -> Self {
         self.features = rda_model::patch::Patch::Null;
         self
     }
-    /// The `home_header` field.
+    /// The header image of the guild's home page. Discord's API reference does
+    /// not describe this field; it is listed only in the request schema.
     pub fn home_header(mut self, home_header: impl Into<rda_model::str::Str>) -> Self {
         self.home_header = rda_model::patch::Patch::Set(home_header.into());
         self
     }
     /// Sends `home_header` as `null`, which clears it.
+    /// See [`home_header`](Self::home_header) for what the field holds.
     pub fn clear_home_header(mut self) -> Self {
         self.home_header = rda_model::patch::Patch::Null;
         self
     }
-    /// The `icon` field.
+    /// The guild icon as a data URI, 1024x1024 pixels, PNG, JPEG or GIF. An
+    /// animated GIF only animates when the guild has the `ANIMATED_ICON` feature.
+    /// Clearing it removes the icon.
     pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
         self.icon = rda_model::patch::Patch::Set(icon.into());
         self
     }
     /// Sends `icon` as `null`, which clears it.
+    /// See [`icon`](Self::icon) for what the field holds.
     pub fn clear_icon(mut self) -> Self {
         self.icon = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The guild's new name, 2 to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `preferred_locale` field.
+    /// The main language of a Community guild, used in Server Discovery and in
+    /// notices from Discord. Discord uses `en-US` when none is set.
     pub fn preferred_locale(
         mut self,
         preferred_locale: rda_model::user::Locale,
@@ -7648,11 +8458,12 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `preferred_locale` as `null`, which clears it.
+    /// See [`preferred_locale`](Self::preferred_locale) for what the field holds.
     pub fn clear_preferred_locale(mut self) -> Self {
         self.preferred_locale = rda_model::patch::Patch::Null;
         self
     }
-    /// The `premium_progress_bar_enabled` field.
+    /// Whether the boost progress bar is shown under the guild name.
     pub fn premium_progress_bar_enabled(
         mut self,
         premium_progress_bar_enabled: bool,
@@ -7663,11 +8474,13 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `premium_progress_bar_enabled` as `null`, which clears it.
+    /// See [`premium_progress_bar_enabled`](Self::premium_progress_bar_enabled) for what the field holds.
     pub fn clear_premium_progress_bar_enabled(mut self) -> Self {
         self.premium_progress_bar_enabled = rda_model::patch::Patch::Null;
         self
     }
-    /// The `public_updates_channel_id` field.
+    /// The channel in a Community guild where Discord sends notices meant for
+    /// admins and moderators.
     pub fn public_updates_channel_id(
         mut self,
         public_updates_channel_id: rda_model::id::Id<
@@ -7680,21 +8493,24 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `public_updates_channel_id` as `null`, which clears it.
+    /// See [`public_updates_channel_id`](Self::public_updates_channel_id) for what the field holds.
     pub fn clear_public_updates_channel_id(mut self) -> Self {
         self.public_updates_channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `region` field.
+    /// The ID of the voice region for the guild. Deprecated: voice regions are
+    /// picked per voice channel now (`rtc_region` on the channel).
     pub fn region(mut self, region: impl Into<rda_model::str::Str>) -> Self {
         self.region = rda_model::patch::Patch::Set(region.into());
         self
     }
     /// Sends `region` as `null`, which clears it.
+    /// See [`region`](Self::region) for what the field holds.
     pub fn clear_region(mut self) -> Self {
         self.region = rda_model::patch::Patch::Null;
         self
     }
-    /// The `rules_channel_id` field.
+    /// The channel a Community guild shows its rules or guidelines in.
     pub fn rules_channel_id(
         mut self,
         rules_channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -7703,11 +8519,13 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `rules_channel_id` as `null`, which clears it.
+    /// See [`rules_channel_id`](Self::rules_channel_id) for what the field holds.
     pub fn clear_rules_channel_id(mut self) -> Self {
         self.rules_channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `safety_alerts_channel_id` field.
+    /// The channel in a Community guild where Discord sends safety alerts, such
+    /// as raid warnings, to admins and moderators.
     pub fn safety_alerts_channel_id(
         mut self,
         safety_alerts_channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -7718,31 +8536,40 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `safety_alerts_channel_id` as `null`, which clears it.
+    /// See [`safety_alerts_channel_id`](Self::safety_alerts_channel_id) for what the field holds.
     pub fn clear_safety_alerts_channel_id(mut self) -> Self {
         self.safety_alerts_channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `splash` field.
+    /// The invite splash image as a 16:9 PNG or JPEG data URI. Only guilds with
+    /// the `INVITE_SPLASH` feature can set it; clearing it removes the splash.
     pub fn splash(mut self, splash: impl Into<rda_model::str::Str>) -> Self {
         self.splash = rda_model::patch::Patch::Set(splash.into());
         self
     }
     /// Sends `splash` as `null`, which clears it.
+    /// See [`splash`](Self::splash) for what the field holds.
     pub fn clear_splash(mut self) -> Self {
         self.splash = rda_model::patch::Patch::Null;
         self
     }
-    /// The `system_channel_flags` field.
+    /// Bits that turn kinds of system message off: `1 << 0` member joins,
+    /// `1 << 1` server boosts, `1 << 2` server setup tips, `1 << 3` the sticker
+    /// reply button on join messages, `1 << 4` role subscription purchases and
+    /// renewals, `1 << 5` the sticker reply button on those. Send the whole set:
+    /// bits left out are turned back on.
     pub fn system_channel_flags(mut self, system_channel_flags: i64) -> Self {
         self.system_channel_flags = rda_model::patch::Patch::Set(system_channel_flags);
         self
     }
     /// Sends `system_channel_flags` as `null`, which clears it.
+    /// See [`system_channel_flags`](Self::system_channel_flags) for what the field holds.
     pub fn clear_system_channel_flags(mut self) -> Self {
         self.system_channel_flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `system_channel_id` field.
+    /// The text channel Discord posts system messages to, such as member joins
+    /// and server boosts. Clearing it stops those messages.
     pub fn system_channel_id(
         mut self,
         system_channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -7751,11 +8578,14 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `system_channel_id` as `null`, which clears it.
+    /// See [`system_channel_id`](Self::system_channel_id) for what the field holds.
     pub fn clear_system_channel_id(mut self) -> Self {
         self.system_channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `verification_level` field.
+    /// What a member needs before they can talk in the guild: nothing, a
+    /// verified email, an account older than 5 minutes, guild membership for over
+    /// 10 minutes, or a verified phone number.
     pub fn verification_level(
         mut self,
         verification_level: rda_model::guild::VerificationLevel,
@@ -7764,6 +8594,7 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `verification_level` as `null`, which clears it.
+    /// See [`verification_level`](Self::verification_level) for what the field holds.
     pub fn clear_verification_level(mut self) -> Self {
         self.verification_level = rda_model::patch::Patch::Null;
         self
@@ -7878,6 +8709,11 @@ pub struct GuildScheduledEventExceptionCreateRequest {
 }
 impl GuildScheduledEventExceptionCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `original_scheduled_start_time`: The start time the occurrence would have without the exception; it picks
+    ///   the occurrence of the recurring event to change.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(original_scheduled_start_time: rda_model::timestamp::Timestamp) -> Self {
         Self {
@@ -7887,12 +8723,12 @@ impl GuildScheduledEventExceptionCreateRequest {
             scheduled_start_time: None,
         }
     }
-    /// The `is_canceled` field.
+    /// Whether this occurrence is skipped.
     pub fn is_canceled(mut self, is_canceled: bool) -> Self {
         self.is_canceled = Some(is_canceled);
         self
     }
-    /// The `scheduled_end_time` field.
+    /// A different end time for this occurrence.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -7900,7 +8736,7 @@ impl GuildScheduledEventExceptionCreateRequest {
         self.scheduled_end_time = Some(scheduled_end_time);
         self
     }
-    /// The `scheduled_start_time` field.
+    /// A different start time for this occurrence.
     pub fn scheduled_start_time(
         mut self,
         scheduled_start_time: rda_model::timestamp::Timestamp,
@@ -7951,17 +8787,18 @@ impl GuildScheduledEventExceptionPatchRequestPartial {
             scheduled_start_time: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `is_canceled` field.
+    /// Whether this occurrence is skipped.
     pub fn is_canceled(mut self, is_canceled: bool) -> Self {
         self.is_canceled = rda_model::patch::Patch::Set(is_canceled);
         self
     }
     /// Sends `is_canceled` as `null`, which clears it.
+    /// See [`is_canceled`](Self::is_canceled) for what the field holds.
     pub fn clear_is_canceled(mut self) -> Self {
         self.is_canceled = rda_model::patch::Patch::Null;
         self
     }
-    /// The `scheduled_end_time` field.
+    /// A different end time for this occurrence.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -7970,11 +8807,12 @@ impl GuildScheduledEventExceptionPatchRequestPartial {
         self
     }
     /// Sends `scheduled_end_time` as `null`, which clears it.
+    /// See [`scheduled_end_time`](Self::scheduled_end_time) for what the field holds.
     pub fn clear_scheduled_end_time(mut self) -> Self {
         self.scheduled_end_time = rda_model::patch::Patch::Null;
         self
     }
-    /// The `scheduled_start_time` field.
+    /// A different start time for this occurrence.
     pub fn scheduled_start_time(
         mut self,
         scheduled_start_time: rda_model::timestamp::Timestamp,
@@ -7983,6 +8821,7 @@ impl GuildScheduledEventExceptionPatchRequestPartial {
         self
     }
     /// Sends `scheduled_start_time` as `null`, which clears it.
+    /// See [`scheduled_start_time`](Self::scheduled_start_time) for what the field holds.
     pub fn clear_scheduled_start_time(mut self) -> Self {
         self.scheduled_start_time = rda_model::patch::Patch::Null;
         self
@@ -8023,6 +8862,11 @@ pub struct GuildWelcomeChannel {
 }
 impl GuildWelcomeChannel {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `channel_id`: The channel to recommend.
+    /// - `description`: The text shown next to the channel, 1 to 50 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -8035,7 +8879,8 @@ impl GuildWelcomeChannel {
             emoji_name: None,
         }
     }
-    /// The `emoji_id` field.
+    /// The ID of a custom emoji shown with the channel. Leave it unset for a
+    /// standard emoji and put the character in [`emoji_name`](Self::emoji_name).
     pub fn emoji_id(
         mut self,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
@@ -8043,7 +8888,9 @@ impl GuildWelcomeChannel {
         self.emoji_id = Some(emoji_id);
         self
     }
-    /// The `emoji_name` field.
+    /// The emoji shown with the channel: the Unicode character of a standard
+    /// emoji, or the name of the custom emoji given in
+    /// [`emoji_id`](Self::emoji_id). Unset means no emoji.
     pub fn emoji_name(mut self, emoji_name: impl Into<rda_model::str::Str>) -> Self {
         self.emoji_name = Some(emoji_name.into());
         self
@@ -8095,7 +8942,8 @@ impl IncomingWebhookInteractionRequest {
             tts: None,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Which mentions in the content notify anyone. Unset means only user
+    /// mentions notify. Set it when the response repeats user input.
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -8103,7 +8951,7 @@ impl IncomingWebhookInteractionRequest {
         self.allowed_mentions = Some(allowed_mentions);
         self
     }
-    /// The `attachments` field.
+    /// Metadata for the uploaded files (file name and description), at most 10.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -8111,7 +8959,7 @@ impl IncomingWebhookInteractionRequest {
         self.attachments = Some(attachments.into_iter().collect());
         self
     }
-    /// The `components` field.
+    /// Components to show, up to 40 in total.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -8121,12 +8969,12 @@ impl IncomingWebhookInteractionRequest {
         self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
-    /// The `content` field.
+    /// The message text, up to 2000 characters.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = Some(content.into());
         self
     }
-    /// The `embeds` field.
+    /// Rich embeds to show, at most 10.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -8134,17 +8982,20 @@ impl IncomingWebhookInteractionRequest {
         self.embeds = Some(embeds.into_iter().collect());
         self
     }
-    /// The `flags` field.
+    /// Message flags. Only `SUPPRESS_EMBEDS`, `EPHEMERAL` (visible to the user
+    /// only), `IS_COMPONENTS_V2`, `IS_VOICE_MESSAGE` and `SUPPRESS_NOTIFICATIONS`
+    /// can be set. A deferred response accepts only `EPHEMERAL`; send
+    /// `IS_COMPONENTS_V2` with the later edit instead.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `poll` field.
+    /// A poll to attach to the message.
     pub fn poll(mut self, poll: crate::api::PollCreateRequest) -> Self {
         self.poll = Some(poll);
         self
     }
-    /// The `tts` field.
+    /// Whether the message is read out by text-to-speech.
     pub fn tts(mut self, tts: bool) -> Self {
         self.tts = Some(tts);
         self
@@ -8225,7 +9076,8 @@ impl IncomingWebhookRequestPartial {
             username: None,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Which mentions in the content notify anyone. Unset means only user
+    /// mentions notify (roles, `@everyone` and `@here` do not).
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -8233,7 +9085,8 @@ impl IncomingWebhookRequestPartial {
         self.allowed_mentions = Some(allowed_mentions);
         self
     }
-    /// The `applied_tags` field.
+    /// For a webhook in a forum or media channel: the tags of the new post, at
+    /// most 5.
     pub fn applied_tags(
         mut self,
         applied_tags: impl IntoIterator<
@@ -8243,7 +9096,8 @@ impl IncomingWebhookRequestPartial {
         self.applied_tags = Some(applied_tags.into_iter().collect());
         self
     }
-    /// The `attachments` field.
+    /// Metadata for the uploaded files, at most 10; each entry's `id` matches the
+    /// index of its file part.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -8251,12 +9105,15 @@ impl IncomingWebhookRequestPartial {
         self.attachments = Some(attachments.into_iter().collect());
         self
     }
-    /// The `avatar_url` field.
+    /// The URL of an avatar to post with instead of the webhook's default
+    /// avatar. Not available for interaction followups.
     pub fn avatar_url(mut self, avatar_url: impl Into<rda_model::str::Str>) -> Self {
         self.avatar_url = Some(avatar_url.into());
         self
     }
-    /// The `components` field.
+    /// Components to show, up to 40 in total. Webhooks owned by an application
+    /// can always send them; other webhooks can only send non-interactive ones,
+    /// and only when the request sets `with_components`.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -8266,12 +9123,14 @@ impl IncomingWebhookRequestPartial {
         self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
-    /// The `content` field.
+    /// The message text, up to 2000 characters. The message needs at least one
+    /// of content, embeds, components, files or a poll; with the
+    /// `IS_COMPONENTS_V2` flag it may only have components.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = Some(content.into());
         self
     }
-    /// The `embeds` field.
+    /// Rich embeds to show, at most 10.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -8279,27 +9138,32 @@ impl IncomingWebhookRequestPartial {
         self.embeds = Some(embeds.into_iter().collect());
         self
     }
-    /// The `flags` field.
+    /// Message flags. Only `SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS` and
+    /// `IS_COMPONENTS_V2` can be set; for an interaction followup, `EPHEMERAL`
+    /// (`1 << 6`) makes it visible to the user only.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `poll` field.
+    /// A poll to attach to the message.
     pub fn poll(mut self, poll: crate::api::PollCreateRequest) -> Self {
         self.poll = Some(poll);
         self
     }
-    /// The `thread_name` field.
+    /// For a webhook in a forum or media channel: creates a post with this name
+    /// and sends the message in it, up to 100 characters. Such a webhook needs
+    /// either this or a thread ID in the request.
     pub fn thread_name(mut self, thread_name: impl Into<rda_model::str::Str>) -> Self {
         self.thread_name = Some(thread_name.into());
         self
     }
-    /// The `tts` field.
+    /// Whether the message is read out by text-to-speech.
     pub fn tts(mut self, tts: bool) -> Self {
         self.tts = Some(tts);
         self
     }
-    /// The `username` field.
+    /// A name to post under instead of the webhook's default name, 1 to 80
+    /// characters. Not available for interaction followups.
     pub fn username(mut self, username: impl Into<rda_model::str::Str>) -> Self {
         self.username = Some(username.into());
         self
@@ -8380,7 +9244,8 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
             flags: None,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Which mentions in the content notify anyone. Unset means only user
+    /// mentions notify. Set it when the response repeats user input.
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -8388,7 +9253,7 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
         self.allowed_mentions = Some(allowed_mentions);
         self
     }
-    /// The `attachments` field.
+    /// Metadata for the uploaded files (file name and description), at most 10.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -8396,7 +9261,7 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
         self.attachments = Some(attachments.into_iter().collect());
         self
     }
-    /// The `components` field.
+    /// Components to show, up to 40 in total.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -8406,12 +9271,12 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
         self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
-    /// The `content` field.
+    /// The message text, up to 2000 characters.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = Some(content.into());
         self
     }
-    /// The `embeds` field.
+    /// Rich embeds to show, at most 10.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -8419,7 +9284,7 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
         self.embeds = Some(embeds.into_iter().collect());
         self
     }
-    /// The `flags` field.
+    /// Message flags for the updated message.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
@@ -8485,7 +9350,9 @@ impl IncomingWebhookUpdateRequestPartial {
             poll: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Which mentions in the new content notify anyone. When unset, the edited
+    /// content is parsed with the default rules, whatever the original message
+    /// allowed.
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -8494,11 +9361,13 @@ impl IncomingWebhookUpdateRequestPartial {
         self
     }
     /// Sends `allowed_mentions` as `null`, which clears it.
+    /// See [`allowed_mentions`](Self::allowed_mentions) for what the field holds.
     pub fn clear_allowed_mentions(mut self) -> Self {
         self.allowed_mentions = rda_model::patch::Patch::Null;
         self
     }
-    /// The `attachments` field.
+    /// Every attachment the message keeps after the edit, existing (by ID) and
+    /// newly uploaded; attachments left out are removed.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -8509,11 +9378,14 @@ impl IncomingWebhookUpdateRequestPartial {
         self
     }
     /// Sends `attachments` as `null`, which clears it.
+    /// See [`attachments`](Self::attachments) for what the field holds.
     pub fn clear_attachments(mut self) -> Self {
         self.attachments = rda_model::patch::Patch::Null;
         self
     }
-    /// The `components` field.
+    /// The message's components after the edit; the list replaces the current
+    /// ones and clearing it removes them. Webhooks not owned by an application
+    /// can only send non-interactive components, with `with_components` set.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -8526,21 +9398,26 @@ impl IncomingWebhookUpdateRequestPartial {
         self
     }
     /// Sends `components` as `null`, which clears it.
+    /// See [`components`](Self::components) for what the field holds.
     pub fn clear_components(mut self) -> Self {
         self.components = rda_model::patch::Patch::Null;
         self
     }
-    /// The `content` field.
+    /// The new message text, up to 2000 characters; clearing it removes the
+    /// text. New content rebuilds the message's mentions following this
+    /// request's [`allowed_mentions`](Self::allowed_mentions).
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = rda_model::patch::Patch::Set(content.into());
         self
     }
     /// Sends `content` as `null`, which clears it.
+    /// See [`content`](Self::content) for what the field holds.
     pub fn clear_content(mut self) -> Self {
         self.content = rda_model::patch::Patch::Null;
         self
     }
-    /// The `embeds` field.
+    /// The message's embeds after the edit, at most 10; the list replaces the
+    /// current embeds and clearing it removes them.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -8549,26 +9426,32 @@ impl IncomingWebhookUpdateRequestPartial {
         self
     }
     /// Sends `embeds` as `null`, which clears it.
+    /// See [`embeds`](Self::embeds) for what the field holds.
     pub fn clear_embeds(mut self) -> Self {
         self.embeds = rda_model::patch::Patch::Null;
         self
     }
-    /// The `flags` field.
+    /// The message's flags. `SUPPRESS_EMBEDS` can be set and unset;
+    /// `IS_COMPONENTS_V2` can only be set, and only after the content, embeds,
+    /// files and poll of the message were cleared.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
     }
     /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
     pub fn clear_flags(mut self) -> Self {
         self.flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `poll` field.
+    /// A poll to add. Only possible when editing a deferred interaction
+    /// response.
     pub fn poll(mut self, poll: crate::api::PollCreateRequest) -> Self {
         self.poll = rda_model::patch::Patch::Set(poll);
         self
     }
     /// Sends `poll` as `null`, which clears it.
+    /// See [`poll`](Self::poll) for what the field holds.
     pub fn clear_poll(mut self) -> Self {
         self.poll = rda_model::patch::Patch::Null;
         self
@@ -8622,7 +9505,7 @@ impl InteractionApplicationCommandAutocompleteCallbackIntegerData {
     pub fn new() -> Self {
         Self { choices: None }
     }
-    /// The `choices` field.
+    /// The suggestions to show, at most 25.
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
@@ -8664,7 +9547,7 @@ impl InteractionApplicationCommandAutocompleteCallbackNumberData {
     pub fn new() -> Self {
         Self { choices: None }
     }
-    /// The `choices` field.
+    /// The suggestions to show, at most 25.
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
@@ -8706,7 +9589,7 @@ impl InteractionApplicationCommandAutocompleteCallbackStringData {
     pub fn new() -> Self {
         Self { choices: None }
     }
-    /// The `choices` field.
+    /// The suggestions to show, at most 25.
     pub fn choices(
         mut self,
         choices: impl IntoIterator<
@@ -8754,7 +9637,8 @@ impl KeywordTriggerMetadata {
             regex_patterns: None,
         }
     }
-    /// The `allow_list` field.
+    /// Words or phrases that never trigger the rule, at most 100 of up to 60
+    /// characters each; `*` works as in the keyword filter.
     pub fn allow_list(
         mut self,
         allow_list: impl IntoIterator<Item = rda_model::str::Str>,
@@ -8762,7 +9646,11 @@ impl KeywordTriggerMetadata {
         self.allow_list = Some(allow_list.into_iter().collect());
         self
     }
-    /// The `keyword_filter` field.
+    /// Words or phrases to look for, at most 1000 of up to 60 characters each,
+    /// matched case-insensitively. A `*` at the start or end of a keyword makes
+    /// it match the end or the start of a word (`*cat`, `cat*`), `*` on both
+    /// sides matches anywhere (`*cat*`), and a keyword without `*` only matches
+    /// whole words or phrases.
     pub fn keyword_filter(
         mut self,
         keyword_filter: impl IntoIterator<Item = rda_model::str::Str>,
@@ -8770,7 +9658,8 @@ impl KeywordTriggerMetadata {
         self.keyword_filter = Some(keyword_filter.into_iter().collect());
         self
     }
-    /// The `regex_patterns` field.
+    /// Regular expressions to match, at most 10 of up to 260 characters each.
+    /// Discord evaluates them with Rust regex syntax.
     pub fn regex_patterns(
         mut self,
         regex_patterns: impl IntoIterator<Item = rda_model::str::Str>,
@@ -8820,6 +9709,15 @@ pub struct KeywordUpsertRequest {
 }
 impl KeywordUpsertRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
+    ///   when a member edits their profile.
+    /// - `name`: The rule's name, up to 100 characters.
+    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
+    ///   type. A guild may have up to 6 keyword rules and one rule of each other
+    ///   trigger type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
@@ -8837,7 +9735,7 @@ impl KeywordUpsertRequest {
             trigger_type,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -8847,12 +9745,12 @@ impl KeywordUpsertRequest {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -8862,7 +9760,7 @@ impl KeywordUpsertRequest {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -8872,7 +9770,7 @@ impl KeywordUpsertRequest {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `trigger_metadata` field.
+    /// The keywords, patterns and allowed words the rule matches against.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: crate::api::KeywordTriggerMetadata,
@@ -8939,7 +9837,7 @@ impl KeywordUpsertRequestPartial {
             trigger_type: None,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -8949,12 +9847,13 @@ impl KeywordUpsertRequestPartial {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or
+    /// when a member edits their profile.
     pub fn event_type(
         mut self,
         event_type: rda_model::automod::AutomodEventType,
@@ -8962,7 +9861,7 @@ impl KeywordUpsertRequestPartial {
         self.event_type = Some(event_type);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -8972,7 +9871,7 @@ impl KeywordUpsertRequestPartial {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -8982,12 +9881,12 @@ impl KeywordUpsertRequestPartial {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `name` field.
+    /// The rule's new name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `trigger_metadata` field.
+    /// The keywords, patterns and allowed words the rule matches against.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: crate::api::KeywordTriggerMetadata,
@@ -8995,7 +9894,8 @@ impl KeywordUpsertRequestPartial {
         self.trigger_metadata = Some(trigger_metadata);
         self
     }
-    /// The `trigger_type` field.
+    /// The rule's trigger type. Discord's documentation of rule edits does not
+    /// list this field; the request schema does.
     pub fn trigger_type(
         mut self,
         trigger_type: rda_model::automod::AutomodTriggerType,
@@ -9055,6 +9955,13 @@ pub struct LabelComponentForModalRequest {
 }
 impl LabelComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `component`: The input the label belongs to: a text input, a select menu, a file
+    ///   upload, a radio group, a checkbox group or a checkbox.
+    /// - `label`: The label text, 1 to 45 characters.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         component: impl Into<crate::api::LabelInputForModalRequest>,
@@ -9069,12 +9976,15 @@ impl LabelComponentForModalRequest {
             kind,
         }
     }
-    /// The `description` field.
+    /// A help text for the input, up to 100 characters; depending on the
+    /// platform it is shown above or below the input.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -9107,6 +10017,11 @@ pub struct LaunchActivityInteractionCallbackRequest {
 }
 impl LaunchActivityInteractionCallbackRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `kind`: Always the launch activity callback type: opens the app's Activity. Only
+    ///   for apps with Activities enabled.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(kind: rda_model::interaction::InteractionCallbackType) -> Self {
         Self { kind }
@@ -9136,6 +10051,10 @@ pub struct LobbyMemberRequest {
 }
 impl LobbyMemberRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The Discord user ID of the member.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
         Self {
@@ -9145,7 +10064,9 @@ impl LobbyMemberRequest {
             metadata: None,
         }
     }
-    /// The `additional_name` field.
+    /// A second display name for the member, such as a character name, 1 to 80
+    /// characters. Only the HTTP API can set it. Leaving it unset keeps an
+    /// existing member's current value.
     pub fn additional_name(
         mut self,
         additional_name: impl Into<rda_model::str::Str>,
@@ -9153,12 +10074,14 @@ impl LobbyMemberRequest {
         self.additional_name = Some(additional_name.into());
         self
     }
-    /// The `flags` field.
+    /// Lobby member flags as a raw bit field; bit 0 lets the member link a text
+    /// channel to the lobby.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `metadata` field.
+    /// String key/value pairs stored on the membership, at most 1000 characters
+    /// in total.
     pub fn metadata(
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
@@ -9197,6 +10120,11 @@ pub struct MediaGalleryComponentForMessageRequest {
 }
 impl MediaGalleryComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `items`: The media to show in the gallery, 1 to 10.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         items: impl IntoIterator<Item = crate::api::MediaGalleryItemForMessageRequest>,
@@ -9208,7 +10136,9 @@ impl MediaGalleryComponentForMessageRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -9239,6 +10169,10 @@ pub struct MediaGalleryItemForMessageRequest {
 }
 impl MediaGalleryItemForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `media`: The media: a URL or an `attachment://filename` reference.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(media: crate::api::UnfurledMediaRequest) -> Self {
         Self {
@@ -9247,12 +10181,12 @@ impl MediaGalleryItemForMessageRequest {
             spoiler: None,
         }
     }
-    /// The `description` field.
+    /// Alt text for the media, up to 1024 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `spoiler` field.
+    /// Whether the media is blurred until clicked. Off by default.
     pub fn spoiler(mut self, spoiler: bool) -> Self {
         self.spoiler = Some(spoiler);
         self
@@ -9291,7 +10225,7 @@ impl MentionSpamTriggerMetadata {
             mention_total_limit: None,
         }
     }
-    /// The `mention_raid_protection_enabled` field.
+    /// Whether Discord also detects mention raids on its own.
     pub fn mention_raid_protection_enabled(
         mut self,
         mention_raid_protection_enabled: bool,
@@ -9299,7 +10233,7 @@ impl MentionSpamTriggerMetadata {
         self.mention_raid_protection_enabled = Some(mention_raid_protection_enabled);
         self
     }
-    /// The `mention_total_limit` field.
+    /// How many distinct user and role mentions a message may have, at most 50.
     pub fn mention_total_limit(mut self, mention_total_limit: i64) -> Self {
         self.mention_total_limit = Some(mention_total_limit);
         self
@@ -9343,6 +10277,15 @@ pub struct MentionSpamUpsertRequest {
 }
 impl MentionSpamUpsertRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
+    ///   when a member edits their profile.
+    /// - `name`: The rule's name, up to 100 characters.
+    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
+    ///   type. A guild may have up to 6 keyword rules and one rule of each other
+    ///   trigger type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
@@ -9360,7 +10303,7 @@ impl MentionSpamUpsertRequest {
             trigger_type,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -9370,12 +10313,12 @@ impl MentionSpamUpsertRequest {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -9385,7 +10328,7 @@ impl MentionSpamUpsertRequest {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -9395,7 +10338,7 @@ impl MentionSpamUpsertRequest {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `trigger_metadata` field.
+    /// The mention limit and whether mention raids are detected.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: crate::api::MentionSpamTriggerMetadata,
@@ -9462,7 +10405,7 @@ impl MentionSpamUpsertRequestPartial {
             trigger_type: None,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -9472,12 +10415,13 @@ impl MentionSpamUpsertRequestPartial {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or
+    /// when a member edits their profile.
     pub fn event_type(
         mut self,
         event_type: rda_model::automod::AutomodEventType,
@@ -9485,7 +10429,7 @@ impl MentionSpamUpsertRequestPartial {
         self.event_type = Some(event_type);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -9495,7 +10439,7 @@ impl MentionSpamUpsertRequestPartial {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -9505,12 +10449,12 @@ impl MentionSpamUpsertRequestPartial {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `name` field.
+    /// The rule's new name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `trigger_metadata` field.
+    /// The mention limit and whether mention raids are detected.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: crate::api::MentionSpamTriggerMetadata,
@@ -9518,7 +10462,8 @@ impl MentionSpamUpsertRequestPartial {
         self.trigger_metadata = Some(trigger_metadata);
         self
     }
-    /// The `trigger_type` field.
+    /// The rule's trigger type. Discord's documentation of rule edits does not
+    /// list this field; the request schema does.
     pub fn trigger_type(
         mut self,
         trigger_type: rda_model::automod::AutomodTriggerType,
@@ -9582,6 +10527,13 @@ pub struct MentionableSelectComponentForMessageRequest {
 }
 impl MentionableSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -9599,7 +10551,8 @@ impl MentionableSelectComponentForMessageRequest {
             kind,
         }
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<
@@ -9609,32 +10562,36 @@ impl MentionableSelectComponentForMessageRequest {
         self.default_values = Some(default_values.into_iter().map(Into::into).collect());
         self
     }
-    /// The `disabled` field.
+    /// Whether the menu is shown greyed out and cannot be used. Off by
+    /// default.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Only used in modals; Discord ignores it in messages.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -9689,6 +10646,13 @@ pub struct MentionableSelectComponentForModalRequest {
 }
 impl MentionableSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -9706,7 +10670,8 @@ impl MentionableSelectComponentForModalRequest {
             kind,
         }
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<
@@ -9716,32 +10681,37 @@ impl MentionableSelectComponentForModalRequest {
         self.default_values = Some(default_values.into_iter().map(Into::into).collect());
         self
     }
-    /// The `disabled` field.
+    /// Modals cannot contain disabled components: Discord rejects the modal when
+    /// this is `true`.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Whether the user must make a choice to submit the modal. Required by
+    /// default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -9800,7 +10770,11 @@ impl MessageAllowedMentionsRequest {
             users: None,
         }
     }
-    /// The `parse` field.
+    /// The kinds of mention Discord finds in the content by itself: users, roles
+    /// and `@everyone`/`@here`. An empty list (with no ID lists) suppresses every
+    /// mention. A kind in this list and the ID list of the same kind
+    /// ([`users`](Self::users), [`roles`](Self::roles)) exclude each other:
+    /// Discord rejects a body that has both.
     pub fn parse(
         mut self,
         parse: impl IntoIterator<Item = Option<rda_model::message::AllowedMentionType>>,
@@ -9808,12 +10782,14 @@ impl MessageAllowedMentionsRequest {
         self.parse = Some(parse.into_iter().collect());
         self
     }
-    /// The `replied_user` field.
+    /// For a reply, whether the author of the replied message is notified. Off
+    /// by default.
     pub fn replied_user(mut self, replied_user: bool) -> Self {
         self.replied_user = Some(replied_user);
         self
     }
-    /// The `roles` field.
+    /// The roles that may be mentioned, at most 100. IDs that the content does not
+    /// mention are ignored.
     pub fn roles(
         mut self,
         roles: impl IntoIterator<
@@ -9823,7 +10799,8 @@ impl MessageAllowedMentionsRequest {
         self.roles = Some(roles.into_iter().collect());
         self
     }
-    /// The `users` field.
+    /// The users that may be mentioned, at most 100. IDs that the content does not
+    /// mention are ignored.
     pub fn users(
         mut self,
         users: impl IntoIterator<
@@ -9875,6 +10852,11 @@ pub struct MessageAttachmentRequest {
 }
 impl MessageAttachmentRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: For a new file, the index `n` of its `files[n]` part in the upload; when
+    ///   editing, the ID of an existing attachment to keep.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
         Self {
@@ -9887,32 +10869,36 @@ impl MessageAttachmentRequest {
             waveform: None,
         }
     }
-    /// The `description` field.
+    /// Alt text for the file, up to 1024 characters. Can be changed on existing
+    /// attachments when editing.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `duration_secs` field.
+    /// The length of an audio or video file in seconds. Required for voice
+    /// messages.
     pub fn duration_secs(mut self, duration_secs: f64) -> Self {
         self.duration_secs = Some(duration_secs);
         self
     }
-    /// The `filename` field.
+    /// The file name to show, 1 to 1024 characters.
     pub fn filename(mut self, filename: impl Into<rda_model::str::Str>) -> Self {
         self.filename = Some(filename.into());
         self
     }
-    /// The `is_spoiler` field.
+    /// Whether the file is blurred until clicked (the `IS_SPOILER` attachment
+    /// flag). Can be changed on existing attachments when editing.
     pub fn is_spoiler(mut self, is_spoiler: bool) -> Self {
         self.is_spoiler = Some(is_spoiler);
         self
     }
-    /// The `title` field.
+    /// A title for the file.
     pub fn title(mut self, title: impl Into<rda_model::str::Str>) -> Self {
         self.title = Some(title.into());
         self
     }
-    /// The `waveform` field.
+    /// A sampled waveform of a voice message as base64-encoded bytes, up to 400
+    /// characters. Required for voice messages.
     pub fn waveform(mut self, waveform: impl Into<rda_model::str::Str>) -> Self {
         self.waveform = Some(waveform.into());
         self
@@ -9985,7 +10971,9 @@ impl MessageCreateRequest {
             tts: None,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Which mentions in the content notify anyone. Unset means every mention in
+    /// the text notifies (users, roles, `@everyone` and `@here`). Set it when the
+    /// content contains user input.
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -9993,7 +10981,9 @@ impl MessageCreateRequest {
         self.allowed_mentions = Some(allowed_mentions);
         self
     }
-    /// The `attachments` field.
+    /// Metadata for the files uploaded with the message, at most 10: each entry's
+    /// `id` matches the index of its file part. Files themselves are sent as
+    /// `multipart/form-data`.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -10001,7 +10991,9 @@ impl MessageCreateRequest {
         self.attachments = Some(attachments.into_iter().collect());
         self
     }
-    /// The `components` field.
+    /// Interactive or layout components, up to 40 in total. With the
+    /// `IS_COMPONENTS_V2` flag, components are the only content the message may
+    /// have.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -10011,12 +11003,18 @@ impl MessageCreateRequest {
         self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
-    /// The `content` field.
+    /// The message text. Discord documents a limit of 2000 characters; the
+    /// request schema allows 4000. A message needs at least one of content,
+    /// embeds, stickers, components, files, a poll or a shared client theme (a
+    /// forward only needs [`message_reference`](Self::message_reference)), and
+    /// may not have content when the `IS_COMPONENTS_V2` flag is set. Discord may
+    /// strip characters it considers invalid or disruptive.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = Some(content.into());
         self
     }
-    /// The `embeds` field.
+    /// Rich embeds to show, at most 10. All embeds of a message together may have
+    /// at most 6000 characters of text.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -10024,17 +11022,22 @@ impl MessageCreateRequest {
         self.embeds = Some(embeds.into_iter().collect());
         self
     }
-    /// The `enforce_nonce` field.
+    /// When `true` and a [`nonce`](Self::nonce) is set, Discord checks the nonce
+    /// against the author's messages of the last few minutes and returns the
+    /// earlier message instead of sending a duplicate.
     pub fn enforce_nonce(mut self, enforce_nonce: bool) -> Self {
         self.enforce_nonce = Some(enforce_nonce);
         self
     }
-    /// The `flags` field.
+    /// Message flags. Only `SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS`,
+    /// `IS_VOICE_MESSAGE` and `IS_COMPONENTS_V2` can be set; with
+    /// `IS_COMPONENTS_V2` the message may only contain components.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `message_reference` field.
+    /// Makes the message a reply to, or a forward of, another message. Replying
+    /// needs `READ_MESSAGE_HISTORY`, and the target cannot be a system message.
     pub fn message_reference(
         mut self,
         message_reference: crate::api::MessageReferenceRequest,
@@ -10042,17 +11045,19 @@ impl MessageCreateRequest {
         self.message_reference = Some(message_reference);
         self
     }
-    /// The `nonce` field.
+    /// A value of up to 25 characters (or an integer) that comes back in the
+    /// `MESSAGE_CREATE` event, so the bot can recognize its own message. See
+    /// [`enforce_nonce`](Self::enforce_nonce) to also prevent duplicates.
     pub fn nonce(mut self, nonce: rda_model::message::Nonce) -> Self {
         self.nonce = Some(nonce);
         self
     }
-    /// The `poll` field.
+    /// A poll to attach to the message.
     pub fn poll(mut self, poll: crate::api::PollCreateRequest) -> Self {
         self.poll = Some(poll);
         self
     }
-    /// The `shared_client_theme` field.
+    /// A custom client color theme to share in the message.
     pub fn shared_client_theme(
         mut self,
         shared_client_theme: crate::api::CustomClientThemeShareRequest,
@@ -10060,7 +11065,7 @@ impl MessageCreateRequest {
         self.shared_client_theme = Some(shared_client_theme);
         self
     }
-    /// The `sticker_ids` field.
+    /// Up to 3 stickers of the guild to send with the message.
     pub fn sticker_ids(
         mut self,
         sticker_ids: impl IntoIterator<
@@ -10070,7 +11075,8 @@ impl MessageCreateRequest {
         self.sticker_ids = Some(sticker_ids.into_iter().collect());
         self
     }
-    /// The `tts` field.
+    /// Whether the message is read out by text-to-speech. Needs the
+    /// `SEND_TTS_MESSAGES` permission.
     pub fn tts(mut self, tts: bool) -> Self {
         self.tts = Some(tts);
         self
@@ -10158,7 +11164,9 @@ impl MessageEditRequestPartial {
             sticker_ids: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Which mentions in the new content notify anyone. When unset, the edited
+    /// content is parsed with the default rules, whatever the original message
+    /// allowed.
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -10167,11 +11175,14 @@ impl MessageEditRequestPartial {
         self
     }
     /// Sends `allowed_mentions` as `null`, which clears it.
+    /// See [`allowed_mentions`](Self::allowed_mentions) for what the field holds.
     pub fn clear_allowed_mentions(mut self) -> Self {
         self.allowed_mentions = rda_model::patch::Patch::Null;
         self
     }
-    /// The `attachments` field.
+    /// Every attachment the message keeps after the edit, existing (by ID) and
+    /// newly uploaded; attachments left out are removed. Newly uploaded files
+    /// are added even when the list is unset.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -10182,11 +11193,13 @@ impl MessageEditRequestPartial {
         self
     }
     /// Sends `attachments` as `null`, which clears it.
+    /// See [`attachments`](Self::attachments) for what the field holds.
     pub fn clear_attachments(mut self) -> Self {
         self.attachments = rda_model::patch::Patch::Null;
         self
     }
-    /// The `components` field.
+    /// The message's components after the edit; the list replaces the current
+    /// ones and clearing it removes them. Only the author can change them.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -10199,21 +11212,29 @@ impl MessageEditRequestPartial {
         self
     }
     /// Sends `components` as `null`, which clears it.
+    /// See [`components`](Self::components) for what the field holds.
     pub fn clear_components(mut self) -> Self {
         self.components = rda_model::patch::Patch::Null;
         self
     }
-    /// The `content` field.
+    /// The new message text, up to 2000 characters per Discord's documentation
+    /// (the request schema allows 4000); clearing it removes the text. New
+    /// content rebuilds the message's mentions, following this request's
+    /// [`allowed_mentions`](Self::allowed_mentions), or the default rules when that
+    /// is unset. Only the author can change it.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = rda_model::patch::Patch::Set(content.into());
         self
     }
     /// Sends `content` as `null`, which clears it.
+    /// See [`content`](Self::content) for what the field holds.
     pub fn clear_content(mut self) -> Self {
         self.content = rda_model::patch::Patch::Null;
         self
     }
-    /// The `embeds` field.
+    /// The message's embeds after the edit, at most 10; the list replaces the
+    /// current embeds and clearing it removes them. Only the author can change
+    /// them.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -10222,21 +11243,27 @@ impl MessageEditRequestPartial {
         self
     }
     /// Sends `embeds` as `null`, which clears it.
+    /// See [`embeds`](Self::embeds) for what the field holds.
     pub fn clear_embeds(mut self) -> Self {
         self.embeds = rda_model::patch::Patch::Null;
         self
     }
-    /// The `flags` field.
+    /// The message's flags after the edit; include the flags already set, since
+    /// the value replaces them. Only `SUPPRESS_EMBEDS` and `IS_COMPONENTS_V2` can
+    /// be changed, and other users than the author need `MANAGE_MESSAGES` to
+    /// change them. Changes to other flags are ignored.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
     }
     /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
     pub fn clear_flags(mut self) -> Self {
         self.flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `sticker_ids` field.
+    /// Stickers on the message. The request schema lists this field for edits;
+    /// Discord's edit documentation does not.
     pub fn sticker_ids(
         mut self,
         sticker_ids: impl IntoIterator<
@@ -10249,6 +11276,7 @@ impl MessageEditRequestPartial {
         self
     }
     /// Sends `sticker_ids` as `null`, which clears it.
+    /// See [`sticker_ids`](Self::sticker_ids) for what the field holds.
     pub fn clear_sticker_ids(mut self) -> Self {
         self.sticker_ids = rda_model::patch::Patch::Null;
         self
@@ -10302,6 +11330,10 @@ pub struct MessageReferenceRequest {
 }
 impl MessageReferenceRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `message_id`: The message being replied to or forwarded.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
@@ -10314,7 +11346,8 @@ impl MessageReferenceRequest {
             kind: None,
         }
     }
-    /// The `channel_id` field.
+    /// The channel of the referenced message. Optional for a reply, required for
+    /// a forward.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -10322,12 +11355,14 @@ impl MessageReferenceRequest {
         self.channel_id = Some(channel_id);
         self
     }
-    /// The `fail_if_not_exists` field.
+    /// Whether sending fails when the referenced message does not exist. With
+    /// `false`, the message is sent as a normal message instead of a reply.
+    /// Discord treats it as `true` when unset.
     pub fn fail_if_not_exists(mut self, fail_if_not_exists: bool) -> Self {
         self.fail_if_not_exists = Some(fail_if_not_exists);
         self
     }
-    /// The `guild_id` field.
+    /// The guild of the referenced message.
     pub fn guild_id(
         mut self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -10335,7 +11370,11 @@ impl MessageReferenceRequest {
         self.guild_id = Some(guild_id);
         self
     }
-    /// The `type` field.
+    /// Whether the message replies to the referenced message or forwards it.
+    /// Unset means a reply, as before reference types existed; a future API
+    /// version will require it. Forwarding needs the bot to be able to read the
+    /// original's content, and only plain user and command messages without a
+    /// poll, call or activity can be forwarded.
     pub fn kind(mut self, kind: rda_model::message::MessageReferenceType) -> Self {
         self.kind = Some(kind);
         self
@@ -10381,6 +11420,15 @@ pub struct MlSpamUpsertRequest {
 }
 impl MlSpamUpsertRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
+    ///   when a member edits their profile.
+    /// - `name`: The rule's name, up to 100 characters.
+    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
+    ///   type. A guild may have up to 6 keyword rules and one rule of each other
+    ///   trigger type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
@@ -10398,7 +11446,7 @@ impl MlSpamUpsertRequest {
             trigger_type,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -10408,12 +11456,12 @@ impl MlSpamUpsertRequest {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -10423,7 +11471,7 @@ impl MlSpamUpsertRequest {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -10433,7 +11481,8 @@ impl MlSpamUpsertRequest {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `trigger_metadata` field.
+    /// Metadata for the spam trigger, which Discord's documentation lists no
+    /// fields for; it is passed on as raw JSON.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: rda_model::raw::RawValue,
@@ -10500,7 +11549,7 @@ impl MlSpamUpsertRequestPartial {
             trigger_type: None,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -10510,12 +11559,13 @@ impl MlSpamUpsertRequestPartial {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or
+    /// when a member edits their profile.
     pub fn event_type(
         mut self,
         event_type: rda_model::automod::AutomodEventType,
@@ -10523,7 +11573,7 @@ impl MlSpamUpsertRequestPartial {
         self.event_type = Some(event_type);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -10533,7 +11583,7 @@ impl MlSpamUpsertRequestPartial {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -10543,12 +11593,13 @@ impl MlSpamUpsertRequestPartial {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `name` field.
+    /// The rule's new name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `trigger_metadata` field.
+    /// Metadata for the spam trigger, which Discord's documentation lists no
+    /// fields for; it is passed on as raw JSON.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: rda_model::raw::RawValue,
@@ -10556,7 +11607,8 @@ impl MlSpamUpsertRequestPartial {
         self.trigger_metadata = Some(trigger_metadata);
         self
     }
-    /// The `trigger_type` field.
+    /// The rule's trigger type. Discord's documentation of rule edits does not
+    /// list this field; the request schema does.
     pub fn trigger_type(
         mut self,
         trigger_type: rda_model::automod::AutomodTriggerType,
@@ -10613,6 +11665,12 @@ pub struct ModalInteractionCallbackRequest {
 }
 impl ModalInteractionCallbackRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `data`: The modal to show.
+    /// - `kind`: Always the modal callback type. Modals cannot answer a modal submit or a
+    ///   ping.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         data: crate::api::ModalInteractionCallbackRequestData,
@@ -10643,6 +11701,14 @@ pub struct ModalInteractionCallbackRequestData {
 }
 impl ModalInteractionCallbackRequestData {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `components`: The modal's components. Discord's response documentation allows 1 to 5;
+    ///   the request schema allows up to 40.
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back with the modal
+    ///   submit interaction.
+    /// - `title`: The title at the top of the modal, 1 to 45 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         components: impl IntoIterator<
@@ -10686,6 +11752,10 @@ pub struct OnboardingPromptOptionRequest {
 }
 impl OnboardingPromptOptionRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `title`: The option's label, 1 to 50 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(title: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -10699,7 +11769,7 @@ impl OnboardingPromptOptionRequest {
             title: title.into(),
         }
     }
-    /// The `channel_ids` field.
+    /// The channels a member is added to when choosing this option, up to 50.
     pub fn channel_ids(
         mut self,
         channel_ids: impl IntoIterator<
@@ -10709,17 +11779,18 @@ impl OnboardingPromptOptionRequest {
         self.channel_ids = Some(channel_ids.into_iter().collect());
         self
     }
-    /// The `description` field.
+    /// A line of text under the option, up to 100 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `emoji_animated` field.
+    /// Whether the custom emoji in [`emoji_id`](Self::emoji_id) is animated.
     pub fn emoji_animated(mut self, emoji_animated: bool) -> Self {
         self.emoji_animated = Some(emoji_animated);
         self
     }
-    /// The `emoji_id` field.
+    /// The ID of a custom emoji shown with the option. Requests set the emoji
+    /// through these `emoji_*` fields, not an emoji object.
     pub fn emoji_id(
         mut self,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
@@ -10727,12 +11798,15 @@ impl OnboardingPromptOptionRequest {
         self.emoji_id = Some(emoji_id);
         self
     }
-    /// The `emoji_name` field.
+    /// The emoji shown with the option: the Unicode character of a standard emoji
+    /// or the name of the custom emoji in [`emoji_id`](Self::emoji_id), up to 100
+    /// characters.
     pub fn emoji_name(mut self, emoji_name: impl Into<rda_model::str::Str>) -> Self {
         self.emoji_name = Some(emoji_name.into());
         self
     }
-    /// The `id` field.
+    /// The option's ID. Set it to the existing ID to keep or change an option;
+    /// the spec lets it be unset.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -10740,7 +11814,7 @@ impl OnboardingPromptOptionRequest {
         self.id = Some(id);
         self
     }
-    /// The `role_ids` field.
+    /// The roles a member gets when choosing this option, up to 50.
     pub fn role_ids(
         mut self,
         role_ids: impl IntoIterator<
@@ -10794,6 +11868,15 @@ pub struct PartnerSdkTokenRequest {
 }
 impl PartnerSdkTokenRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `client_id`: The application's client ID.
+    /// - `external_auth_token`: The token issued by the external identity provider, 1 to 10240
+    ///   characters.
+    /// - `external_auth_type`: The kind of external token: OIDC, Steam, Epic Online Services, Unity,
+    ///   Apple, PlayStation Network or a bot issued token. The identity provider
+    ///   must be configured for the application first.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         client_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -10807,7 +11890,8 @@ impl PartnerSdkTokenRequest {
             external_auth_type,
         }
     }
-    /// The `client_secret` field.
+    /// The application's client secret, up to 1024 characters. Keep it on a
+    /// server; public clients leave it unset.
     pub fn client_secret(
         mut self,
         client_secret: impl Into<rda_model::str::Str>,
@@ -10843,6 +11927,15 @@ pub struct PartnerSdkUnmergeProvisionalAccountRequest {
 }
 impl PartnerSdkUnmergeProvisionalAccountRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `client_id`: The application's client ID.
+    /// - `external_auth_token`: The token issued by the external identity provider, 1 to 10240
+    ///   characters.
+    /// - `external_auth_type`: The kind of external token: OIDC, Steam, Epic Online Services, Unity,
+    ///   Apple, PlayStation Network or a bot issued token. The identity provider
+    ///   must be configured for the application first.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         client_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -10856,7 +11949,8 @@ impl PartnerSdkUnmergeProvisionalAccountRequest {
             external_auth_type,
         }
     }
-    /// The `client_secret` field.
+    /// The application's client secret, up to 1024 characters. Keep it on a
+    /// server; public clients leave it unset.
     pub fn client_secret(
         mut self,
         client_secret: impl Into<rda_model::str::Str>,
@@ -10889,6 +11983,10 @@ pub struct PollAnswerCreateRequest {
 }
 impl PollAnswerCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `poll_media`: The answer's text and optional emoji.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(poll_media: crate::api::PollMediaCreateRequest) -> Self {
         Self { poll_media }
@@ -10917,6 +12015,12 @@ pub struct PollCreateRequest {
 }
 impl PollCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `answers`: The answers to vote on, 1 to 10.
+    /// - `question`: The question. Only its text is used (up to 300 characters); an emoji is
+    ///   not supported.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         answers: impl IntoIterator<Item = crate::api::PollAnswerCreateRequest>,
@@ -10930,17 +12034,19 @@ impl PollCreateRequest {
             question,
         }
     }
-    /// The `allow_multiselect` field.
+    /// Whether a user may vote for more than one answer. Off by default.
     pub fn allow_multiselect(mut self, allow_multiselect: bool) -> Self {
         self.allow_multiselect = Some(allow_multiselect);
         self
     }
-    /// The `duration` field.
+    /// How many hours the poll stays open, 1 to 768 (32 days). Discord uses 24
+    /// when it is unset.
     pub fn duration(mut self, duration: i64) -> Self {
         self.duration = Some(duration);
         self
     }
-    /// The `layout_type` field.
+    /// How the poll is laid out. There is only the default layout so far, which
+    /// is used when it is unset.
     pub fn layout_type(
         mut self,
         layout_type: rda_model::message::PollLayoutType,
@@ -10988,12 +12094,12 @@ impl PollEmoji {
             name: None,
         }
     }
-    /// The `animated` field.
+    /// Whether the custom emoji is animated.
     pub fn animated(mut self, animated: bool) -> Self {
         self.animated = Some(animated);
         self
     }
-    /// The `id` field.
+    /// The ID of a custom emoji. Set only this for a custom emoji.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -11001,7 +12107,8 @@ impl PollEmoji {
         self.id = Some(id);
         self
     }
-    /// The `name` field.
+    /// The Unicode character of a standard emoji. Set only this for a standard
+    /// emoji.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -11049,12 +12156,12 @@ impl PollEmojiCreateRequest {
             name: None,
         }
     }
-    /// The `animated` field.
+    /// Whether the custom emoji is animated.
     pub fn animated(mut self, animated: bool) -> Self {
         self.animated = Some(animated);
         self
     }
-    /// The `id` field.
+    /// The ID of a custom emoji. Set only this for a custom emoji.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -11062,7 +12169,8 @@ impl PollEmojiCreateRequest {
         self.id = Some(id);
         self
     }
-    /// The `name` field.
+    /// The Unicode character of a standard emoji. Set only this for a standard
+    /// emoji.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -11105,12 +12213,12 @@ impl PollMedia {
     pub fn new() -> Self {
         Self { emoji: None, text: None }
     }
-    /// The `emoji` field.
+    /// An emoji shown with an answer; questions cannot have one.
     pub fn emoji(mut self, emoji: crate::api::PollEmoji) -> Self {
         self.emoji = Some(emoji);
         self
     }
-    /// The `text` field.
+    /// The text: up to 300 characters for a question, 55 for an answer.
     pub fn text(mut self, text: impl Into<rda_model::str::Str>) -> Self {
         self.text = Some(text.into());
         self
@@ -11150,12 +12258,12 @@ impl PollMediaCreateRequest {
     pub fn new() -> Self {
         Self { emoji: None, text: None }
     }
-    /// The `emoji` field.
+    /// An emoji shown with an answer; questions cannot have one.
     pub fn emoji(mut self, emoji: crate::api::PollEmojiCreateRequest) -> Self {
         self.emoji = Some(emoji);
         self
     }
-    /// The `text` field.
+    /// The text: up to 300 characters for a question, 55 for an answer.
     pub fn text(mut self, text: impl Into<rda_model::str::Str>) -> Self {
         self.text = Some(text.into());
         self
@@ -11190,6 +12298,10 @@ pub struct PongInteractionCallbackRequest {
 }
 impl PongInteractionCallbackRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `kind`: Always the pong callback type: the answer to a ping interaction.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(kind: rda_model::interaction::InteractionCallbackType) -> Self {
         Self { kind }
@@ -11224,17 +12336,23 @@ impl PruneGuildRequest {
             include_roles: None,
         }
     }
-    /// The `compute_prune_count` field.
+    /// Whether the response says how many members were removed. Counting is
+    /// slow in large guilds, so set it to `false` there; the count is then
+    /// `null`. Discord counts by default.
     pub fn compute_prune_count(mut self, compute_prune_count: bool) -> Self {
         self.compute_prune_count = Some(compute_prune_count);
         self
     }
-    /// The `days` field.
+    /// How many days without activity make a member prunable, 1 to 30. Discord
+    /// uses 7 when it is unset.
     pub fn days(mut self, days: i64) -> Self {
         self.days = Some(days);
         self
     }
-    /// The `include_roles` field.
+    /// Roles whose members may be pruned too, up to 100 IDs. By default members
+    /// with any role are kept; with this set, a member is pruned only when all of
+    /// their roles are in the list. The spec allows a list of IDs or a
+    /// comma-separated string, so the value is raw JSON.
     pub fn include_roles(mut self, include_roles: rda_model::raw::RawValue) -> Self {
         self.include_roles = Some(include_roles);
         self
@@ -11273,11 +12391,17 @@ pub struct QuarantineUserAction {
 }
 impl QuarantineUserAction {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `kind`: Always the block member interaction action: the member can no longer use
+    ///   text, voice or other interactions.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(kind: rda_model::automod::AutomodActionType) -> Self {
         Self { metadata: None, kind }
     }
-    /// The `metadata` field.
+    /// Metadata for the action, which Discord's documentation lists no fields
+    /// for; it is passed on as raw JSON.
     pub fn metadata(mut self, metadata: rda_model::raw::RawValue) -> Self {
         self.metadata = Some(metadata);
         self
@@ -11309,6 +12433,14 @@ pub struct RadioGroupComponentForModalRequest {
 }
 impl RadioGroupComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `options`: The options, 2 to 10; the user picks exactly one.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -11323,12 +12455,14 @@ impl RadioGroupComponentForModalRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `required` field.
+    /// Whether a choice is needed to submit the modal. Required by default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -11364,6 +12498,11 @@ pub struct RadioGroupOptionForRequest {
 }
 impl RadioGroupOptionForRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `label`: The text the user sees, 1 to 100 characters.
+    /// - `value`: The value the bot receives for the option, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         label: impl Into<rda_model::str::Str>,
@@ -11376,12 +12515,12 @@ impl RadioGroupOptionForRequest {
             value: value.into(),
         }
     }
-    /// The `default` field.
+    /// Whether the option is selected in advance.
     pub fn default(mut self, default: bool) -> Self {
         self.default = Some(default);
         self
     }
-    /// The `description` field.
+    /// A second line of text, up to 100 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
@@ -11422,6 +12561,11 @@ pub struct RecurrenceRule {
 }
 impl RecurrenceRule {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `frequency`: The basic unit of repetition: yearly, monthly, weekly or daily.
+    /// - `start`: When the recurrence begins.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         frequency: rda_model::scheduled_event::RecurrenceRuleFrequency,
@@ -11440,7 +12584,8 @@ impl RecurrenceRule {
             start,
         }
     }
-    /// The `by_month` field.
+    /// The month of a yearly event. Must be sent together with
+    /// [`by_month_day`](Self::by_month_day), each with exactly one entry.
     pub fn by_month(
         mut self,
         by_month: impl IntoIterator<
@@ -11450,12 +12595,15 @@ impl RecurrenceRule {
         self.by_month = Some(by_month.into_iter().collect());
         self
     }
-    /// The `by_month_day` field.
+    /// The day of the month of a yearly event. Must be sent together with
+    /// [`by_month`](Self::by_month), each with exactly one entry.
     pub fn by_month_day(mut self, by_month_day: impl IntoIterator<Item = i64>) -> Self {
         self.by_month_day = Some(by_month_day.into_iter().collect());
         self
     }
-    /// The `by_n_weekday` field.
+    /// A weekday in a given week of the month, such as the second Tuesday; only
+    /// for monthly events, and only one entry. Cannot be combined with the other
+    /// `by_*` fields.
     pub fn by_n_weekday(
         mut self,
         by_n_weekday: impl IntoIterator<Item = crate::api::ByNWeekday>,
@@ -11463,7 +12611,11 @@ impl RecurrenceRule {
         self.by_n_weekday = Some(by_n_weekday.into_iter().collect());
         self
     }
-    /// The `by_weekday` field.
+    /// The weekdays the event happens on; only for daily and weekly events. A
+    /// weekly event takes exactly one day. A daily event takes one of the fixed
+    /// sets Monday to Friday, Tuesday to Saturday, Sunday to Thursday, Friday
+    /// and Saturday, Saturday and Sunday, or Sunday and Monday. Cannot be
+    /// combined with [`by_n_weekday`](Self::by_n_weekday) or the month fields.
     pub fn by_weekday(
         mut self,
         by_weekday: impl IntoIterator<
@@ -11473,22 +12625,24 @@ impl RecurrenceRule {
         self.by_weekday = Some(by_weekday.into_iter().collect());
         self
     }
-    /// The `by_year_day` field.
+    /// Days of the year to repeat on. Discord does not let bots set it yet.
     pub fn by_year_day(mut self, by_year_day: impl IntoIterator<Item = i64>) -> Self {
         self.by_year_day = Some(by_year_day.into_iter().collect());
         self
     }
-    /// The `count` field.
+    /// How many times the event repeats before it stops. Discord does not let
+    /// bots set it yet.
     pub fn count(mut self, count: i64) -> Self {
         self.count = Some(count);
         self
     }
-    /// The `end` field.
+    /// When the recurrence ends. Discord does not let bots set it yet.
     pub fn end(mut self, end: rda_model::timestamp::Timestamp) -> Self {
         self.end = Some(end);
         self
     }
-    /// The `interval` field.
+    /// How many frequency units lie between occurrences. Only weekly events may
+    /// use a value other than 1, namely 2 for every other week.
     pub fn interval(mut self, interval: i64) -> Self {
         self.interval = Some(interval);
         self
@@ -11570,27 +12724,28 @@ impl RichEmbed {
             video: None,
         }
     }
-    /// The `audio` field.
+    /// Audio information for the embed.
     pub fn audio(mut self, audio: crate::api::RichEmbedAudio) -> Self {
         self.audio = Some(audio);
         self
     }
-    /// The `author` field.
+    /// The author line at the top of the embed, with an optional link and
+    /// icon.
     pub fn author(mut self, author: crate::api::RichEmbedAuthor) -> Self {
         self.author = Some(author);
         self
     }
-    /// The `color` field.
+    /// The embed's accent color.
     pub fn color(mut self, color: impl Into<rda_model::color::Color>) -> Self {
         self.color = Some(color.into());
         self
     }
-    /// The `description` field.
+    /// The main text of the embed, up to 4096 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `fields` field.
+    /// Name and value pairs shown in the embed, at most 25.
     pub fn fields(
         mut self,
         fields: impl IntoIterator<Item = crate::api::RichEmbedField>,
@@ -11598,47 +12753,50 @@ impl RichEmbed {
         self.fields = Some(fields.into_iter().collect());
         self
     }
-    /// The `footer` field.
+    /// The small text (and icon) at the bottom of the embed.
     pub fn footer(mut self, footer: crate::api::RichEmbedFooter) -> Self {
         self.footer = Some(footer);
         self
     }
-    /// The `image` field.
+    /// The embed's main image.
     pub fn image(mut self, image: crate::api::RichEmbedImage) -> Self {
         self.image = Some(image);
         self
     }
-    /// The `provider` field.
+    /// The site that provided the embed. Discord ignores it on embeds that apps
+    /// send.
     pub fn provider(mut self, provider: crate::api::RichEmbedProvider) -> Self {
         self.provider = Some(provider);
         self
     }
-    /// The `thumbnail` field.
+    /// A small thumbnail image.
     pub fn thumbnail(mut self, thumbnail: crate::api::RichEmbedThumbnail) -> Self {
         self.thumbnail = Some(thumbnail);
         self
     }
-    /// The `timestamp` field.
+    /// A timestamp for the embed's content, shown with the embed.
     pub fn timestamp(mut self, timestamp: rda_model::timestamp::Timestamp) -> Self {
         self.timestamp = Some(timestamp);
         self
     }
-    /// The `title` field.
+    /// The embed title, up to 256 characters.
     pub fn title(mut self, title: impl Into<rda_model::str::Str>) -> Self {
         self.title = Some(title.into());
         self
     }
-    /// The `type` field.
+    /// The embed type. Embeds that apps send are always `rich`; Discord ignores
+    /// other values.
     pub fn kind(mut self, kind: impl Into<rda_model::str::Str>) -> Self {
         self.kind = Some(kind.into());
         self
     }
-    /// The `url` field.
+    /// The link the title points to. Embeds with the same URL in one message are
+    /// merged: only the first is shown.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
     }
-    /// The `video` field.
+    /// Video information. Discord ignores it on embeds that apps send.
     pub fn video(mut self, video: crate::api::RichEmbedVideo) -> Self {
         self.video = Some(video);
         self
@@ -11717,12 +12875,12 @@ impl RichEmbedAudio {
             url: None,
         }
     }
-    /// The `description` field.
+    /// A description (alt text) of the media, up to 4096 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `url` field.
+    /// The audio URL.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
@@ -11767,17 +12925,18 @@ impl RichEmbedAuthor {
             url: None,
         }
     }
-    /// The `icon_url` field.
+    /// The URL of a small icon; `http`, `https` and `attachment://filename` URLs
+    /// work.
     pub fn icon_url(mut self, icon_url: impl Into<rda_model::str::Str>) -> Self {
         self.icon_url = Some(icon_url.into());
         self
     }
-    /// The `name` field.
+    /// The author's name, up to 256 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `url` field.
+    /// A link on the author's name; only `http` and `https` URLs work.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
@@ -11817,6 +12976,11 @@ pub struct RichEmbedField {
 }
 impl RichEmbedField {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The field's title, up to 256 characters.
+    /// - `value`: The field's text, up to 1024 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         name: impl Into<rda_model::str::Str>,
@@ -11828,7 +12992,8 @@ impl RichEmbedField {
             value: value.into(),
         }
     }
-    /// The `inline` field.
+    /// Whether the field may sit next to other inline fields instead of on its
+    /// own line.
     pub fn inline(mut self, inline: bool) -> Self {
         self.inline = Some(inline);
         self
@@ -11862,12 +13027,13 @@ impl RichEmbedFooter {
     pub fn new() -> Self {
         Self { icon_url: None, text: None }
     }
-    /// The `icon_url` field.
+    /// The URL of a small icon; `http`, `https` and `attachment://filename` URLs
+    /// work.
     pub fn icon_url(mut self, icon_url: impl Into<rda_model::str::Str>) -> Self {
         self.icon_url = Some(icon_url.into());
         self
     }
-    /// The `text` field.
+    /// The footer text, up to 2048 characters.
     pub fn text(mut self, text: impl Into<rda_model::str::Str>) -> Self {
         self.text = Some(text.into());
         self
@@ -11920,37 +13086,39 @@ impl RichEmbedImage {
             width: None,
         }
     }
-    /// The `description` field.
+    /// A description (alt text) of the media, up to 4096 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `height` field.
+    /// The height in pixels. Discord ignores it on embeds that apps send.
     pub fn height(mut self, height: i64) -> Self {
         self.height = Some(height);
         self
     }
-    /// The `is_animated` field.
+    /// Whether the media is animated.
     pub fn is_animated(mut self, is_animated: bool) -> Self {
         self.is_animated = Some(is_animated);
         self
     }
-    /// The `placeholder` field.
+    /// A [thumbhash](https://evanw.github.io/thumbhash/) preview shown while the
+    /// media loads, up to 64 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `placeholder_version` field.
+    /// The version of the placeholder format.
     pub fn placeholder_version(mut self, placeholder_version: i64) -> Self {
         self.placeholder_version = Some(placeholder_version);
         self
     }
-    /// The `url` field.
+    /// The image URL; `http`, `https` and `attachment://filename` (a file
+    /// uploaded with the message) work.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
     }
-    /// The `width` field.
+    /// The width in pixels. Discord ignores it on embeds that apps send.
     pub fn width(mut self, width: i64) -> Self {
         self.width = Some(width);
         self
@@ -12005,12 +13173,12 @@ impl RichEmbedProvider {
     pub fn new() -> Self {
         Self { name: None, url: None }
     }
-    /// The `name` field.
+    /// The provider's name. Discord ignores providers on embeds that apps send.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `url` field.
+    /// The provider's URL. Discord ignores providers on embeds that apps send.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
@@ -12063,37 +13231,39 @@ impl RichEmbedThumbnail {
             width: None,
         }
     }
-    /// The `description` field.
+    /// A description (alt text) of the media, up to 4096 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `height` field.
+    /// The height in pixels. Discord ignores it on embeds that apps send.
     pub fn height(mut self, height: i64) -> Self {
         self.height = Some(height);
         self
     }
-    /// The `is_animated` field.
+    /// Whether the media is animated.
     pub fn is_animated(mut self, is_animated: bool) -> Self {
         self.is_animated = Some(is_animated);
         self
     }
-    /// The `placeholder` field.
+    /// A [thumbhash](https://evanw.github.io/thumbhash/) preview shown while the
+    /// media loads, up to 64 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `placeholder_version` field.
+    /// The version of the placeholder format.
     pub fn placeholder_version(mut self, placeholder_version: i64) -> Self {
         self.placeholder_version = Some(placeholder_version);
         self
     }
-    /// The `url` field.
+    /// The image URL; `http`, `https` and `attachment://filename` (a file
+    /// uploaded with the message) work.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
     }
-    /// The `width` field.
+    /// The width in pixels. Discord ignores it on embeds that apps send.
     pub fn width(mut self, width: i64) -> Self {
         self.width = Some(width);
         self
@@ -12161,37 +13331,38 @@ impl RichEmbedVideo {
             width: None,
         }
     }
-    /// The `description` field.
+    /// A description (alt text) of the media, up to 4096 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `height` field.
+    /// The height in pixels. Discord ignores it on embeds that apps send.
     pub fn height(mut self, height: i64) -> Self {
         self.height = Some(height);
         self
     }
-    /// The `is_animated` field.
+    /// Whether the media is animated.
     pub fn is_animated(mut self, is_animated: bool) -> Self {
         self.is_animated = Some(is_animated);
         self
     }
-    /// The `placeholder` field.
+    /// A [thumbhash](https://evanw.github.io/thumbhash/) preview shown while the
+    /// media loads, up to 64 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `placeholder_version` field.
+    /// The version of the placeholder format.
     pub fn placeholder_version(mut self, placeholder_version: i64) -> Self {
         self.placeholder_version = Some(placeholder_version);
         self
     }
-    /// The `url` field.
+    /// The video URL.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
     }
-    /// The `width` field.
+    /// The width in pixels. Discord ignores it on embeds that apps send.
     pub fn width(mut self, width: i64) -> Self {
         self.width = Some(width);
         self
@@ -12251,17 +13422,21 @@ impl RoleColors {
             tertiary_color: None,
         }
     }
-    /// The `primary_color` field.
+    /// The main role color as an RGB integer (`0xRRGGBB`), 0 to `0xFFFFFF`.
     pub fn primary_color(mut self, primary_color: i64) -> Self {
         self.primary_color = Some(primary_color);
         self
     }
-    /// The `secondary_color` field.
+    /// A second color that turns the role color into a gradient from the primary
+    /// color. Needs the `ENHANCED_ROLE_COLORS` guild feature.
     pub fn secondary_color(mut self, secondary_color: i64) -> Self {
         self.secondary_color = Some(secondary_color);
         self
     }
-    /// The `tertiary_color` field.
+    /// A third color that makes the role holographic. Needs the
+    /// `ENHANCED_ROLE_COLORS` guild feature. When it is set, Discord ignores the
+    /// given values and uses its fixed holographic colors (11127295, 16759788
+    /// and 16761760).
     pub fn tertiary_color(mut self, tertiary_color: i64) -> Self {
         self.tertiary_color = Some(tertiary_color);
         self
@@ -12307,6 +13482,13 @@ pub struct RoleSelectComponentForMessageRequest {
 }
 impl RoleSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -12324,7 +13506,8 @@ impl RoleSelectComponentForMessageRequest {
             kind,
         }
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<Item = crate::api::RoleSelectDefaultValue>,
@@ -12332,32 +13515,36 @@ impl RoleSelectComponentForMessageRequest {
         self.default_values = Some(default_values.into_iter().collect());
         self
     }
-    /// The `disabled` field.
+    /// Whether the menu is shown greyed out and cannot be used. Off by
+    /// default.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Only used in modals; Discord ignores it in messages.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -12412,6 +13599,13 @@ pub struct RoleSelectComponentForModalRequest {
 }
 impl RoleSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -12429,7 +13623,8 @@ impl RoleSelectComponentForModalRequest {
             kind,
         }
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<Item = crate::api::RoleSelectDefaultValue>,
@@ -12437,32 +13632,37 @@ impl RoleSelectComponentForModalRequest {
         self.default_values = Some(default_values.into_iter().collect());
         self
     }
-    /// The `disabled` field.
+    /// Modals cannot contain disabled components: Discord rejects the modal when
+    /// this is `true`.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Whether the user must make a choice to submit the modal. Required by
+    /// default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -12510,6 +13710,12 @@ pub struct RoleSelectDefaultValue {
 }
 impl RoleSelectDefaultValue {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The ID of the channel, role or user to preselect.
+    /// - `kind`: What the ID stands for. Each default value struct accepts only its own
+    ///   kind.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -12568,7 +13774,8 @@ impl SdkMessageRequest {
             tts: None,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Allowed mentions. Listed in the request schema; Discord's lobby message
+    /// documentation does not describe it.
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -12576,7 +13783,8 @@ impl SdkMessageRequest {
         self.allowed_mentions = Some(allowed_mentions);
         self
     }
-    /// The `attachments` field.
+    /// Attachment metadata. Listed in the request schema; Discord's lobby
+    /// message documentation does not describe it.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -12584,7 +13792,8 @@ impl SdkMessageRequest {
         self.attachments = Some(attachments.into_iter().collect());
         self
     }
-    /// The `components` field.
+    /// Message components. Listed in the request schema; Discord's lobby message
+    /// documentation does not describe it.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -12594,12 +13803,14 @@ impl SdkMessageRequest {
         self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
-    /// The `content` field.
+    /// The message text; it must not be empty. The message is also forwarded to
+    /// the lobby's linked channel, if it has one.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = Some(content.into());
         self
     }
-    /// The `embeds` field.
+    /// Embeds. Listed in the request schema; Discord's lobby message
+    /// documentation does not describe it.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -12607,17 +13818,19 @@ impl SdkMessageRequest {
         self.embeds = Some(embeds.into_iter().collect());
         self
     }
-    /// The `enforce_nonce` field.
+    /// Nonce deduplication. Listed in the request schema; Discord's lobby
+    /// message documentation does not describe it.
     pub fn enforce_nonce(mut self, enforce_nonce: bool) -> Self {
         self.enforce_nonce = Some(enforce_nonce);
         self
     }
-    /// The `flags` field.
+    /// Message flags; only flags the Social SDK can create are accepted.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `message_reference` field.
+    /// A reply or forward reference. Listed in the request schema; Discord's
+    /// lobby message documentation does not describe it.
     pub fn message_reference(
         mut self,
         message_reference: crate::api::MessageReferenceRequest,
@@ -12625,17 +13838,20 @@ impl SdkMessageRequest {
         self.message_reference = Some(message_reference);
         self
     }
-    /// The `nonce` field.
+    /// A nonce. Listed in the request schema; Discord's lobby message
+    /// documentation does not describe it.
     pub fn nonce(mut self, nonce: rda_model::message::Nonce) -> Self {
         self.nonce = Some(nonce);
         self
     }
-    /// The `poll` field.
+    /// A poll. Listed in the request schema; Discord's lobby message
+    /// documentation does not describe it.
     pub fn poll(mut self, poll: crate::api::PollCreateRequest) -> Self {
         self.poll = Some(poll);
         self
     }
-    /// The `shared_client_theme` field.
+    /// A shared client theme. Listed in the request schema; Discord's lobby
+    /// message documentation does not describe it.
     pub fn shared_client_theme(
         mut self,
         shared_client_theme: crate::api::CustomClientThemeShareRequest,
@@ -12643,7 +13859,8 @@ impl SdkMessageRequest {
         self.shared_client_theme = Some(shared_client_theme);
         self
     }
-    /// The `sticker_ids` field.
+    /// Stickers. Listed in the request schema; Discord's lobby message
+    /// documentation does not describe it.
     pub fn sticker_ids(
         mut self,
         sticker_ids: impl IntoIterator<
@@ -12653,7 +13870,8 @@ impl SdkMessageRequest {
         self.sticker_ids = Some(sticker_ids.into_iter().collect());
         self
     }
-    /// The `tts` field.
+    /// Text-to-speech. Listed in the request schema; Discord's lobby message
+    /// documentation does not describe it.
     pub fn tts(mut self, tts: bool) -> Self {
         self.tts = Some(tts);
         self
@@ -12724,6 +13942,12 @@ pub struct SectionComponentForMessageRequest {
 }
 impl SectionComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `accessory`: A button or thumbnail shown next to the text.
+    /// - `components`: The section's text: 1 to 3 text displays.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         accessory: impl Into<crate::builders::component::Component>,
@@ -12739,7 +13963,9 @@ impl SectionComponentForMessageRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -12772,6 +13998,10 @@ pub struct SeparatorComponentForMessageRequest {
 }
 impl SeparatorComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(kind: rda_model::component::MessageComponentType) -> Self {
         Self {
@@ -12781,17 +14011,19 @@ impl SeparatorComponentForMessageRequest {
             kind,
         }
     }
-    /// The `divider` field.
+    /// Whether a line is drawn. Drawn by default.
     pub fn divider(mut self, divider: bool) -> Self {
         self.divider = Some(divider);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `spacing` field.
+    /// How much space the separator takes: small (the default) or large.
     pub fn spacing(
         mut self,
         spacing: rda_model::component::MessageComponentSeparatorSpacingSize,
@@ -12838,17 +14070,18 @@ impl SetChannelPermissionOverwriteRequest {
             kind: None,
         }
     }
-    /// The `allow` field.
+    /// The permissions the overwrite grants. Unset means none (`0`).
     pub fn allow(mut self, allow: rda_model::permissions::Permissions) -> Self {
         self.allow = Some(allow);
         self
     }
-    /// The `deny` field.
+    /// The permissions the overwrite takes away. Unset means none (`0`).
     pub fn deny(mut self, deny: rda_model::permissions::Permissions) -> Self {
         self.deny = Some(deny);
         self
     }
-    /// The `type` field.
+    /// Whether the overwrite is for a role or for a member, matching the ID in
+    /// the request path.
     pub fn kind(mut self, kind: rda_model::channel::PermissionOverwriteType) -> Self {
         self.kind = Some(kind);
         self
@@ -12890,7 +14123,11 @@ impl SetGuildApplicationCommandPermissionsRequest {
     pub fn new() -> Self {
         Self { permissions: None }
     }
-    /// The `permissions` field.
+    /// The command's permission overwrites in the guild, at most 100; the list
+    /// replaces all current overwrites. Only an OAuth2 Bearer token with the
+    /// `applications.commands.permissions.update` scope can set them (a bot
+    /// token is rejected), and the authorizing user needs `MANAGE_GUILD`,
+    /// `MANAGE_ROLES` and access to the command.
     pub fn permissions(
         mut self,
         permissions: impl IntoIterator<Item = crate::api::ApplicationCommandPermission>,
@@ -12937,7 +14174,7 @@ impl SlackWebhook {
             username: None,
         }
     }
-    /// The `attachments` field.
+    /// Slack attachments, which Discord shows as embeds.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::WebhookSlackEmbed>,
@@ -12945,17 +14182,18 @@ impl SlackWebhook {
         self.attachments = Some(attachments.into_iter().collect());
         self
     }
-    /// The `icon_url` field.
+    /// The URL of an avatar to post with instead of the webhook's default
+    /// avatar.
     pub fn icon_url(mut self, icon_url: impl Into<rda_model::str::Str>) -> Self {
         self.icon_url = Some(icon_url.into());
         self
     }
-    /// The `text` field.
+    /// The message text, up to 2000 characters.
     pub fn text(mut self, text: impl Into<rda_model::str::Str>) -> Self {
         self.text = Some(text.into());
         self
     }
-    /// The `username` field.
+    /// A name to post under instead of the webhook's default name.
     pub fn username(mut self, username: impl Into<rda_model::str::Str>) -> Self {
         self.username = Some(username.into());
         self
@@ -12998,6 +14236,10 @@ pub struct SocialLayerSkuPurchaseEligibilityCallbackData {
 }
 impl SocialLayerSkuPurchaseEligibilityCallbackData {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `eligible`: Whether the user may purchase the SKU.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(eligible: bool) -> Self {
         Self {
@@ -13006,7 +14248,7 @@ impl SocialLayerSkuPurchaseEligibilityCallbackData {
             ineligible_reason_description: None,
         }
     }
-    /// The `ineligible_reason` field.
+    /// Why the user may not purchase it, when `eligible` is `false`.
     pub fn ineligible_reason(
         mut self,
         ineligible_reason: rda_model::monetization::SkuIneligibilityReason,
@@ -13014,7 +14256,8 @@ impl SocialLayerSkuPurchaseEligibilityCallbackData {
         self.ineligible_reason = Some(ineligible_reason);
         self
     }
-    /// The `ineligible_reason_description` field.
+    /// A text explaining why the user may not purchase it, up to 255
+    /// characters.
     pub fn ineligible_reason_description(
         mut self,
         ineligible_reason_description: impl Into<rda_model::str::Str>,
@@ -13049,6 +14292,13 @@ pub struct SocialLayerSkuPurchaseEligibilityInteractionCallbackRequest {
 }
 impl SocialLayerSkuPurchaseEligibilityInteractionCallbackRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `data`: The eligibility answer.
+    /// - `kind`: Always the SKU purchase eligibility callback type, used by the Social
+    ///   SDK. Discord's API reference does not describe it beyond the request
+    ///   schema.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         data: crate::api::SocialLayerSkuPurchaseEligibilityCallbackData,
@@ -13082,6 +14332,12 @@ pub struct SoundboardCreateRequest {
 }
 impl SoundboardCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The sound's name, 2 to 32 characters.
+    /// - `sound`: The MP3 or Ogg audio as a base64 data URI. Sounds may be at most 512 KB
+    ///   large and 5.2 seconds long.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         name: impl Into<rda_model::str::Str>,
@@ -13095,7 +14351,7 @@ impl SoundboardCreateRequest {
             volume: None,
         }
     }
-    /// The `emoji_id` field.
+    /// A custom emoji shown with the sound.
     pub fn emoji_id(
         mut self,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
@@ -13103,12 +14359,12 @@ impl SoundboardCreateRequest {
         self.emoji_id = Some(emoji_id);
         self
     }
-    /// The `emoji_name` field.
+    /// The Unicode character of a standard emoji shown with the sound.
     pub fn emoji_name(mut self, emoji_name: impl Into<rda_model::str::Str>) -> Self {
         self.emoji_name = Some(emoji_name.into());
         self
     }
-    /// The `volume` field.
+    /// The playback volume from 0 to 1; 1 when unset.
     pub fn volume(mut self, volume: f64) -> Self {
         self.volume = Some(volume);
         self
@@ -13157,7 +14413,7 @@ impl SoundboardPatchRequestPartial {
             volume: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `emoji_id` field.
+    /// A custom emoji shown with the sound.
     pub fn emoji_id(
         mut self,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
@@ -13166,31 +14422,34 @@ impl SoundboardPatchRequestPartial {
         self
     }
     /// Sends `emoji_id` as `null`, which clears it.
+    /// See [`emoji_id`](Self::emoji_id) for what the field holds.
     pub fn clear_emoji_id(mut self) -> Self {
         self.emoji_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `emoji_name` field.
+    /// The Unicode character of a standard emoji shown with the sound.
     pub fn emoji_name(mut self, emoji_name: impl Into<rda_model::str::Str>) -> Self {
         self.emoji_name = rda_model::patch::Patch::Set(emoji_name.into());
         self
     }
     /// Sends `emoji_name` as `null`, which clears it.
+    /// See [`emoji_name`](Self::emoji_name) for what the field holds.
     pub fn clear_emoji_name(mut self) -> Self {
         self.emoji_name = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The sound's name, 2 to 32 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `volume` field.
+    /// The playback volume from 0 to 1.
     pub fn volume(mut self, volume: f64) -> Self {
         self.volume = rda_model::patch::Patch::Set(volume);
         self
     }
     /// Sends `volume` as `null`, which clears it.
+    /// See [`volume`](Self::volume) for what the field holds.
     pub fn clear_volume(mut self) -> Self {
         self.volume = rda_model::patch::Patch::Null;
         self
@@ -13232,6 +14491,10 @@ pub struct SoundboardSoundSendRequest {
 }
 impl SoundboardSoundSendRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `sound_id`: The sound to play in the voice channel the bot is connected to.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         sound_id: rda_model::id::Id<rda_model::id::marker::SoundboardSoundMarker>,
@@ -13241,7 +14504,8 @@ impl SoundboardSoundSendRequest {
             source_guild_id: None,
         }
     }
-    /// The `source_guild_id` field.
+    /// The guild the sound belongs to. Needed for sounds from another guild,
+    /// which also need the `USE_EXTERNAL_SOUNDS` permission.
     pub fn source_guild_id(
         mut self,
         source_guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -13281,6 +14545,13 @@ pub struct StageScheduledEventCreateRequest {
 }
 impl StageScheduledEventCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `entity_type`: Always the stage entity type: the event takes place in a stage channel.
+    /// - `name`: The event's name, up to 100 characters.
+    /// - `privacy_level`: Who can see the event; currently only guild members.
+    /// - `scheduled_start_time`: When the event is planned to start.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
@@ -13301,7 +14572,9 @@ impl StageScheduledEventCreateRequest {
             scheduled_start_time,
         }
     }
-    /// The `channel_id` field.
+    /// The stage or voice channel the event takes place in. Discord requires it
+    /// for these event types even though the request schema marks it
+    /// optional.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -13309,22 +14582,24 @@ impl StageScheduledEventCreateRequest {
         self.channel_id = Some(channel_id);
         self
     }
-    /// The `description` field.
+    /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `entity_metadata` field.
+    /// Entity metadata, passed on as raw JSON. Discord expects none for stage
+    /// and voice events and discards it on edits of events that are not
+    /// external.
     pub fn entity_metadata(mut self, entity_metadata: rda_model::raw::RawValue) -> Self {
         self.entity_metadata = Some(entity_metadata);
         self
     }
-    /// The `image` field.
+    /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
         self.image = Some(image.into());
         self
     }
-    /// The `recurrence_rule` field.
+    /// How often the event repeats. Unset means it happens once.
     pub fn recurrence_rule(
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
@@ -13332,7 +14607,7 @@ impl StageScheduledEventCreateRequest {
         self.recurrence_rule = Some(recurrence_rule);
         self
     }
-    /// The `scheduled_end_time` field.
+    /// When the event is planned to end. Optional for stage and voice events.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -13407,7 +14682,7 @@ impl StageScheduledEventPatchRequestPartial {
             status: None,
         }
     }
-    /// The `channel_id` field.
+    /// The stage or voice channel the event takes place in.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -13415,17 +14690,20 @@ impl StageScheduledEventPatchRequestPartial {
         self.channel_id = Some(channel_id);
         self
     }
-    /// The `description` field.
+    /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `entity_metadata` field.
+    /// Entity metadata, passed on as raw JSON. Discord expects none for stage
+    /// and voice events and discards it on edits of events that are not
+    /// external.
     pub fn entity_metadata(mut self, entity_metadata: rda_model::raw::RawValue) -> Self {
         self.entity_metadata = Some(entity_metadata);
         self
     }
-    /// The `entity_type` field.
+    /// Set to move the event into a channel of this kind; then
+    /// [`channel_id`](Self::channel_id) must name a matching channel.
     pub fn entity_type(
         mut self,
         entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
@@ -13433,17 +14711,17 @@ impl StageScheduledEventPatchRequestPartial {
         self.entity_type = Some(entity_type);
         self
     }
-    /// The `image` field.
+    /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
         self.image = Some(image.into());
         self
     }
-    /// The `name` field.
+    /// The event's name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `privacy_level` field.
+    /// Who can see the event; currently only guild members.
     pub fn privacy_level(
         mut self,
         privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
@@ -13451,7 +14729,7 @@ impl StageScheduledEventPatchRequestPartial {
         self.privacy_level = Some(privacy_level);
         self
     }
-    /// The `recurrence_rule` field.
+    /// How often the event repeats. Unset means it happens once.
     pub fn recurrence_rule(
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
@@ -13459,7 +14737,8 @@ impl StageScheduledEventPatchRequestPartial {
         self.recurrence_rule = Some(recurrence_rule);
         self
     }
-    /// The `scheduled_end_time` field.
+    /// When the event is planned to end. Required when the event is changed
+    /// into an external event.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -13467,7 +14746,7 @@ impl StageScheduledEventPatchRequestPartial {
         self.scheduled_end_time = Some(scheduled_end_time);
         self
     }
-    /// The `scheduled_start_time` field.
+    /// When the event is planned to start.
     pub fn scheduled_start_time(
         mut self,
         scheduled_start_time: rda_model::timestamp::Timestamp,
@@ -13475,7 +14754,9 @@ impl StageScheduledEventPatchRequestPartial {
         self.scheduled_start_time = Some(scheduled_start_time);
         self
     }
-    /// The `status` field.
+    /// Moves the event through its life cycle: a scheduled event can become
+    /// active or be canceled, an active event can be completed. Completed and
+    /// canceled events cannot change status again.
     pub fn status(
         mut self,
         status: rda_model::scheduled_event::GuildScheduledEventStatus,
@@ -13548,6 +14829,14 @@ pub struct StringSelectComponentForMessageRequest {
 }
 impl StringSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `options`: The choices in the menu, 1 to 25.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -13566,32 +14855,36 @@ impl StringSelectComponentForMessageRequest {
             kind,
         }
     }
-    /// The `disabled` field.
+    /// Whether the menu is shown greyed out and cannot be used. Off by
+    /// default.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Only used in modals; Discord ignores it in messages.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -13644,6 +14937,14 @@ pub struct StringSelectComponentForModalRequest {
 }
 impl StringSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `options`: The choices in the menu, 1 to 25.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -13662,32 +14963,37 @@ impl StringSelectComponentForModalRequest {
             kind,
         }
     }
-    /// The `disabled` field.
+    /// Modals cannot contain disabled components: Discord rejects the modal when
+    /// this is `true`.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Whether the user must make a choice to submit the modal. Required by
+    /// default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -13736,6 +15042,12 @@ pub struct StringSelectOptionForRequest {
 }
 impl StringSelectOptionForRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `label`: The text the user sees, 1 to 100 characters.
+    /// - `value`: The value the bot receives when the option is chosen, 1 to 100
+    ///   characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         label: impl Into<rda_model::str::Str>,
@@ -13749,17 +15061,17 @@ impl StringSelectOptionForRequest {
             value: value.into(),
         }
     }
-    /// The `default` field.
+    /// Whether the option is selected in advance.
     pub fn default(mut self, default: bool) -> Self {
         self.default = Some(default);
         self
     }
-    /// The `description` field.
+    /// A second line of text under the label, up to 100 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `emoji` field.
+    /// An emoji shown with the option.
     pub fn emoji(mut self, emoji: crate::api::ComponentEmojiForRequest) -> Self {
         self.emoji = Some(emoji);
         self
@@ -13796,6 +15108,13 @@ pub struct TextDisplayComponentForMessageRequest {
 }
 impl TextDisplayComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `content`: Markdown text, 1 to 4000 characters. All text displays of a message or
+    ///   modal together may hold at most 4000 characters. In a message, mentions
+    ///   notify according to the message's allowed mentions.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         content: impl Into<rda_model::str::Str>,
@@ -13807,7 +15126,9 @@ impl TextDisplayComponentForMessageRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -13838,6 +15159,13 @@ pub struct TextDisplayComponentForModalRequest {
 }
 impl TextDisplayComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `content`: Markdown text, 1 to 4000 characters. All text displays of a message or
+    ///   modal together may hold at most 4000 characters. In a message, mentions
+    ///   notify according to the message's allowed mentions.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         content: impl Into<rda_model::str::Str>,
@@ -13849,7 +15177,9 @@ impl TextDisplayComponentForModalRequest {
             kind,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
@@ -13887,6 +15217,14 @@ pub struct TextInputComponentForModalRequest {
 }
 impl TextInputComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `style`: Whether the input is a single line or a multi-line paragraph.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -13906,37 +15244,40 @@ impl TextInputComponentForModalRequest {
             value: None,
         }
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `label` field.
+    /// A label above the input, up to 45 characters. Deprecated: put the input
+    /// in a label component and use its label and description instead.
     pub fn label(mut self, label: impl Into<rda_model::str::Str>) -> Self {
         self.label = Some(label.into());
         self
     }
-    /// The `max_length` field.
+    /// The longest allowed input, 1 to 4000 characters.
     pub fn max_length(mut self, max_length: i64) -> Self {
         self.max_length = Some(max_length);
         self
     }
-    /// The `min_length` field.
+    /// The shortest allowed input, 0 to 4000 characters.
     pub fn min_length(mut self, min_length: i64) -> Self {
         self.min_length = Some(min_length);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while the input is empty, up to 100 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Whether the input must be filled in. Required by default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
     }
-    /// The `value` field.
+    /// Text filled in in advance, up to 4000 characters.
     pub fn value(mut self, value: impl Into<rda_model::str::Str>) -> Self {
         self.value = Some(value.into());
         self
@@ -13988,6 +15329,12 @@ pub struct ThumbnailComponentForMessageRequest {
 }
 impl ThumbnailComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `media`: The image to show: a URL or an `attachment://filename` reference. Only
+    ///   images (including animated GIF and WebP) are supported.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         media: crate::api::UnfurledMediaRequest,
@@ -14001,17 +15348,19 @@ impl ThumbnailComponentForMessageRequest {
             kind,
         }
     }
-    /// The `description` field.
+    /// Alt text for the media, up to 1024 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `spoiler` field.
+    /// Whether the media is blurred until clicked. Off by default.
     pub fn spoiler(mut self, spoiler: bool) -> Self {
         self.spoiler = Some(spoiler);
         self
@@ -14046,6 +15395,11 @@ pub struct UnfurledMediaRequest {
 }
 impl UnfurledMediaRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `url`: Any URL, or `attachment://filename` for a file uploaded with the
+    ///   message.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(url: impl Into<rda_model::str::Str>) -> Self {
         Self { url: url.into() }
@@ -14070,6 +15424,11 @@ pub struct UnfurledMediaRequestWithAttachmentReferenceRequired {
 }
 impl UnfurledMediaRequestWithAttachmentReferenceRequired {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `url`: Any URL, or `attachment://filename` for a file uploaded with the
+    ///   message.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(url: impl Into<rda_model::str::Str>) -> Self {
         Self { url: url.into() }
@@ -14098,7 +15457,7 @@ impl UpdateApplicationEmojiRequest {
     pub fn new() -> Self {
         Self { name: None }
     }
-    /// The `name` field.
+    /// The emoji's new name, 2 to 32 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -14142,7 +15501,9 @@ impl UpdateApplicationUserRoleConnectionRequest {
             platform_username: None,
         }
     }
-    /// The `metadata` field.
+    /// The user's values, keyed by the application's role connection metadata
+    /// keys. Each value is a string of up to 100 characters: an integer, an
+    /// ISO 8601 date, or `1`/`0` for booleans.
     pub fn metadata(
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
@@ -14150,7 +15511,7 @@ impl UpdateApplicationUserRoleConnectionRequest {
         self.metadata = Some(metadata);
         self
     }
-    /// The `platform_name` field.
+    /// The name of the platform the user connected, up to 50 characters.
     pub fn platform_name(
         mut self,
         platform_name: impl Into<rda_model::str::Str>,
@@ -14158,7 +15519,7 @@ impl UpdateApplicationUserRoleConnectionRequest {
         self.platform_name = Some(platform_name.into());
         self
     }
-    /// The `platform_username` field.
+    /// The user's name on that platform, up to 100 characters.
     pub fn platform_username(
         mut self,
         platform_username: impl Into<rda_model::str::Str>,
@@ -14207,7 +15568,8 @@ impl UpdateDefaultReactionEmojiRequest {
             emoji_name: None,
         }
     }
-    /// The `emoji_id` field.
+    /// The ID of a custom guild emoji. Set exactly one of this and
+    /// [`emoji_name`](Self::emoji_name).
     pub fn emoji_id(
         mut self,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
@@ -14215,7 +15577,8 @@ impl UpdateDefaultReactionEmojiRequest {
         self.emoji_id = Some(emoji_id);
         self
     }
-    /// The `emoji_name` field.
+    /// A standard Unicode emoji. Set exactly one of this and
+    /// [`emoji_id`](Self::emoji_id).
     pub fn emoji_name(mut self, emoji_name: impl Into<rda_model::str::Str>) -> Self {
         self.emoji_name = Some(emoji_name.into());
         self
@@ -14254,7 +15617,8 @@ impl UpdateDmRequestPartial {
     pub fn new() -> Self {
         Self { name: None }
     }
-    /// The `name` field.
+    /// The channel name, up to 100 characters. Discord's API reference does not
+    /// describe renaming a one-to-one DM; the field is in the request schema.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -14291,12 +15655,12 @@ impl UpdateGroupDmRequestPartial {
     pub fn new() -> Self {
         Self { icon: None, name: None }
     }
-    /// The `icon` field.
+    /// The group DM's icon as a data URI.
     pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
         self.icon = Some(icon.into());
         self
     }
-    /// The `name` field.
+    /// The group DM's name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -14385,7 +15749,9 @@ impl UpdateGuildChannelRequestPartial {
             video_quality_mode: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `available_tags` field.
+    /// The tags posts in a forum or media channel can carry, at most 20. The list
+    /// replaces the current tags: give the ID of each tag to keep, and only a
+    /// name for a new one.
     pub fn available_tags(
         mut self,
         available_tags: impl IntoIterator<Item = crate::api::UpdateThreadTagRequest>,
@@ -14396,21 +15762,28 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `available_tags` as `null`, which clears it.
+    /// See [`available_tags`](Self::available_tags) for what the field holds.
     pub fn clear_available_tags(mut self) -> Self {
         self.available_tags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `bitrate` field.
+    /// The audio bitrate of a voice or stage channel in bits per second, at
+    /// least 8000. Voice channels allow up to 96000, 128000 at boost level 1,
+    /// 256000 at level 2, and 384000 at level 3 or with the `VIP_REGIONS`
+    /// feature; stage channels allow up to 64000.
     pub fn bitrate(mut self, bitrate: i64) -> Self {
         self.bitrate = rda_model::patch::Patch::Set(bitrate);
         self
     }
     /// Sends `bitrate` as `null`, which clears it.
+    /// See [`bitrate`](Self::bitrate) for what the field holds.
     pub fn clear_bitrate(mut self) -> Self {
         self.bitrate = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_auto_archive_duration` field.
+    /// The archive delay Discord's clients preselect for new threads in the
+    /// channel. The API does not apply it: threads created through the API use
+    /// their own `auto_archive_duration`.
     pub fn default_auto_archive_duration(
         mut self,
         default_auto_archive_duration: rda_model::channel::ThreadAutoArchiveDuration,
@@ -14421,11 +15794,13 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `default_auto_archive_duration` as `null`, which clears it.
+    /// See [`default_auto_archive_duration`](Self::default_auto_archive_duration) for what the field holds.
     pub fn clear_default_auto_archive_duration(mut self) -> Self {
         self.default_auto_archive_duration = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_forum_layout` field.
+    /// How a forum channel shows its posts by default: as a list or as a
+    /// gallery.
     pub fn default_forum_layout(
         mut self,
         default_forum_layout: rda_model::channel::ForumLayout,
@@ -14434,11 +15809,12 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `default_forum_layout` as `null`, which clears it.
+    /// See [`default_forum_layout`](Self::default_forum_layout) for what the field holds.
     pub fn clear_default_forum_layout(mut self) -> Self {
         self.default_forum_layout = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_reaction_emoji` field.
+    /// The emoji on the add-reaction button of posts in a forum or media channel.
     pub fn default_reaction_emoji(
         mut self,
         default_reaction_emoji: crate::api::UpdateDefaultReactionEmojiRequest,
@@ -14449,11 +15825,13 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `default_reaction_emoji` as `null`, which clears it.
+    /// See [`default_reaction_emoji`](Self::default_reaction_emoji) for what the field holds.
     pub fn clear_default_reaction_emoji(mut self) -> Self {
         self.default_reaction_emoji = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_sort_order` field.
+    /// How posts in a forum or media channel are sorted by default: by latest
+    /// activity or by creation date.
     pub fn default_sort_order(
         mut self,
         default_sort_order: rda_model::channel::ThreadSortOrder,
@@ -14462,11 +15840,14 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `default_sort_order` as `null`, which clears it.
+    /// See [`default_sort_order`](Self::default_sort_order) for what the field holds.
     pub fn clear_default_sort_order(mut self) -> Self {
         self.default_sort_order = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_tag_setting` field.
+    /// Whether searching a forum or media channel by several tags finds posts
+    /// with any of them or only posts with all of them. Discord's API reference
+    /// does not list this field; it is part of the request schema.
     pub fn default_tag_setting(
         mut self,
         default_tag_setting: rda_model::channel::ThreadSearchTagSetting,
@@ -14475,11 +15856,14 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `default_tag_setting` as `null`, which clears it.
+    /// See [`default_tag_setting`](Self::default_tag_setting) for what the field holds.
     pub fn clear_default_tag_setting(mut self) -> Self {
         self.default_tag_setting = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_thread_rate_limit_per_user` field.
+    /// The slowmode, in seconds (0 to 21600), that new threads in the channel
+    /// start with. It is copied when a thread is created; changing it later
+    /// does not change existing threads.
     pub fn default_thread_rate_limit_per_user(
         mut self,
         default_thread_rate_limit_per_user: i64,
@@ -14490,36 +15874,44 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `default_thread_rate_limit_per_user` as `null`, which clears it.
+    /// See [`default_thread_rate_limit_per_user`](Self::default_thread_rate_limit_per_user) for what the field holds.
     pub fn clear_default_thread_rate_limit_per_user(mut self) -> Self {
         self.default_thread_rate_limit_per_user = rda_model::patch::Patch::Null;
         self
     }
-    /// The `flags` field.
+    /// The channel's flags as a bit set. Settable here: `REQUIRE_TAG` (`1 << 4`,
+    /// forum and media channels need a tag on every post),
+    /// `HIDE_MEDIA_DOWNLOAD_OPTIONS` (`1 << 15`, media channels only) and
+    /// `IS_SPOILER_CHANNEL` (`1 << 21`, members must opt in to see the content;
+    /// only when the channel is not age-restricted).
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
     }
     /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
     pub fn clear_flags(mut self) -> Self {
         self.flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The channel name, 1 to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `nsfw` field.
+    /// Whether the channel is age-restricted.
     pub fn nsfw(mut self, nsfw: bool) -> Self {
         self.nsfw = rda_model::patch::Patch::Set(nsfw);
         self
     }
     /// Sends `nsfw` as `null`, which clears it.
+    /// See [`nsfw`](Self::nsfw) for what the field holds.
     pub fn clear_nsfw(mut self) -> Self {
         self.nsfw = rda_model::patch::Patch::Null;
         self
     }
-    /// The `parent_id` field.
+    /// The category the channel sits in. Clearing it moves the channel out of
+    /// its category.
     pub fn parent_id(
         mut self,
         parent_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -14528,11 +15920,15 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `parent_id` as `null`, which clears it.
+    /// See [`parent_id`](Self::parent_id) for what the field holds.
     pub fn clear_parent_id(mut self) -> Self {
         self.parent_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `permission_overwrites` field.
+    /// The channel's permission overwrites; when editing, the list replaces the
+    /// current one. The bot can only allow or deny permissions it has in the guild
+    /// (or the parent category), unless it has a `MANAGE_ROLES` overwrite in the
+    /// channel. Changing overwrites needs `MANAGE_ROLES`.
     pub fn permission_overwrites(
         mut self,
         permission_overwrites: impl IntoIterator<
@@ -14545,71 +15941,88 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `permission_overwrites` as `null`, which clears it.
+    /// See [`permission_overwrites`](Self::permission_overwrites) for what the field holds.
     pub fn clear_permission_overwrites(mut self) -> Self {
         self.permission_overwrites = rda_model::patch::Patch::Null;
         self
     }
-    /// The `position` field.
+    /// The channel's place in the channel list; lower comes first. Channels with
+    /// the same position are ordered by ID.
     pub fn position(mut self, position: i64) -> Self {
         self.position = rda_model::patch::Patch::Set(position);
         self
     }
     /// Sends `position` as `null`, which clears it.
+    /// See [`position`](Self::position) for what the field holds.
     pub fn clear_position(mut self) -> Self {
         self.position = rda_model::patch::Patch::Null;
         self
     }
-    /// The `rate_limit_per_user` field.
+    /// Slowmode: how many seconds a member must wait between messages, 0 to
+    /// 21600 (6 hours); 0 turns it off. Bots and members with `BYPASS_SLOWMODE`
+    /// are not limited.
     pub fn rate_limit_per_user(mut self, rate_limit_per_user: i64) -> Self {
         self.rate_limit_per_user = rda_model::patch::Patch::Set(rate_limit_per_user);
         self
     }
     /// Sends `rate_limit_per_user` as `null`, which clears it.
+    /// See [`rate_limit_per_user`](Self::rate_limit_per_user) for what the field holds.
     pub fn clear_rate_limit_per_user(mut self) -> Self {
         self.rate_limit_per_user = rda_model::patch::Patch::Null;
         self
     }
-    /// The `rtc_region` field.
+    /// The voice region ID for a voice or stage channel. Unset or cleared means
+    /// Discord picks the region automatically.
     pub fn rtc_region(mut self, rtc_region: impl Into<rda_model::str::Str>) -> Self {
         self.rtc_region = rda_model::patch::Patch::Set(rtc_region.into());
         self
     }
     /// Sends `rtc_region` as `null`, which clears it.
+    /// See [`rtc_region`](Self::rtc_region) for what the field holds.
     pub fn clear_rtc_region(mut self) -> Self {
         self.rtc_region = rda_model::patch::Patch::Null;
         self
     }
-    /// The `topic` field.
+    /// The channel topic shown in the header: up to 1024 characters, or 4096 for
+    /// forum and media channels (where it holds the post guidelines). Used by
+    /// text, announcement, forum and media channels.
     pub fn topic(mut self, topic: impl Into<rda_model::str::Str>) -> Self {
         self.topic = rda_model::patch::Patch::Set(topic.into());
         self
     }
     /// Sends `topic` as `null`, which clears it.
+    /// See [`topic`](Self::topic) for what the field holds.
     pub fn clear_topic(mut self) -> Self {
         self.topic = rda_model::patch::Patch::Null;
         self
     }
-    /// The `type` field.
+    /// Converts the channel to another type. Only switching between text and
+    /// announcement channels is supported, and only in guilds with the `NEWS`
+    /// feature.
     pub fn kind(mut self, kind: rda_model::channel::ChannelType) -> Self {
         self.kind = rda_model::patch::Patch::Set(kind);
         self
     }
     /// Sends `type` as `null`, which clears it.
+    /// See [`kind`](Self::kind) for what the field holds.
     pub fn clear_kind(mut self) -> Self {
         self.kind = rda_model::patch::Patch::Null;
         self
     }
-    /// The `user_limit` field.
+    /// How many users may be connected to a voice or stage channel at once; 0
+    /// means no limit. Voice channels allow at most 99, stage channels 10000.
     pub fn user_limit(mut self, user_limit: i64) -> Self {
         self.user_limit = rda_model::patch::Patch::Set(user_limit);
         self
     }
     /// Sends `user_limit` as `null`, which clears it.
+    /// See [`user_limit`](Self::user_limit) for what the field holds.
     pub fn clear_user_limit(mut self) -> Self {
         self.user_limit = rda_model::patch::Patch::Null;
         self
     }
-    /// The `video_quality_mode` field.
+    /// The camera quality in a voice or stage channel: automatic, or full
+    /// (720p).
     pub fn video_quality_mode(
         mut self,
         video_quality_mode: rda_model::channel::VideoQualityMode,
@@ -14618,6 +16031,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `video_quality_mode` as `null`, which clears it.
+    /// See [`video_quality_mode`](Self::video_quality_mode) for what the field holds.
     pub fn clear_video_quality_mode(mut self) -> Self {
         self.video_quality_mode = rda_model::patch::Patch::Null;
         self
@@ -14728,12 +16142,13 @@ impl UpdateGuildEmojiRequest {
             roles: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `name` field.
+    /// The emoji's new name, 2 to 32 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `roles` field.
+    /// The roles allowed to use the emoji; the list replaces the current one.
+    /// Clearing it lets everyone use the emoji again.
     pub fn roles(
         mut self,
         roles: impl IntoIterator<
@@ -14744,6 +16159,7 @@ impl UpdateGuildEmojiRequest {
         self
     }
     /// Sends `roles` as `null`, which clears it.
+    /// See [`roles`](Self::roles) for what the field holds.
     pub fn clear_roles(mut self) -> Self {
         self.roles = rda_model::patch::Patch::Null;
         self
@@ -14802,7 +16218,9 @@ impl UpdateGuildMemberRequest {
             roles: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `channel_id` field.
+    /// The voice channel to move the member to, when they are connected to
+    /// voice. Needs `MOVE_MEMBERS` and permission to connect to that channel.
+    /// Clearing it disconnects the member from voice.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -14811,11 +16229,15 @@ impl UpdateGuildMemberRequest {
         self
     }
     /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
     pub fn clear_channel_id(mut self) -> Self {
         self.channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `communication_disabled_until` field.
+    /// Times the member out until this moment, at most 28 days ahead; until
+    /// then they cannot communicate in the guild. Clearing it ends the timeout
+    /// early. Needs `MODERATE_MEMBERS`; members with `ADMINISTRATOR` and
+    /// the guild owner cannot be timed out (Discord answers 403).
     pub fn communication_disabled_until(
         mut self,
         communication_disabled_until: rda_model::timestamp::Timestamp,
@@ -14826,51 +16248,65 @@ impl UpdateGuildMemberRequest {
         self
     }
     /// Sends `communication_disabled_until` as `null`, which clears it.
+    /// See [`communication_disabled_until`](Self::communication_disabled_until) for what the field holds.
     pub fn clear_communication_disabled_until(mut self) -> Self {
         self.communication_disabled_until = rda_model::patch::Patch::Null;
         self
     }
-    /// The `deaf` field.
+    /// Whether the member is server-deafened in voice channels. Needs the
+    /// `DEAFEN_MEMBERS` permission; Discord answers 400 when the member is not
+    /// connected to voice.
     pub fn deaf(mut self, deaf: bool) -> Self {
         self.deaf = rda_model::patch::Patch::Set(deaf);
         self
     }
     /// Sends `deaf` as `null`, which clears it.
+    /// See [`deaf`](Self::deaf) for what the field holds.
     pub fn clear_deaf(mut self) -> Self {
         self.deaf = rda_model::patch::Patch::Null;
         self
     }
-    /// The `flags` field.
+    /// The member's guild member flags. Only `BYPASSES_VERIFICATION` (`1 << 2`)
+    /// can be changed. Needs `MANAGE_GUILD`, `MANAGE_ROLES`, or all of
+    /// `MODERATE_MEMBERS`, `KICK_MEMBERS` and `BAN_MEMBERS`.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
     }
     /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
     pub fn clear_flags(mut self) -> Self {
         self.flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `mute` field.
+    /// Whether the member is server-muted in voice channels. Needs the
+    /// `MUTE_MEMBERS` permission; Discord answers 400 when the member is not
+    /// connected to voice.
     pub fn mute(mut self, mute: bool) -> Self {
         self.mute = rda_model::patch::Patch::Set(mute);
         self
     }
     /// Sends `mute` as `null`, which clears it.
+    /// See [`mute`](Self::mute) for what the field holds.
     pub fn clear_mute(mut self) -> Self {
         self.mute = rda_model::patch::Patch::Null;
         self
     }
-    /// The `nick` field.
+    /// The member's nickname in the guild, up to 32 characters. Needs the
+    /// `MANAGE_NICKNAMES` permission.
     pub fn nick(mut self, nick: impl Into<rda_model::str::Str>) -> Self {
         self.nick = rda_model::patch::Patch::Set(nick.into());
         self
     }
     /// Sends `nick` as `null`, which clears it.
+    /// See [`nick`](Self::nick) for what the field holds.
     pub fn clear_nick(mut self) -> Self {
         self.nick = rda_model::patch::Patch::Null;
         self
     }
-    /// The `roles` field.
+    /// The member's complete role list after the edit, up to 350 roles; roles
+    /// left out are taken away. Needs the `MANAGE_ROLES` permission, and the bot
+    /// can only hand out roles below its own highest role.
     pub fn roles(
         mut self,
         roles: impl IntoIterator<
@@ -14881,6 +16317,7 @@ impl UpdateGuildMemberRequest {
         self
     }
     /// Sends `roles` as `null`, which clears it.
+    /// See [`roles`](Self::roles) for what the field holds.
     pub fn clear_roles(mut self) -> Self {
         self.roles = rda_model::patch::Patch::Null;
         self
@@ -14948,7 +16385,9 @@ impl UpdateGuildOnboardingRequest {
             prompts: None,
         }
     }
-    /// The `default_channel_ids` field.
+    /// The channels every new member is opted into, up to 500. While onboarding
+    /// is enabled, Discord requires at least 7 of them, 5 of which `@everyone`
+    /// can send messages in.
     pub fn default_channel_ids(
         mut self,
         default_channel_ids: impl IntoIterator<
@@ -14958,17 +16397,20 @@ impl UpdateGuildOnboardingRequest {
         self.default_channel_ids = Some(default_channel_ids.into_iter().collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether onboarding is turned on. Discord rejects turning it on while the
+    /// default channel requirements are not met.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `mode` field.
+    /// What counts toward the onboarding requirements: only the default channels,
+    /// or the default channels and the prompts.
     pub fn mode(mut self, mode: rda_model::guild::GuildOnboardingMode) -> Self {
         self.mode = Some(mode);
         self
     }
-    /// The `prompts` field.
+    /// The questions of the onboarding flow, at most 15. The list replaces the
+    /// current prompts.
     pub fn prompts(
         mut self,
         prompts: impl IntoIterator<Item = crate::api::UpdateOnboardingPromptRequest>,
@@ -15022,22 +16464,26 @@ impl UpdateGuildStickerRequest {
             tags: None,
         }
     }
-    /// The `description` field.
+    /// The sticker's description, 2 to 100 characters. Clearing it removes the
+    /// description.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = rda_model::patch::Patch::Set(description.into());
         self
     }
     /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
     pub fn clear_description(mut self) -> Self {
         self.description = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The sticker's new name, 2 to 30 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `tags` field.
+    /// Keywords that suggest the sticker while typing, up to 200 characters in
+    /// all. Standard stickers use a comma-separated list, but that is only a
+    /// convention; Discord's own client puts the name of a standard emoji here.
     pub fn tags(mut self, tags: impl Into<rda_model::str::Str>) -> Self {
         self.tags = Some(tags.into());
         self
@@ -15083,17 +16529,18 @@ impl UpdateGuildTemplateRequest {
             name: None,
         }
     }
-    /// The `description` field.
+    /// A description of the template, up to 120 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = rda_model::patch::Patch::Set(description.into());
         self
     }
     /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
     pub fn clear_description(mut self) -> Self {
         self.description = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The template's name, 1 to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -15138,7 +16585,8 @@ impl UpdateGuildWidgetSettingsRequest {
             enabled: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `channel_id` field.
+    /// The channel the widget invites people to. Clearing it removes the
+    /// channel.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -15147,16 +16595,18 @@ impl UpdateGuildWidgetSettingsRequest {
         self
     }
     /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
     pub fn clear_channel_id(mut self) -> Self {
         self.channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `enabled` field.
+    /// Whether the guild widget (and its public JSON) is turned on.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = rda_model::patch::Patch::Set(enabled);
         self
     }
     /// Sends `enabled` as `null`, which clears it.
+    /// See [`enabled`](Self::enabled) for what the field holds.
     pub fn clear_enabled(mut self) -> Self {
         self.enabled = rda_model::patch::Patch::Null;
         self
@@ -15192,11 +16642,16 @@ pub struct UpdateMessageInteractionCallbackRequest {
 }
 impl UpdateMessageInteractionCallbackRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `kind`: For component and modal interactions: edit the message the component is
+    ///   on now, or acknowledge and edit it later (no loading state is shown).
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(kind: rda_model::interaction::InteractionCallbackType) -> Self {
         Self { data: None, kind }
     }
-    /// The `data` field.
+    /// The new message contents; not needed when deferring.
     pub fn data(
         mut self,
         data: crate::api::IncomingWebhookUpdateForInteractionCallbackRequestPartial,
@@ -15239,42 +16694,50 @@ impl UpdateMyGuildMemberRequest {
             nick: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `avatar` field.
+    /// A guild-only avatar for the bot, as a data URI. Clearing it goes back to
+    /// the bot's global avatar.
     pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
         self.avatar = rda_model::patch::Patch::Set(avatar.into());
         self
     }
     /// Sends `avatar` as `null`, which clears it.
+    /// See [`avatar`](Self::avatar) for what the field holds.
     pub fn clear_avatar(mut self) -> Self {
         self.avatar = rda_model::patch::Patch::Null;
         self
     }
-    /// The `banner` field.
+    /// A guild-only profile banner for the bot, as a data URI. Clearing it goes
+    /// back to the global banner.
     pub fn banner(mut self, banner: impl Into<rda_model::str::Str>) -> Self {
         self.banner = rda_model::patch::Patch::Set(banner.into());
         self
     }
     /// Sends `banner` as `null`, which clears it.
+    /// See [`banner`](Self::banner) for what the field holds.
     pub fn clear_banner(mut self) -> Self {
         self.banner = rda_model::patch::Patch::Null;
         self
     }
-    /// The `bio` field.
+    /// A guild-only "about me" text for the bot, up to 300 characters. Clearing
+    /// it goes back to the global one.
     pub fn bio(mut self, bio: impl Into<rda_model::str::Str>) -> Self {
         self.bio = rda_model::patch::Patch::Set(bio.into());
         self
     }
     /// Sends `bio` as `null`, which clears it.
+    /// See [`bio`](Self::bio) for what the field holds.
     pub fn clear_bio(mut self) -> Self {
         self.bio = rda_model::patch::Patch::Null;
         self
     }
-    /// The `nick` field.
+    /// The bot's own nickname in the guild, up to 32 characters. Needs the
+    /// `CHANGE_NICKNAME` permission; clearing it goes back to the username.
     pub fn nick(mut self, nick: impl Into<rda_model::str::Str>) -> Self {
         self.nick = rda_model::patch::Patch::Set(nick.into());
         self
     }
     /// Sends `nick` as `null`, which clears it.
+    /// See [`nick`](Self::nick) for what the field holds.
     pub fn clear_nick(mut self) -> Self {
         self.nick = rda_model::patch::Patch::Null;
         self
@@ -15321,6 +16784,12 @@ pub struct UpdateOnboardingPromptRequest {
 }
 impl UpdateOnboardingPromptRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The prompt's ID; use the existing ID to keep or change a prompt.
+    /// - `options`: The answers to choose from, 1 to 50.
+    /// - `title`: The question, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -15337,22 +16806,23 @@ impl UpdateOnboardingPromptRequest {
             kind: None,
         }
     }
-    /// The `in_onboarding` field.
+    /// Whether the prompt is part of the onboarding flow. When `false` it only
+    /// shows in the Channels & Roles page.
     pub fn in_onboarding(mut self, in_onboarding: bool) -> Self {
         self.in_onboarding = Some(in_onboarding);
         self
     }
-    /// The `required` field.
+    /// Whether a member must answer the prompt to finish onboarding.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
     }
-    /// The `single_select` field.
+    /// Whether a member may pick only one option.
     pub fn single_select(mut self, single_select: bool) -> Self {
         self.single_select = Some(single_select);
         self
     }
-    /// The `type` field.
+    /// How the prompt is shown: as multiple choice buttons or as a dropdown.
     pub fn kind(mut self, kind: rda_model::guild::OnboardingPromptType) -> Self {
         self.kind = Some(kind);
         self
@@ -15396,7 +16866,7 @@ impl UpdateRolePositionsRequest {
     pub fn new() -> Self {
         Self { id: None, position: None }
     }
-    /// The `id` field.
+    /// The role to move.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -15404,7 +16874,8 @@ impl UpdateRolePositionsRequest {
         self.id = Some(id);
         self
     }
-    /// The `position` field.
+    /// The role's new position; higher is above. Roles that end up at the same
+    /// position are ordered by ID.
     pub fn position(mut self, position: i64) -> Self {
         self.position = Some(position);
         self
@@ -15459,67 +16930,81 @@ impl UpdateRoleRequestPartial {
             unicode_emoji: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `color` field.
+    /// The role color as an RGB integer (`0xRRGGBB`); 0 means no color.
+    /// Deprecated in favor of [`colors`](Self::colors), which also supports
+    /// gradients.
     pub fn color(mut self, color: i64) -> Self {
         self.color = rda_model::patch::Patch::Set(color);
         self
     }
     /// Sends `color` as `null`, which clears it.
+    /// See [`color`](Self::color) for what the field holds.
     pub fn clear_color(mut self) -> Self {
         self.color = rda_model::patch::Patch::Null;
         self
     }
-    /// The `colors` field.
+    /// The role's colors: one primary color, or a gradient when secondary and
+    /// tertiary colors are set. A new role has no color when it is unset.
     pub fn colors(mut self, colors: crate::api::RoleColors) -> Self {
         self.colors = rda_model::patch::Patch::Set(colors);
         self
     }
     /// Sends `colors` as `null`, which clears it.
+    /// See [`colors`](Self::colors) for what the field holds.
     pub fn clear_colors(mut self) -> Self {
         self.colors = rda_model::patch::Patch::Null;
         self
     }
-    /// The `hoist` field.
+    /// Whether members with the role are listed in their own group in the member
+    /// list. Off by default.
     pub fn hoist(mut self, hoist: bool) -> Self {
         self.hoist = rda_model::patch::Patch::Set(hoist);
         self
     }
     /// Sends `hoist` as `null`, which clears it.
+    /// See [`hoist`](Self::hoist) for what the field holds.
     pub fn clear_hoist(mut self) -> Self {
         self.hoist = rda_model::patch::Patch::Null;
         self
     }
-    /// The `icon` field.
+    /// The role icon as a data URI. Needs the `ROLE_ICONS` guild feature; see
+    /// [`unicode_emoji`](Self::unicode_emoji) for a standard emoji instead.
     pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
         self.icon = rda_model::patch::Patch::Set(icon.into());
         self
     }
     /// Sends `icon` as `null`, which clears it.
+    /// See [`icon`](Self::icon) for what the field holds.
     pub fn clear_icon(mut self) -> Self {
         self.icon = rda_model::patch::Patch::Null;
         self
     }
-    /// The `mentionable` field.
+    /// Whether anyone may mention the role with `@role`. Off by default.
     pub fn mentionable(mut self, mentionable: bool) -> Self {
         self.mentionable = rda_model::patch::Patch::Set(mentionable);
         self
     }
     /// Sends `mentionable` as `null`, which clears it.
+    /// See [`mentionable`](Self::mentionable) for what the field holds.
     pub fn clear_mentionable(mut self) -> Self {
         self.mentionable = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The role's name, 1 to 100 characters. A new role is called "new role"
+    /// when it is unset.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = rda_model::patch::Patch::Set(name.into());
         self
     }
     /// Sends `name` as `null`, which clears it.
+    /// See [`name`](Self::name) for what the field holds.
     pub fn clear_name(mut self) -> Self {
         self.name = rda_model::patch::Patch::Null;
         self
     }
-    /// The `permissions` field.
+    /// The permissions the role grants. A new role gets the permissions of
+    /// `@everyone` when it is unset. The bot can only give a role permissions it
+    /// has itself, and only edit roles below its highest role.
     pub fn permissions(
         mut self,
         permissions: rda_model::permissions::Permissions,
@@ -15528,11 +17013,13 @@ impl UpdateRoleRequestPartial {
         self
     }
     /// Sends `permissions` as `null`, which clears it.
+    /// See [`permissions`](Self::permissions) for what the field holds.
     pub fn clear_permissions(mut self) -> Self {
         self.permissions = rda_model::patch::Patch::Null;
         self
     }
-    /// The `unicode_emoji` field.
+    /// A standard Unicode emoji shown as the role icon, up to 100 characters.
+    /// Needs the `ROLE_ICONS` guild feature.
     pub fn unicode_emoji(
         mut self,
         unicode_emoji: impl Into<rda_model::str::Str>,
@@ -15541,6 +17028,7 @@ impl UpdateRoleRequestPartial {
         self
     }
     /// Sends `unicode_emoji` as `null`, which clears it.
+    /// See [`unicode_emoji`](Self::unicode_emoji) for what the field holds.
     pub fn clear_unicode_emoji(mut self) -> Self {
         self.unicode_emoji = rda_model::patch::Patch::Null;
         self
@@ -15605,7 +17093,8 @@ impl UpdateSelfVoiceStateRequestPartial {
             suppress: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `channel_id` field.
+    /// The stage channel the bot is in. It must be a stage channel the bot has
+    /// already joined.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -15614,11 +17103,14 @@ impl UpdateSelfVoiceStateRequestPartial {
         self
     }
     /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
     pub fn clear_channel_id(mut self) -> Self {
         self.channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `request_to_speak_timestamp` field.
+    /// Raises the bot's hand on the stage at this time, which may be now or in
+    /// the future. Needs `REQUEST_TO_SPEAK`; clearing it lowers the hand, which
+    /// is always allowed.
     pub fn request_to_speak_timestamp(
         mut self,
         request_to_speak_timestamp: rda_model::timestamp::Timestamp,
@@ -15629,16 +17121,19 @@ impl UpdateSelfVoiceStateRequestPartial {
         self
     }
     /// Sends `request_to_speak_timestamp` as `null`, which clears it.
+    /// See [`request_to_speak_timestamp`](Self::request_to_speak_timestamp) for what the field holds.
     pub fn clear_request_to_speak_timestamp(mut self) -> Self {
         self.request_to_speak_timestamp = rda_model::patch::Patch::Null;
         self
     }
-    /// The `suppress` field.
+    /// Whether the bot is suppressed (an audience member) on the stage.
+    /// Unsuppressing itself needs `MUTE_MEMBERS`; suppressing is always allowed.
     pub fn suppress(mut self, suppress: bool) -> Self {
         self.suppress = rda_model::patch::Patch::Set(suppress);
         self
     }
     /// Sends `suppress` as `null`, which clears it.
+    /// See [`suppress`](Self::suppress) for what the field holds.
     pub fn clear_suppress(mut self) -> Self {
         self.suppress = rda_model::patch::Patch::Null;
         self
@@ -15688,7 +17183,8 @@ impl UpdateStageInstanceRequest {
             topic: None,
         }
     }
-    /// The `privacy_level` field.
+    /// Who can see the stage. Only guild members (`GUILD_ONLY`) is still
+    /// supported, and it is the default; public stages are deprecated.
     pub fn privacy_level(
         mut self,
         privacy_level: rda_model::channel::StageInstancePrivacyLevel,
@@ -15696,7 +17192,7 @@ impl UpdateStageInstanceRequest {
         self.privacy_level = Some(privacy_level);
         self
     }
-    /// The `topic` field.
+    /// The stage's topic, 1 to 120 characters.
     pub fn topic(mut self, topic: impl Into<rda_model::str::Str>) -> Self {
         self.topic = Some(topic.into());
         self
@@ -15759,7 +17255,8 @@ impl UpdateThreadRequestPartial {
             video_quality_mode: None,
         }
     }
-    /// The `applied_tags` field.
+    /// The parent channel's tags on a forum or media post, at most 5. The list
+    /// replaces the current tags.
     pub fn applied_tags(
         mut self,
         applied_tags: impl IntoIterator<
@@ -15769,12 +17266,14 @@ impl UpdateThreadRequestPartial {
         self.applied_tags = Some(applied_tags.into_iter().collect());
         self
     }
-    /// The `archived` field.
+    /// Whether the thread is archived. Other changes need the thread to be
+    /// unarchived already or to be unarchived by this request.
     pub fn archived(mut self, archived: bool) -> Self {
         self.archived = Some(archived);
         self
     }
-    /// The `auto_archive_duration` field.
+    /// After how many minutes without activity the thread is archived: 60, 1440,
+    /// 4320 or 10080.
     pub fn auto_archive_duration(
         mut self,
         auto_archive_duration: rda_model::channel::ThreadAutoArchiveDuration,
@@ -15782,47 +17281,56 @@ impl UpdateThreadRequestPartial {
         self.auto_archive_duration = Some(auto_archive_duration);
         self
     }
-    /// The `bitrate` field.
+    /// An audio bitrate in bits per second, at least 8000. The request schema
+    /// lists it for threads too; Discord's thread documentation does not.
     pub fn bitrate(mut self, bitrate: i64) -> Self {
         self.bitrate = Some(bitrate);
         self
     }
-    /// The `flags` field.
+    /// The thread's channel flags as a bit set. `PINNED` (`1 << 1`) pins a post
+    /// to the top of its forum or media channel and is only allowed there.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `invitable` field.
+    /// Whether members without `MANAGE_THREADS` may add others to the thread.
+    /// Private threads only.
     pub fn invitable(mut self, invitable: bool) -> Self {
         self.invitable = Some(invitable);
         self
     }
-    /// The `locked` field.
+    /// Whether the thread is locked; only members with `MANAGE_THREADS` can
+    /// unarchive a locked thread. Unarchiving an unlocked thread needs only
+    /// `SEND_MESSAGES_IN_THREADS`; other changes need `MANAGE_THREADS`.
     pub fn locked(mut self, locked: bool) -> Self {
         self.locked = Some(locked);
         self
     }
-    /// The `name` field.
+    /// The thread name, 1 to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `rate_limit_per_user` field.
+    /// Slowmode in the thread: seconds a member must wait between messages, 0 to
+    /// 21600. Bots and members with `BYPASS_SLOWMODE` are not limited.
     pub fn rate_limit_per_user(mut self, rate_limit_per_user: i64) -> Self {
         self.rate_limit_per_user = Some(rate_limit_per_user);
         self
     }
-    /// The `rtc_region` field.
+    /// A voice region ID. The request schema lists it for threads too; Discord's
+    /// thread documentation does not.
     pub fn rtc_region(mut self, rtc_region: impl Into<rda_model::str::Str>) -> Self {
         self.rtc_region = Some(rtc_region.into());
         self
     }
-    /// The `user_limit` field.
+    /// A user limit, 0 to 99. The request schema lists it for threads too;
+    /// Discord's thread documentation does not.
     pub fn user_limit(mut self, user_limit: i64) -> Self {
         self.user_limit = Some(user_limit);
         self
     }
-    /// The `video_quality_mode` field.
+    /// A camera quality mode. The request schema lists it for threads too;
+    /// Discord's thread documentation does not.
     pub fn video_quality_mode(
         mut self,
         video_quality_mode: rda_model::channel::VideoQualityMode,
@@ -15894,6 +17402,11 @@ pub struct UpdateThreadTagRequest {
 }
 impl UpdateThreadTagRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The tag's name. Discord documents a limit of 20 characters; the request
+    ///   schema allows up to 50.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -15904,7 +17417,8 @@ impl UpdateThreadTagRequest {
             name: name.into(),
         }
     }
-    /// The `emoji_id` field.
+    /// The ID of a custom guild emoji shown on the tag. Set at most one of this
+    /// and [`emoji_name`](Self::emoji_name).
     pub fn emoji_id(
         mut self,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
@@ -15912,12 +17426,14 @@ impl UpdateThreadTagRequest {
         self.emoji_id = Some(emoji_id);
         self
     }
-    /// The `emoji_name` field.
+    /// A standard Unicode emoji shown on the tag. Set at most one of this and
+    /// [`emoji_id`](Self::emoji_id).
     pub fn emoji_name(mut self, emoji_name: impl Into<rda_model::str::Str>) -> Self {
         self.emoji_name = Some(emoji_name.into());
         self
     }
-    /// The `id` field.
+    /// The ID of an existing tag to keep or change; leave it unset to create a
+    /// new tag.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -15925,7 +17441,8 @@ impl UpdateThreadTagRequest {
         self.id = Some(id);
         self
     }
-    /// The `moderated` field.
+    /// Whether only members with `MANAGE_THREADS` may add the tag to a post or
+    /// remove it.
     pub fn moderated(mut self, moderated: bool) -> Self {
         self.moderated = Some(moderated);
         self
@@ -15966,7 +17483,8 @@ impl UpdateVoiceChannelStatusRequest {
     pub fn new() -> Self {
         Self { status: None }
     }
-    /// The `status` field.
+    /// The status text of the voice channel, up to 500 characters. Needs `SET_VOICE_CHANNEL_STATUS`, plus
+    /// `MANAGE_CHANNELS` when the bot is not connected to the channel.
     pub fn status(mut self, status: impl Into<rda_model::str::Str>) -> Self {
         self.status = Some(status.into());
         self
@@ -16008,7 +17526,8 @@ impl UpdateVoiceStateRequestPartial {
             suppress: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `channel_id` field.
+    /// The stage channel the user is in. It must be a stage channel the user has
+    /// already joined.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -16017,16 +17536,20 @@ impl UpdateVoiceStateRequestPartial {
         self
     }
     /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
     pub fn clear_channel_id(mut self) -> Self {
         self.channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `suppress` field.
+    /// Whether the user is suppressed (an audience member) on the stage. Needs
+    /// `MUTE_MEMBERS`. Unsuppressing a non-bot user sets their request to speak
+    /// to now; suppressing removes it.
     pub fn suppress(mut self, suppress: bool) -> Self {
         self.suppress = rda_model::patch::Patch::Set(suppress);
         self
     }
     /// Sends `suppress` as `null`, which clears it.
+    /// See [`suppress`](Self::suppress) for what the field holds.
     pub fn clear_suppress(mut self) -> Self {
         self.suppress = rda_model::patch::Patch::Null;
         self
@@ -16069,17 +17592,21 @@ impl UpdateWebhookByTokenRequest {
             name: None,
         }
     }
-    /// The `avatar` field.
+    /// The webhook's default avatar as a data URI; clearing it removes the
+    /// custom avatar.
     pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
         self.avatar = rda_model::patch::Patch::Set(avatar.into());
         self
     }
     /// Sends `avatar` as `null`, which clears it.
+    /// See [`avatar`](Self::avatar) for what the field holds.
     pub fn clear_avatar(mut self) -> Self {
         self.avatar = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The webhook's default name, 1 to 80 characters. It may not contain
+    /// `clyde` or `discord` (in any case) and must follow Discord's nickname
+    /// rules.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -16126,17 +17653,20 @@ impl UpdateWebhookRequest {
             name: None,
         }
     }
-    /// The `avatar` field.
+    /// The webhook's default avatar as a data URI; clearing it removes the
+    /// custom avatar.
     pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
         self.avatar = rda_model::patch::Patch::Set(avatar.into());
         self
     }
     /// Sends `avatar` as `null`, which clears it.
+    /// See [`avatar`](Self::avatar) for what the field holds.
     pub fn clear_avatar(mut self) -> Self {
         self.avatar = rda_model::patch::Patch::Null;
         self
     }
-    /// The `channel_id` field.
+    /// The channel to move the webhook to. Only possible with the bot token
+    /// endpoint, not with the webhook's own token.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -16145,11 +17675,14 @@ impl UpdateWebhookRequest {
         self
     }
     /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
     pub fn clear_channel_id(mut self) -> Self {
         self.channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The webhook's default name, 1 to 80 characters. It may not contain
+    /// `clyde` or `discord` (in any case) and must follow Discord's nickname
+    /// rules.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -16188,6 +17721,12 @@ pub struct UserCommunicationDisabledAction {
 }
 impl UserCommunicationDisabledAction {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `metadata`: How long the timeout lasts.
+    /// - `kind`: Always the timeout action. Only keyword and mention spam rules can use it,
+    ///   and creating it needs the `MODERATE_MEMBERS` permission.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         metadata: crate::api::UserCommunicationDisabledActionMetadata,
@@ -16220,7 +17759,7 @@ impl UserCommunicationDisabledActionMetadata {
     pub fn new() -> Self {
         Self { duration_seconds: None }
     }
-    /// The `duration_seconds` field.
+    /// The timeout length in seconds, at most 2419200 (4 weeks).
     pub fn duration_seconds(mut self, duration_seconds: i64) -> Self {
         self.duration_seconds = Some(duration_seconds);
         self
@@ -16262,7 +17801,8 @@ impl UserProfileMetadata {
             regex_patterns: None,
         }
     }
-    /// The `allow_list` field.
+    /// Words or phrases that never trigger the rule, at most 100 of up to 60
+    /// characters each; `*` works as in the keyword filter.
     pub fn allow_list(
         mut self,
         allow_list: impl IntoIterator<Item = rda_model::str::Str>,
@@ -16270,7 +17810,11 @@ impl UserProfileMetadata {
         self.allow_list = Some(allow_list.into_iter().collect());
         self
     }
-    /// The `keyword_filter` field.
+    /// Words or phrases to look for, at most 1000 of up to 60 characters each,
+    /// matched case-insensitively. A `*` at the start or end of a keyword makes
+    /// it match the end or the start of a word (`*cat`, `cat*`), `*` on both
+    /// sides matches anywhere (`*cat*`), and a keyword without `*` only matches
+    /// whole words or phrases.
     pub fn keyword_filter(
         mut self,
         keyword_filter: impl IntoIterator<Item = rda_model::str::Str>,
@@ -16278,7 +17822,8 @@ impl UserProfileMetadata {
         self.keyword_filter = Some(keyword_filter.into_iter().collect());
         self
     }
-    /// The `regex_patterns` field.
+    /// Regular expressions to match, at most 10 of up to 260 characters each.
+    /// Discord evaluates them with Rust regex syntax.
     pub fn regex_patterns(
         mut self,
         regex_patterns: impl IntoIterator<Item = rda_model::str::Str>,
@@ -16328,6 +17873,17 @@ pub struct UserProfileUpsertRequest {
 }
 impl UserProfileUpsertRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
+    ///   when a member edits their profile.
+    /// - `name`: The rule's name, up to 100 characters.
+    /// - `trigger_metadata`: The keywords, patterns and allowed words the rule matches against member
+    ///   profiles.
+    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
+    ///   type. A guild may have up to 6 keyword rules and one rule of each other
+    ///   trigger type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
@@ -16346,7 +17902,7 @@ impl UserProfileUpsertRequest {
             trigger_type,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -16356,12 +17912,12 @@ impl UserProfileUpsertRequest {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -16371,7 +17927,7 @@ impl UserProfileUpsertRequest {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -16438,7 +17994,7 @@ impl UserProfileUpsertRequestPartial {
             trigger_type: None,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -16448,12 +18004,13 @@ impl UserProfileUpsertRequestPartial {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or
+    /// when a member edits their profile.
     pub fn event_type(
         mut self,
         event_type: rda_model::automod::AutomodEventType,
@@ -16461,7 +18018,7 @@ impl UserProfileUpsertRequestPartial {
         self.event_type = Some(event_type);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -16471,7 +18028,7 @@ impl UserProfileUpsertRequestPartial {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -16481,12 +18038,13 @@ impl UserProfileUpsertRequestPartial {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `name` field.
+    /// The rule's new name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `trigger_metadata` field.
+    /// The keywords, patterns and allowed words the rule matches against member
+    /// profiles.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: crate::api::UserProfileMetadata,
@@ -16494,7 +18052,8 @@ impl UserProfileUpsertRequestPartial {
         self.trigger_metadata = Some(trigger_metadata);
         self
     }
-    /// The `trigger_type` field.
+    /// The rule's trigger type. Discord's documentation of rule edits does not
+    /// list this field; the request schema does.
     pub fn trigger_type(
         mut self,
         trigger_type: rda_model::automod::AutomodTriggerType,
@@ -16558,6 +18117,13 @@ pub struct UserSelectComponentForMessageRequest {
 }
 impl UserSelectComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -16575,7 +18141,8 @@ impl UserSelectComponentForMessageRequest {
             kind,
         }
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<Item = crate::api::UserSelectDefaultValue>,
@@ -16583,32 +18150,36 @@ impl UserSelectComponentForMessageRequest {
         self.default_values = Some(default_values.into_iter().collect());
         self
     }
-    /// The `disabled` field.
+    /// Whether the menu is shown greyed out and cannot be used. Off by
+    /// default.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Only used in modals; Discord ignores it in messages.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -16663,6 +18234,13 @@ pub struct UserSelectComponentForModalRequest {
 }
 impl UserSelectComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back in the
+    ///   interaction when a user uses the component; handy for carrying state. No
+    ///   two components of one message or modal may share it.
+    /// - `kind`: The component type. Each component struct accepts only its own type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         custom_id: impl Into<rda_model::str::Str>,
@@ -16680,7 +18258,8 @@ impl UserSelectComponentForModalRequest {
             kind,
         }
     }
-    /// The `default_values` field.
+    /// Items selected in advance, at most 25. Their number must lie between the
+    /// menu's minimum and maximum number of values.
     pub fn default_values(
         mut self,
         default_values: impl IntoIterator<Item = crate::api::UserSelectDefaultValue>,
@@ -16688,32 +18267,37 @@ impl UserSelectComponentForModalRequest {
         self.default_values = Some(default_values.into_iter().collect());
         self
     }
-    /// The `disabled` field.
+    /// Modals cannot contain disabled components: Discord rejects the modal when
+    /// this is `true`.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
-    /// The `id` field.
+    /// A 32-bit number that identifies the component in interaction payloads.
+    /// It must be unique within the message or modal. Unset (or 0) lets Discord
+    /// number the components itself, skipping numbers already in use.
     pub fn id(mut self, id: i64) -> Self {
         self.id = Some(id);
         self
     }
-    /// The `max_values` field.
+    /// How many items may be chosen at most, up to 25; 1 when unset.
     pub fn max_values(mut self, max_values: i64) -> Self {
         self.max_values = Some(max_values);
         self
     }
-    /// The `min_values` field.
+    /// How many items must be chosen at least, 0 to 25; 1 when unset. It may
+    /// only be 0 when [`required`](Self::required) is `false`.
     pub fn min_values(mut self, min_values: i64) -> Self {
         self.min_values = Some(min_values);
         self
     }
-    /// The `placeholder` field.
+    /// Text shown while nothing is selected, up to 150 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `required` field.
+    /// Whether the user must make a choice to submit the modal. Required by
+    /// default.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
@@ -16761,6 +18345,12 @@ pub struct UserSelectDefaultValue {
 }
 impl UserSelectDefaultValue {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The ID of the channel, role or user to preselect.
+    /// - `kind`: What the ID stands for. Each default value struct accepts only its own
+    ///   kind.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -16798,6 +18388,13 @@ pub struct VoiceScheduledEventCreateRequest {
 }
 impl VoiceScheduledEventCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `entity_type`: Always the voice entity type: the event takes place in a voice channel.
+    /// - `name`: The event's name, up to 100 characters.
+    /// - `privacy_level`: Who can see the event; currently only guild members.
+    /// - `scheduled_start_time`: When the event is planned to start.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
@@ -16818,7 +18415,9 @@ impl VoiceScheduledEventCreateRequest {
             scheduled_start_time,
         }
     }
-    /// The `channel_id` field.
+    /// The stage or voice channel the event takes place in. Discord requires it
+    /// for these event types even though the request schema marks it
+    /// optional.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -16826,22 +18425,24 @@ impl VoiceScheduledEventCreateRequest {
         self.channel_id = Some(channel_id);
         self
     }
-    /// The `description` field.
+    /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `entity_metadata` field.
+    /// Entity metadata, passed on as raw JSON. Discord expects none for stage
+    /// and voice events and discards it on edits of events that are not
+    /// external.
     pub fn entity_metadata(mut self, entity_metadata: rda_model::raw::RawValue) -> Self {
         self.entity_metadata = Some(entity_metadata);
         self
     }
-    /// The `image` field.
+    /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
         self.image = Some(image.into());
         self
     }
-    /// The `recurrence_rule` field.
+    /// How often the event repeats. Unset means it happens once.
     pub fn recurrence_rule(
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
@@ -16849,7 +18450,7 @@ impl VoiceScheduledEventCreateRequest {
         self.recurrence_rule = Some(recurrence_rule);
         self
     }
-    /// The `scheduled_end_time` field.
+    /// When the event is planned to end. Optional for stage and voice events.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -16924,7 +18525,7 @@ impl VoiceScheduledEventPatchRequestPartial {
             status: None,
         }
     }
-    /// The `channel_id` field.
+    /// The stage or voice channel the event takes place in.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -16932,17 +18533,20 @@ impl VoiceScheduledEventPatchRequestPartial {
         self.channel_id = Some(channel_id);
         self
     }
-    /// The `description` field.
+    /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `entity_metadata` field.
+    /// Entity metadata, passed on as raw JSON. Discord expects none for stage
+    /// and voice events and discards it on edits of events that are not
+    /// external.
     pub fn entity_metadata(mut self, entity_metadata: rda_model::raw::RawValue) -> Self {
         self.entity_metadata = Some(entity_metadata);
         self
     }
-    /// The `entity_type` field.
+    /// Set to move the event into a channel of this kind; then
+    /// [`channel_id`](Self::channel_id) must name a matching channel.
     pub fn entity_type(
         mut self,
         entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
@@ -16950,17 +18554,17 @@ impl VoiceScheduledEventPatchRequestPartial {
         self.entity_type = Some(entity_type);
         self
     }
-    /// The `image` field.
+    /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
         self.image = Some(image.into());
         self
     }
-    /// The `name` field.
+    /// The event's name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `privacy_level` field.
+    /// Who can see the event; currently only guild members.
     pub fn privacy_level(
         mut self,
         privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
@@ -16968,7 +18572,7 @@ impl VoiceScheduledEventPatchRequestPartial {
         self.privacy_level = Some(privacy_level);
         self
     }
-    /// The `recurrence_rule` field.
+    /// How often the event repeats. Unset means it happens once.
     pub fn recurrence_rule(
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
@@ -16976,7 +18580,8 @@ impl VoiceScheduledEventPatchRequestPartial {
         self.recurrence_rule = Some(recurrence_rule);
         self
     }
-    /// The `scheduled_end_time` field.
+    /// When the event is planned to end. Required when the event is changed
+    /// into an external event.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -16984,7 +18589,7 @@ impl VoiceScheduledEventPatchRequestPartial {
         self.scheduled_end_time = Some(scheduled_end_time);
         self
     }
-    /// The `scheduled_start_time` field.
+    /// When the event is planned to start.
     pub fn scheduled_start_time(
         mut self,
         scheduled_start_time: rda_model::timestamp::Timestamp,
@@ -16992,7 +18597,9 @@ impl VoiceScheduledEventPatchRequestPartial {
         self.scheduled_start_time = Some(scheduled_start_time);
         self
     }
-    /// The `status` field.
+    /// Moves the event through its life cycle: a scheduled event can become
+    /// active or be canceled, an active event can be completed. Completed and
+    /// canceled events cannot change status again.
     pub fn status(
         mut self,
         status: rda_model::scheduled_event::GuildScheduledEventStatus,
@@ -17089,27 +18696,27 @@ impl WebhookSlackEmbed {
             ts: None,
         }
     }
-    /// The `author_icon` field.
+    /// The URL of the author's icon.
     pub fn author_icon(mut self, author_icon: impl Into<rda_model::str::Str>) -> Self {
         self.author_icon = Some(author_icon.into());
         self
     }
-    /// The `author_link` field.
+    /// A link on the author's name.
     pub fn author_link(mut self, author_link: impl Into<rda_model::str::Str>) -> Self {
         self.author_link = Some(author_link.into());
         self
     }
-    /// The `author_name` field.
+    /// The author's name.
     pub fn author_name(mut self, author_name: impl Into<rda_model::str::Str>) -> Self {
         self.author_name = Some(author_name.into());
         self
     }
-    /// The `color` field.
+    /// The accent color as a hex string such as `#36a64f`, up to 7 characters.
     pub fn color(mut self, color: impl Into<rda_model::str::Str>) -> Self {
         self.color = Some(color.into());
         self
     }
-    /// The `fields` field.
+    /// Name and value pairs shown in the attachment.
     pub fn fields(
         mut self,
         fields: impl IntoIterator<Item = crate::api::WebhookSlackEmbedField>,
@@ -17117,47 +18724,47 @@ impl WebhookSlackEmbed {
         self.fields = Some(fields.into_iter().collect());
         self
     }
-    /// The `footer` field.
+    /// The footer text.
     pub fn footer(mut self, footer: impl Into<rda_model::str::Str>) -> Self {
         self.footer = Some(footer.into());
         self
     }
-    /// The `footer_icon` field.
+    /// The URL of the footer icon.
     pub fn footer_icon(mut self, footer_icon: impl Into<rda_model::str::Str>) -> Self {
         self.footer_icon = Some(footer_icon.into());
         self
     }
-    /// The `image_url` field.
+    /// The URL of a large image.
     pub fn image_url(mut self, image_url: impl Into<rda_model::str::Str>) -> Self {
         self.image_url = Some(image_url.into());
         self
     }
-    /// The `pretext` field.
+    /// Text shown before the attachment.
     pub fn pretext(mut self, pretext: impl Into<rda_model::str::Str>) -> Self {
         self.pretext = Some(pretext.into());
         self
     }
-    /// The `text` field.
+    /// The main text of the attachment.
     pub fn text(mut self, text: impl Into<rda_model::str::Str>) -> Self {
         self.text = Some(text.into());
         self
     }
-    /// The `thumb_url` field.
+    /// The URL of a thumbnail image.
     pub fn thumb_url(mut self, thumb_url: impl Into<rda_model::str::Str>) -> Self {
         self.thumb_url = Some(thumb_url.into());
         self
     }
-    /// The `title` field.
+    /// The attachment title.
     pub fn title(mut self, title: impl Into<rda_model::str::Str>) -> Self {
         self.title = Some(title.into());
         self
     }
-    /// The `title_link` field.
+    /// The link on the title.
     pub fn title_link(mut self, title_link: impl Into<rda_model::str::Str>) -> Self {
         self.title_link = Some(title_link.into());
         self
     }
-    /// The `ts` field.
+    /// A Unix timestamp in seconds.
     pub fn ts(mut self, ts: i64) -> Self {
         self.ts = Some(ts);
         self
@@ -17238,17 +18845,17 @@ impl WebhookSlackEmbedField {
             value: None,
         }
     }
-    /// The `inline` field.
+    /// Whether the field may share a line with other inline fields.
     pub fn inline(mut self, inline: bool) -> Self {
         self.inline = Some(inline);
         self
     }
-    /// The `name` field.
+    /// The field's title.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `value` field.
+    /// The field's text.
     pub fn value(mut self, value: impl Into<rda_model::str::Str>) -> Self {
         self.value = Some(value.into());
         self
@@ -17296,27 +18903,30 @@ impl WelcomeScreenPatchRequestPartial {
             welcome_channels: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `description` field.
+    /// The text at the top of the welcome screen, up to 140 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = rda_model::patch::Patch::Set(description.into());
         self
     }
     /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
     pub fn clear_description(mut self) -> Self {
         self.description = rda_model::patch::Patch::Null;
         self
     }
-    /// The `enabled` field.
+    /// Whether new members see the welcome screen.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = rda_model::patch::Patch::Set(enabled);
         self
     }
     /// Sends `enabled` as `null`, which clears it.
+    /// See [`enabled`](Self::enabled) for what the field holds.
     pub fn clear_enabled(mut self) -> Self {
         self.enabled = rda_model::patch::Patch::Null;
         self
     }
-    /// The `welcome_channels` field.
+    /// The channels the welcome screen recommends, at most 5, in display order.
+    /// The list replaces the current one.
     pub fn welcome_channels(
         mut self,
         welcome_channels: impl IntoIterator<Item = crate::api::GuildWelcomeChannel>,
@@ -17327,6 +18937,7 @@ impl WelcomeScreenPatchRequestPartial {
         self
     }
     /// Sends `welcome_channels` as `null`, which clears it.
+    /// See [`welcome_channels`](Self::welcome_channels) for what the field holds.
     pub fn clear_welcome_channels(mut self) -> Self {
         self.welcome_channels = rda_model::patch::Patch::Null;
         self

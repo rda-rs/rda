@@ -546,13 +546,23 @@ fn check_entries(
         }
     }
     for entry in overrides.field_doc.keys() {
-        let found = entry.split_once('.').is_some_and(|(schema, field)| {
-            matches!(spec.schemas.get(schema), Some(Schema::Object { properties, .. })
-                if properties.iter().any(|(name, _)| name == field))
+        // A schema field, or a field of an operation's inline request body
+        // (keyed by the operation ID).
+        let found = entry.split_once('.').is_some_and(|(owner, field)| {
+            let has =
+                |properties: &[(String, Schema)]| properties.iter().any(|(name, _)| name == field);
+            let in_schema = matches!(spec.schemas.get(owner),
+                Some(Schema::Object { properties, .. }) if has(properties));
+            in_schema
+                || spec.operations.iter().any(|operation| {
+                    operation.id == owner
+                        && crate::request_emit::inline_properties(operation).is_some_and(has)
+                })
         });
         if !found {
             return Err(format!(
-                "[field_doc] `{entry}` is not a field of a generated schema"
+                "[field_doc] `{entry}` is not a field of a generated schema or of an \
+                 inline request body"
             ));
         }
     }
@@ -924,6 +934,20 @@ mod tests {
         .unwrap();
         let known = locations(&spec, &overrides).unwrap();
         assert!(check_entries(&spec, &known, &Unions::new(), &overrides).is_err());
+    }
+
+    #[test]
+    fn field_docs_may_name_inline_request_body_fields() {
+        let spec = crate::request_emit::tests::shape_spec();
+        let check = |key: &str| {
+            let overrides: Overrides =
+                toml::from_str(&format!("[field_doc]\n\"{key}\" = \"a doc\"\n")).unwrap();
+            check_entries(&spec, &BTreeMap::new(), &Unions::new(), &overrides)
+        };
+        check("update_shape.label").unwrap();
+        let error = check("update_shape.size").unwrap_err();
+        assert!(error.contains("[field_doc] `update_shape.size`"), "{error}");
+        assert!(check("delete_shape.label").is_err());
     }
 
     #[test]
