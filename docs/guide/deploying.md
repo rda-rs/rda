@@ -615,7 +615,11 @@ Things to know:
   goes on with its own count. Without Redis, give each proxy a share of
   the limit with `--invalid-request-limit`.
 - **Several proxies side by side.** One proxy is a single point of
-  failure, and above some traffic one is not enough. Run several with
+  failure, and above some traffic one is not enough. For high
+  availability run at least two proxies, all active; there is no
+  active/standby mode, because a standby would have to relearn every
+  bucket when it takes over, while active proxies already share them. A
+  single proxy needs no Redis. Run several with
   `--redis` and `--cluster-size <N>` (the number of proxies) and put them
   behind one service: they then share each bot's buckets and global
   limit in Redis, so together they stay within what Discord allows one
