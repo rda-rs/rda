@@ -20,28 +20,33 @@
 //! [`Ctx::reply_view`](super::ctx::Ctx::reply_view):
 //!
 //! ```no_run
-//! use rda::interaction::view::{Ui, View};
 //! use rda::prelude::*;
 //!
 //! struct Counter {
 //!     count: i64,
 //! }
 //!
-//! impl View for Counter {
-//!     type Action = String;
-//!
+//! #[view]
+//! impl Counter {
 //!     fn render(&self, ui: &mut Ui<Self>) {
 //!         ui.content(format!("Count: **{}**", self.count));
-//!         ui.buttons([("+1", "inc"), ("-1", "dec")]);
+//!         ui.button("+1", Self::inc).button("-1", Self::dec);
 //!     }
 //!
-//!     async fn on_action(&mut self, _ctx: ComponentCtx, action: String) -> Result {
-//!         match action.as_str() {
-//!             "inc" => self.count += 1,
-//!             "dec" => self.count -= 1,
-//!             _ => {}
-//!         }
+//!     #[action]
+//!     async fn inc(&mut self, _ctx: ComponentCtx) -> Result {
+//!         self.count += 1;
 //!         // Nothing sent: the message is updated to the new render.
+//!         Ok(())
+//!     }
+//!
+//!     #[action]
+//!     async fn dec(&mut self, ctx: ComponentCtx) -> Result {
+//!         if self.count == 0 {
+//!             ctx.reply("Already at zero.").ephemeral().await?;
+//!             return Ok(());
+//!         }
+//!         self.count -= 1;
 //!         Ok(())
 //!     }
 //! }
@@ -51,6 +56,42 @@
 //! async fn counter(ctx: Ctx) -> Result {
 //!     ctx.reply_view(Counter { count: 0 }).await?;
 //!     Ok(())
+//! }
+//! ```
+//!
+//! [`#[view]`](crate::view) generates the action enum (`CounterAction`)
+//! and the `View` impl. Without the macro, implement [`View`] with an
+//! action type of your own ([`ViewAction`]; derive it for a fieldless
+//! enum, or use `String`) and match on it in
+//! [`on_action`](View::on_action):
+//!
+//! ```
+//! use rda::interaction::view::{Ui, View};
+//! use rda::prelude::*;
+//!
+//! #[derive(ViewAction)]
+//! enum Toggle {
+//!     Flip,
+//! }
+//!
+//! struct Switch {
+//!     on: bool,
+//! }
+//!
+//! impl View for Switch {
+//!     type Action = Toggle;
+//!
+//!     fn render(&self, ui: &mut Ui<Self>) {
+//!         ui.content(if self.on { "On" } else { "Off" });
+//!         ui.button("Flip", Toggle::Flip);
+//!     }
+//!
+//!     async fn on_action(&mut self, _ctx: ComponentCtx, action: Toggle) -> Result {
+//!         match action {
+//!             Toggle::Flip => self.on = !self.on,
+//!         }
+//!         Ok(())
+//!     }
 //! }
 //! ```
 //!

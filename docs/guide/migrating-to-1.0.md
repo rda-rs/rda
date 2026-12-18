@@ -32,15 +32,17 @@ show up as compile errors are listed in
 5. Rename `rda::interaction::Interaction` to `IncomingInteraction`, and
    handle `Ctx::interaction()` returning an `Option`
    ([Contexts](#contexts-and-interactions)).
-6. Replace raw message flag numbers with `MessageFlags`, raw colors with
+6. Port Views to the typed shape, best with `#[view]`
+   ([Views](#views)).
+7. Replace raw message flag numbers with `MessageFlags`, raw colors with
    `Color`, and `MessageAllowedMentionsRequest` with `AllowedMentions`
    ([Builders](#messages-and-builders)).
-7. Use `plugin_fn` for closure plugins, and import `Config` from
+8. Use `plugin_fn` for closure plugins, and import `Config` from
    `rda::config` ([Client setup](#client-setup)).
-8. Apply the [renames](#renamed-items).
-9. Add `..` to patterns and use constructors for the types that became
-   `#[non_exhaustive]` ([Non-exhaustive types](#non-exhaustive-types)).
-10. Read [Behaviour changes](#behaviour-changes) and
+9. Apply the [renames](#renamed-items).
+10. Add `..` to patterns and use constructors for the types that became
+    `#[non_exhaustive]` ([Non-exhaustive types](#non-exhaustive-types)).
+11. Read [Behaviour changes](#behaviour-changes) and
     [Stored data](#stored-data-and-deployments), then deploy.
 
 ## Cargo features
@@ -195,6 +197,62 @@ The new `rda::context` traits (`Context`, `InteractionContext`,
 `CanOpenModal`) let one helper take any handler context; see their
 documentation.
 
+### Views
+
+`View` and `PersistentView` share one shape: actions are typed, get a
+`ComponentCtx` and return `Result`, and an error goes to the error
+handlers. `PersistentView` now only adds `NAME`, `VERSION`,
+`STATE_IN_KV`, `REMOVE_ON_EXPIRY` and `ttl` to a `View`. The shortest
+port is `#[view]`; a hand-written View changes like this:
+
+```rust,ignore
+// Before
+impl PersistentView for Counter {
+    const NAME: &'static str = "counter";
+    fn render(&self, ui: &mut Ui) {
+        ui.buttons([("+1", "inc")]);
+    }
+    fn on_action<'a>(
+        &'a mut self,
+        action: &'a str,
+        interaction: &'a IncomingInteraction,
+    ) -> BoxFuture<'a, rda::Result> {
+        if action == "inc" {
+            self.count += 1;
+        }
+        Box::pin(async { Ok(()) })
+    }
+}
+
+// After
+#[derive(ViewAction)]
+enum Action {
+    Inc,
+}
+
+impl View for Counter {
+    type Action = Action;
+    fn render(&self, ui: &mut Ui<Self>) {
+        ui.button("+1", Action::Inc);
+    }
+    async fn on_action(&mut self, ctx: ComponentCtx, action: Action) -> Result {
+        match action {
+            Action::Inc => self.count += 1,
+        }
+        Ok(())
+    }
+}
+
+impl PersistentView for Counter {
+    const NAME: &'static str = "counter";
+}
+```
+
+`type Action = String` keeps string actions. `Views::open` and
+`Ctx::open_view` return `Result`, and `Ui::custom_id` takes `&mut self`.
+Old persistent messages keep working when the action texts stay the
+same (`#[derive(ViewAction)]` uses the variant name in `snake_case`).
+
 ## Messages and builders
 
 ### Message flags
@@ -342,7 +400,8 @@ Prelude changes:
 - `millis` is removed: use `ms`, which is the same function, also in
   duration expressions of macro attributes (`cooldown = ms(1500)`).
 - New in the prelude: `ErrorCtx`, `TaskCtx`, `JobCtx`, `Job`, `Flow`
-  (feature `flows`), `GuildConfig`, `GuildState`, `View`, `Ui`, `Embed`,
+  (feature `flows`), `GuildConfig`, `GuildState`, `View`, `Ui`, `ViewAction`,
+  `view`, `action`, `PersistentView` (feature `persistent-views`), `Embed`,
   `Upload`, `TextInput`, `Attachment`, `Channel`, `Guild`, `Emoji`,
   `Color`, `Timestamp`, `MessageFlags` and the `rda::context` traits. If a
   glob import of the prelude now clashes with a type of your own, import

@@ -267,66 +267,133 @@ remove their buttons when they end. They need an interaction, so they
 do not work in prefix commands. See the
 [`prompts`](../../examples/examples/prompts.rs) example.
 
-## Views that survive a restart
+## Views
 
-A View (`rda::interaction::view`) is a message whose buttons drive a
-state struct. `ctx.reply_view(view)` keeps it in memory: it closes after
-five minutes without clicks and with the process. A **persistent View**
-keeps its state in the message instead, so its buttons keep working after
-a restart. It needs the feature `persistent-views`, serde for the state,
-and a signing key that stays the same across restarts:
+A View is a message whose buttons drive a state struct. Put `#[view]`
+on an impl block of the struct: `render` builds the message, and each
+`#[action] async fn` is something a button or select does. Actions get
+the click's `ComponentCtx`, return `Result` like any handler, and may
+take extractors after the context:
 
 ```rust
-use rda::interaction::persistent::PersistentView;
-use rda::interaction::view::Ui;
-
-#[derive(serde::Serialize, serde::Deserialize)]
 struct Counter {
     count: i64,
 }
 
-impl PersistentView for Counter {
-    const NAME: &'static str = "counter";
-
-    fn render(&self, ui: &mut Ui) {
+#[view]
+impl Counter {
+    fn render(&self, ui: &mut Ui<Self>) {
         ui.content(format!("Count: **{}**", self.count));
-        ui.buttons([("+1", "inc"), ("-1", "dec")]);
+        ui.button("+1", Self::inc).button("-1", Self::dec);
+        ui.button_with(CounterAction::Reset, |id| Button::danger("Reset", id));
     }
 
-    fn on_action<'a>(
-        &'a mut self,
-        action: &'a str,
-        _interaction: &'a IncomingInteraction,
-    ) -> BoxFuture<'a, rda::Result> {
-        match action {
-            "inc" => self.count += 1,
-            "dec" => self.count -= 1,
-            _ => {}
-        }
-        Box::pin(async { Ok(()) })
+    #[action]
+    async fn inc(&mut self, _ctx: ComponentCtx) -> Result {
+        self.count += 1;
+        Ok(())
+    }
+
+    #[action]
+    async fn dec(&mut self, _ctx: ComponentCtx) -> Result {
+        ensure!(self.count > 0, "The count cannot go below zero.");
+        self.count -= 1;
+        Ok(())
+    }
+
+    #[action]
+    async fn reset(&mut self, ctx: ComponentCtx) -> Result {
+        self.count = 0;
+        ctx.reply("Reset.").ephemeral().await?;
+        Ok(())
     }
 }
 
 #[command]
 async fn counter(ctx: Ctx) -> Result {
-    ctx.reply_persistent_view(Counter { count: 0 }).await?;
+    ctx.reply_view(Counter { count: 0 }).await?;
+    Ok(())
+}
+```
+
+- After an action the message is updated to the new render. If the
+  action answered itself (`ctx.reply(..)`), the message is edited to the
+  new render by its ID instead.
+- `ui.button("+1", Self::inc)` names the action by its method, so
+  go-to-definition works. The macro also generates `CounterAction` with
+  one variant per action (`Inc`, `Dec`, `Reset`); use it where a value
+  is easier, as in `button_with`. Buttons share a row until it holds
+  five; `ui.select(action, |id| Select::string(id)..)` gets a row of its
+  own, and the action reads the choice with `ctx.values::<T>()`.
+- An error from an action goes to your error handlers like a command's
+  (`❌ The count cannot go below zero.` by default), and the message
+  keeps its old render.
+- Clicks on one View run one at a time, so `&mut self` needs no lock.
+  `ctx.reply_view` makes the View the invoking user's: others get "This
+  menu isn't yours.". `ctx.views()?.open(view, None)` opens one anyone
+  may click.
+- A View is kept in memory: it closes after five minutes without clicks
+  and with the process, and later clicks get "This menu expired.".
+
+Without the macro, implement `View` yourself: `type Action` (an enum
+with `#[derive(ViewAction)]`, a type of your own that implements
+`ViewAction` for actions that carry data, or `String`), `render` and an
+`async fn on_action(&mut self, ctx: ComponentCtx, action: Self::Action)
+-> Result` that matches on the action.
+
+## Views that survive a restart
+
+A **persistent View** keeps its state in the message instead of in
+memory, so its buttons keep working after a restart. It needs the
+feature `persistent-views`, serde for the state, `#[view(persistent)]`
+and a signing key that stays the same across restarts:
+
+```rust
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Tally {
+    count: i64,
+}
+
+#[view(persistent, name = "tally")]
+impl Tally {
+    fn render(&self, ui: &mut Ui<Self>) {
+        ui.content(format!("Tally: **{}**", self.count));
+        ui.button("+1", Self::add);
+    }
+
+    #[action]
+    async fn add(&mut self, _ctx: ComponentCtx) -> Result {
+        self.count += 1;
+        Ok(())
+    }
+}
+
+#[command]
+async fn tally(ctx: Ctx) -> Result {
+    ctx.reply_persistent_view(Tally { count: 0 }).await?;
     Ok(())
 }
 
 let key = SigningKey::new('A', std::env::var("VIEW_SECRET")?.as_bytes())?;
 Client::from_env()?
-    .commands(counter)
-    .view::<Counter>()
+    .commands(tally)
+    .view::<Tally>()
     .custom_id_signer(CustomIdSigner::new(key, clock))
     .store(store) // for states too large for a custom ID
 ```
+
+The block is the same as for an in-memory View; `#[view(persistent)]`
+also implements `PersistentView`, whose keys are `name` (the type's name
+in custom IDs; default the type name), `version`, `state_in_kv` and
+`remove_on_expiry`, and a `fn ttl(&self) -> Duration` in the block sets
+the expiry.
 
 Every button's custom ID carries the View's type, the action and the
 state, signed with the key and an expiry (30 days by default; override
 `ttl`). A click checks the signature, rebuilds the state, runs the action
 and updates the message to the new render, which signs new IDs with a
 fresh expiry. A state that does not fit Discord's 100-character custom
-IDs (or a type with `STATE_IN_KV = true`) is kept in the store, and the
+IDs (or a type with `state_in_kv`) is kept in the store, and the
 ID carries only the record's key.
 
 - A click after the expiry gets an ephemeral "This menu expired.", one
@@ -342,11 +409,13 @@ ID carries only the record's key.
   `PersistentViews::edit_message`, which edits it by its message ID with
   the bot token; this works long after the 15-minute interaction token
   has expired, but not for ephemeral messages.
-- Raise `VERSION` when old states can no longer be read as the type:
+- Raise `version` when old states can no longer be read as the type:
   clicks on old messages then get the expired note. Adding fields with
-  `#[serde(default)]` needs no new version.
+  `#[serde(default)]` needs no new version. Renaming or removing an
+  action method makes the old buttons that name it answer "This button
+  is no longer valid.".
 - An expired View keeps its buttons unless its type sets
-  `REMOVE_ON_EXPIRY = true` and the bot's [jobs](jobs.md) run the
+  `remove_on_expiry` (`REMOVE_ON_EXPIRY = true` by hand) and the bot's [jobs](jobs.md) run the
   `PersistentViewExpiry` job: `Jobs::new(store).register(PersistentViewExpiry)`.
   Each render then schedules the removal of its message's components at
   its expiry; a later click moves it.

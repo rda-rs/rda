@@ -113,8 +113,9 @@ the most surprises:
 | `await bot.tree.sync()` | Automatic at start-up ([Command sync](deploying.md#command-sync)) |
 | `interaction.response.send_message(..)`, `response.defer()`, `followup.send(..)` | `ctx.reply(..)`, automatic defer (or `ctx.defer()`), `ctx.followup(..)` |
 | `@command.error`, `tree.on_error` | `on_error = handler` on the command, `.on_error(..)` on the client |
-| `discord.ui.View` with `@discord.ui.button` | A routed `#[component]` handler, or a View (`ctx.reply_view(..)`) for state kept in memory ([Components and modals](components-and-modals.md)) |
-| Persistent views (`timeout=None`, a fixed `custom_id`, `bot.add_view(..)`) | Routed `#[component]` handlers survive restarts by themselves; a `PersistentView` keeps a whole state struct in signed custom IDs ([Views that survive a restart](components-and-modals.md#views-that-survive-a-restart)) |
+| `discord.ui.View` with `@discord.ui.button` | `#[view]` on the state struct's impl block with `#[action]` methods, opened with `ctx.reply_view(..)` ([Views](components-and-modals.md#views)); or a routed `#[component]` handler |
+| `View.on_error`, `View.interaction_check` | Action errors go to the usual error handlers; `ctx.reply_view` lets only the invoking user click |
+| Persistent views (`timeout=None`, a fixed `custom_id`, `bot.add_view(..)`) | Routed `#[component]` handlers survive restarts by themselves; `#[view(persistent)]` keeps a whole state struct in signed custom IDs ([Views that survive a restart](components-and-modals.md#views-that-survive-a-restart)) |
 | `discord.ui.Modal` | `#[derive(Modal)]` ([Modals](components-and-modals.md#modals)) |
 | `discord.Embed`, `discord.File`, `discord.AllowedMentions` | `Embed`, `Upload`, `AllowedMentions` ([Messages](messages.md)) |
 

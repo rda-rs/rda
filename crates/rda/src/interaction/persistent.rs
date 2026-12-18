@@ -25,8 +25,6 @@
 //!
 //! ```no_run
 //! use std::sync::Arc;
-//! use rda::interaction::persistent::PersistentView;
-//! use rda::interaction::view::{Ui, View};
 //! use rda::prelude::*;
 //! use rda_rt::crypto::{CustomIdSigner, SigningKey};
 //!
@@ -35,26 +33,24 @@
 //!     count: i64,
 //! }
 //!
-//! impl View for Counter {
-//!     type Action = String;
-//!
+//! #[view(persistent, name = "counter")]
+//! impl Counter {
 //!     fn render(&self, ui: &mut Ui<Self>) {
 //!         ui.content(format!("Count: **{}**", self.count));
-//!         ui.buttons([("+1", "inc"), ("-1", "dec")]);
+//!         ui.button("+1", Self::inc).button("-1", Self::dec);
 //!     }
 //!
-//!     async fn on_action(&mut self, _ctx: ComponentCtx, action: String) -> Result {
-//!         match action.as_str() {
-//!             "inc" => self.count += 1,
-//!             "dec" => self.count -= 1,
-//!             _ => {}
-//!         }
+//!     #[action]
+//!     async fn inc(&mut self, _ctx: ComponentCtx) -> Result {
+//!         self.count += 1;
 //!         Ok(())
 //!     }
-//! }
 //!
-//! impl PersistentView for Counter {
-//!     const NAME: &'static str = "counter";
+//!     #[action]
+//!     async fn dec(&mut self, _ctx: ComponentCtx) -> Result {
+//!         self.count -= 1;
+//!         Ok(())
+//!     }
 //! }
 //!
 //! /// A counter that survives restarts
@@ -104,6 +100,11 @@
 //! Keep new fields `#[serde(default)]` to stay compatible; for a change
 //! old states cannot be read as, raise `VERSION`: clicks on the old
 //! messages then get the expired note.
+//!
+//! The custom IDs also carry each action's [`ViewAction`] text (with
+//! `#[view]`, the method's name). Renaming or removing an action makes
+//! the buttons of old messages that name it answer "This button is no
+//! longer valid."; the other buttons keep working.
 
 use std::collections::HashMap;
 use std::hash::BuildHasher;
