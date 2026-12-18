@@ -430,6 +430,7 @@ subcommands. See the
 | `contexts = [guild, bot_dm, private_channel]` | Where it can be used |
 | `install = [guild, user]` | Which installations show it (server or user-installed app) |
 | `default_permissions = BAN_MEMBERS \| KICK_MEMBERS` | Who sees it by default; server admins can change this |
+| `permissions = BAN_MEMBERS` | `default_permissions`, `user_permissions` and `bot_permissions` at once (see [Required permissions](#required-permissions)) |
 | `admins_only` | Only administrators by default |
 | `nsfw` | Only in age-restricted channels |
 
@@ -471,6 +472,25 @@ async fn ban(ctx: Ctx, member: UserId) -> Result {
     Ok(())
 }
 ```
+
+Most commands need the same permission on all three sides, so
+`permissions = ..` sets them together; this is the same command:
+
+```rust
+/// Bans a member
+#[command(guild_only, permissions = BAN_MEMBERS)]
+async fn ban(ctx: Ctx, member: UserId) -> Result {
+    ctx.reply(format!("Would ban {}.", member.mention())).await?;
+    Ok(())
+}
+```
+
+A separate key wins over the shorthand for its side, so
+`permissions = MANAGE_ROLES, bot_permissions = MANAGE_ROLES | EMBED_LINKS`
+asks more of the bot only. Like `default_permissions`, `permissions` goes
+on a top-level command or group, not on a subcommand. The builder
+equivalent is `.permissions(Permissions::BAN_MEMBERS)` on `CommandBuilder`
+and `GroupBuilder`.
 
 | Key | Checked against | When it fails |
 |---|---|---|

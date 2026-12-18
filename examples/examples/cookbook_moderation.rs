@@ -54,12 +54,7 @@ fn audit_reason(ctx: &Ctx, reason: Option<&str>) -> String {
 }
 
 /// Bans a member
-#[command(
-    guild_only,
-    default_permissions = BAN_MEMBERS,
-    user_permissions = BAN_MEMBERS,
-    bot_permissions = BAN_MEMBERS,
-)]
+#[command(guild_only, permissions = BAN_MEMBERS)]
 async fn ban(
     ctx: Ctx,
     cache: Arc<Cache>,
@@ -86,12 +81,7 @@ async fn ban(
 }
 
 /// Kicks a member
-#[command(
-    guild_only,
-    default_permissions = KICK_MEMBERS,
-    user_permissions = KICK_MEMBERS,
-    bot_permissions = KICK_MEMBERS,
-)]
+#[command(guild_only, permissions = KICK_MEMBERS)]
 async fn kick(
     ctx: Ctx,
     cache: Arc<Cache>,
@@ -114,12 +104,7 @@ async fn kick(
 }
 
 /// Times a member out
-#[command(
-    guild_only,
-    default_permissions = MODERATE_MEMBERS,
-    user_permissions = MODERATE_MEMBERS,
-    bot_permissions = MODERATE_MEMBERS,
-)]
+#[command(guild_only, permissions = MODERATE_MEMBERS)]
 async fn timeout(
     ctx: Ctx,
     cache: Arc<Cache>,

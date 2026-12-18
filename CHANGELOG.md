@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `#[command(permissions = BAN_MEMBERS)]` (also on `#[group]`) and
+  `CommandBuilder::permissions` / `GroupBuilder::permissions`: the
+  default member permissions, the user's and the bot's requirement in
+  one key. `default_permissions`, `user_permissions` and
+  `bot_permissions` still set each side alone and win over the
+  shorthand.
 - `rda::interaction::autocomplete::filter` and `filter_by`: pick
   autocomplete suggestions from a list, case-insensitively, those
   starting with the typed text first, then those containing it, at most

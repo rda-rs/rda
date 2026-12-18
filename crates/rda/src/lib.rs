@@ -441,7 +441,10 @@ pub use rda_base::metrics;
 /// private_channel]` (where it can be used), `install = [guild, user]`
 /// (which installations show it), `default_permissions = BAN_MEMBERS |
 /// KICK_MEMBERS` (who sees it by default; `admins_only` for
-/// administrators), `check = path` (repeatable: an `async fn(Ctx) ->
+/// administrators), `permissions = BAN_MEMBERS` (shorthand for the same
+/// flags as `default_permissions`, `user_permissions` and
+/// `bot_permissions` together; a separate key wins over it for its side;
+/// top-level only, like `default_permissions`), `check = path` (repeatable: an `async fn(Ctx) ->
 /// rda::Result` that must pass before the command runs; its user error is
 /// shown to the user; `all(a, b)` needs every check and shows the first
 /// rejection, `any(a, b)` needs one and shows the last rejection, so put
@@ -814,8 +817,8 @@ pub use rda_macros::ViewAction;
 /// of [`command`], and `crate`.
 ///
 /// The keys that change who sees the command and where
-/// (`guild_only`, `nsfw`, `default_permissions`, `contexts`, `install`)
-/// apply to the whole command, so they go on the top group. A listed
+/// (`guild_only`, `nsfw`, `permissions`, `default_permissions`,
+/// `contexts`, `install`) apply to the whole command, so they go on the top group. A listed
 /// subcommand or nested group that sets one fails to compile, rather than
 /// being registered without it:
 ///

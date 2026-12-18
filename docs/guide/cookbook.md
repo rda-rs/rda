@@ -466,12 +466,7 @@ fn audit_reason(ctx: &Ctx, reason: Option<&str>) -> String {
 }
 
 /// Bans a member
-#[command(
-    guild_only,
-    default_permissions = BAN_MEMBERS,
-    user_permissions = BAN_MEMBERS,
-    bot_permissions = BAN_MEMBERS,
-)]
+#[command(guild_only, permissions = BAN_MEMBERS)]
 async fn ban(
     ctx: Ctx,
     cache: Arc<Cache>,
@@ -498,12 +493,7 @@ async fn ban(
 }
 
 /// Kicks a member
-#[command(
-    guild_only,
-    default_permissions = KICK_MEMBERS,
-    user_permissions = KICK_MEMBERS,
-    bot_permissions = KICK_MEMBERS,
-)]
+#[command(guild_only, permissions = KICK_MEMBERS)]
 async fn kick(
     ctx: Ctx,
     cache: Arc<Cache>,
@@ -526,12 +516,7 @@ async fn kick(
 }
 
 /// Times a member out
-#[command(
-    guild_only,
-    default_permissions = MODERATE_MEMBERS,
-    user_permissions = MODERATE_MEMBERS,
-    bot_permissions = MODERATE_MEMBERS,
-)]
+#[command(guild_only, permissions = MODERATE_MEMBERS)]
 async fn timeout(
     ctx: Ctx,
     cache: Arc<Cache>,
@@ -579,11 +564,12 @@ async fn main() -> Result {
 
 Notes:
 
-- `default_permissions` only hides a command; server admins can show it to
-  anyone. `user_permissions` is the real check: it runs on every use, from
-  the permissions Discord sends with the interaction. `bot_permissions`
-  checks the bot's own permissions in the channel. See
-  [Required permissions](commands.md#required-permissions).
+- `permissions = BAN_MEMBERS` sets three things at once. As
+  `default_permissions` it only hides a command; server admins can show
+  it to anyone. As `user_permissions` it is the real check: it runs on
+  every use, from the permissions Discord sends with the interaction. As
+  `bot_permissions` it checks the bot's own permissions in the channel.
+  See [Required permissions](commands.md#required-permissions).
 - Discord enforces the role hierarchy for the **bot** only: it cannot ban,
   kick or time out members whose highest role is at or above its own.
   With `.preflight()` the helpers check that from the cache first and
