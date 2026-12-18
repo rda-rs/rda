@@ -202,13 +202,26 @@ impl Stages {
     /// `rda_gateway_guild_oversized_repeated_total{shard}`; later ones
     /// log a `warn` each. A `GUILD_CREATE` of the guild that arrives whole
     /// starts the count over, as does a `GUILD_DELETE` for a guild the bot
-    /// left, so the counts never hold more than the shard's guilds. The
-    /// counts belong to this `Stages` and its clones, which is one shard's
-    /// processing task in the bot client; they are never shared between
-    /// processes.
+    /// left, so the counts never hold more than the bot's guilds. The
+    /// counts belong to this `Stages` and its clones unless
+    /// [`Stages::lost_guild_creates`] gives it the bot's shared counts;
+    /// they are never shared between processes.
     #[must_use]
     pub fn metrics(mut self, sink: Arc<dyn rda_base::metrics::MetricsSink>) -> Self {
         self.metrics = Some(sink);
+        self
+    }
+
+    /// Counts the lost `GUILD_CREATE`s (see [`Stages::metrics`]) in
+    /// `counts` instead of in counts of its own.
+    ///
+    /// Give every shard of a bot the same counts, and keep them when the
+    /// bot is resharded: a guild's count then follows the guild, not the
+    /// shard, and does not start over when a new generation of shards
+    /// takes over. The bot client does this for its shards.
+    #[must_use]
+    pub fn lost_guild_creates(mut self, counts: Arc<LostGuildCreates>) -> Self {
+        self.lost_guilds = counts;
         self
     }
 
@@ -999,6 +1012,49 @@ mod tests {
         assert_eq!(stages.lost_guilds.len(), 1);
         stages.track_guild_create(3, &frame("GUILD_DELETE", r#"{"id":"197038439483310086"}"#));
         assert_eq!(stages.lost_guilds.len(), 0);
+    }
+
+    #[test]
+    fn shared_lost_guild_creates_follow_the_guild_across_shards() {
+        use crate::shard::task::OversizedMessage;
+        use rda_base::metrics::Registry;
+
+        let registry = Arc::new(Registry::new());
+        let counts = Arc::new(LostGuildCreates::new());
+        // Two shards, as before and after a reshard moved the guild.
+        let shard = || {
+            Stages::new()
+                .metrics(Arc::clone(&registry) as _)
+                .lost_guild_creates(Arc::clone(&counts))
+        };
+        let (before, after) = (shard(), shard());
+        let guild = rda_model::id::GuildId::new(197_038_439_483_310_086).unwrap();
+        let oversized = |number: u32, stages: &Stages| {
+            let notice = OversizedMessage {
+                event: Some(EventKind::GuildCreate),
+                guild_id: Some(guild),
+                bytes: 40_000_000,
+            };
+            let _ = envelope(
+                number,
+                stages,
+                &RealClock::new(),
+                ShardEvent::Oversized(notice),
+                None,
+            );
+        };
+        oversized(1, &before);
+        oversized(1, &before);
+        oversized(5, &after);
+        assert_eq!(counts.len(), 1);
+        assert_eq!(
+            registry.value(
+                rda_base::metrics::GATEWAY_GUILD_OVERSIZED_REPEATED_TOTAL,
+                &["5"],
+            ),
+            Some(1.0),
+            "the third loss is the third, whichever shard saw it"
+        );
     }
 
     #[test]

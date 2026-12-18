@@ -8,6 +8,14 @@
 //! always too large (or a payload shape RDA cannot read) would otherwise
 //! go unnoticed: [`LOUD_AFTER`] losses in a row log one error and count
 //! in `rda_gateway_guild_oversized_repeated_total{shard}`.
+//!
+//! One [`LostGuildCreates`] belongs to one bot: every shard's processing
+//! task counts into it (see
+//! [`Stages::lost_guild_creates`](crate::pipeline::process::Stages::lost_guild_creates)),
+//! so a guild that moves to another shard when the bot is resharded keeps
+//! its count. A gateway proxy, which publishes events instead of running
+//! the processing stages, counts into one with [`LostGuildCreates::lost`]
+//! and [`LostGuildCreates::forget`] itself.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -17,11 +25,12 @@ use rda_model::id::GuildId;
 
 /// The loss of a guild's `GUILD_CREATE`, counted in a row, at which it is
 /// logged as an error.
-pub(crate) const LOUD_AFTER: u32 = 3;
+pub const LOUD_AFTER: u32 = 3;
 
 /// Why a guild's `GUILD_CREATE` was lost.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Loss {
+#[non_exhaustive]
+pub enum Loss {
     /// It was larger than the shard's message limit and was dropped.
     Oversized,
     /// It did not parse.
@@ -48,22 +57,34 @@ impl Loss {
     }
 }
 
-/// How many `GUILD_CREATE`s in a row each guild of one shard lost.
+/// How many `GUILD_CREATE`s in a row each guild of a bot lost.
 ///
 /// Holds an entry only for a guild whose last `GUILD_CREATE` was lost: a
 /// `GUILD_CREATE` that arrives whole removes it, and so does the bot
-/// leaving the guild, so it never outgrows the shard's guilds.
+/// leaving the guild, so it never outgrows the bot's guilds. Share one
+/// (in an [`Arc`](std::sync::Arc)) between all shards of a process, and
+/// keep it across reshards, so a guild's count does not start over when
+/// it moves to another shard or a new generation of shards.
+///
+/// The counts live in memory and are never shared between processes:
+/// after a restart every guild starts at zero again.
 #[derive(Debug, Default)]
-pub(crate) struct LostGuildCreates {
+pub struct LostGuildCreates {
     counts: Mutex<HashMap<GuildId, u32>>,
 }
 
 impl LostGuildCreates {
+    /// No guild has lost a `GUILD_CREATE` yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
     /// Counts a lost `GUILD_CREATE` of guild `guild` on shard `shard`,
     /// `bytes` long; returns how many were lost in a row. The
     /// [`LOUD_AFTER`]th logs an error and counts in `metrics`, later ones
-    /// log a warning.
-    pub(crate) fn lost(
+    /// log a warning. `shard` only labels the log lines and the metric:
+    /// the count is per guild, whatever shard reported it.
+    pub fn lost(
         &self,
         shard: u32,
         guild: GuildId,
@@ -121,20 +142,24 @@ impl LostGuildCreates {
 
     /// Guild `guild`'s `GUILD_CREATE` arrived whole, or the bot left the
     /// guild: its count starts over.
-    pub(crate) fn forget(&self, guild: GuildId) {
+    pub fn forget(&self, guild: GuildId) {
         self.counts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&guild);
     }
 
-    /// How many guilds have a count.
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
+    /// How many guilds have lost their last `GUILD_CREATE`.
+    pub fn len(&self) -> usize {
         self.counts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .len()
+    }
+
+    /// Whether no guild has lost its last `GUILD_CREATE`.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 }
 

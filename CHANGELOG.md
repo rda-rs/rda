@@ -4339,6 +4339,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The count of `GUILD_CREATE`s a guild lost in a row is kept per bot
+  instead of per shard: every shard of a gateway client counts into
+  one `LostGuildCreates`, which also survives a live reshard, so a large
+  guild that moved to another shard is still reported on its third lost
+  `GUILD_CREATE` rather than starting over. The new
+  `Stages::lost_guild_creates(counts)` shares the counts between the
+  stages of several shards; `rda_gateway::pipeline::lost_guilds` is now
+  public for processes that count outside the stages.
 - A gateway client with an entitlement stream
   (`ClientBuilder::entitlement_events`) no longer waits ten seconds at
   shutdown and then reports handlers still running: the stream kept the

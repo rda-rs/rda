@@ -1481,6 +1481,7 @@ impl ClientBuilder {
                 capabilities: std::sync::Mutex::new(None),
                 clock_skew,
                 parse_pool: std::sync::Mutex::new(None),
+                lost_guild_creates: Arc::default(),
                 command_ids,
                 shards: shard_handles,
                 presence: self.presence,
@@ -1834,6 +1835,9 @@ struct Inner {
     /// Parses large gateway payloads off the processing tasks while
     /// [`Client::run`] runs; `None` otherwise, so frames are parsed inline.
     parse_pool: std::sync::Mutex<Option<ParsePool>>,
+    /// The `GUILD_CREATE`s each guild lost in a row, shared by every shard
+    /// and kept across reshards, so a guild's count follows it.
+    lost_guild_creates: Arc<rda_gateway::pipeline::lost_guilds::LostGuildCreates>,
     /// The running shards' handles, by shard number; empty while the
     /// client is not running.
     shards: Arc<std::sync::Mutex<Vec<ShardHandle>>>,
@@ -1862,7 +1866,9 @@ impl Inner {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let stages = Stages::new().metrics(self.metrics.registry.clone());
+        let stages = Stages::new()
+            .metrics(self.metrics.registry.clone())
+            .lost_guild_creates(Arc::clone(&self.lost_guild_creates));
         let stages = match pool {
             Some(pool) => stages.parse_pool(pool),
             None => stages,
