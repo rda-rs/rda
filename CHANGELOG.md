@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The clock skew estimate is cross-checked against the `Date` header of
+  Discord's REST responses: `ClockSkewTracker::record_server_date` takes
+  a reading (the interaction worker feeds it the latest one), and while
+  the estimate and the header disagree by more than the header's
+  one-second resolution plus `rda_base::skew::DATE_TOLERANCE`,
+  `ClockSkewTracker::valid` returns `None`, so interaction deadlines are
+  not corrected with it; a WARN is logged once.
+  `ClockSkew::agrees_with_date` is the check itself.
 - `Http::server_date()` returns the `Date` header of the latest response
   that came straight from Discord (not through a REST proxy) with the
   instant it arrived, as a `ServerDate`: a coarse reading of Discord's

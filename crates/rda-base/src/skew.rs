@@ -66,6 +66,18 @@ pub const SKEW_LIMIT: Duration = secs(2);
 /// [`SKEW_LIMIT`] in milliseconds.
 const LIMIT_MILLIS: u64 = SKEW_LIMIT.as_secs() * 1000;
 
+/// How far the estimate may stray beyond what an HTTP `Date` reading
+/// allows before [`ClockSkew::agrees_with_date`] calls it inconsistent: 1
+/// second, room for the travel time of events and responses.
+pub const DATE_TOLERANCE: Duration = secs(1);
+
+/// [`DATE_TOLERANCE`] in milliseconds.
+const DATE_TOLERANCE_MILLIS: i64 = 1000;
+
+/// The resolution of the HTTP `Date` header, in milliseconds: whole
+/// seconds, cut down.
+const DATE_RESOLUTION_MILLIS: i64 = 1000;
+
 /// The width of one bucket of the sliding window, in nanoseconds (10 s).
 /// Samples are kept as one minimum per bucket, so memory stays bounded
 /// however many events arrive; the window's edge is therefore accurate to
@@ -136,6 +148,38 @@ impl ClockSkew {
             .saturating_sub(created_at.as_unix_millis())
             .saturating_sub(self.0);
         Duration::from_millis(u64::try_from(age).unwrap_or(0))
+    }
+
+    /// Whether this estimate is consistent with `date_skew`, the smallest
+    /// `received_wall - date` over recent responses, where `date` is the
+    /// HTTP `Date` header Discord sent.
+    ///
+    /// The header holds Discord's time cut down to whole seconds, so with
+    /// the local clock `offset` ahead of Discord's, `date_skew` lies
+    /// between `offset` and `offset` plus one second plus a response's
+    /// travel time. The estimate is `offset` plus the shortest event
+    /// travel time. The two agree when the estimate is at most
+    /// [`DATE_TOLERANCE`] above `date_skew` and at most one second plus
+    /// that tolerance below it; outside that range one of the clocks
+    /// misled, and the estimate should not correct deadlines.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_base::skew::ClockSkew;
+    ///
+    /// let date = ClockSkew::from_millis(700); // a Date reading
+    /// assert!(ClockSkew::from_millis(150).agrees_with_date(date));
+    /// assert!(!ClockSkew::from_millis(-2_000).agrees_with_date(date));
+    /// assert!(!ClockSkew::from_millis(2_000).agrees_with_date(date));
+    /// ```
+    pub fn agrees_with_date(self, date_skew: ClockSkew) -> bool {
+        let lowest = date_skew
+            .0
+            .saturating_sub(DATE_RESOLUTION_MILLIS)
+            .saturating_sub(DATE_TOLERANCE_MILLIS);
+        let highest = date_skew.0.saturating_add(DATE_TOLERANCE_MILLIS);
+        (lowest..=highest).contains(&self.0)
     }
 }
 
@@ -435,5 +479,24 @@ mod tests {
         assert_eq!(skew.magnitude(), ms(1234));
         assert!((skew.as_secs_f64() - 1.234).abs() < 1e-9);
         assert_eq!(ClockSkew::from_millis(-5).magnitude(), ms(5));
+    }
+
+    #[test]
+    fn a_date_reading_bounds_the_estimate() {
+        let date = ClockSkew::from_millis(3_400);
+        // Between the date skew minus a second and the tolerance, and the
+        // date skew plus the tolerance.
+        for agreeing in [1_400, 2_400, 3_400, 4_400] {
+            assert!(
+                ClockSkew::from_millis(agreeing).agrees_with_date(date),
+                "{agreeing}"
+            );
+        }
+        for disagreeing in [1_399, 4_401, -3_400] {
+            assert!(
+                !ClockSkew::from_millis(disagreeing).agrees_with_date(date),
+                "{disagreeing}"
+            );
+        }
     }
 }
