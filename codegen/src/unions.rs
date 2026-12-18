@@ -163,6 +163,8 @@ pub struct UnionVariant {
     pub fields: Vec<FieldDef>,
     /// Whether a missing required field falls back to its default.
     pub tolerant: bool,
+    /// Whether the variant holds its struct in a `Box`.
+    pub boxed: bool,
 }
 
 /// A union, ready for emission.
@@ -232,7 +234,12 @@ pub fn union_def(
                 "union `{union}`: variant name `{name}` is used twice"
             ));
         }
+        let boxed = overrides
+            .boxed_variant
+            .iter()
+            .any(|entry| *entry == format!("{union}.{name}"));
         variants.push(UnionVariant {
+            boxed,
             name,
             ty: RustType::Named {
                 module: struct_location.module.clone(),
@@ -416,7 +423,11 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
         let values = value_patterns(&variant.values)?;
         let shown: Vec<String> = variant.values.iter().map(Value::to_string).collect();
         let doc = format!(" `{discriminator}` {}.", shown.join(" or "));
-        decl_variants.push(quote! { #[doc = #doc] #variant_name(#ty), });
+        if variant.boxed {
+            decl_variants.push(quote! { #[doc = #doc] #variant_name(Box<#ty>), });
+        } else {
+            decl_variants.push(quote! { #[doc = #doc] #variant_name(#ty), });
+        }
         serialize_arms.push(quote! { Self::#variant_name(value) => value.serialize(serializer), });
         if !values.is_empty() {
             dispatch_arms.push(quote! { #( #values )|* => #index, });
@@ -453,9 +464,13 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
             };
             quote! { #rust: #value, }
         });
-        build_arms.push(quote! {
-            #index => #name::#variant_name(#ty { #( #inits )* extra: crate::de::extra(other), }),
-        });
+        let built = quote! { #ty { #( #inits )* extra: crate::de::extra(other), } };
+        let built = if variant.boxed {
+            quote! { Box::new(#built) }
+        } else {
+            built
+        };
+        build_arms.push(quote! { #index => #name::#variant_name(#built), });
     }
 
     let mut locals = Vec::new();
@@ -525,8 +540,10 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
         #type_docs
         #derives
         #[non_exhaustive]
-        // Variants hold their structs inline so matching needs no `Box`; a few
-        // unions differ a lot in variant size, which is accepted for now.
+        // Variants hold their structs inline so matching needs no `Box`,
+        // except the large ones of the unions that come in lists, boxed by the
+        // generator's overrides; the remaining differences in variant size
+        // are in unions received one at a time.
         #[allow(clippy::large_enum_variant)]
         pub enum #name {
             #( #decl_variants )*

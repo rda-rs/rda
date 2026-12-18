@@ -1141,6 +1141,7 @@ What the bot exports, and where each value comes from:
 | Process | `rda_build_info{version,features}`, `rda_fatal_state{reason}`, `rda_degraded_mode{mode}`, `rda_clock_skew_seconds` | at start-up, on a fatal stop, on each scrape |
 | REST | `rda_rest_requests_total{route,method,status}`, `rda_rest_request_duration_seconds{route}`, `rda_rest_ratelimit_wait_seconds{priority}`, `rda_rest_429_total{scope}`, `rda_cloudflare_ban_total`, `rda_rest_retries_total`, `rda_rest_timeouts_total` | per request |
 | | `rda_rest_invalid_requests_window` | on each scrape |
+| | `rda_rest_coalesced_total{route}` | per `GET` that joined an identical one already in flight instead of being sent |
 | | `rda_rest_circuit_state{class}` | when a [circuit breaker](#rest-outages-and-circuit-breakers) changes state |
 | Executor | `rda_executor_active_keys` | on each scrape |
 | | `rda_executor_key_queue_depth` | per event queued: how many events its key (channel, guild, member) then has waiting, the new one included |

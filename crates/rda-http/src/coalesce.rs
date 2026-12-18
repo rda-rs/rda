@@ -16,17 +16,25 @@
 //!
 //! This design needs no task spawning, so it works on any executor and does
 //! not require the client to keep a runtime handle.
+//!
+//! # Priority
+//!
+//! A flight goes with the most urgent [`Priority`] of the callers that
+//! joined it: a `Realtime` handler that joins a `Background` job's lookup
+//! raises the shared request to `Realtime`. The request reads its
+//! [`SharedPriority`] whenever it next passes the rate limiter, so a raise
+//! takes effect on its next attempt, not while it already waits in line.
 
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Context, Poll, Wake, Waker};
 
 use rda_base::rt::BoxFuture;
 
-use crate::client::RawResponse;
+use crate::client::{Priority, RawResponse};
 use crate::error::HttpError;
 use crate::route::RouteKind;
 
@@ -59,6 +67,42 @@ pub(crate) struct FlightKey {
 
 type Map = HashMap<FlightKey, Weak<Flight>>;
 
+/// The priority of a request that may be raised while it is under way: the
+/// most urgent priority any caller of a flight asked for.
+#[derive(Debug)]
+pub(crate) struct SharedPriority(AtomicU8);
+
+impl SharedPriority {
+    pub(crate) fn new(priority: Priority) -> Self {
+        Self(AtomicU8::new(rank(priority)))
+    }
+
+    /// The most urgent priority asked for so far.
+    pub(crate) fn get(&self) -> Priority {
+        match self.0.load(Ordering::Relaxed) {
+            0 => Priority::Interaction,
+            1 => Priority::Realtime,
+            2 => Priority::Background,
+            _ => Priority::Bulk,
+        }
+    }
+
+    /// Raises the priority to `priority` if that is more urgent.
+    pub(crate) fn raise(&self, priority: Priority) {
+        self.0.fetch_min(rank(priority), Ordering::Relaxed);
+    }
+}
+
+/// Lower is more urgent, in the order of [`Priority`]'s variants.
+fn rank(priority: Priority) -> u8 {
+    match priority {
+        Priority::Interaction => 0,
+        Priority::Realtime => 1,
+        Priority::Background => 2,
+        Priority::Bulk => 3,
+    }
+}
+
 /// The in-flight `GET` requests of one client.
 ///
 /// The map holds weak references: a flight lives exactly as long as some
@@ -69,16 +113,24 @@ pub(crate) struct Flights {
 }
 
 impl Flights {
-    /// Joins the flight for `key`, starting one with the future `start`
-    /// returns if no live flight exists.
+    /// Joins the flight for `key` with `priority`, starting one with the
+    /// future `start` returns if no live flight exists. `start` gets the
+    /// flight's priority, which later callers may raise. Also tells whether
+    /// the caller joined a flight already under way.
     pub(crate) fn join(
         &self,
         key: FlightKey,
-        start: impl FnOnce() -> BoxFuture<'static, Outcome>,
-    ) -> Waiter {
+        priority: Priority,
+        start: impl FnOnce(Arc<SharedPriority>) -> BoxFuture<'static, Outcome>,
+    ) -> (Waiter, bool) {
         let mut map = lock(&self.map);
-        let flight = match map.get(&key).and_then(Weak::upgrade) {
-            Some(flight) => flight,
+        let existing = map.get(&key).and_then(Weak::upgrade);
+        let joined = existing.is_some();
+        let flight = match existing {
+            Some(flight) => {
+                flight.priority.raise(priority);
+                flight
+            }
             None => Arc::new_cyclic(|weak: &Weak<Flight>| {
                 map.insert(
                     FlightKey {
@@ -88,18 +140,20 @@ impl Flights {
                     },
                     weak.clone(),
                 );
+                let shared = Arc::new(SharedPriority::new(priority));
                 Flight {
                     key,
                     map: Arc::clone(&self.map),
-                    state: Mutex::new(State::Idle(start())),
+                    state: Mutex::new(State::Idle(start(Arc::clone(&shared)))),
                     wakers: Arc::new(Wakers::default()),
                     next_id: AtomicUsize::new(0),
+                    priority: shared,
                 }
             }),
         };
         drop(map);
         let id = flight.next_id.fetch_add(1, Ordering::Relaxed);
-        Waiter { flight, id }
+        (Waiter { flight, id }, joined)
     }
 
     /// How many flights are tracked (live or not yet cleaned), for tests.
@@ -129,6 +183,8 @@ pub(crate) struct Flight {
     state: Mutex<State>,
     wakers: Arc<Wakers>,
     next_id: AtomicUsize,
+    /// The priority the request goes with, shared with its future.
+    priority: Arc<SharedPriority>,
 }
 
 impl Flight {
@@ -282,18 +338,49 @@ mod tests {
         Pin::new(waiter).poll(&mut Context::from_waker(Waker::noop()))
     }
 
+    /// Joins at `Realtime`, dropping whether the flight existed.
+    fn join(
+        flights: &Flights,
+        path: &str,
+        start: impl FnOnce() -> BoxFuture<'static, Outcome>,
+    ) -> Waiter {
+        flights.join(key(path), Priority::Realtime, |_| start()).0
+    }
+
+    #[test]
+    fn a_flight_goes_with_the_most_urgent_priority_of_its_callers() {
+        let flights = Flights::default();
+        let mut shared = None;
+        let (first, joined) = flights.join(key("/a"), Priority::Background, |priority| {
+            shared = Some(priority);
+            Box::pin(pending())
+        });
+        assert!(!joined);
+        let shared = shared.unwrap();
+        assert_eq!(shared.get(), Priority::Background);
+        let (bulk, joined) = flights.join(key("/a"), Priority::Bulk, |_| unreachable!());
+        assert!(joined);
+        assert_eq!(shared.get(), Priority::Background, "never lowered");
+        let (realtime, _) = flights.join(key("/a"), Priority::Realtime, |_| unreachable!());
+        assert_eq!(shared.get(), Priority::Realtime);
+        let (_, joined) = flights.join(key("/b"), Priority::Bulk, |_| Box::pin(pending()));
+        assert!(!joined, "another path is another flight");
+        assert_eq!(shared.get(), Priority::Realtime);
+        drop((first, bulk, realtime));
+    }
+
     #[test]
     fn a_flight_is_forgotten_once_every_waiter_is_gone() {
         let flights = Flights::default();
-        let mut first = flights.join(key("/a"), || Box::pin(pending()));
-        let mut second = flights.join(key("/a"), || unreachable!("the flight exists"));
+        let mut first = join(&flights, "/a", || Box::pin(pending()));
+        let mut second = join(&flights, "/a", || unreachable!("the flight exists"));
         assert!(poll(&mut first).is_pending());
         assert_eq!(flights.len(), 1);
         drop(first);
         assert!(poll(&mut second).is_pending(), "the second drives it on");
         drop(second);
         assert_eq!(flights.len(), 0);
-        let mut fresh = flights.join(key("/a"), || {
+        let mut fresh = join(&flights, "/a", || {
             Box::pin(ready(Err(HttpError::RateLimiterUnavailable)))
         });
         assert!(matches!(poll(&mut fresh), Poll::Ready(Some(Err(_)))));
@@ -303,10 +390,10 @@ mod tests {
     #[test]
     fn a_panicking_request_releases_the_other_waiters() {
         let flights = Flights::default();
-        let mut first = flights.join(key("/a"), || {
+        let mut first = join(&flights, "/a", || {
             Box::pin(async { panic!("a bug in the request") })
         });
-        let mut second = flights.join(key("/a"), || unreachable!("the flight exists"));
+        let mut second = join(&flights, "/a", || unreachable!("the flight exists"));
         let result = catch_unwind(AssertUnwindSafe(|| poll(&mut first)));
         assert!(result.is_err());
         assert!(matches!(poll(&mut second), Poll::Ready(None)));

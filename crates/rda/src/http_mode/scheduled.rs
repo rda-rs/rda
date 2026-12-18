@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::Wall;
-use rda_http::client::Http;
+use rda_http::client::{Http, Priority};
 
 use crate::error::Result;
 use crate::sync::SharedFn;
@@ -149,7 +149,8 @@ impl CronTriggers {
         let mut failure = None;
         for (_, handler) in self.routes.iter().filter(|(route, _)| *route == cron) {
             ran += 1;
-            if let Err(error) = handler(ctx.clone()).await {
+            // Scheduled work is background work, like a task.
+            if let Err(error) = Priority::Background.scope(handler(ctx.clone())).await {
                 tracing::error!(cron = %cron, %error, "a scheduled handler failed");
                 failure.get_or_insert(error);
             }

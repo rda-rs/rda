@@ -19,6 +19,13 @@
 //! not counted: a shard's events are skipped from its disconnect until
 //! `READY` or `RESUMED` arrives.
 //!
+//! The `Date` header of Discord's REST responses
+//! ([`Http::server_date`](rda_http::client::Http::server_date)) is a
+//! second, coarser reading of Discord's clock. The interaction worker
+//! passes it to the tracker, which checks the estimate against it: an
+//! estimate the header contradicts is not used to correct deadlines, and
+//! a WARN is logged once.
+//!
 #![cfg_attr(feature = "gateway", doc = "[`Client`]: crate::client::Client")]
 #![cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
 #![cfg_attr(
@@ -74,6 +81,33 @@ struct State {
     /// The over-the-limit warning, until [`ClockSkewTracker::take_warning`]
     /// takes it.
     warning: Option<SkewWarning>,
+    /// The sliding minimum of `received_wall - date` over the `Date`
+    /// headers of Discord's responses.
+    dates: SkewEstimator,
+    /// Whether a disagreement between the estimate and the `Date`
+    /// header was logged.
+    disagreement_logged: bool,
+}
+
+impl State {
+    /// Logs, once, an estimate the `Date` header contradicts.
+    fn check_dates(&mut self, now: Mono) {
+        if self.disagreement_logged {
+            return;
+        }
+        let (Some(skew), Some(dates)) = (self.estimator.estimate(now), self.dates.estimate(now))
+        else {
+            return;
+        };
+        if !skew.agrees_with_date(dates) {
+            self.disagreement_logged = true;
+            tracing::warn!(
+                "the clock skew from event IDs ({skew}) disagrees with Discord's HTTP Date \
+                 header ({dates}, whole seconds); interaction deadlines are not corrected \
+                 while it does"
+            );
+        }
+    }
 }
 
 impl fmt::Debug for ClockSkewTracker {
@@ -130,6 +164,27 @@ impl ClockSkewTracker {
             tracing::warn!("{warning}");
             state.warning = Some(warning);
         }
+        state.check_dates(self.inner.clock.mono());
+    }
+
+    /// Records the `Date` header `date` of a response from Discord that
+    /// arrived at monotonic instant `received`, such as
+    /// [`Http::server_date`](rda_http::client::Http::server_date) returns;
+    /// the interaction worker does this itself. Recording the same
+    /// response again changes nothing.
+    ///
+    /// The header only cross-checks the estimate: while the two disagree
+    /// by more than the header's one-second resolution allows (plus
+    /// [`DATE_TOLERANCE`](rda_base::skew::DATE_TOLERANCE)),
+    /// [`valid`](Self::valid) returns `None`. It never becomes the
+    /// estimate itself.
+    pub fn record_server_date(&self, received: Mono, date: Wall) {
+        let received_wall = self.wall_at(received);
+        let mut state = self.lock();
+        // Its own over-the-limit warning is not used: a whole-second
+        // reading may be up to a second high.
+        let _ = state.dates.record(received, received_wall, date);
+        state.check_dates(self.inner.clock.mono());
     }
 
     /// The current estimate, valid or not: the value of the
@@ -141,11 +196,18 @@ impl ClockSkewTracker {
         self.lock().estimator.estimate(now)
     }
 
-    /// The current estimate if it may be used to correct deadlines: fresh
-    /// and at most 2 seconds in magnitude.
+    /// The current estimate if it may be used to correct deadlines: fresh,
+    /// at most 2 seconds in magnitude and not contradicted by a fresh
+    /// `Date` header reading (see
+    /// [`record_server_date`](Self::record_server_date)).
     pub fn valid(&self) -> Option<ClockSkew> {
         let now = self.inner.clock.mono();
-        self.lock().estimator.valid(now)
+        let state = self.lock();
+        let skew = state.estimator.valid(now)?;
+        match state.dates.estimate(now) {
+            Some(dates) if !skew.agrees_with_date(dates) => None,
+            _ => Some(skew),
+        }
     }
 
     /// The one warning that the local clock is more than 2 seconds off
@@ -262,6 +324,31 @@ mod tests {
         assert_eq!(
             tracker.age_at_receipt(received, Wall::from_unix_millis(NOW - 60_000)),
             Some(MAX_AGE_AT_RECEIPT)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_contradicting_date_header_invalidates_the_estimate() {
+        let clock = TestClock::new(Wall::from_unix_millis(NOW));
+        let tracker = ClockSkewTracker::new(Arc::new(clock.clone()));
+        let received = clock.mono();
+        tracker.record(0, received, Wall::from_unix_millis(NOW - 200));
+        // Discord's clock read 400 ms behind, in whole seconds: consistent.
+        tracker.record_server_date(received, Wall::from_unix_millis(NOW - 400));
+        assert_eq!(tracker.valid(), Some(ClockSkew::from_millis(200)));
+        // A response says the local clock is 5 s behind Discord's, which
+        // event IDs 200 ms ahead cannot be.
+        tracker.record_server_date(received, Wall::from_unix_millis(NOW + 5_000));
+        assert_eq!(tracker.valid(), None);
+        assert_eq!(
+            tracker.age_at_receipt(received, Wall::from_unix_millis(NOW - 1_000)),
+            None,
+            "no correction while they disagree"
+        );
+        assert_eq!(
+            tracker.estimate(),
+            Some(ClockSkew::from_millis(200)),
+            "the estimate itself stays"
         );
     }
 }

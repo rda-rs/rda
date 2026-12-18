@@ -122,3 +122,31 @@ fn an_unknown_webhook_hides_the_credentials_of_the_known_ones() {
     assert!(shown.contains("\"token\": <redacted>"), "{shown}");
     assert!(shown.contains("223704706495545344"), "{shown}");
 }
+
+#[test]
+fn component_lists_are_not_sized_by_their_rare_large_variants() {
+    use rda_model::component::ContainerChild;
+
+    // Sections and files are boxed: an element of a component list costs
+    // about an action row, not a section with its accessory.
+    assert!(
+        size_of::<MessageComponent>() <= 96,
+        "{}",
+        size_of::<MessageComponent>()
+    );
+    assert!(
+        size_of::<ContainerChild>() <= 64,
+        "{}",
+        size_of::<ContainerChild>()
+    );
+
+    let section: MessageComponent = serde_json::from_str(
+        r#"{"type": 9, "id": 1, "components": [{"type": 10, "id": 2, "content": "Hello"}],
+            "accessory": {"type": 2, "id": 3, "style": 1, "custom_id": "go", "label": "Go"}}"#,
+    )
+    .unwrap();
+    let MessageComponent::Section(section) = section else {
+        panic!("expected a section, got {section:?}");
+    };
+    assert_eq!(section.id, 1);
+}

@@ -15,6 +15,24 @@ All crates in the workspace share one version and one changelog.
   with the same token: each allows `global_limit / processes` requests
   per second (at least 1), whichever order `global_limit` and the split
   are set in.
+- The clock skew estimate is cross-checked against the `Date` header of
+  Discord's REST responses: `ClockSkewTracker::record_server_date` takes
+  a reading (the interaction worker feeds it the latest one), and while
+  the estimate and the header disagree by more than the header's
+  one-second resolution plus `rda_base::skew::DATE_TOLERANCE`,
+  `ClockSkewTracker::valid` returns `None`, so interaction deadlines are
+  not corrected with it; a WARN is logged once.
+  `ClockSkew::agrees_with_date` is the check itself.
+- `Http::server_date()` returns the `Date` header of the latest response
+  that came straight from Discord (not through a REST proxy) with the
+  instant it arrived, as a `ServerDate`: a coarse reading of Discord's
+  clock, to within a second.
+- `Priority::scope(future)` runs a future with a default request
+  priority: every request it sends without its own `.priority(..)` goes
+  with that priority instead of `Realtime`, and `Priority::current()`
+  reads it. Scopes nest, and interaction-token routes keep the
+  `Interaction` priority inside any scope. `Priority::of(route)` now
+  returns the scope's priority for non-interaction routes.
 - `rda new --template plugin` creates a plugin as a library crate: a
   `Plugin` that registers a command and its settings as state, refusing
   invalid settings at `build()`, with tests that set it up on a client
@@ -3615,6 +3633,30 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** the `Section` and `File` variants of
+  `rda_model::component::MessageComponent` and `ContainerChild` hold
+  their component in a `Box` (`Section(Box<SectionComponent>)`). They
+  are about 300 bytes while the other components are under 80, and a
+  list of components took the size of its largest variant for every
+  element: a `MessageComponent` is now 80 bytes instead of 328, a
+  `ContainerChild` 64 instead of 328. Matching and field access work as
+  before; code that builds these variants wraps the component in
+  `Box::new`.
+- The timeouts of in-memory Views share one coarse `TimerService` per
+  View store on native targets instead of running a task per open View,
+  so many open Views cost a timer slot each rather than a task. A View
+  now closes up to a quarter of a second after its deadline.
+- A coalesced `GET` (identical requests in flight at once, sent once)
+  goes with the most urgent priority of the callers that joined it, not
+  only the first caller's: a handler that joins a background job's
+  lookup raises it, from its next pass through the rate limiter. The
+  new `rest_coalesced_total{route}` counter counts the callers that
+  joined a request already in flight.
+- Jobs, tasks (`#[task]`) and HTTP-mode cron handlers run inside a
+  `Priority::Background` scope, so their REST requests yield to event
+  handlers when both compete for the global rate limit; a request that
+  sets its own `.priority(..)` keeps it. Tasks started with a context's
+  `spawn` keep the default priority of the code that spawned them.
 - **Breaking:** `MessageExt::clear_reactions(via, Option<&str>)` is split
   in two: `clear_reactions(via)` removes every reaction, and the new
   `clear_reaction(via, emoji)` removes one emoji's, taking any
@@ -4368,6 +4410,12 @@ All crates in the workspace share one version and one changelog.
   and now also counts towards the third-loss `error` and
   `rda_gateway_guild_oversized_repeated_total{shard}` on its metrics
   port, with one count per guild across all the proxy's shards.
+- The `Responder` no longer sends an initial response a second time
+  after an ambiguous failure (a server error or a dropped connection)
+  when the interaction is already past 2.8 seconds by Discord's clock:
+  the time it spent reaching the bot (`age_at_receipt`, from the clock
+  skew estimate) now counts toward that budget, as it already did for
+  the automatic defer.
 - A gateway client with an entitlement stream
   (`ClientBuilder::entitlement_events`) no longer waits ten seconds at
   shutdown and then reports handlers still running: the stream kept the

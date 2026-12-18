@@ -19,7 +19,7 @@ use rda_model::secret::Token;
 use tracing::Instrument;
 
 use crate::circuit::{Admit, Breakers, CircuitClass, CircuitState};
-use crate::coalesce::{FlightKey, Flights};
+use crate::coalesce::{FlightKey, Flights, SharedPriority};
 use crate::dry_run::DryRun;
 use crate::error::{DiscordError, HttpError};
 use crate::observe::RestMetrics;
@@ -35,6 +35,12 @@ use crate::retry_budget::RetryBudget;
 use crate::route::{Major, Method, Route, RouteKind};
 use crate::sync::{Sender, oneshot};
 use crate::transport::{Transport, TransportError, TransportErrorKind};
+
+mod date;
+mod scope;
+
+pub use self::date::ServerDate;
+pub use self::scope::PriorityScope;
 
 /// The Discord API version this client speaks.
 pub const API_VERSION: u8 = 10;
@@ -82,6 +88,8 @@ struct Guard {
     background_next: Mono,
     /// When the sublimits that answered 429 reset, per request shape.
     sublimits: Sublimits,
+    /// The `Date` of the latest response straight from Discord.
+    server_date: Option<ServerDate>,
 }
 
 /// A request body with its content type.
@@ -108,7 +116,8 @@ pub struct Body {
 /// `Interaction` and `Realtime` requests are not held back.
 ///
 /// Requests on interaction-token routes default to `Interaction`, all others
-/// to `Realtime`; set another with
+/// to the priority of the [`scope`](Self::scope) they are sent in, or
+/// `Realtime` outside of one; set another for one request with
 /// [`Request::priority`](crate::request::Request::priority).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[non_exhaustive]
@@ -170,12 +179,15 @@ impl Priority {
         })
     }
 
-    /// The default priority of a request on `route`.
+    /// The default priority of a request on `route` sent from the calling
+    /// code: `Interaction` on an interaction-token route, otherwise the
+    /// priority of the innermost [`scope`](Self::scope), or `Realtime`
+    /// outside of any.
     pub fn of(route: &Route) -> Self {
         if route.kind() == RouteKind::Interaction {
             Self::Interaction
         } else {
-            Self::Realtime
+            Self::current().unwrap_or(Self::Realtime)
         }
     }
 }
@@ -664,6 +676,7 @@ impl HttpBuilder {
                 banned_until: Mono::ZERO,
                 background_next: Mono::ZERO,
                 sublimits: Sublimits::default(),
+                server_date: None,
             }),
         };
         // On wasm32 the transport and clock need not be `Send`: everything
@@ -880,10 +893,11 @@ fn background_spacing(per_second: u32) -> Duration {
 /// - Identical `GET` requests (same path, query string and kind of
 ///   credentials) that are in flight at the same time are sent once, and
 ///   every caller receives a copy of the outcome; see
-///   [`HttpBuilder::coalesce_gets`]. The shared request runs with the
-///   priority and `max_wait` of the caller that started it, and it keeps
-///   running for the others if that caller is dropped. Requests with a body
-///   and other methods are never shared.
+///   [`HttpBuilder::coalesce_gets`]. The shared request goes with the most
+///   urgent priority of the callers that joined it (taking effect the next
+///   time it passes the rate limiter) and the `max_wait` of the caller that
+///   started it, and it keeps running for the others if that caller is
+///   dropped. Requests with a body and other methods are never shared.
 /// - [Circuit breakers](crate::circuit) stop sending a group of routes
 ///   whose requests keep failing on Discord's side (`5xx`, timeouts);
 ///   while one is open, its requests fail at once with
@@ -1031,6 +1045,17 @@ impl Http {
             );
         }
         first
+    }
+
+    /// The `Date` header of the latest response that came straight from
+    /// Discord, with when it arrived; `None` before the first one.
+    /// Responses through a [REST proxy](crate::proxy) are left out, since
+    /// the proxy's clock may answer them.
+    ///
+    /// The clock skew tracking of the `rda` crate uses it to cross-check
+    /// its estimate; see [`ServerDate`] for what it can tell.
+    pub fn server_date(&self) -> Option<ServerDate> {
+        self.0.lock().server_date
     }
 
     /// The dry-run settings, if the client runs a
@@ -1262,8 +1287,9 @@ impl Http {
             || body.is_some()
             || !headers.is_empty()
         {
+            let priority = SharedPriority::new(priority);
             return self
-                .send(route, query, body, headers, priority, max_wait, stats)
+                .send(route, query, body, headers, &priority, max_wait, stats)
                 .await;
         }
         let key = FlightKey {
@@ -1271,7 +1297,7 @@ impl Http {
             path: route.path().to_owned(),
             query: query.to_owned(),
         };
-        let waiter = self.0.flights.join(key, || {
+        let (waiter, joined) = self.0.flights.join(key, priority, |shared| {
             // The shared request owns everything it needs, so it does not
             // borrow from the caller that started it and can outlive it.
             let http = self.clone();
@@ -1289,13 +1315,16 @@ impl Http {
                     &query,
                     None,
                     ExtraHeaders::default(),
-                    priority,
+                    &shared,
                     max_wait,
                     &mut RateLimitStats::default(),
                 )
                 .await
             })
         });
+        if joined {
+            self.0.metrics.coalesced(route);
+        }
         match waiter.await {
             Some(outcome) => {
                 if let Ok(response) = &outcome {
@@ -1310,7 +1339,7 @@ impl Http {
                     query,
                     None,
                     ExtraHeaders::default(),
-                    priority,
+                    &SharedPriority::new(priority),
                     max_wait,
                     stats,
                 )
@@ -1328,7 +1357,7 @@ impl Http {
         query: &str,
         body: Option<Body>,
         headers: ExtraHeaders,
-        priority: Priority,
+        priority: &SharedPriority,
         max_wait: Duration,
         stats: &mut RateLimitStats,
     ) -> Result<RawResponse, HttpError> {
@@ -1364,7 +1393,7 @@ impl Http {
         query: &str,
         body: Option<Body>,
         headers: ExtraHeaders,
-        priority: Priority,
+        shared_priority: &SharedPriority,
         max_wait: Duration,
         stats: &mut RateLimitStats,
     ) -> Result<RawResponse, HttpError> {
@@ -1374,6 +1403,9 @@ impl Http {
         let mut attempt = 0;
         loop {
             attempt += 1;
+            // Read on every attempt: a coalesced request is raised when a
+            // more urgent caller joins it.
+            let priority = shared_priority.get();
             inner
                 .wait_sublimit(route, &sublimit, max_wait, stats)
                 .await?;
@@ -1453,6 +1485,15 @@ impl Http {
                     .and_then(|value| value.to_str().ok())
             };
             let headers = RateLimitHeaders::parse(lookup);
+            // A proxy may answer with its own clock: only Discord's counts.
+            if !inner.proxied(route)
+                && let Some(date) = lookup("date").and_then(date::parse)
+            {
+                inner.lock().server_date = Some(ServerDate {
+                    received: inner.clock.mono(),
+                    date,
+                });
+            }
             let status = parts.status.as_u16();
             // Only Discord's own failures count: a 429 or a 4xx is an
             // answer from a working API.

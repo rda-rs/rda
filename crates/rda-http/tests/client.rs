@@ -113,6 +113,28 @@ async fn requests_carry_url_authorization_and_user_agent() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_latest_date_header_is_kept_with_its_arrival() {
+    let script = Script::new([
+        response(200, &[("date", "Sun, 06 Nov 1994 08:49:37 GMT")], "{}"),
+        response(200, &[("date", "not a date")], "{}"),
+    ]);
+    let (http, clock) = client(&script);
+    assert_eq!(http.server_date(), None);
+    let get = route(Method::Get, RouteKind::Standard);
+    http.request(&get, None, secs(1)).await.unwrap();
+    let first = http.server_date().unwrap();
+    assert_eq!(first.date, Wall::from_unix_millis(784_111_777_000));
+    assert_eq!(first.received, clock.mono());
+    clock.sleep(secs(1)).await;
+    http.request(&get, None, secs(1)).await.unwrap();
+    assert_eq!(
+        http.server_date(),
+        Some(first),
+        "an unreadable date is skipped"
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_bucket_429_is_retried_after_its_wait() {
     let limited = [
         ("x-ratelimit-bucket", "abc"),

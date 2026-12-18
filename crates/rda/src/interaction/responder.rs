@@ -279,8 +279,10 @@ impl InteractionTarget {
 /// state stays right, even if the handler that sent it is cancelled.
 /// Discord's "already acknowledged" error counts as success. An initial
 /// response whose outcome is unknown (a server error or a dropped
-/// connection) is sent once more if less than 2.8 s have passed since
-/// receipt; otherwise it is taken as sent.
+/// connection) is sent once more if the interaction is less than 2.8 s old
+/// (counted from receipt, plus its
+/// [`age_at_receipt`](InteractionTarget::age_at_receipt) when known);
+/// otherwise it is taken as sent.
 ///
 /// For an interaction received over HTTP (see
 /// [`http_mode`]) the initial response is not a REST
@@ -1154,10 +1156,13 @@ impl Inner {
             if !is_ambiguous(&error) {
                 return Err(ResponseError::Http(error));
             }
+            // Discord's deadline counts from when it created the
+            // interaction, so the time it spent on the way counts too.
             let age = self
                 .clock
                 .mono()
-                .saturating_duration_since(self.target.received_at);
+                .saturating_duration_since(self.target.received_at)
+                .saturating_add(self.target.age_at_receipt.unwrap_or_default());
             if retried || age > RETRY_BUDGET {
                 // Too late to know: assume it arrived, so later answers go
                 // the follow-up way.

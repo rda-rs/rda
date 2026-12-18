@@ -356,6 +356,11 @@ macro_rules! tasks {
             /// Clone what the task needs (the context is cheap to clone)
             /// and move it in.
             ///
+            /// The task keeps the default request priority of the code
+            /// that spawns it (see
+            /// [`Priority::scope`](rda_http::client::Priority::scope)): a
+            /// task spawned from a job still sends at `Background`.
+            ///
             /// The task runs in the tracker of the worker that received
             /// the interaction, or for prefix commands, events, tasks and
             /// jobs the tracker of the running client. In HTTP mode with a
@@ -421,7 +426,8 @@ macro_rules! run_tasks {
             /// client shuts down,
             #[doc = concat!("[`cancelled`](", stringify!($type), "::cancelled)")]
             /// completes and the shutdown waits for the task (up to its
-            /// time limit). See [`Ctx::spawn`].
+            /// time limit). The task keeps the default request priority
+            /// of the code that spawns it. See [`Ctx::spawn`].
             ///
             /// # Errors
             ///
