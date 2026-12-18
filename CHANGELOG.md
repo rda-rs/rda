@@ -20,6 +20,37 @@ All crates in the workspace share one version and one changelog.
   editing and deleting messages, embeds, files, reactions, formatting
   helpers, allowed mentions, webhooks, threads and forum posts, and
   permission checks before a request.
+- Role helpers on `GuildIdExt`: `create_role(name)` (`CreateRole`, with
+  `permissions`, `color`, `hoist`, `mentionable` and `unicode_emoji`),
+  `edit_role(role)` (`EditRole`, the same settings plus `name` and
+  `clear_unicode_emoji`) and `delete_role(role)` (`DeleteRole`), each
+  with an audit log `reason`. Names are checked for 1 to 100
+  characters and `@everyone` cannot be deleted, before anything is
+  sent; with the permission preflight on, Manage Roles, the role
+  hierarchy and the permissions a role would grant are checked first.
+- Custom emoji helpers. On `GuildIdExt`: `fetch_emojis`,
+  `create_emoji(name, image)` (`CreateEmoji`, with `roles` and
+  `reason`), `edit_emoji(emoji)` (`EditEmoji`, with `name`, `roles`,
+  `clear_roles` and `reason`) and `delete_emoji(emoji)` (`DeleteEmoji`).
+  On `ApplicationIdExt`, for the application's own emojis (usable on
+  buttons everywhere): `fetch_emojis`, `create_emoji(name, image)`,
+  `rename_emoji(emoji, name)` and `delete_emoji(emoji)`. The image is
+  given as the file's bytes; its type (PNG, JPEG, GIF, WebP or AVIF) is
+  read from its first bytes and it is sent as a data URI. Names outside
+  2 to 32 characters, images over 256 KiB and other file types fail
+  with a user error before anything is sent.
+- Ban, invite and webhook helpers. `GuildIdExt::bans` reads the
+  guild's bans as a `GuildBans` pager; `GuildIdExt::fetch_invites`,
+  `delete_invite(code or link)` (`DeleteInvite`, with `reason`) and
+  `fetch_webhooks`; `ChannelIdExt::create_invite` (`CreateInvite`,
+  with `max_age`, `max_uses`, `temporary`, `unique` and `reason`,
+  awaiting to a `GuildInvite`), `create_webhook(name)`
+  (`CreateWebhook`, with `avatar` from the image's bytes and `reason`)
+  and `fetch_webhooks`. More than 100 invite uses and webhook names
+  Discord refuses (empty, over 80 characters, or containing `clyde` or
+  `discord`) fail with a user error before anything is sent; the
+  permission preflight checks Create Instant Invite and Manage
+  Webhooks.
 - Job histograms: `rda_job_duration_seconds{kind}` (how long each run
   took), `rda_job_schedule_lag_seconds{queue}` (how late each claimed
   job was picked up, on the store's clock) and `rda_job_attempts{kind}`
