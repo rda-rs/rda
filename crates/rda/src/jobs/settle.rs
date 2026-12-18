@@ -18,6 +18,11 @@ use crate::error::Error;
 /// process, or a later build, may know it).
 pub(super) const UNKNOWN_DELAY: Duration = Duration::from_secs(60);
 
+/// How long a job of an unregistered type waits for a runner that knows
+/// it, from the first time a runner met it, before it moves to the dead
+/// set.
+pub(super) const UNKNOWN_LIMIT: Duration = Duration::from_secs(24 * 3600);
+
 /// How a run ended.
 pub(super) enum Outcome {
     Done,
@@ -34,6 +39,9 @@ pub(super) enum Write {
     Release(Retry),
     /// Release after a failed attempt, recording the error.
     Fail(Retry, String),
+    /// Release without a failed attempt, recording a note in the errors
+    /// (counted as a snooze).
+    Note(Retry, String),
     /// Move to the dead set, recording the last error.
     Bury(DeadReason, String),
 }
@@ -133,11 +141,48 @@ pub(super) fn undecodable(claim: &ClaimedJob, name: &str, error: &Error) -> Writ
     )
 }
 
-/// The write that puts back a job of the unregistered type `name` for
-/// another process or a later build; `now` is the store's time.
-pub(super) fn snooze_unknown(claim: &ClaimedJob, name: &str, now: Wall) -> Write {
-    tracing::warn!(job = %claim.id, name, "a job of an unregistered type is due; register it with `Jobs::register`");
-    Write::Release(Retry::at(now.saturating_add(UNKNOWN_DELAY)).refund())
+/// The note recorded in the errors of a job of the unregistered type
+/// `name` when a runner first meets it: its time is when the job was
+/// first found without a runner that knows it, which [`unknown`] reads
+/// back from the job's newest error after a restart or on another runner.
+fn unknown_note(name: &str) -> String {
+    format!("no job named `{name}` is registered; waiting for a worker that knows it")
+}
+
+/// The write for a job of the unregistered type `name`, claimed at `now`
+/// (the store's time): another process, or a later build, may know it.
+///
+/// The first time a runner meets the job, the job is put back with a
+/// note in its errors ([`unknown_note`]) whose time is that first
+/// sighting; later sightings, by any runner and across restarts, find the
+/// note as the job's newest error and only put the job back. Once the
+/// note is [`UNKNOWN_LIMIT`] old, the job moves to the dead set. A store
+/// that keeps no errors keeps no note either, so there the job is put
+/// back for ever.
+///
+/// A note older than the job's newest error does not count: a job that
+/// was run (and failed) by a runner that knew it in between starts the
+/// day again when it is unknown once more.
+pub(super) fn unknown(claim: &ClaimedJob, name: &str, now: Wall) -> Write {
+    let note = unknown_note(name);
+    let first_seen = claim
+        .last_error
+        .as_ref()
+        .filter(|error| *error.message == *note)
+        .map(|error| error.at);
+    let retry = Retry::at(now.saturating_add(UNKNOWN_DELAY)).refund();
+    let Some(first_seen) = first_seen else {
+        tracing::warn!(job = %claim.id, name, "a job of an unregistered type is due; register it with `Jobs::register`; it moves to the dead jobs if no worker knows it for a day");
+        return Write::Note(retry, note);
+    };
+    let waited = now.checked_duration_since(first_seen).unwrap_or_default();
+    if waited < UNKNOWN_LIMIT {
+        tracing::debug!(job = %claim.id, name, ?waited, "a job of an unregistered type is still waiting for a worker that knows it");
+        return Write::Release(retry);
+    }
+    tracing::error!(job = %claim.id, name, "a job of an unregistered type was not picked up by any worker for a day; it moves to the dead jobs");
+    let error = format!("no job named `{name}` was registered on any worker for a day");
+    Write::Bury(DeadReason::UnknownKind, error)
 }
 
 /// A finished run, as [`finish`] needs it.
@@ -271,6 +316,11 @@ pub(super) async fn apply(
             queues.fail(claim, retry, &error).await,
             &counters.retried,
             "retry",
+        ),
+        Write::Note(retry, note) => (
+            queues.fail(claim, retry, &note).await,
+            &counters.snoozed,
+            "snooze",
         ),
         Write::Bury(reason, error) => (
             queues.bury(claim, reason.as_str(), Some(&error)).await,

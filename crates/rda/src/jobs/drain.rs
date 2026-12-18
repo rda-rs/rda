@@ -50,12 +50,14 @@ const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
 /// payloads that do not parse and runs that never finished go to the dead
 /// set too; [misfire](super::Misfire) policies expire late jobs; a job
 /// saved by a newer payload version, or of a type that is not
-/// registered, is put back for a minute without using an attempt (a drain
-/// keeps no memory between runs, so unlike a worker it never moves an
-/// unregistered job to the dead set). Each run is bounded by its
-/// [timeout](super::JobOptions::timeout), and its claim lasts that long
-/// plus 30 seconds, so a drain that dies in the middle (an evicted
-/// isolate) leaves the job to the next drain once the claim lapses.
+/// registered, is put back for a minute without using an attempt, and a
+/// job of an unregistered type moves to the dead set once it has waited
+/// a day since a worker or drain first met it (that time is kept with
+/// the job in the store, so it counts across drains and processes). Each
+/// run is bounded by its [timeout](super::JobOptions::timeout), and its
+/// claim lasts that long plus 30 seconds, so a drain that dies in the
+/// middle (an evicted isolate) leaves the job to the next drain once the
+/// claim lapses.
 ///
 /// Jobs of every queue of the registered job types are run, in queue
 /// order and by priority within a queue. A drain also deletes dead jobs
@@ -249,7 +251,7 @@ impl Drain {
                 return settle::apply(jobs, queues, self.sink(), &claim, write).await;
             }
             Start::Unknown(name) => {
-                let write = settle::snooze_unknown(&claim, &name, jobs.store_now());
+                let write = settle::unknown(&claim, &name, claimed_at);
                 return settle::apply(jobs, queues, self.sink(), &claim, write).await;
             }
         };

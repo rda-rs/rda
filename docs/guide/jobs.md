@@ -52,9 +52,9 @@ Here a job saved as version 1 is read as `ReminderV1`, converted into a
 `ReminderV2` and then into a `Reminder`. While an older and a newer build
 run side by side, the older one leaves jobs of the newer version alone.
 A job whose type no running build knows is retried every minute and
-moves to the dead jobs once a worker has seen it for a day. Each worker
-counts on its own and in memory, so a worker that restarts starts the
-day again.
+moves to the dead jobs a day after a worker first met it. That first
+sighting is noted in the job's errors in the store, so the day counts
+across workers and restarts.
 
 ## Running jobs
 

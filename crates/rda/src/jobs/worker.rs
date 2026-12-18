@@ -16,9 +16,7 @@ use rda_store::{QueueStore, StoreError};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
 
 use super::settle::{self, Finished, Outcome, Start, Write};
-use super::{
-    DEFAULT_QUEUE, DeadReason, JobCtx, JobId, JobOptions, Jobs, cap, queues, random, store_time,
-};
+use super::{DEFAULT_QUEUE, JobCtx, JobId, JobOptions, Jobs, cap, queues, random, store_time};
 use crate::interaction::ctx::States;
 use crate::unwind::CatchUnwind;
 
@@ -39,16 +37,6 @@ const FENCE_FIFTHS: u32 = 3;
 
 /// How long dead jobs are kept by default ([`Worker::dead_retention`]).
 const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
-
-/// How long this worker keeps putting back a job of an unregistered type
-/// before it moves it to the dead jobs.
-const UNKNOWN_LIMIT: Duration = Duration::from_secs(24 * 3600);
-
-/// The most unregistered jobs whose first sighting the worker remembers
-/// (about 24 bytes each). Past it, further ones are put back without being
-/// counted until tracked ones leave; tracked ones are never forgotten, so
-/// they still reach the dead jobs.
-const UNKNOWN_TRACKED: usize = 65_536;
 
 /// Runs the jobs of a [`Jobs`]: claims due jobs from the store, up to a
 /// concurrency limit, runs each in its own task, and records the result.
@@ -254,7 +242,6 @@ impl Worker {
             running: HashMap::new(),
             runs: 0,
             stopping: false,
-            unknown: HashMap::new(),
             slots: self.jobs.global_limit_of(&self.queue).map(|limit| {
                 cap::Slots::new(
                     Arc::clone(self.jobs.store().leases()),
@@ -377,8 +364,6 @@ struct Pool<'a> {
     /// How many runs were started, for [`Running::run`].
     runs: u64,
     stopping: bool,
-    /// When this worker first claimed each job of an unregistered type.
-    unknown: HashMap<JobId, Mono>,
     /// The slots held under the queue's global limit, if it has one.
     slots: Option<cap::Slots>,
 }
@@ -527,9 +512,11 @@ impl Pool<'_> {
         let ready = match settle::start(jobs, &claim, &mut payload, claimed_at) {
             Start::Run(ready) => ready,
             Start::Settle(write) => return self.write(&claim, write).await,
-            Start::Unknown(name) => return self.unknown(claim, &name).await,
+            Start::Unknown(name) => {
+                let write = settle::unknown(&claim, &name, claimed_at);
+                return self.write(&claim, write).await;
+            }
         };
-        self.unknown.remove(&claim.id);
         let (name, options, late_by) = (ready.name, ready.options, ready.late_by);
         let stop = Cancellation::new();
         let token = Arc::new(AtomicU64::new(claim.claim));
@@ -586,30 +573,6 @@ impl Pool<'_> {
                 abort,
             },
         );
-    }
-
-    /// Puts back a job of an unregistered type: another process, or a
-    /// later build, may know it. After this worker has seen it for a day it
-    /// moves to the dead jobs. The first sighting is kept in memory, so a
-    /// restart starts the day again.
-    async fn unknown(&mut self, claim: ClaimedJob, name: &str) {
-        let now = self.clock.mono();
-        let tracked = self.unknown.len() < UNKNOWN_TRACKED || self.unknown.contains_key(&claim.id);
-        let since = if tracked {
-            *self.unknown.entry(claim.id).or_insert(now)
-        } else {
-            now
-        };
-        if now.saturating_duration_since(since) >= UNKNOWN_LIMIT {
-            self.unknown.remove(&claim.id);
-            tracing::error!(job = %claim.id, name, "a job of an unregistered type was not picked up by any worker for a day; it moves to the dead jobs");
-            let error = format!("no job named `{name}` is registered");
-            return self
-                .write(&claim, Write::Bury(DeadReason::UnknownKind, error))
-                .await;
-        }
-        let write = settle::snooze_unknown(&claim, name, self.store_now());
-        self.write(&claim, write).await;
     }
 
     /// Records the end of a run.

@@ -1082,6 +1082,60 @@ async fn jobs_of_an_unknown_type_move_to_the_dead_set_after_a_day() {
     assert_eq!(dead[0].name.as_deref(), Some("retired"));
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_day_of_an_unknown_job_counts_across_worker_restarts() {
+    let s = setup(Act::Succeed, fast());
+    let unknown = envelope::encode("retired", 1, b"1");
+    let queues = s.jobs.store().queues();
+    queues.enqueue(QUEUE, NewJob::new(unknown)).await.unwrap();
+    let (stop, worker) = spawn(s.jobs.worker());
+    s.clock.sleep(secs(12 * 3600)).await;
+    stop.send(()).unwrap();
+    worker.await.unwrap();
+    let queued = s.queued().await;
+    assert_eq!(queued.len(), 1);
+    let notes: Vec<_> = queued[0].errors.iter().map(|e| e.at).collect();
+    assert_eq!(
+        notes,
+        [Wall::from_unix_millis(START)],
+        "the first sighting is noted once"
+    );
+
+    // A new worker (a restart) moves it after the rest of the day.
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    s.clock.sleep(secs(11 * 3600)).await;
+    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    s.clock.sleep(secs(3600 + 120)).await;
+    let dead = s.jobs.dead(10).await.unwrap();
+    assert_eq!(dead.len(), 1);
+    assert_eq!(dead[0].reason, DeadReason::UnknownKind);
+}
+
+#[tokio::test(start_paused = true)]
+async fn drains_move_unknown_jobs_to_the_dead_set_after_a_day() {
+    let s = setup(Act::Succeed, fast());
+    let unknown = envelope::encode("retired", 1, b"1");
+    let queues = s.jobs.store().queues();
+    queues.enqueue(QUEUE, NewJob::new(unknown)).await.unwrap();
+    for _ in 0..24 {
+        s.jobs.drain().run().await.unwrap();
+        assert!(s.jobs.dead(10).await.unwrap().is_empty());
+        s.clock.sleep(secs(3600)).await;
+    }
+    let report = s.jobs.drain().run().await.unwrap();
+    assert_eq!(report.handled, 1);
+    assert_eq!(report.next_due, None, "the queue is empty");
+    let dead = s.jobs.dead(10).await.unwrap();
+    assert_eq!(dead.len(), 1);
+    assert_eq!(dead[0].reason, DeadReason::UnknownKind);
+
+    // Put back by hand while still unknown, it gets a new day.
+    s.jobs.retry_dead(dead[0].id).await.unwrap();
+    s.jobs.drain().run().await.unwrap();
+    assert_eq!(s.queued().await.len(), 1);
+    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+}
+
 #[test]
 fn backoff_doubles_up_to_the_cap() {
     let backoff = Backoff::exponential(secs(5), secs(60));

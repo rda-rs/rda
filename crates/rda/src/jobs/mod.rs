@@ -126,9 +126,11 @@
 //! A job saved with a newer version than the worker knows (by a newer
 //! build, during a rolling deploy) is left on the queue, without using an
 //! attempt, for a worker that knows it. A job whose type no worker has
-//! registered is put back the same way, and moves to the dead jobs once a
-//! worker has seen it for a day without restarting (each worker counts on
-//! its own, in memory).
+//! registered is put back the same way, and moves to the dead jobs once it
+//! has waited a day since a worker first met it. The first sighting is
+//! noted in the job's errors in the store, so the day counts across
+//! workers, drains and restarts (with a store that keeps no errors, such a
+//! job is put back for ever).
 //!
 //! # Priorities
 //!
