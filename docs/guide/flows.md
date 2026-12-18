@@ -52,11 +52,10 @@ async fn open_ticket(ctx: Ctx) -> Result {
 Register the flow next to the command, with the store and the signer:
 
 ```rust
-let secret = std::env::var("SIGNING_SECRET")?;
-let signer = CustomIdSigner::new(SigningKey::new('A', secret.as_bytes())?, clock);
 let client = Client::from_env()?
     .store(store)
-    .custom_id_signer(signer)
+    // At least 32 random bytes in SIGNING_SECRET (or SIGNING_SECRET_FILE).
+    .views_secret_from_env("SIGNING_SECRET")
     .commands(open_ticket)
     .flows((ticket,))
     .build()?;

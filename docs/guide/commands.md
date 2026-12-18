@@ -173,21 +173,30 @@ Describe and limit an option with `#[option(..)]`:
 #[command]
 async fn roll(
     ctx: Ctx,
-    #[option(desc = "How many sides (default 6)", min = 2, max = 100)] sides: Option<i64>,
-    #[option(desc = "How many dice (default 1)", min = 1, max = 10)] count: Option<u8>,
+    #[option(desc = "How many sides (default 6)", min = 2, max = 100, default = 6)] sides: i64,
+    #[option(desc = "How many dice (default 1)", min = 1, max = 10, default = 1)] count: u8,
 ) -> Result {
-    let sides = sides.unwrap_or(6);
-    let count = count.unwrap_or(1);
     ctx.reply(format!("Rolling {count}d{sides}...")).await?;
     Ok(())
 }
 ```
 
 Keys: `name`, `desc`, `min`, `max` (numbers), `min_length`, `max_length`
-(text), `channel_types` (channels), `types` (files), and `autocomplete`
-(see below). Discord enforces the limits in its client, so the handler
-only sees valid values. Required options must come before optional ones;
-the macro tells you if they do not.
+(text), `channel_types` (channels), `types` (files), `default`, and
+`autocomplete` (see below). Discord enforces the limits in its client, so
+the handler only sees valid values. Required options must come before
+optional ones; the macro tells you if they do not.
+
+`default = <expr>` makes an option optional while the parameter keeps its
+plain type: when the user leaves the option out, the handler gets the
+expression's value instead of `None`. Write the type itself (`sides: i64`,
+not `Option<i64>`); a string literal works for `String`
+(`default = "en"`), and any other expression of the parameter's type is
+fine too (`default = Unit::Celsius`, `default = MAX_SIDES`). The
+expression is evaluated each time the option is missing. Discord never
+sees the default, so mention it in the description if users should know
+it. Defaults work the same in `#[derive(Args)]` fields and for prefix
+commands, where a missing word takes the default.
 
 `channel_types = [text, announcement]` limits the channels a
 `ResolvedChannel` or `ChannelId` option offers. The names are Discord's
@@ -419,6 +428,7 @@ subcommands. See the
 | `contexts = [guild, bot_dm, private_channel]` | Where it can be used |
 | `install = [guild, user]` | Which installations show it (server or user-installed app) |
 | `default_permissions = BAN_MEMBERS \| KICK_MEMBERS` | Who sees it by default; server admins can change this |
+| `permissions = BAN_MEMBERS` | `default_permissions`, `user_permissions` and `bot_permissions` at once (see [Required permissions](#required-permissions)) |
 | `admins_only` | Only administrators by default |
 | `nsfw` | Only in age-restricted channels |
 
@@ -460,6 +470,25 @@ async fn ban(ctx: Ctx, member: UserId) -> Result {
     Ok(())
 }
 ```
+
+Most commands need the same permission on all three sides, so
+`permissions = ..` sets them together; this is the same command:
+
+```rust
+/// Bans a member
+#[command(guild_only, permissions = BAN_MEMBERS)]
+async fn ban(ctx: Ctx, member: UserId) -> Result {
+    ctx.reply(format!("Would ban {}.", member.mention())).await?;
+    Ok(())
+}
+```
+
+A separate key wins over the shorthand for its side, so
+`permissions = MANAGE_ROLES, bot_permissions = MANAGE_ROLES | EMBED_LINKS`
+asks more of the bot only. Like `default_permissions`, `permissions` goes
+on a top-level command or group, not on a subcommand. The builder
+equivalent is `.permissions(Permissions::BAN_MEMBERS)` on `CommandBuilder`
+and `GroupBuilder`.
 
 | Key | Checked against | When it fails |
 |---|---|---|
@@ -801,12 +830,10 @@ far and returns up to 25 suggestions (`Vec<&str>`, `Vec<String>`, or
 `Vec<(name, value)>` pairs):
 
 ```rust
+use rda::interaction::autocomplete::filter;
+
 async fn complete_fruit(_ctx: AutocompleteCtx, typed: String) -> Vec<&'static str> {
-    let typed = typed.to_lowercase();
-    ["Apple", "Banana", "Cherry", "Grape"]
-        .into_iter()
-        .filter(|name| name.to_lowercase().contains(&typed))
-        .collect()
+    filter(["Apple", "Banana", "Cherry", "Grape"], &typed)
 }
 
 /// Finds a fruit
@@ -820,8 +847,26 @@ async fn fruit(
 }
 ```
 
+- `filter(candidates, &typed)` picks the suggestions from a list: those
+  starting with what was typed first, then those containing it, ignoring
+  case, at most 25 (Discord's limit). `filter_by(candidates, &typed,
+  |item| name)` does the same for pairs or structs, matching the text
+  the closure returns.
 - The completer can read the other options the user filled in so far with
-  `ctx.option::<T>("name")`; they arrive as partial values.
+  `ctx.option::<T>("name")`, typed like the command's parameters: a
+  `#[derive(Choice)]` enum, a number, a user, ... They arrive as partial
+  values, so an option that is not filled in yet or does not parse yet is
+  `None`:
+
+  ```rust
+  async fn complete_name(ctx: AutocompleteCtx, typed: String) -> Vec<&'static str> {
+      let list = match ctx.option::<Kind>("kind") {
+          Some(Kind::Vegetable) => VEGETABLES,
+          _ => FRUITS,
+      };
+      filter(list.iter().copied(), &typed)
+  }
+  ```
 - It must answer within about 2.5 seconds and cannot be deferred, so keep
   it fast (no slow requests).
 - Discord does not force the user to pick a suggestion. Validate the final
@@ -1056,9 +1101,9 @@ The same trait has `guild.leave(&ctx)`, `guild.fetch_owner(&ctx)` and
 
 A timeout of zero or longer than 28 days, and a nickname of more than
 32 characters, is a user error, so a value the user typed can be passed
-straight through. With
-`ClientBuilder::preflight()`, a bot known to lack the permission, or
-to sit below the target in the role hierarchy, gets a
+straight through. With the permission preflight (on unless
+`ClientBuilder::preflight(false)`), a bot known to lack the permission,
+or to sit below the target in the role hierarchy, gets a
 `MissingPermissions` user error and nothing is sent.
 
 A bulk ban or a prune that would remove more than 3 members and more
@@ -1135,9 +1180,9 @@ nothing is sent. A poll cannot be edited or added to a sent message, and
 it cannot share a message with Components V2. The voter list fetches up
 to 100 users per request as you read it; `.limit(n)` stops early and
 `.collect()` gathers them all. When a poll ends, the `PollEnded` event
-arrives with the final tally. With `ClientBuilder::preflight()`, a
-bot known to lack the Send Polls permission gets a `MissingPermissions`
-user error.
+arrives with the final tally. With the permission preflight (on unless
+`ClientBuilder::preflight(false)`), a bot known to lack the Send Polls
+permission gets a `MissingPermissions` user error.
 
 ## Plugins
 

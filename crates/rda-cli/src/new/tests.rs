@@ -119,7 +119,6 @@ fn the_moderation_template_has_its_commands() {
     let main = file(&files, "src/main.rs");
     assert!(main.contains("Client::from_env()?"), "{main}");
     assert!(main.contains("#[rda::main]"), "{main}");
-    assert!(main.contains(".preflight()"), "{main}");
     assert!(
         main.contains(".commands((moderation::ban, moderation::kick, moderation::timeout))"),
         "{main}"

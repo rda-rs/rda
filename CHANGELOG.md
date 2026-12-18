@@ -10,6 +10,35 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ClientBuilder::views_secret_from_env("VIEW_SECRET")`: the custom ID
+  signer for persistent Views and flows in one call, from the variable
+  or the file `VIEW_SECRET_FILE` names. A missing, empty, unreadable or
+  too short secret makes `build()` fail with a message naming the
+  variable.
+- `#[command(permissions = BAN_MEMBERS)]` (also on `#[group]`) and
+  `CommandBuilder::permissions` / `GroupBuilder::permissions`: the
+  default member permissions, the user's and the bot's requirement in
+  one key. `default_permissions`, `user_permissions` and
+  `bot_permissions` still set each side alone and win over the
+  shorthand.
+- `rda::interaction::autocomplete::filter` and `filter_by`: pick
+  autocomplete suggestions from a list, case-insensitively, those
+  starting with the typed text first, then those containing it, at most
+  25. The autocomplete examples read sibling options typed
+  (`ctx.option::<Kind>("kind")`) instead of as strings.
+- `Timestamp` arithmetic with `std::time::Duration`: `+`, `-`, `+=` and
+  `-=` (panicking outside the years 0000 to 9999, like `Instant`),
+  `checked_add`, `checked_sub`, `saturating_add`, `saturating_sub`,
+  `checked_duration_since`, and the `Timestamp::MIN`/`MAX` constants, so
+  `ctx.now() + hours(2)` replaces the round trip through `Wall`.
+- A shortcut on `Timestamp` for every Discord timestamp style:
+  `relative()`, `short_time()`, `medium_time()`, `short_date()`,
+  `long_date()`, `long_date_short_time()`, `full_date_short_time()`,
+  `short_date_short_time()` and `short_date_medium_time()`.
+- `#[option(default = expr)]` on `#[command]` parameters and
+  `#[derive(Args)]` fields: the option is registered as optional, the
+  parameter keeps its plain type, and a missing option (or a missing word
+  in a prefix use) takes the expression's value.
 - `#[view]` on an inherent impl block makes the type a `View`: its
   `render` moves into the impl, and each `#[action] async fn` becomes a
   variant of a generated `{Type}Action` enum whose custom ID text is the
@@ -3702,6 +3731,10 @@ All crates in the workspace share one version and one changelog.
   `flows`) join `#[command]`, `#[group]`, `#[component]`, `#[modal]`,
   `#[view]` and `#[action]`, so `use rda::prelude::*;` is enough for
   each of them.
+- **Breaking:** the permission preflight is on by default for a client
+  with a cache. `ClientBuilder::preflight` takes a `bool` like the other
+  on-by-default switches (`.preflight(false)` turns it off), and
+  `preflight_if` is removed.
 - **Breaking:** `View` and `PersistentView` share one handler shape.
   `View::on_action(&mut self, ctx: ComponentCtx, action)` returns
   `rda::Result` and is written as an `async fn`; it gets the click's

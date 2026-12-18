@@ -12,6 +12,7 @@
 // An example prints to the terminal; the library itself never does.
 #![allow(clippy::print_stdout)]
 
+use rda::interaction::autocomplete::filter;
 use rda::prelude::*;
 
 const FRUITS: &[&str] = &[
@@ -43,21 +44,18 @@ enum Kind {
     Vegetable,
 }
 
-/// Suggests names from the chosen list that contain what was typed. It
-/// must answer within about 2.5 seconds; keep completers fast.
+/// Suggests names from the chosen list: those starting with what was
+/// typed first, then those containing it. It must answer within about
+/// 2.5 seconds; keep completers fast.
 async fn complete_name(ctx: AutocompleteCtx, typed: String) -> Vec<&'static str> {
-    // The other options arrive as partial values: read them as strings.
-    // A choice option sends its value, the variant name in snake_case.
-    let list = match ctx.option::<String>("kind").as_deref() {
-        Some("vegetable") => VEGETABLES,
+    // The other options arrive as partial values, read with the same
+    // types as the command's parameters (`None` until they are filled in).
+    let list = match ctx.option::<Kind>("kind") {
+        Some(Kind::Vegetable) => VEGETABLES,
         _ => FRUITS,
     };
-    let typed = typed.to_lowercase();
-    list.iter()
-        .copied()
-        .filter(|name| name.to_lowercase().contains(&typed))
-        .take(25)
-        .collect()
+    // Case-insensitive, best matches first, at most 25 (Discord's limit).
+    filter(list.iter().copied(), &typed)
 }
 
 /// Finds a fruit or vegetable

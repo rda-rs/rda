@@ -289,8 +289,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         let shown = quote!(#subcommand).to_string().replace(' ', "");
         let message = format!(
             "subcommand `{shown}` of group `{group_name}` sets guild_only, nsfw, \
-             default_permissions, contexts or install; Discord applies these to a whole \
-             command, so move them to the top-level group"
+             permissions, default_permissions, contexts or install; Discord applies these to \
+             a whole command, so move them to the top-level group (or use user_permissions \
+             and bot_permissions on the subcommand)"
         );
         quote! {
             const _: () = {

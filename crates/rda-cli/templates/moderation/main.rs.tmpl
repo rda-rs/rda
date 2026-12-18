@@ -10,11 +10,6 @@ async fn main() -> Result {
     // server from `RDA_DEV_GUILD`, if set; the error message says which
     // variable to set or fix.
     Client::from_env()?
-        // The bot cannot act on members whose highest role is at or above
-        // its own. The preflight checks that against the cache first and
-        // answers with a message naming the roles, instead of sending a
-        // request Discord refuses.
-        .preflight()
         // Commands are synced when the bot starts; only changes are sent.
         // Debug builds sync to the server in `RDA_DEV_GUILD`, if set.
         .commands((moderation::ban, moderation::kick, moderation::timeout))

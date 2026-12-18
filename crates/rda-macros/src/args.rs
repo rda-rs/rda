@@ -99,17 +99,19 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
     let ident = &input.ident;
     let specs = options.iter().map(|option| option_spec(option, &krate));
     let reads = options.iter().map(|option| {
-        let OptionParam {
-            binding, ty, name, ..
-        } = option;
-        match file_type_check(option, &krate) {
-            Some(check) => quote!(#binding: {
-                let #binding = options.get::<#ty>(#name)?;
-                #check
-                #binding
-            }),
-            None => quote!(#binding: options.get::<#ty>(#name)?),
+        let OptionParam { binding, name, .. } = option;
+        let ty = option.read_ty();
+        let check = file_type_check(option, &krate);
+        let fill = option.fill_default();
+        if check.is_none() && fill.is_none() {
+            return quote!(#binding: options.get::<#ty>(#name)?);
         }
+        quote!(#binding: {
+            let #binding = options.get::<#ty>(#name)?;
+            #check
+            #fill
+            #binding
+        })
     });
     let arms = completer_arms(&options, &krate);
     let names: Vec<_> = options

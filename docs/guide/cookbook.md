@@ -24,6 +24,7 @@ Recipes:
 - [Autocomplete from a list](#autocomplete-from-a-list)
 - [Cooldowns](#cooldowns)
 - [Translated commands and replies](#translated-commands-and-replies)
+- [A database](#a-database)
 
 ## Welcome message
 
@@ -416,7 +417,6 @@ target's highest role.
 
 use std::sync::Arc;
 
-use rda::model::format::TimestampStyle;
 use rda::prelude::*;
 
 /// Fails with a message for the moderator unless they may act on
@@ -462,12 +462,7 @@ fn audit_reason(ctx: &Ctx, reason: Option<&str>) -> String {
 }
 
 /// Bans a member
-#[command(
-    guild_only,
-    default_permissions = BAN_MEMBERS,
-    user_permissions = BAN_MEMBERS,
-    bot_permissions = BAN_MEMBERS,
-)]
+#[command(guild_only, permissions = BAN_MEMBERS)]
 async fn ban(
     ctx: Ctx,
     cache: Arc<Cache>,
@@ -494,12 +489,7 @@ async fn ban(
 }
 
 /// Kicks a member
-#[command(
-    guild_only,
-    default_permissions = KICK_MEMBERS,
-    user_permissions = KICK_MEMBERS,
-    bot_permissions = KICK_MEMBERS,
-)]
+#[command(guild_only, permissions = KICK_MEMBERS)]
 async fn kick(
     ctx: Ctx,
     cache: Arc<Cache>,
@@ -522,12 +512,7 @@ async fn kick(
 }
 
 /// Times a member out
-#[command(
-    guild_only,
-    default_permissions = MODERATE_MEMBERS,
-    user_permissions = MODERATE_MEMBERS,
-    bot_permissions = MODERATE_MEMBERS,
-)]
+#[command(guild_only, permissions = MODERATE_MEMBERS)]
 async fn timeout(
     ctx: Ctx,
     cache: Arc<Cache>,
@@ -542,9 +527,7 @@ async fn timeout(
     );
     check_target(&ctx, &cache, &member)?;
     // Shown as "in 2 hours", in each reader's language and kept current.
-    let ends = Timestamp::from_wall(ctx.now().to_wall().saturating_add(duration))
-        .or_user("That is too far in the future.")?
-        .format(TimestampStyle::Relative);
+    let ends = (ctx.now() + duration).relative();
     let question = format!("Time out {}? It ends {ends}.", member.display_name());
     if !ctx.confirm(question).yes("Time out").danger().await? {
         ctx.followup("Nobody was timed out.").ephemeral().await?;
@@ -565,10 +548,6 @@ async fn timeout(
 #[rda::main]
 async fn main() -> Result {
     Client::from_env()?
-        // The bot cannot act on members whose highest role is at or above
-        // its own; the preflight catches that from the cache and answers
-        // with a clear message instead of sending a request that fails.
-        .preflight()
         .commands((ban, kick, timeout))
         .run()
         .await
@@ -577,16 +556,17 @@ async fn main() -> Result {
 
 Notes:
 
-- `default_permissions` only hides a command; server admins can show it to
-  anyone. `user_permissions` is the real check: it runs on every use, from
-  the permissions Discord sends with the interaction. `bot_permissions`
-  checks the bot's own permissions in the channel. See
-  [Required permissions](commands.md#required-permissions).
+- `permissions = BAN_MEMBERS` sets three things at once. As
+  `default_permissions` it only hides a command; server admins can show
+  it to anyone. As `user_permissions` it is the real check: it runs on
+  every use, from the permissions Discord sends with the interaction. As
+  `bot_permissions` it checks the bot's own permissions in the channel.
+  See [Required permissions](commands.md#required-permissions).
 - Discord enforces the role hierarchy for the **bot** only: it cannot ban,
   kick or time out members whose highest role is at or above its own.
-  With `.preflight()` the helpers check that from the cache first and
-  answer with a message that names the roles instead of sending a request
-  that fails. For the **moderator**, Discord checks nothing (the bot does
+  The permission preflight (on by default) checks that from the cache
+  first, and the helpers answer with a message that names the roles
+  instead of sending a request that fails. For the **moderator**, Discord checks nothing (the bot does
   the work), so `check_target` compares the moderator's highest role with
   the target's with `GuildStructure::member_outranks`, which orders roles
   as Discord does (by position, then the lower ID first among equal
@@ -629,7 +609,6 @@ serde = { version = "1", features = ["derive"] }
 //! ```
 
 use rda::jobs::Jobs;
-use rda::model::format::TimestampStyle;
 use rda::prelude::*;
 
 /// What a reminder job needs. It is saved in the store, so keep its form
@@ -681,9 +660,7 @@ async fn remind_me(
     };
     jobs.enqueue(remind, reminder).after(after).await?;
     // Shown as "in 2 hours", in the user's language and kept current.
-    let due = Timestamp::from_wall(ctx.now().to_wall().saturating_add(after))
-        .or_user("That is too far in the future.")?
-        .format(TimestampStyle::Relative);
+    let due = (ctx.now() + after).relative();
     ctx.reply(format!("I'll remind you {due}."))
         .ephemeral()
         .await?;
@@ -843,6 +820,7 @@ with the typed text first, then names that contain it.
 //! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_autocomplete
 //! ```
 
+use rda::interaction::autocomplete::filter_by;
 use rda::prelude::*;
 
 /// The list to suggest from: (what the user sees, the value sent back).
@@ -867,16 +845,9 @@ const ZONES: &[(&str, &str)] = &[
 /// Names that start with what was typed first, then names that contain
 /// it; at most 25, Discord's limit.
 async fn complete_zone(_ctx: AutocompleteCtx, typed: String) -> Vec<(&'static str, String)> {
-    let typed = typed.to_lowercase();
-    let (mut starts, contains): (Vec<_>, Vec<_>) = ZONES
-        .iter()
-        .filter(|(name, _)| name.to_lowercase().contains(&typed))
-        .partition(|(name, _)| name.to_lowercase().starts_with(&typed));
-    starts.extend(contains);
-    starts
+    filter_by(ZONES.iter().copied(), &typed, |(name, _)| name)
         .into_iter()
-        .take(25)
-        .map(|&(name, value)| (name, value.to_owned()))
+        .map(|(name, value)| (name, value.to_owned()))
         .collect()
 }
 
@@ -1112,3 +1083,122 @@ Notes:
   still be lowercase; the client refuses to build otherwise.
 - RDA's own texts (cooldowns, missing permissions, "Something went wrong")
   can be translated too. See [Translations](commands.md#translations).
+
+## A database
+
+Keeps points per member in PostgreSQL. The connection pool is shared
+state: the client gets it once with `.state(pool)`, and every handler
+that needs the database takes it as a `State<PgPool>` parameter, the
+same way as any other shared value (see
+[Shared state](commands.md#shared-state)).
+
+This recipe uses [sqlx](https://crates.io/crates/sqlx), a crate of its
+own that RDA does not depend on, so unlike the other recipes it is not
+compiled with the project; check sqlx's documentation for the version
+you use. Any database client with a cloneable pool (sqlx with SQLite or
+MySQL, `deadpool-postgres`, `diesel-async`, ...) fits the same pattern.
+
+**Needs:** no intents. A PostgreSQL database whose URL is in
+`DATABASE_URL`, with this table:
+
+```sql
+CREATE TABLE points (
+    guild_id BIGINT NOT NULL,
+    user_id  BIGINT NOT NULL,
+    points   BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id)
+);
+```
+
+```toml
+[dependencies]
+rda = "0.1"
+sqlx = { version = "0.8", features = ["runtime-tokio", "postgres"] }
+```
+
+```rust,ignore
+use rda::prelude::*;
+use sqlx::PgPool;
+
+/// PostgreSQL has no unsigned 64-bit type. Discord IDs fit in an `i64`,
+/// so they are stored as `BIGINT` with the same bits.
+fn db_id(id: u64) -> i64 {
+    id.cast_signed()
+}
+
+/// Shows how many points you have
+#[command(guild_only)]
+async fn points(ctx: Ctx, State(db): State<PgPool>) -> Result {
+    let guild = ctx.guild_id()?;
+    let points: Option<i64> =
+        sqlx::query_scalar("SELECT points FROM points WHERE guild_id = $1 AND user_id = $2")
+            .bind(db_id(guild.get()))
+            .bind(db_id(ctx.user_id().get()))
+            .fetch_optional(&*db)
+            .await?;
+    ctx.reply(format!("You have {} points.", points.unwrap_or(0)))
+        .ephemeral()
+        .await?;
+    Ok(())
+}
+
+/// Gives a member points
+#[command(guild_only, permissions = MANAGE_GUILD)]
+async fn give(
+    ctx: Ctx,
+    State(db): State<PgPool>,
+    #[option(desc = "Who gets the points")] member: UserId,
+    #[option(desc = "How many (default 1)", min = 1, max = 1000, default = 1)] amount: i64,
+) -> Result {
+    let guild = ctx.guild_id()?;
+    let total: i64 = sqlx::query_scalar(
+        "INSERT INTO points (guild_id, user_id, points) VALUES ($1, $2, $3)
+         ON CONFLICT (guild_id, user_id) DO UPDATE SET points = points.points + $3
+         RETURNING points",
+    )
+    .bind(db_id(guild.get()))
+    .bind(db_id(member.get()))
+    .bind(amount)
+    .fetch_one(&*db)
+    .await?;
+    ctx.reply(format!("{} now has {total} points.", member.mention()))
+        .await?;
+    Ok(())
+}
+
+#[rda::main]
+async fn main() -> Result {
+    let url = std::env::var("DATABASE_URL")
+        .context("set DATABASE_URL to the PostgreSQL connection URL")?;
+    // Connects before the bot logs in, so a wrong URL stops the start.
+    let pool = PgPool::connect(&url)
+        .await
+        .context("cannot connect to the database")?;
+    Client::from_env()?
+        .state(pool)
+        .commands((points, give))
+        .run()
+        .await
+}
+```
+
+Notes:
+
+- `State(db): State<PgPool>` gives an `Arc<PgPool>`; pass `&*db` where
+  sqlx asks for an executor. The pool hands out connections and is safe
+  to use from many handlers at once; there is one pool for the whole
+  bot, never one per command.
+- A database error passes through `?` like any other: the user sees
+  "Something went wrong" with a reference, and the error with the same
+  reference goes to the log. Turn expected failures into user errors
+  with `.or_user("..")` or `bail!` instead.
+- A command that has not answered after 2.5 seconds is deferred
+  automatically, so a slow query does not lose the interaction. An
+  autocomplete completer cannot be deferred, so keep its queries fast
+  or answer from memory.
+- Keep the pool in `State<T>` rather than in a global: tests can give
+  each test bot its own database, and two bots in one process do not
+  share one by accident.
+- For data RDA keeps for itself (jobs, persistent View states, sessions),
+  use RDA's `Store` (`Store::redis`, `Store::postgres`, `Store::local`);
+  your own tables stay yours.

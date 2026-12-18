@@ -337,7 +337,6 @@ argument:
 
 | Before | After |
 |---|---|
-| `ClientBuilder::preflight(true)` | `ClientBuilder::preflight()` |
 | `HttpBuilder::strict_accessibility(true)` | `HttpBuilder::strict_accessibility()` |
 | `SessionStartGate::allow_mass_identify(true)` | `SessionStartGate::allow_mass_identify()` |
 | `NodeConfig::secure(true)` (`rda-lavalink`) | `NodeConfig::secure()` |
@@ -345,8 +344,12 @@ argument:
 
 Drop the call where you passed `false`. Where the value is decided at
 runtime, use the `_if` variant that every such switch has:
-`ClientBuilder::preflight_if(enabled)` turns it on when `enabled` is
-true. Settings that are on by default keep their `bool`.
+`HttpBuilder::strict_accessibility_if(enabled)` turns it on when
+`enabled` is true. Settings that are on by default keep their `bool`.
+
+The permission preflight is now on by default: remove
+`ClientBuilder::preflight()` / `preflight_if(..)` calls, and write
+`.preflight(false)` where it should stay off.
 
 ## Client setup
 
