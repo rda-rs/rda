@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Role helpers on `GuildIdExt`: `create_role(name)` (`CreateRole`, with
+  `permissions`, `color`, `hoist`, `mentionable` and `unicode_emoji`),
+  `edit_role(role)` (`EditRole`, the same settings plus `name` and
+  `clear_unicode_emoji`) and `delete_role(role)` (`DeleteRole`), each
+  with an audit log `reason`. Names are checked for 1 to 100
+  characters and `@everyone` cannot be deleted, before anything is
+  sent; with the permission preflight on, Manage Roles, the role
+  hierarchy and the permissions a role would grant are checked first.
 - Job histograms: `rda_job_duration_seconds{kind}` (how long each run
   took), `rda_job_schedule_lag_seconds{queue}` (how late each claimed
   job was picked up, on the store's clock) and `rda_job_attempts{kind}`

@@ -83,6 +83,7 @@ mod members;
 mod message_ref;
 mod overwrites;
 mod positions;
+mod roles;
 
 pub use audit_log::AuditLog;
 pub use channels::{
@@ -92,6 +93,7 @@ pub use members::{Prune, PruneDryRun, SearchMembers};
 pub use message_ref::{AsMessage, MessageRef, PollState};
 pub use overwrites::EditOverwrite;
 pub use positions::{SetChannelPosition, SetRolePosition};
+pub use roles::{CreateRole, DeleteRole, EditRole};
 
 /// A least-privilege bot invite: [`Permissions::from_commands`] collects
 /// the `bot_permissions` of a set of commands.
@@ -2009,6 +2011,95 @@ pub trait GuildIdExt {
     /// ```
     // discord: developers/resources/guild.mdx, "Create Guild Channel".
     fn create_channel(self, via: &impl AsHttp, name: impl Into<String>) -> CreateChannel;
+
+    /// Creates a role named `name` (1 to 100 characters) in the guild.
+    /// Set its permissions, color, whether it is hoisted or mentionable,
+    /// its emoji and an audit log reason on the returned [`CreateRole`],
+    /// then await it for the role. Needs the Manage Roles permission, and
+    /// the bot can only grant permissions it has itself.
+    ///
+    /// Discord puts the new role at the bottom, just above `@everyone`;
+    /// move it with [`set_role_position`](Self::set_role_position).
+    ///
+    /// With the client's permission preflight on, a bot known to lack
+    /// Manage Roles or a permission the role would grant gets a
+    /// `MissingPermissions` user error and nothing is sent.
+    ///
+    /// Low-level equivalent: [`Api::create_guild_role`](rda_http::client::Api::create_guild_role).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let role = ctx
+    ///     .guild_id()?
+    ///     .create_role(&ctx, "Helper")
+    ///     .permissions(Permissions::MANAGE_MESSAGES)
+    ///     .color(Color::GREEN)
+    ///     .hoist(true)
+    ///     .reason("New helper team")
+    ///     .await?;
+    /// # let _ = role;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Create Guild Role".
+    fn create_role(self, via: &impl AsHttp, name: impl Into<String>) -> CreateRole;
+
+    /// Changes the role `role`: set what changes (name, permissions,
+    /// color, ...) and an audit log reason on the returned [`EditRole`],
+    /// then await it for the role as it is afterwards. Needs the Manage
+    /// Roles permission; the bot can only edit roles below its own highest
+    /// role and grant permissions it has itself. To move the role, use
+    /// [`set_role_position`](Self::set_role_position).
+    ///
+    /// With the client's permission preflight on, a bot known to lack the
+    /// permission or to rank too low gets a `MissingPermissions` user
+    /// error and nothing is sent.
+    ///
+    /// Low-level equivalent: [`Api::update_guild_role`](rda_http::client::Api::update_guild_role).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, helper: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .edit_role(&ctx, helper)
+    ///     .name("Moderator")
+    ///     .mentionable(true)
+    ///     .reason("Helpers became moderators")
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Modify Guild Role".
+    fn edit_role(self, via: &impl AsHttp, role: RoleId) -> EditRole;
+
+    /// Deletes the role `role`; its members lose it. Needs the Manage
+    /// Roles permission, and the role must be below the bot's highest
+    /// role. `@everyone` and roles managed by an integration cannot be
+    /// deleted. Set an audit log reason on the returned [`DeleteRole`],
+    /// then await it.
+    ///
+    /// With the client's permission preflight on, a bot known to lack the
+    /// permission or to rank too low gets a `MissingPermissions` user
+    /// error and nothing is sent.
+    ///
+    /// Low-level equivalent: [`Api::delete_guild_role`](rda_http::client::Api::delete_guild_role).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, old: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?.delete_role(&ctx, old).reason("No longer used").await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Delete Guild Role".
+    fn delete_role(self, via: &impl AsHttp, role: RoleId) -> DeleteRole;
 }
 
 impl GuildIdExt for GuildId {
@@ -2124,6 +2215,18 @@ impl GuildIdExt for GuildId {
 
     fn create_channel(self, via: &impl AsHttp, name: impl Into<String>) -> CreateChannel {
         CreateChannel::new(via.as_http().clone(), Gate::of(via), self, name.into())
+    }
+
+    fn create_role(self, via: &impl AsHttp, name: impl Into<String>) -> CreateRole {
+        CreateRole::new(via.as_http().clone(), Gate::of(via), self, name.into())
+    }
+
+    fn edit_role(self, via: &impl AsHttp, role: RoleId) -> EditRole {
+        EditRole::new(via.as_http().clone(), Gate::of(via), self, role)
+    }
+
+    fn delete_role(self, via: &impl AsHttp, role: RoleId) -> DeleteRole {
+        DeleteRole::new(via.as_http().clone(), Gate::of(via), self, role)
     }
 }
 

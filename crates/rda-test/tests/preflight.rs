@@ -380,3 +380,34 @@ async fn reading_the_audit_log_needs_view_audit_log() {
     assert!(log.next().await.is_none());
     assert!(discord.calls().is_empty(), "nothing reached Discord");
 }
+
+#[tokio::test(start_paused = true)]
+async fn role_management_needs_manage_roles_and_the_granted_permissions() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let guild = GuildId::new(GUILD).unwrap();
+    let role = RoleId::new(MOD).unwrap();
+
+    let error = guild
+        .create_role(&via, "Helper")
+        .permissions(Permissions::KICK_MEMBERS)
+        .await
+        .unwrap_err();
+    let missing = error.user_message().unwrap();
+    assert!(
+        missing.contains("Manage Roles") && missing.contains("Kick Members"),
+        "{missing}"
+    );
+    for error in [
+        guild.edit_role(&via, role).name("Mods").await.unwrap_err(),
+        guild.delete_role(&via, role).await.unwrap_err(),
+    ] {
+        assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
+        assert!(
+            error.user_message().unwrap().contains("Manage Roles"),
+            "{:?}",
+            error.user_message()
+        );
+    }
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}
