@@ -10,6 +10,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Scheduled event helpers on `GuildIdExt`: `fetch_scheduled_events`
+  and `fetch_scheduled_event` (with `with_user_count`),
+  `create_scheduled_event(name, start, location)` for a stage or voice
+  channel or an `EventLocation::External` place (`CreateScheduledEvent`,
+  with `end`, `description`, `image`, `recurrence` and `reason`),
+  `edit_scheduled_event` (`EditScheduledEvent`, which can also move the
+  event and `start`, `complete` or `cancel` it), `delete_scheduled_event`
+  and `scheduled_event_users` (the `ScheduledEventUsers` pager). Names,
+  descriptions and locations outside their lengths, external events
+  without an end time and unsupported cover images fail with a user
+  error before anything is sent; with the permission preflight on, the
+  create permissions for the event's location are checked first.
 - `Http::scheduled_event_users`, a `ScheduledEventUsers` pager over the
   users subscribed to a guild scheduled event, in ascending user ID
   order, with `with_member`, `after`, `limit`, `page_size` and

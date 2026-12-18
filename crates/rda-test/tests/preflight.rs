@@ -445,3 +445,29 @@ async fn invites_and_webhooks_need_their_permissions() {
     }
     assert!(discord.calls().is_empty(), "nothing reached Discord");
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_external_scheduled_event_needs_create_events() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let start = rda_model::timestamp::Timestamp::from_unix_millis(0).unwrap();
+
+    let error = GuildId::new(GUILD)
+        .unwrap()
+        .create_scheduled_event(
+            &via,
+            "Meetup",
+            start,
+            rda::ext::EventLocation::external("Town hall"),
+        )
+        .end(start)
+        .await
+        .unwrap_err();
+    assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
+    assert!(
+        error.user_message().unwrap().contains("Create Events"),
+        "{:?}",
+        error.user_message()
+    );
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}

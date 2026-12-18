@@ -58,10 +58,10 @@ use rda_http::api::{
 };
 use rda_http::builders::Reply;
 use rda_http::client::Http;
-use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans};
+use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEventUsers};
 use rda_model::channel::{DmChannel, Thread};
 use rda_model::guild::{Emoji, GuildMember};
-use rda_model::id::{ChannelId, EmojiId, GuildId, MessageId, RoleId, UserId};
+use rda_model::id::{ChannelId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId, UserId};
 use rda_model::invite::Invite;
 use rda_model::message::{Message, MessageFlags, MessageReferenceType, ReactionEmoji};
 use rda_model::permissions::Permissions;
@@ -89,6 +89,7 @@ mod message_ref;
 mod overwrites;
 mod positions;
 mod roles;
+mod scheduled_events;
 mod webhooks;
 
 pub use audit_log::AuditLog;
@@ -102,6 +103,10 @@ pub use message_ref::{AsMessage, MessageRef, PollState};
 pub use overwrites::EditOverwrite;
 pub use positions::{SetChannelPosition, SetRolePosition};
 pub use roles::{CreateRole, DeleteRole, EditRole};
+pub use scheduled_events::{
+    CreateScheduledEvent, EditScheduledEvent, EventLocation, FetchScheduledEvent,
+    FetchScheduledEvents,
+};
 pub use webhooks::CreateWebhook;
 
 /// A least-privilege bot invite: [`Permissions::from_commands`] collects
@@ -2367,6 +2372,156 @@ pub trait GuildIdExt {
     /// Discord rejects the request.
     // discord: developers/resources/webhook.mdx, "Get Guild Webhooks".
     fn fetch_webhooks(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Webhook>>>;
+
+    /// The guild's scheduled events. Ask for each event's subscriber count
+    /// with [`with_user_count`](FetchScheduledEvents::with_user_count) on
+    /// the returned [`FetchScheduledEvents`], then await it.
+    ///
+    /// Low-level equivalent: [`Api::list_guild_scheduled_events`](rda_http::client::Api::list_guild_scheduled_events).
+    // discord: developers/resources/guild-scheduled-event.mdx, "List
+    // Scheduled Events for Guild".
+    fn fetch_scheduled_events(self, via: &impl AsHttp) -> FetchScheduledEvents;
+
+    /// The scheduled event `event`. Ask for its subscriber count with
+    /// [`with_user_count`](FetchScheduledEvent::with_user_count) on the
+    /// returned [`FetchScheduledEvent`], then await it.
+    ///
+    /// Low-level equivalent: [`Api::get_guild_scheduled_event`](rda_http::client::Api::get_guild_scheduled_event).
+    // discord: developers/resources/guild-scheduled-event.mdx, "Get Guild
+    // Scheduled Event".
+    fn fetch_scheduled_event(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+    ) -> FetchScheduledEvent;
+
+    /// Schedules an event named `name` (1 to 100 characters) starting at
+    /// `start`, in a stage or voice channel or at an
+    /// [external](EventLocation::External) place. Set an end time,
+    /// description, cover image, recurrence and audit log reason on the
+    /// returned [`CreateScheduledEvent`], then await it for the event.
+    ///
+    /// An external event needs an [`end`](CreateScheduledEvent::end) time.
+    /// Creating the event needs Create Events, plus Manage Channels, Mute
+    /// Members and Move Members in a stage channel, or View Channel and
+    /// Connect in a voice channel; with the permission preflight on, these
+    /// are checked first. A guild can have at most 100 events that are
+    /// scheduled or active.
+    ///
+    /// Low-level equivalent: [`Api::create_guild_scheduled_event`](rda_http::client::Api::create_guild_scheduled_event).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, start: rda::model::timestamp::Timestamp,
+    /// # end: rda::model::timestamp::Timestamp) -> rda::Result {
+    /// use rda::ext::EventLocation;
+    /// use rda::prelude::*;
+    ///
+    /// let event = ctx
+    ///     .guild_id()?
+    ///     .create_scheduled_event(&ctx, "Meetup", start, EventLocation::external("Town hall"))
+    ///     .end(end)
+    ///     .description("Snacks provided")
+    ///     .await?;
+    /// # let _ = event;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild-scheduled-event.mdx, "Create
+    // Guild Scheduled Event" (100 SCHEDULED or ACTIVE events,
+    // X-Audit-Log-Reason) and "Guild Scheduled Event Permissions
+    // Requirements".
+    fn create_scheduled_event(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        start: Timestamp,
+        location: EventLocation,
+    ) -> CreateScheduledEvent;
+
+    /// Changes the scheduled event `event`: its name, description, times,
+    /// location or cover image, or its status. Set the changes and an
+    /// audit log reason on the returned [`EditScheduledEvent`], then await
+    /// it for the event as it is afterwards.
+    ///
+    /// The status moves one way: a scheduled event can be
+    /// [started](EditScheduledEvent::start) or
+    /// [canceled](EditScheduledEvent::cancel), an active one
+    /// [completed](EditScheduledEvent::complete); a completed or canceled
+    /// event cannot change status again. Discord also changes it by
+    /// itself: an external event starts and ends at its planned times, a
+    /// channel event ends some minutes after everyone left the channel,
+    /// and an event that never started is canceled some hours after its
+    /// start time.
+    ///
+    /// Needs Manage Events, or Create Events for an event the bot
+    /// created, plus the channel permissions of
+    /// [`create_scheduled_event`](Self::create_scheduled_event) for an
+    /// event in a channel. There is no preflight, as the cache cannot tell
+    /// who created the event.
+    ///
+    /// Low-level equivalent: [`Api::update_guild_scheduled_event`](rda_http::client::Api::update_guild_scheduled_event).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, event: rda::model::id::ScheduledEventId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?.edit_scheduled_event(&ctx, event).start().await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild-scheduled-event.mdx, "Modify
+    // Guild Scheduled Event", "Valid Guild Scheduled Event Status
+    // Transitions" and "Guild Scheduled Event Status Update Automation".
+    fn edit_scheduled_event(self, via: &impl AsHttp, event: ScheduledEventId)
+    -> EditScheduledEvent;
+
+    /// Deletes the scheduled event `event`. Needs Manage Events, or Create
+    /// Events for an event the bot created, plus the channel permissions
+    /// of [`create_scheduled_event`](Self::create_scheduled_event) for an
+    /// event in a channel.
+    ///
+    /// Low-level equivalent: [`Api::delete_guild_scheduled_event`](rda_http::client::Api::delete_guild_scheduled_event).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example for missing
+    /// permissions or an unknown event.
+    // discord: developers/resources/guild-scheduled-event.mdx, "Delete
+    // Guild Scheduled Event".
+    fn delete_scheduled_event(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+    ) -> BoxFuture<'static, Result>;
+
+    /// The users subscribed to the scheduled event `event`, in ascending
+    /// order of user ID, as a lazy [`ScheduledEventUsers`] pager: add
+    /// their member objects with
+    /// [`with_member`](ScheduledEventUsers::with_member), bound it with
+    /// [`limit`](ScheduledEventUsers::limit), then read it with `next` or
+    /// `collect`. Pages hold up to 100 users.
+    ///
+    /// Low-level equivalent: [`Api::list_guild_scheduled_event_users`](rda_http::client::Api::list_guild_scheduled_event_users).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, event: rda::model::id::ScheduledEventId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let users = ctx.guild_id()?.scheduled_event_users(&ctx, event).collect().await?;
+    /// ctx.reply(format!("{} people are interested", users.len())).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild-scheduled-event.mdx, "Get Guild
+    // Scheduled Event Users".
+    fn scheduled_event_users(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+    ) -> ScheduledEventUsers;
 }
 
 impl GuildIdExt for GuildId {
@@ -2539,6 +2694,63 @@ impl GuildIdExt for GuildId {
             gate.guild(self, Permissions::MANAGE_WEBHOOKS)?;
             Ok(http.api().get_guild_webhooks(self).await?)
         })
+    }
+
+    fn fetch_scheduled_events(self, via: &impl AsHttp) -> FetchScheduledEvents {
+        FetchScheduledEvents::new(via.as_http().clone(), self)
+    }
+
+    fn fetch_scheduled_event(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+    ) -> FetchScheduledEvent {
+        FetchScheduledEvent::new(via.as_http().clone(), self, event)
+    }
+
+    fn create_scheduled_event(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        start: Timestamp,
+        location: EventLocation,
+    ) -> CreateScheduledEvent {
+        CreateScheduledEvent::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self,
+            name.into(),
+            start,
+            location,
+        )
+    }
+
+    fn edit_scheduled_event(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+    ) -> EditScheduledEvent {
+        EditScheduledEvent::new(via.as_http().clone(), self, event)
+    }
+
+    fn delete_scheduled_event(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+    ) -> BoxFuture<'static, Result> {
+        let http = via.as_http().clone();
+        Box::pin(async move {
+            http.api().delete_guild_scheduled_event(self, event).await?;
+            Ok(())
+        })
+    }
+
+    fn scheduled_event_users(
+        self,
+        via: &impl AsHttp,
+        event: ScheduledEventId,
+    ) -> ScheduledEventUsers {
+        via.as_http().scheduled_event_users(self, event)
     }
 }
 
