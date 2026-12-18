@@ -36,7 +36,8 @@ Commands:
   progress          List bulk jobs with their progress
   inspect <ID>      Show one job with its payload and errors
   retry <ID>        Put a dead job back on its queue
-  retry --all       Put every dead job (of --name) back
+  retry --all       Put every dead job (of --name, that died within
+                    --newer-than) back
   cancel <ID>       Remove a waiting job; a running one finishes, unretried
   delete <ID>       Delete a dead job
   purge --older-than <AGE>
@@ -54,6 +55,7 @@ Options:
   --limit <N>             At most N jobs per page, 1 to 1000 (default 50)
   --after <ID>            Start the page after this job ID
   --older-than <AGE>      Age for purge, such as 90s, 30m, 12h or 7d
+  --newer-than <AGE>      Only jobs that died within AGE (retry --all)
   --shards <N>            The bot's shard count, for shard-affine queues
   --json                  Print the bot's answer as JSON
   --exec <PATH>           Run this bot binary instead of building one
@@ -111,6 +113,7 @@ fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
             "--limit",
             "--after",
             "--older-than",
+            "--newer-than",
             "--shards",
             "--exec",
             "--bin",
@@ -139,7 +142,7 @@ fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
         "dead" => ("dead", false, &["--queue", "--name", "--limit", "--after"]),
         "progress" => ("list", false, &["--queue", "--name", "--limit", "--after"]),
         "inspect" => ("inspect", true, &[]),
-        "retry" if args.flag("--all") => ("retry_all", false, &["--name", "--all"]),
+        "retry" if args.flag("--all") => ("retry_all", false, &["--name", "--all", "--newer-than"]),
         "retry" => ("retry", true, &[]),
         "cancel" => ("cancel", true, &[]),
         "delete" => ("delete", true, &[]),
@@ -154,6 +157,7 @@ fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
         "--limit",
         "--after",
         "--older-than",
+        "--newer-than",
     ] {
         let given = args.value(option).is_some();
         if given && !allowed.contains(&option) {
@@ -202,6 +206,9 @@ fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
             .value("--older-than")
             .ok_or("`purge` needs --older-than <AGE>, such as 7d")?;
         put("older_than_secs", &age_secs(age)?.to_string());
+    }
+    if let Some(age) = args.value("--newer-than") {
+        put("died_within_secs", &age_secs(age)?.to_string());
     }
     if command == "progress" {
         // Marks the listing as a progress view for the output; the bot

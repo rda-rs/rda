@@ -871,7 +871,8 @@ All crates in the workspace share one version and one changelog.
 
 - `rda jobs`: manage a bot's background jobs from the command line.
   `stats` (counts per queue and the oldest due job's wait), `ls`, `dead`,
-  `progress` (bulk jobs), `inspect <ID>`, `retry <ID>` / `retry --all`,
+  `progress` (bulk jobs), `inspect <ID>`, `retry <ID>` / `retry --all`
+  (`--newer-than <AGE>` for only the jobs that died within it),
   `cancel <ID>`, `delete <ID>` and `purge --older-than <AGE>`, with
   `--json` output. The tool runs the bot's own binary (built, or given
   with `--exec`) with `RDA_JOBS_REQUEST` and `RDA_JOBS_RESPONSE` set;
@@ -3337,9 +3338,10 @@ All crates in the workspace share one version and one changelog.
   through waiting and running jobs (`QueuedJob`) filtered by name and
   `JobState` (`Scheduled`, `Due`, `Running`) with a `JobFilter`, by ID
   cursor (`JobPage::next`); `Jobs::list_dead` pages through dead jobs
-  the same way; `Jobs::retry_all_dead` puts every dead job (of one type)
-  back; `Jobs::stats` counts jobs by state with the lag of the oldest
-  due job. Completed jobs are not kept: `Jobs::counters` counts them.
+  the same way; `Jobs::retry_all_dead` puts every dead job (of one type,
+  and given a time only those that died since) back; `Jobs::stats`
+  counts jobs by state with the lag of the oldest due job. Completed
+  jobs are not kept: `Jobs::counters` counts them.
 - `rda_base::metrics`: the job metrics `jobs_enqueued_total`,
   `jobs_claimed_total`, `jobs_finished_total`, `jobs_due`,
   `jobs_running`, `jobs_dead` and `job_lease_lost_total`, and the

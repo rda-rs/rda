@@ -434,10 +434,15 @@ impl Jobs {
     /// [unique](super::Schedule::unique) key another job holds now stays
     /// dead.
     ///
+    /// With `since`, only the jobs that died at or after that time are
+    /// put back ([`DeadJob::died_at`], a store time): after fixing what
+    /// made a deploy fail its jobs, retry those that died since the
+    /// deploy and leave older failures in the dead set.
+    ///
     /// # Errors
     ///
     /// The store's error; the jobs put back before it stay on the queue.
-    pub async fn retry_all_dead(&self, name: Option<&str>) -> Result<u64> {
+    pub async fn retry_all_dead(&self, name: Option<&str>, since: Option<Wall>) -> Result<u64> {
         let mut filter = JobFilter::new().limit(MAX_PAGE);
         if let Some(name) = name {
             filter = filter.name(name);
@@ -445,7 +450,8 @@ impl Jobs {
         let mut ids = Vec::new();
         loop {
             let page = self.list_dead(&filter).await?;
-            ids.extend(page.items.iter().map(|job| job.id));
+            let wanted = |job: &&DeadJob| since.is_none_or(|since| job.died_at >= since);
+            ids.extend(page.items.iter().filter(wanted).map(|job| job.id));
             let Some(next) = page.next else { break };
             filter = filter.after(next);
         }

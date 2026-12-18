@@ -1252,8 +1252,18 @@ async fn dead_jobs_page_and_are_retried_together() {
         (3, 3, 3)
     );
 
-    assert_eq!(s.jobs.retry_all_dead(Some("other")).await.unwrap(), 0);
-    assert_eq!(s.jobs.retry_all_dead(Some("probe")).await.unwrap(), 3);
+    assert_eq!(s.jobs.retry_all_dead(Some("other"), None).await.unwrap(), 0);
+    let later = s.clock.wall().saturating_add(secs(1));
+    assert_eq!(
+        s.jobs.retry_all_dead(None, Some(later)).await.unwrap(),
+        0,
+        "none died since"
+    );
+    let start = Some(Wall::from_unix_millis(START));
+    assert_eq!(
+        s.jobs.retry_all_dead(Some("probe"), start).await.unwrap(),
+        3
+    );
     assert!(s.jobs.dead(10).await.unwrap().is_empty());
     let due = JobFilter::new().state(JobState::Due);
     let due = s.jobs.list(&due).await.unwrap().items;

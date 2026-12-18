@@ -248,7 +248,7 @@ rda jobs ls --name remind --state due
 rda jobs dead
 rda jobs inspect 1042
 rda jobs retry 1042
-rda jobs retry --all --name remind
+rda jobs retry --all --name remind --newer-than 2h
 rda jobs cancel 1043
 rda jobs delete 1044
 rda jobs purge --older-than 7d
@@ -262,7 +262,8 @@ jobs (filter with `--queue`, `--name` and, for `ls`, `--state`; page with
 `--limit` and `--after`); `progress` shows how far bulk jobs have got;
 `inspect` shows one job with its payload, checkpoint and errors. `retry`
 puts a dead job back on its queue (`--all` every dead job, of `--name`
-if given), `cancel` removes a waiting job, `delete` removes a dead job
+if given, and with `--newer-than` only those that died within that
+age), `cancel` removes a waiting job, `delete` removes a dead job
 and `purge` deletes the dead jobs older than an age (`90s`, `30m`, `12h`,
 `7d`). `--json` prints the answer as JSON for scripts.
 

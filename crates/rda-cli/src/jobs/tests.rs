@@ -60,6 +60,10 @@ fn commands_become_requests() {
         pairs(&[("op", "retry_all"), ("name", "remind")])
     );
     assert_eq!(
+        request(&["retry", "--all", "--newer-than", "2h"]),
+        pairs(&[("op", "retry_all"), ("died_within_secs", "7200")])
+    );
+    assert_eq!(
         request(&["cancel", "3"]),
         pairs(&[("op", "cancel"), ("id", "3")])
     );
@@ -98,6 +102,10 @@ fn wrong_command_lines_are_explained() {
         ),
         (&["cancel", "1", "--name", "x"][..], "does not take --name"),
         (&["dead", "--all"][..], "does not take --all"),
+        (
+            &["purge", "--older-than", "1d", "--newer-than", "1h"][..],
+            "`purge` does not take --newer-than",
+        ),
         (
             &["ls", "--state", "dead"][..],
             "not scheduled, due or running",

@@ -14,11 +14,12 @@
 //! |---|---|
 //! | `format` | `"1"` |
 //! | `op` | `stats`, `list`, `dead`, `inspect`, `retry`, `retry_all`, `cancel`, `delete`, `purge` |
-//! | `queue`, `name` | filters of `stats` (`queue` only), `list` and `dead` |
+//! | `queue`, `name` | filters of `stats` (`queue` only), `list` and `dead`; `name` also of `retry_all` |
 //! | `state` | `scheduled`, `due` or `running` (`list`) |
 //! | `after`, `limit` | paging of `list` and `dead` |
 //! | `id` | the job of `inspect`, `retry`, `cancel` and `delete` |
 //! | `older_than_secs` | the age of the dead jobs `purge` deletes |
+//! | `died_within_secs` | `retry_all` puts back only the dead jobs that died this recently |
 //! | `shards` | the bot's shard count, for shard-affine queues |
 //!
 //! The response is `{"format": 1, "ok": true, "result": ...}` or
@@ -167,8 +168,18 @@ async fn answer(
             None => Json::object([("retried", Json::Bool(false))]),
         },
         "retry_all" => {
+            // Only the jobs that died within this many seconds, if given.
+            let since = match get("died_within_secs") {
+                Some(age) => {
+                    let age = age
+                        .parse()
+                        .map_err(|_| format!("`died_within_secs` is not a number: {age}"))?;
+                    Some(jobs.store_now().saturating_sub(Duration::from_secs(age)))
+                }
+                None => None,
+            };
             let count = jobs
-                .retry_all_dead(get("name"))
+                .retry_all_dead(get("name"), since)
                 .await
                 .map_err(store_error)?;
             Json::object([("retried", Json::Int(count.into()))])

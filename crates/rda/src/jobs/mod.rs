@@ -1317,7 +1317,7 @@ impl Jobs {
     /// The store's current time, as far as this process knows its clock
     /// (see [`store_time`]): what run times written to the store are
     /// measured from.
-    fn store_now(&self) -> Wall {
+    pub(crate) fn store_now(&self) -> Wall {
         self.shared.store_time.now(&**self.shared.store.clock())
     }
 

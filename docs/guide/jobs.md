@@ -302,10 +302,11 @@ for job in jobs.dead(50).await? {
 
 Once the cause is fixed, `jobs.retry_dead(id)` puts a job back on the
 queue with all its attempts available again, and
-`jobs.retry_all_dead(Some("remind"))` does so for every dead job of a
-type (`None` for all of them); `jobs.delete_dead(id)` removes one. Dead
-jobs are deleted after 30 days; change that with the worker's
-`dead_retention`.
+`jobs.retry_all_dead(Some("remind"), None)` does so for every dead job
+of a type (`None` for all of them; give a time instead of the second
+`None` to put back only the jobs that died since then);
+`jobs.delete_dead(id)` removes one. Dead jobs are deleted after 30
+days; change that with the worker's `dead_retention`.
 
 `jobs.dead(50)` gives the first 50; `jobs.list_dead(&filter)` pages
 through all of them, as `jobs.list` does below.
