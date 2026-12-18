@@ -245,6 +245,16 @@ both. A slash-only helper that does need the interaction can turn the
 let interaction = ctx.interaction().ok_or_else(Error::needs_interaction)?;
 ```
 
+`ctx.prefix()` is the prefix the user typed (`"!"`, or the bot's mention
+followed by a space), `None` for a slash use. `ctx.invocation()` is the
+whole invocation as typed, without the options: `"!cfg put"` when an
+alias was used, `"/config set"` for the slash command. Use it in usage
+messages, so they show the form the user knows:
+
+```rust
+ctx.reply(format!("Usage: `{} <key> <value>`", ctx.invocation())).await?;
+```
+
 For a message, the answers become channel messages:
 
 | Call | From a message |

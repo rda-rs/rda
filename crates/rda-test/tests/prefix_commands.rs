@@ -1296,3 +1296,53 @@ async fn prefix_help_lists_and_explains_prefix_commands() {
     assert_eq!(embed("103")["description"], "There is no such command.");
     running.stop_within(LIMIT).await;
 }
+
+/// Shows how it was invoked
+#[command(name = "how", prefix, aliases = ["h"])]
+async fn info_how(ctx: Ctx, #[option(desc = "Anything", rest)] _text: Option<String>) -> Result {
+    ctx.reply(format!("{} via {:?}", ctx.invocation(), ctx.prefix()))
+        .await?;
+    Ok(())
+}
+
+/// Tells things
+#[group(name = "info", prefix, aliases = ["i"], subcommands(info_how))]
+pub struct info;
+
+#[tokio::test]
+async fn the_invocation_is_shown_as_typed() {
+    let client = builder(PrefixConfig::new().prefixes(["!", "bot "]))
+        .commands(info)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!info how", "").await;
+    send(&mut running, 101, 40, "bot I  H  some text", "").await;
+    send(&mut running, 102, 40, "<@1> info how", "").await;
+    let bodies = posted(&running, 3).await;
+    assert_eq!(reply_to(&bodies, "100"), r#"!info how via Some("!")"#);
+    assert_eq!(reply_to(&bodies, "101"), r#"bot I  H via Some("bot ")"#);
+    assert_eq!(
+        reply_to(&bodies, "102"),
+        r#"<@1> info how via Some("<@1> ")"#
+    );
+
+    running.interaction(&info_slash(50, 40)).await;
+    let callbacks = running.callbacks(1).await;
+    assert!(
+        callbacks[0].contains("/info how via None"),
+        "{}",
+        callbacks[0]
+    );
+    running.stop_within(LIMIT).await;
+}
+
+/// `/info how` used by `user` (interaction `id`).
+fn info_slash(id: u64, user: u64) -> String {
+    format!(
+        r#"{{"id": "{id}", "application_id": "3", "type": 2, "token": "tok-{id}", "version": 1,
+        "channel_id": "20", "user": {{"id": "{user}", "username": "tester", "discriminator": "0"}},
+        "data": {{"id": "11", "name": "info", "type": 1,
+            "options": [{{"name": "how", "type": 1, "options": []}}]}}}}"#
+    )
+}

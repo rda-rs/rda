@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Ctx::prefix()` (the prefix a prefix command was invoked with, as
+  typed; `None` for an interaction) and `Ctx::invocation()` (the
+  command as the user typed it, without options: `"!cfg put"`,
+  `"<@id> roll"`, or `"/config set"` for a slash command), for usage and
+  help messages.
+
 - Moderation predicates for every member type (`ModerationExt`, in the
   prelude with `ModerationAction` and `ModerationBlock`):
   `member.bannable(&ctx, &cache)`, `kickable`, `moderatable` (timeouts)
