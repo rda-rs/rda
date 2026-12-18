@@ -57,6 +57,7 @@ mod client {
     use crate::commands::{roll, tag};
     use crate::components::vote;
     use crate::modals::feedback_submitted;
+    use crate::tasks::cleanup;
 
     /// Replies with pong
     #[command]
@@ -78,6 +79,7 @@ mod client {
             .state(Stats::default())
             // intermediate
             .modals(feedback_submitted)
+            .tasks(cleanup)
             .on_error(async |ctx: ErrorCtx| {
                 ctx.reply_default().await;
                 Ok(())
@@ -409,6 +411,250 @@ mod modals {
     }
 }
 
+/// Flows: several steps in one function.
+mod flows {
+    use super::*;
+
+    #[derive(Modal, serde::Serialize, serde::Deserialize)]
+    #[modal(title = "Your ticket")]
+    pub struct Detail {
+        #[input(label = "What happened?", paragraph)]
+        text: String,
+    }
+
+    #[flow(version = 1, idle = mins(10), ttl = hours(24))]
+    pub async fn ticket(flow: Flow, State(db): State<Db>) -> Result {
+        let plan = flow
+            .choose(
+                "plan",
+                "Which plan are you on?",
+                &[("Basic", "basic"), ("Pro", "pro")],
+            )
+            .await?;
+        let detail: Detail = flow.modal("detail").await?;
+        if !flow
+            .confirm("confirm", format!("Open a {plan} ticket?"))
+            .await?
+        {
+            return flow.finish("Cancelled.").await;
+        }
+        let id: u64 = flow
+            .once("create", async || {
+                db.create_ticket(&plan, &detail.text).await
+            })
+            .await?;
+        flow.finish(format!("Ticket #{id} opened")).await
+    }
+
+    /// Opens a support ticket
+    #[command(defer = off)]
+    pub async fn open_ticket(ctx: Ctx) -> Result {
+        ctx.start_flow(ticket).await
+    }
+}
+
+/// Tasks, jobs and background work.
+mod tasks {
+    use super::*;
+    use rda::jobs::Jobs;
+
+    #[task(every = hours(1))]
+    pub async fn cleanup(_ctx: TaskCtx, State(db): State<Db>) -> Result {
+        db.purge_expired().await?;
+        Ok(())
+    }
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    pub struct Reminder {
+        user: UserId,
+        channel: ChannelId,
+        text: String,
+    }
+
+    #[job(max_attempts = 5, timeout = secs(30))]
+    pub async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
+        let user = reminder.user.mention();
+        reminder
+            .channel
+            .send(
+                &ctx,
+                Reply::new()
+                    .content(format!("{user} ⏰ {}", reminder.text))
+                    .ping(user),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Reminds you later
+    #[command]
+    pub async fn remindme(
+        ctx: Ctx,
+        State(jobs): State<Jobs>,
+        #[option(desc = "Minutes", min = 1, max = 10080)] minutes: i64,
+        #[option(desc = "What to remind you of")] text: String,
+    ) -> Result {
+        let reminder = Reminder {
+            user: ctx.user_id(),
+            channel: ctx.channel_id(),
+            text,
+        };
+        jobs.enqueue(remind, reminder)
+            .after(mins(minutes.unsigned_abs()))
+            .await?;
+        ctx.reply("I'll remind you ⏰").ephemeral().await?;
+        Ok(())
+    }
+
+    /// Exports in the background
+    #[command]
+    pub async fn export(ctx: Ctx) -> Result {
+        ctx.reply("Working on it.").await?;
+        let background = ctx.clone();
+        // Dropping the handle leaves the task running.
+        let _task = ctx.spawn(async move {
+            // heavy work here
+            let _ = background.followup("Done!").await;
+        });
+        Ok(())
+    }
+}
+
+/// Middleware and plugins.
+mod plugins {
+    use super::*;
+    use rda::middleware::{self, IgnoreBots};
+
+    pub fn with_middleware(builder: ClientBuilder) -> ClientBuilder {
+        builder
+            .middleware(IgnoreBots)
+            .middleware(middleware::command(async |ctx: Ctx, next| {
+                let name = ctx.command_name().map(str::to_owned);
+                let result = next.run(ctx).await;
+                tracing::debug!(?name, ok = result.is_ok(), "command finished");
+                result
+            }))
+            .middleware(middleware::outgoing(async |reply: Reply, next| {
+                next.run(reply).await
+            }))
+    }
+
+    /// Shows your rank
+    #[command]
+    pub async fn rank(ctx: Ctx, State(leveling): State<Leveling>) -> Result {
+        ctx.reply(format!("{} XP per message", leveling.xp_per_message))
+            .await?;
+        Ok(())
+    }
+
+    pub struct Leveling {
+        pub xp_per_message: u32,
+    }
+
+    impl Plugin for Leveling {
+        fn build(self, app: &mut App) -> Result {
+            app.state(self)
+                .commands(rank)
+                .on(async |_: Ready| {
+                    tracing::info!("leveling ready");
+                    Ok(())
+                })
+                .tasks(crate::tasks::cleanup);
+            Ok(())
+        }
+    }
+
+    pub fn with_plugin(token: Token) -> ClientBuilder {
+        Client::builder(token)
+            .plugin(Leveling { xp_per_message: 5 })
+            .plugin_fn(|app: &mut App| {
+                app.commands(crate::client::ping);
+                Ok(())
+            })
+    }
+}
+
+/// REST without a gateway connection.
+mod http_only {
+    use super::*;
+
+    pub async fn rest(channel: ChannelId) -> Result {
+        let http = Http::new(Token::from_env()?);
+        channel.send(&http, "Deploy finished ✅").await?;
+        let response = http.raw(rda::http::route::Method::Get, "/gateway").await?;
+        let _value: serde_json::Value = response.json()?;
+        Ok(())
+    }
+
+    pub async fn webhook(url: &str) -> Result {
+        WebhookHttp::new(url)?
+            .send("Build #42 passed")
+            .username("CI")
+            .await?;
+        Ok(())
+    }
+}
+
+/// The hello bot and a typical production `main`.
+mod progressive {
+    use super::*;
+
+    /// Replies with pong
+    #[command]
+    async fn ping(ctx: Ctx) -> Result {
+        ctx.reply("Pong! 🏓").await?;
+        Ok(())
+    }
+
+    pub async fn hello() -> Result {
+        Client::builder(Token::from_env()?)
+            .commands(ping)
+            .run()
+            .await
+    }
+
+    /// Bans a member
+    #[command(
+        guild_only,
+        default_permissions = BAN_MEMBERS,
+        bot_permissions = BAN_MEMBERS
+    )]
+    pub async fn ban(
+        ctx: Ctx,
+        cache: Arc<Cache>,
+        #[option(desc = "Who to ban")] target: Member,
+        #[option(desc = "Why", max_length = 512)] reason: Option<String>,
+    ) -> Result {
+        ensure!(
+            target.bannable(&ctx, &cache)?,
+            "I can't ban {}: their role is above mine.",
+            target.display_name()
+        );
+        ctx.guild_id()?
+            .ban(&ctx, target.id())
+            .reason(reason.as_deref().unwrap_or("No reason"))
+            .delete_messages(days(1))
+            .await?;
+        ctx.reply(format!("🔨 Banned **{}**", target.display_name()))
+            .await?;
+        Ok(())
+    }
+
+    pub async fn production() -> Result {
+        rda::telemetry::init()?;
+        Client::builder(Token::from_env()?)
+            .state(Db::default())
+            .state(Stats::default())
+            .commands((crate::commands::roll, crate::components::poll, ban))
+            .components(crate::components::vote)
+            .tasks(crate::tasks::cleanup)
+            .jobs(crate::tasks::remind)
+            .store(Store::local("data")?)
+            .run()
+            .await
+    }
+}
+
 /// The reply family: reply, defer, followup, update and edit.
 mod replies {
     use super::*;
@@ -435,6 +681,70 @@ mod replies {
         // Edits the message the button is on.
         ctx.update("Refreshed.").await?;
         Ok(())
+    }
+}
+
+/// Waiting for messages and reactions, and per-guild state.
+mod waits {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct Counter {
+        pub uses: AtomicU64,
+    }
+
+    /// Asks for your name
+    #[command]
+    pub async fn name(ctx: Ctx, GuildState(counter): GuildState<Counter>) -> Result {
+        counter.uses.fetch_add(1, Ordering::Relaxed);
+        let user = ctx.user_id();
+        let answer = ctx
+            .wait_for(move |message: &MessageCreate| message.author.id == user)
+            .timeout(mins(1));
+        ctx.reply("What is your name?").await?;
+        // A timeout is `None`, not an error.
+        let Some(message) = answer.await? else {
+            return Ok(());
+        };
+        message
+            .reply(format!("Hello, {}!", message.content))
+            .await?;
+        Ok(())
+    }
+
+    pub async fn count_reactions(ctx: EventCtx, message: MessageId) -> Result<usize> {
+        let reactions = ctx
+            .collect(move |reaction: &ReactionAdd| reaction.message_id == message)
+            .max(10)
+            .idle(secs(30))
+            .await?;
+        Ok(reactions.len())
+    }
+}
+
+/// A larger deployment: telemetry, cache policy, shard range, health.
+mod advanced {
+    use super::*;
+    use rda::cache::{CachePolicy, MemberPolicy};
+    use rda::config::ShardRange;
+    use rda::middleware::IgnoreBots;
+
+    pub async fn production() -> Result {
+        rda::telemetry::init_with(rda::telemetry::Telemetry::json())?;
+        Client::builder(Token::from_env()?)
+            .plugin(crate::plugins::Leveling { xp_per_message: 5 })
+            .middleware(IgnoreBots)
+            .intents(Intents::GUILD_MEMBERS)
+            .cache(
+                CachePolicy::default()
+                    .messages(rda::cache::Lru(100).keep(|message| message.pinned))
+                    .members(MemberPolicy::voice().or(MemberPolicy::own())),
+            )
+            .store(Store::local("data")?)
+            .shards(ShardRange::from_ordinal(0, 4, 16)?)
+            .health_server(([0, 0, 0, 0], 9000))
+            .run()
+            .await
     }
 }
 
@@ -474,7 +784,11 @@ mod tests {
     #[test]
     fn the_client_builds() {
         let token = Token::new("token").expect("a token");
-        let client = crate::client::client(token).expect("a valid setup");
+        let client = crate::client::client(token.clone()).expect("a valid setup");
         assert_eq!(client.commands().len(), 3);
+        let built = crate::plugins::with_plugin(token)
+            .build()
+            .expect("a valid setup");
+        assert_eq!(built.commands().len(), 2);
     }
 }
