@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- A Components V2 section in the guide's "Components and modals" page
+  (containers, sections, text displays, thumbnails, media galleries,
+  files, separators and the rules of the `IS_COMPONENTS_V2` flag), and
+  the `components_v2` example.
 - Component validation refuses thumbnail and media gallery alt text over
   1024 characters (`component::MAX_ALT_TEXT_CHARS`) before sending,
   naming the item by its path.

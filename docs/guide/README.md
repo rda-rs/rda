@@ -97,6 +97,7 @@ RDA_TOKEN=... cargo run -p rda-examples --example hello
 | `embeds` | Embeds: fields, footers and authors, colors, several embeds in one message |
 | `autocomplete` | Suggestions while the user types |
 | `buttons_poll` | Routed buttons that update a message, a select menu |
+| `components_v2` | Components V2 layouts: containers, sections, thumbnails, galleries, files |
 | `prompts` | A yes/no confirmation and a paginated list |
 | `modal_feedback` | Forms: routed `#[modal]` handlers and inline `ctx.modal()` |
 | `welcome_events` | Member and message events, collecting reactions |
