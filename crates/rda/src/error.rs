@@ -63,6 +63,10 @@ use rda_http::error::codes::{
 const CANNOT_FORWARD_TEXT: &str =
     "I can't forward that message because I'm not allowed to read its content.";
 
+/// What the user sees when a permission question cannot be answered from
+/// the cache yet.
+const PERMISSIONS_UNKNOWN_TEXT: &str = "The server is not loaded yet; try again in a moment.";
+
 /// Who lacks the permissions of a
 /// [`MissingPermissions`](ErrorKind::MissingPermissions) error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -107,8 +111,13 @@ pub enum ErrorKind {
     /// A permission or role hierarchy question, such as whether the bot
     /// may ban a member, could not be answered reliably because the
     /// cache lacks the data: the guild is not loaded yet, the bot's
-    /// membership or one of the roles involved is not cached. An internal
-    /// error.
+    /// membership or one of the roles involved is not cached.
+    ///
+    /// A [user error](Error::is_user): the cache usually fills within
+    /// moments, so the user is asked to try again ("The server is not
+    /// loaded yet; try again in a moment.", translatable under
+    /// `rda-permissions-unknown`, see [`texts`](crate::texts)). The
+    /// reason is kept in the kind and in the log line.
     PermissionsUnknown {
         /// What is missing.
         reason: rda_model::permissions::UnknownReason,
@@ -264,12 +273,33 @@ impl Error {
 
     /// The [`PermissionsUnknown`](ErrorKind::PermissionsUnknown) error for
     /// a permission question the cache cannot answer for `reason`.
+    ///
+    /// It is a [user error](Self::is_user) asking the user to try again in
+    /// a moment, in their language (key `rda-permissions-unknown`). Its
+    /// [`Display`](fmt::Display), which the log shows, names `reason` as
+    /// well.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::Error;
+    /// use rda::model::permissions::UnknownReason;
+    ///
+    /// let error = Error::permissions_unknown(UnknownReason::GuildNotReady);
+    /// assert!(error.is_user());
+    /// assert_eq!(
+    ///     error.user_message(),
+    ///     Some("The server is not loaded yet; try again in a moment.")
+    /// );
+    /// ```
     pub fn permissions_unknown(reason: rda_model::permissions::UnknownReason) -> Self {
         Self::new(
             ErrorKind::PermissionsUnknown { reason },
-            Some(format!("permissions could not be checked: {reason}")),
+            Some(PERMISSIONS_UNKNOWN_TEXT.to_owned()),
             None,
         )
+        .with_text(crate::texts::PERMISSIONS_UNKNOWN, Vec::new())
+        .context(format!("permissions could not be checked ({reason})"))
     }
 
     /// The [`MissingPermissions`](ErrorKind::MissingPermissions) error for
@@ -477,14 +507,16 @@ impl Error {
 
     /// Whether the error is meant for the user: [`Error::user`],
     /// [`Error::cooldown`], [`Error::missing_permissions`],
-    /// [`Error::missing_user_permissions`] and
-    /// [`Error::missing_bot_permissions`] errors.
+    /// [`Error::missing_user_permissions`],
+    /// [`Error::missing_bot_permissions`] and
+    /// [`Error::permissions_unknown`] errors, among others.
     pub fn is_user(&self) -> bool {
         match self.inner.kind {
             ErrorKind::User
             | ErrorKind::Cooldown { .. }
             | ErrorKind::MissingSku { .. }
-            | ErrorKind::NeedsInteraction => true,
+            | ErrorKind::NeedsInteraction
+            | ErrorKind::PermissionsUnknown { .. } => true,
             // A preflight denial carries its message; Discord's 50013
             // arrives as a source with no message and stays internal.
             ErrorKind::MissingPermissions { .. } => {
@@ -543,7 +575,9 @@ impl Error {
         match self.inner.kind {
             ErrorKind::RateLimited { retry_after } => RetryClass::After(retry_after),
             ErrorKind::Cooldown { remaining } => RetryClass::After(remaining),
-            ErrorKind::CapacityExceeded => RetryClass::Backoff,
+            ErrorKind::CapacityExceeded | ErrorKind::PermissionsUnknown { .. } => {
+                RetryClass::Backoff
+            }
             _ => RetryClass::Never,
         }
     }
@@ -586,7 +620,7 @@ impl Error {
         }
         match self.inner.kind {
             ErrorKind::MissingPermissions { .. } | ErrorKind::MissingAccess => Culprit::Permissions,
-            ErrorKind::CapacityExceeded => Culprit::Infra,
+            ErrorKind::CapacityExceeded | ErrorKind::PermissionsUnknown { .. } => Culprit::Infra,
             ErrorKind::WaitTimedOut => Culprit::User,
             _ if self.is_user() => Culprit::User,
             _ => Culprit::Developer,
@@ -1278,6 +1312,35 @@ mod tests {
             Some(160014),
             "Discord's error stays the source"
         );
+    }
+
+    #[test]
+    fn unknown_permissions_ask_the_user_to_try_again() {
+        use rda_model::permissions::UnknownReason;
+
+        let error = Error::permissions_unknown(UnknownReason::RolesMissing);
+
+        assert!(error.is_user());
+        assert_eq!(error.user_message(), Some(PERMISSIONS_UNKNOWN_TEXT));
+        assert_eq!(
+            error.user_message_in(&crate::texts::Translator::default()),
+            Some(PERMISSIONS_UNKNOWN_TEXT.to_owned())
+        );
+        assert_eq!(
+            *error.kind(),
+            ErrorKind::PermissionsUnknown {
+                reason: UnknownReason::RolesMissing
+            }
+        );
+        // The log line names the reason; the user's text does not.
+        let logged = error.to_string();
+        assert!(
+            logged.starts_with("permissions could not be checked ("),
+            "{logged}"
+        );
+        assert!(logged.ends_with(PERMISSIONS_UNKNOWN_TEXT), "{logged}");
+        assert_eq!(error.culprit(), Culprit::Infra);
+        assert_eq!(error.retry_class(), RetryClass::Backoff);
     }
 
     fn bytes_body() -> bytes::Bytes {

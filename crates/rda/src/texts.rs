@@ -25,6 +25,7 @@
 //! | `rda-missing-role` | `$count` (accepted roles) | You don't have the role needed to use this. |
 //! | `rda-premium-required` | | This is a premium feature. |
 //! | `rda-plugin-disabled` | | This feature is turned off in this server. |
+//! | `rda-permissions-unknown` | | The server is not loaded yet; try again in a moment. |
 //! | `rda-view-expired` | | This menu expired. |
 //! | `rda-component-invalid` | | This button is no longer valid. |
 //! | `rda-not-yours` | | This menu isn't yours. |
@@ -110,6 +111,10 @@ pub const MISSING_ROLE: &str = "rda-missing-role";
 pub const PREMIUM_REQUIRED: &str = "rda-premium-required";
 /// The key of the text for a command of a plugin turned off in the guild.
 pub const PLUGIN_DISABLED: &str = "rda-plugin-disabled";
+/// The key of the text for a permission or role hierarchy question the
+/// cache cannot answer yet (the guild, the bot's membership or a role is
+/// not loaded), shown for `ErrorKind::PermissionsUnknown`.
+pub const PERMISSIONS_UNKNOWN: &str = "rda-permissions-unknown";
 /// The key of the text for a handler that panicked or timed out before
 /// answering.
 pub const HANDLING_FAILED: &str = "rda-handling-failed";
@@ -398,6 +403,9 @@ fn german(text: &Text) -> Option<String> {
         .to_owned(),
         PREMIUM_REQUIRED => "Das ist eine Premium-Funktion.".to_owned(),
         PLUGIN_DISABLED => "Diese Funktion ist auf diesem Server ausgeschaltet.".to_owned(),
+        PERMISSIONS_UNKNOWN => {
+            "Der Server ist noch nicht geladen; versuche es gleich noch einmal.".to_owned()
+        }
         HANDLING_FAILED => "Bei der Verarbeitung ist etwas schiefgelaufen.".to_owned(),
         NOTHING_TO_SHOW => "Erledigt, aber es gab nichts anzuzeigen.".to_owned(),
         NOT_YOURS => "Dieses Menü gehört nicht dir.".to_owned(),
@@ -647,6 +655,14 @@ mod tests {
         assert_eq!(
             bot(2, "Manage Roles, Pin Messages"),
             "Mir fehlen hier die Berechtigungen Manage Roles, Pin Messages."
+        );
+    }
+
+    #[test]
+    fn the_permissions_unknown_text_has_a_german_translation() {
+        assert_eq!(
+            builtin("de", &text(PERMISSIONS_UNKNOWN, Vec::new())).as_deref(),
+            Some("Der Server ist noch nicht geladen; versuche es gleich noch einmal.")
         );
     }
 

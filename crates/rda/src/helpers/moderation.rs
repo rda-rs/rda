@@ -75,8 +75,9 @@ use crate::error::{Error, Result};
 ///
 /// Every method fails with
 /// [`ErrorKind::PermissionsUnknown`](crate::error::ErrorKind::PermissionsUnknown)
-/// (an internal error) when the cache lacks the data for a reliable
-/// answer, and with the "This only works in a server." user error
+/// when the cache lacks the data for a reliable answer (a user error
+/// asking to try again in a moment: the guild is usually still loading),
+/// and with the "This only works in a server." user error
 /// outside a guild.
 pub trait ModerationExt: MemberData {
     /// Whether the bot may ban this member: `BAN_MEMBERS`, the member is

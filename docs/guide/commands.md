@@ -1150,7 +1150,11 @@ check `MANAGE_NICKNAMES` or `MANAGE_ROLES` for the change itself.
 
 The answers come from the cache: when it lacks the guild, the bot's
 membership or a role, the methods fail with
-`ErrorKind::PermissionsUnknown` rather than guess. Without a handler
+`ErrorKind::PermissionsUnknown` rather than guess. Passed on with `?`,
+that error asks the user to try again in a moment ("The server is not
+loaded yet; try again in a moment.", also in German, translatable under
+`rda-permissions-unknown`): the cache usually fills within seconds of
+the bot connecting. Without a handler
 context, `Cache::moderation_by_bot` and `Cache::moderation_by` take the
 guild, the members and the time directly.
 

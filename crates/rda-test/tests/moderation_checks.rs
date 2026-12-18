@@ -202,3 +202,41 @@ async fn a_moderator_without_the_permission_is_refused() {
         content(&outcome)
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_guild_not_in_the_cache_asks_the_user_to_try_again() {
+    // The guild has not arrived yet: the cache knows nothing about it.
+    let bot = TestBot::new(|router| router.state(Arc::new(Cache::new())).register(ban));
+    bot.discord()
+        .respond_always(Method::Put, BANS, MockResponse::no_content());
+
+    let english = run(&bot, MODERATOR, &[MOD], TARGET, &[]).await;
+    let german = {
+        let roles: [String; 0] = [];
+        bot.slash("ban")
+            .guild(GUILD)
+            .user(MODERATOR)
+            .member_roles(&[MOD])
+            .locale("de")
+            .user_option("target", TARGET)
+            .resolved(
+                "members",
+                TARGET,
+                json!({"nick": null, "roles": roles, "joined_at": "2026-01-01T00:00:00Z",
+                       "flags": 0, "pending": false, "permissions": "0"}),
+            )
+            .send()
+            .await
+    };
+
+    assert_eq!(
+        content(&english),
+        "❌ The server is not loaded yet; try again in a moment."
+    );
+    assert!(english.reply().is_some_and(|reply| reply.ephemeral()));
+    assert_eq!(
+        content(&german),
+        "❌ Der Server ist noch nicht geladen; versuche es gleich noch einmal."
+    );
+    assert!(bot.discord().calls_to(Method::Put, BANS).is_empty());
+}

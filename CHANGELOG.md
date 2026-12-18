@@ -21,6 +21,10 @@ All crates in the workspace share one version and one changelog.
   gains `Cache::moderation_by_bot` and `Cache::moderation_by`, and
   `ErrorKind::PermissionsUnknown` reports a question the cache cannot
   answer (guild not loaded, the bot's membership or a role not cached).
+  It is a user error: the user is asked to try again in a moment ("The
+  server is not loaded yet; try again in a moment.", built in English
+  and German, translatable under `rda-permissions-unknown`), and its
+  culprit is `Infra` with `RetryClass::Backoff`.
 - `rda_model::permissions::moderation`: `check_moderation(guild, actor,
   target, action, now)` answers whether a member (the bot or a
   moderator) may kick, ban, time out or manage another member, with the
