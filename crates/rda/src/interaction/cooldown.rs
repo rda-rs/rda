@@ -506,8 +506,9 @@ mod tests {
         let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
             return;
         };
+        let prefix = crate::test_redis::prefix("cooldown");
         let store = rda_redis::RedisStore::builder(&url)
-            .prefix("rda-test:cooldown:")
+            .prefix(&prefix)
             .connect()
             .await
             .unwrap();
@@ -517,6 +518,7 @@ mod tests {
             rda_base::time::Clock::sleep(&clock, by).await;
         })
         .await;
+        crate::test_redis::delete_keys(&url, &prefix).await;
     }
 
     #[test]

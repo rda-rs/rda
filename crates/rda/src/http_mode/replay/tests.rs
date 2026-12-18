@@ -44,9 +44,10 @@ async fn a_redis_store_is_shared_by_replicas() {
         return;
     };
     let clock: Arc<dyn rda_base::time::Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+    let prefix = crate::test_redis::prefix("replay");
     let connect = || async {
         let store = rda_redis::RedisStore::builder(&url)
-            .prefix("rda-test:replay:")
+            .prefix(&prefix)
             .connect()
             .await
             .unwrap();
@@ -56,6 +57,7 @@ async fn a_redis_store_is_shared_by_replicas() {
     let fresh = fresh_id();
     assert!(first.first_time(fresh, secs(30)).await.unwrap());
     assert!(!second.first_time(fresh, secs(30)).await.unwrap());
+    crate::test_redis::delete_keys(&url, &prefix).await;
 }
 
 #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]

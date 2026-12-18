@@ -1466,12 +1466,7 @@ mod tests {
         let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
             return;
         };
-        #[allow(clippy::disallowed_methods, reason = "a unique key prefix per run")]
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let prefix = format!("rda-test:resolve:{nanos}:");
+        let prefix = crate::test_redis::prefix("resolve");
         let store = RedisStore::builder(&url)
             .prefix(&prefix)
             .connect()
@@ -1511,6 +1506,7 @@ mod tests {
             .unwrap();
         assert_eq!(thread.guild_id, guild());
         assert!(discord.paths.lock().unwrap().is_empty(), "no REST request");
+        crate::test_redis::delete_keys(&url, &prefix).await;
     }
 
     /// A resolver with no local cache, asking a mock Discord that knows the

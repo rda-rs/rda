@@ -229,6 +229,37 @@ async fn processes_with_a_redis_store_share_the_identify_pacing() {
         builder().store(store().await),
     )
     .await;
+    delete_keys(&url, &prefix).await;
+}
+
+/// Deletes every key under `prefix` on the Redis server at `url`, so
+/// repeated runs do not fill the test database.
+async fn delete_keys(url: &str, prefix: &str) {
+    let client = redis::Client::open(url).unwrap();
+    let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+    let mut cursor = 0_u64;
+    loop {
+        let (next, keys): (u64, Vec<String>) = redis::cmd("SCAN")
+            .arg(cursor)
+            .arg("MATCH")
+            .arg(format!("{prefix}*"))
+            .arg("COUNT")
+            .arg(1000)
+            .query_async(&mut connection)
+            .await
+            .unwrap();
+        if !keys.is_empty() {
+            let _: u64 = redis::cmd("UNLINK")
+                .arg(keys)
+                .query_async(&mut connection)
+                .await
+                .unwrap();
+        }
+        if next == 0 {
+            break;
+        }
+        cursor = next;
+    }
 }
 
 #[tokio::test]

@@ -153,6 +153,8 @@ tokio = { workspace = true, features = ["macros", "rt", "sync", "time", "test-ut
 aws-lc-rs = { workspace = true, features = ["aws-lc-sys", "prebuilt-nasm"] }
 # Transactions of the user's own in the tests of transactional jobs.
 tokio-postgres = { workspace = true }
+# Removes the keys the tests against a real Redis server wrote.
+redis = { workspace = true }
 
 [lints]
 workspace = true

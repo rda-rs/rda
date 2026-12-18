@@ -823,11 +823,7 @@ mod tests {
             return;
         };
         let clock = Arc::new(rda_rt::tokio::RealClock::new());
-        let prefix = format!(
-            "rda-test:store:{}:{}:",
-            std::process::id(),
-            rda_base::time::Clock::wall(&clock).as_unix_millis()
-        );
+        let prefix = crate::test_redis::prefix("store");
         let connect = || async {
             Store::from_redis(
                 rda_redis::RedisStore::builder(&url)
@@ -848,6 +844,7 @@ mod tests {
         let queue = one.identify_queue(clock.clone(), 1).unwrap();
         queue.acquire(0).await.unwrap();
         two.kv().delete("k", Expect::Any).await.unwrap();
+        crate::test_redis::delete_keys(&url, &prefix).await;
         // Connecting fails without showing the password.
         let error = Store::redis("redis://:hunter2@127.0.0.1:1")
             .await

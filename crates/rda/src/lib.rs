@@ -187,6 +187,8 @@ mod sync;
 pub mod tasks;
 #[cfg(feature = "telemetry")]
 pub mod telemetry;
+#[cfg(all(test, feature = "redis", not(target_arch = "wasm32")))]
+mod test_redis;
 #[cfg(any(
     feature = "framework",
     all(feature = "webhook-events", not(target_arch = "wasm32"))

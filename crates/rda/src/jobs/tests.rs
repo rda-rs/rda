@@ -1556,15 +1556,17 @@ async fn a_global_limit_holds_on_redis() {
         return;
     };
     let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+    let prefix = crate::test_redis::prefix("jobs");
     let connect = || async {
         let store = rda_redis::RedisStore::builder(&url)
-            .prefix("rda-test:jobs:")
+            .prefix(&prefix)
             .connect()
             .await
             .unwrap();
         Store::from_redis(store, Arc::clone(&clock))
     };
     a_global_limit_holds_on(connect().await, connect().await).await;
+    crate::test_redis::delete_keys(&url, &prefix).await;
 }
 
 /// Handles items 0..10 in chunks of 3, one second each; the chunk at 6

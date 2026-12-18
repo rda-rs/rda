@@ -63,6 +63,8 @@ rda-store = { path = "../rda-store", features = ["local"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
+# Removes the keys the tests against a real Redis server wrote.
+redis = { workspace = true }
 
 [lints]
 workspace = true
