@@ -59,9 +59,12 @@ use rda_http::api::{
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEventUsers};
+use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{DmChannel, Thread};
 use rda_model::guild::{Emoji, GuildMember};
-use rda_model::id::{ChannelId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId, UserId};
+use rda_model::id::{
+    AutoModerationRuleId, ChannelId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId, UserId,
+};
 use rda_model::invite::Invite;
 use rda_model::message::{Message, MessageFlags, MessageReferenceType, ReactionEmoji};
 use rda_model::permissions::Permissions;
@@ -80,6 +83,7 @@ use crate::middleware::{Chain, OutgoingKind, point};
 use crate::setup::IntoCommands;
 
 mod audit_log;
+mod automod;
 mod channels;
 pub(crate) mod emojis;
 mod image;
@@ -93,6 +97,9 @@ mod scheduled_events;
 mod webhooks;
 
 pub use audit_log::AuditLog;
+pub use automod::{
+    AutoModAction, AutoModTrigger, CreateAutoModRule, DeleteAutoModRule, EditAutoModRule,
+};
 pub use channels::{
     CreateChannel, CreatePost, CreateThread, DeleteChannel, EditChannel, EditThread, Purge,
 };
@@ -2522,6 +2529,119 @@ pub trait GuildIdExt {
         via: &impl AsHttp,
         event: ScheduledEventId,
     ) -> ScheduledEventUsers;
+
+    /// Fetches the guild's auto moderation rules. Needs the Manage Guild
+    /// permission.
+    ///
+    /// Low-level equivalent: [`Api::list_auto_moderation_rules`](rda_http::client::Api::list_auto_moderation_rules).
+    ///
+    /// # Errors
+    ///
+    /// A `MissingPermissions` user error when the client's permission
+    /// preflight knows the bot lacks Manage Guild; otherwise when Discord
+    /// rejects the request.
+    // discord: developers/resources/auto-moderation.mdx, "List Auto
+    // Moderation Rules for Guild" (MANAGE_GUILD).
+    fn fetch_automod_rules(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<Vec<AutoModerationRule>>>;
+
+    /// Fetches the auto moderation rule `rule`. Needs the Manage Guild
+    /// permission.
+    ///
+    /// Low-level equivalent: [`Api::get_auto_moderation_rule`](rda_http::client::Api::get_auto_moderation_rule).
+    ///
+    /// # Errors
+    ///
+    /// A `MissingPermissions` user error when the client's permission
+    /// preflight knows the bot lacks Manage Guild; otherwise when Discord
+    /// rejects the request, for example for an unknown rule.
+    // discord: developers/resources/auto-moderation.mdx, "Get Auto
+    // Moderation Rule" (MANAGE_GUILD).
+    fn fetch_automod_rule(
+        self,
+        via: &impl AsHttp,
+        rule: AutoModerationRuleId,
+    ) -> BoxFuture<'static, Result<AutoModerationRule>>;
+
+    /// Creates an auto moderation rule named `name` (1 to 100 characters)
+    /// that checks messages for `trigger`: keywords, spam, Discord's
+    /// preset word lists or mention spam. Add 1 to 5
+    /// [actions](CreateAutoModRule::action), turn it
+    /// [on](CreateAutoModRule::enabled) (Discord creates rules disabled),
+    /// exempt roles and channels and set an audit log reason on the
+    /// returned [`CreateAutoModRule`], then await it for the rule.
+    ///
+    /// Needs the Manage Guild permission, and Moderate Members for a
+    /// [timeout](AutoModAction::Timeout) action; with the permission
+    /// preflight on, they are checked first. A guild can have up to 6
+    /// keyword rules and one rule of each other kind.
+    ///
+    /// Low-level equivalent: [`Api::create_auto_moderation_rule`](rda_http::client::Api::create_auto_moderation_rule).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, log: rda::model::id::ChannelId) -> rda::Result {
+    /// use std::time::Duration;
+    ///
+    /// use rda::ext::{AutoModAction, AutoModTrigger};
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .create_automod_rule(&ctx, "No invites", AutoModTrigger::keywords(["discord.gg/*"]))
+    ///     .action(AutoModAction::block_with("Invites are not allowed here."))
+    ///     .action(AutoModAction::alert(log))
+    ///     .action(AutoModAction::timeout(Duration::from_secs(600)))
+    ///     .enabled(true)
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/auto-moderation.mdx, "Create Auto
+    // Moderation Rule" (MANAGE_GUILD, X-Audit-Log-Reason) and "Trigger
+    // Types" (rules per guild).
+    fn create_automod_rule(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        trigger: AutoModTrigger,
+    ) -> CreateAutoModRule;
+
+    /// Changes the auto moderation rule `rule`: its name, trigger
+    /// settings, actions, exempt roles and channels, or whether it is on.
+    /// Set the changes and an audit log reason on the returned
+    /// [`EditAutoModRule`], then await it for the rule as it is
+    /// afterwards. The kind of trigger cannot change. Needs the Manage
+    /// Guild permission (checked by the preflight).
+    ///
+    /// Low-level equivalent: [`Api::update_auto_moderation_rule`](rda_http::client::Api::update_auto_moderation_rule).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, rule: rda::model::id::AutoModerationRuleId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?.edit_automod_rule(&ctx, rule).enabled(false).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/auto-moderation.mdx, "Modify Auto
+    // Moderation Rule".
+    fn edit_automod_rule(self, via: &impl AsHttp, rule: AutoModerationRuleId) -> EditAutoModRule;
+
+    /// Deletes the auto moderation rule `rule`. Set an audit log reason on
+    /// the returned [`DeleteAutoModRule`], then await it. Needs the Manage
+    /// Guild permission (checked by the preflight).
+    ///
+    /// Low-level equivalent: [`Api::delete_auto_moderation_rule`](rda_http::client::Api::delete_auto_moderation_rule).
+    // discord: developers/resources/auto-moderation.mdx, "Delete Auto
+    // Moderation Rule".
+    fn delete_automod_rule(
+        self,
+        via: &impl AsHttp,
+        rule: AutoModerationRuleId,
+    ) -> DeleteAutoModRule;
 }
 
 impl GuildIdExt for GuildId {
@@ -2751,6 +2871,56 @@ impl GuildIdExt for GuildId {
         event: ScheduledEventId,
     ) -> ScheduledEventUsers {
         via.as_http().scheduled_event_users(self, event)
+    }
+
+    fn fetch_automod_rules(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<Vec<AutoModerationRule>>> {
+        let (http, gate) = (via.as_http().clone(), Gate::of(via));
+        Box::pin(async move {
+            gate.guild(self, Permissions::MANAGE_GUILD)?;
+            Ok(http.api().list_auto_moderation_rules(self).await?)
+        })
+    }
+
+    fn fetch_automod_rule(
+        self,
+        via: &impl AsHttp,
+        rule: AutoModerationRuleId,
+    ) -> BoxFuture<'static, Result<AutoModerationRule>> {
+        let (http, gate) = (via.as_http().clone(), Gate::of(via));
+        Box::pin(async move {
+            gate.guild(self, Permissions::MANAGE_GUILD)?;
+            Ok(http.api().get_auto_moderation_rule(self, rule).await?)
+        })
+    }
+
+    fn create_automod_rule(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        trigger: AutoModTrigger,
+    ) -> CreateAutoModRule {
+        CreateAutoModRule::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self,
+            name.into(),
+            trigger,
+        )
+    }
+
+    fn edit_automod_rule(self, via: &impl AsHttp, rule: AutoModerationRuleId) -> EditAutoModRule {
+        EditAutoModRule::new(via.as_http().clone(), Gate::of(via), self, rule)
+    }
+
+    fn delete_automod_rule(
+        self,
+        via: &impl AsHttp,
+        rule: AutoModerationRuleId,
+    ) -> DeleteAutoModRule {
+        DeleteAutoModRule::new(via.as_http().clone(), Gate::of(via), self, rule)
     }
 }
 

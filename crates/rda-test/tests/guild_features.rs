@@ -3,12 +3,14 @@
 //! screen) against a mock Discord.
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use rda::ext::{EventLocation, GuildIdExt as _};
+use rda::ext::{AutoModAction, AutoModTrigger, EventLocation, GuildIdExt as _};
 use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::route::Method;
-use rda_model::id::{ChannelId, GuildId, ScheduledEventId, UserId};
+use rda_model::automod::AutomodKeywordPresetType;
+use rda_model::id::{AutoModerationRuleId, ChannelId, GuildId, RoleId, ScheduledEventId, UserId};
 use rda_model::secret::Token;
 use rda_model::timestamp::Timestamp;
 use rda_rt::test::TestClock;
@@ -19,6 +21,8 @@ use serde_json::json;
 const EVENTS: &str = "/guilds/{guild_id}/scheduled-events";
 const EVENT: &str = "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}";
 const EVENT_USERS: &str = "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users";
+const RULES: &str = "/guilds/{guild_id}/auto-moderation/rules";
+const RULE: &str = "/guilds/{guild_id}/auto-moderation/rules/{rule_id}";
 /// The first bytes of a PNG file, enough for its type to be recognized.
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nab";
 
@@ -303,4 +307,235 @@ async fn scheduled_events_are_fetched_deleted_and_their_users_paged() {
         pages[1].path_and_query,
         "/api/v10/guilds/9/scheduled-events/12/users?after=6&limit=2&with_member=true"
     );
+}
+
+fn rule_json() -> String {
+    json!({
+        "id": "30", "guild_id": "9", "name": "No invites", "creator_id": "1",
+        "event_type": 1, "trigger_type": 1,
+        "trigger_metadata": {"keyword_filter": ["discord.gg/*"], "regex_patterns": [],
+            "allow_list": []},
+        "actions": [{"type": 1, "metadata": {}}],
+        "enabled": true, "exempt_roles": [], "exempt_channels": []
+    })
+    .to_string()
+}
+
+#[tokio::test(start_paused = true)]
+async fn automod_rules_are_created_for_each_trigger() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, RULES, MockResponse::json(200, rule_json()));
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let log = ChannelId::new(40).unwrap();
+    let (staff, bots) = (RoleId::new(5).unwrap(), RoleId::new(6).unwrap());
+
+    guild
+        .create_automod_rule(
+            &http,
+            "No invites",
+            AutoModTrigger::keywords(["discord.gg/*"])
+                .regex([r"(?i)free\s+nitro"])
+                .allow(["discord.gg/rda"]),
+        )
+        .action(AutoModAction::block_with("No invites, please."))
+        .action(AutoModAction::alert(log))
+        .action(AutoModAction::timeout(Duration::from_secs(600)))
+        .enabled(true)
+        .exempt_roles([staff, bots, staff])
+        .exempt_channels([log])
+        .reason("Invite spam")
+        .await
+        .unwrap();
+    guild
+        .create_automod_rule(&http, "Spam", AutoModTrigger::spam())
+        .action(AutoModAction::block())
+        .await
+        .unwrap();
+    guild
+        .create_automod_rule(
+            &http,
+            "Words",
+            AutoModTrigger::presets([
+                AutomodKeywordPresetType::Slurs,
+                AutomodKeywordPresetType::Profanity,
+                AutomodKeywordPresetType::Slurs,
+            ])
+            .allow(["darn"]),
+        )
+        .action(AutoModAction::block())
+        .await
+        .unwrap();
+    guild
+        .create_automod_rule(
+            &http,
+            "Mentions",
+            AutoModTrigger::mention_spam(10).raid_protection(true),
+        )
+        .action(AutoModAction::block())
+        .await
+        .unwrap();
+
+    let posts = discord.calls_to(Method::Post, RULES);
+    assert_eq!(
+        body(&posts[0]),
+        json!({
+            "name": "No invites", "event_type": 1, "trigger_type": 1,
+            "trigger_metadata": {"keyword_filter": ["discord.gg/*"],
+                "regex_patterns": [r"(?i)free\s+nitro"], "allow_list": ["discord.gg/rda"]},
+            "actions": [
+                {"type": 1, "metadata": {"custom_message": "No invites, please."}},
+                {"type": 2, "metadata": {"channel_id": "40"}},
+                {"type": 3, "metadata": {"duration_seconds": 600}}
+            ],
+            "enabled": true, "exempt_roles": ["5", "6"], "exempt_channels": ["40"]
+        })
+    );
+    assert_eq!(posts[0].headers["x-audit-log-reason"], "Invite%20spam");
+    assert_eq!(
+        body(&posts[1]),
+        json!({
+            "name": "Spam", "event_type": 1, "trigger_type": 3,
+            "actions": [{"type": 1, "metadata": {}}]
+        })
+    );
+    assert_eq!(
+        body(&posts[2])["trigger_metadata"],
+        json!({"presets": [3, 1], "allow_list": ["darn"]})
+    );
+    assert_eq!(body(&posts[2])["trigger_type"], 4);
+    assert_eq!(
+        body(&posts[3])["trigger_metadata"],
+        json!({"mention_total_limit": 10, "mention_raid_protection_enabled": true})
+    );
+    assert_eq!(body(&posts[3])["trigger_type"], 5);
+}
+
+#[tokio::test(start_paused = true)]
+async fn automod_rules_are_listed_edited_and_deleted() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Get,
+        RULES,
+        MockResponse::json(200, format!("[{}]", rule_json())),
+    );
+    discord.respond(Method::Get, RULE, MockResponse::json(200, rule_json()));
+    discord.respond_always(Method::Patch, RULE, MockResponse::json(200, rule_json()));
+    discord.respond(Method::Delete, RULE, MockResponse::no_content());
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let rule = AutoModerationRuleId::new(30).unwrap();
+
+    let listed = guild.fetch_automod_rules(&http).await.unwrap();
+    guild.fetch_automod_rule(&http, rule).await.unwrap();
+    guild
+        .edit_automod_rule(&http, rule)
+        .name("Invites")
+        .trigger(AutoModTrigger::keywords(["discord.gg/*", "dsc.gg/*"]))
+        .actions([AutoModAction::block()])
+        .exempt_roles([])
+        .reason("Wider")
+        .await
+        .unwrap();
+    guild
+        .edit_automod_rule(&http, rule)
+        .enabled(false)
+        .await
+        .unwrap();
+    guild
+        .delete_automod_rule(&http, rule)
+        .reason("Unused")
+        .await
+        .unwrap();
+
+    assert_eq!(listed.len(), 1);
+    let edits = discord.calls_to(Method::Patch, RULE);
+    assert_eq!(
+        edits[0].path_and_query,
+        "/api/v10/guilds/9/auto-moderation/rules/30"
+    );
+    assert_eq!(
+        body(&edits[0]),
+        json!({
+            "name": "Invites",
+            "trigger_metadata": {"keyword_filter": ["discord.gg/*", "dsc.gg/*"]},
+            "actions": [{"type": 1, "metadata": {}}], "exempt_roles": []
+        })
+    );
+    assert_eq!(edits[0].headers["x-audit-log-reason"], "Wider");
+    assert_eq!(body(&edits[1]), json!({"enabled": false}));
+    let deletes = discord.calls_to(Method::Delete, RULE);
+    assert_eq!(deletes[0].headers["x-audit-log-reason"], "Unused");
+}
+
+#[tokio::test(start_paused = true)]
+async fn bad_automod_rules_are_refused_before_sending() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let rule = AutoModerationRuleId::new(30).unwrap();
+    let block = AutoModAction::block;
+    let create = |name: &str, trigger: AutoModTrigger| {
+        guild.create_automod_rule(&http, name.to_owned(), trigger)
+    };
+
+    let errors = [
+        // No action.
+        create("Rule", AutoModTrigger::spam()).await.unwrap_err(),
+        create("", AutoModTrigger::spam())
+            .action(block())
+            .await
+            .unwrap_err(),
+        create("Rule", AutoModTrigger::spam())
+            .action(AutoModAction::timeout(Duration::from_secs(60)))
+            .await
+            .unwrap_err(),
+        create("Rule", AutoModTrigger::keywords(["a"]))
+            .action(AutoModAction::timeout(Duration::from_secs(2_419_201)))
+            .await
+            .unwrap_err(),
+        create("Rule", AutoModTrigger::keywords(["x".repeat(61)]))
+            .action(block())
+            .await
+            .unwrap_err(),
+        create("Rule", AutoModTrigger::keywords(["a"]).regex(vec!["b"; 11]))
+            .action(block())
+            .await
+            .unwrap_err(),
+        create("Rule", AutoModTrigger::spam().regex(["a"]))
+            .action(block())
+            .await
+            .unwrap_err(),
+        create("Rule", AutoModTrigger::mention_spam(51))
+            .action(block())
+            .await
+            .unwrap_err(),
+        create("Rule", AutoModTrigger::keywords(["a"]))
+            .action(AutoModAction::block_with("x".repeat(151)))
+            .await
+            .unwrap_err(),
+        create("Rule", AutoModTrigger::keywords(["a"]))
+            .action(block())
+            .action(block())
+            .action(block())
+            .action(block())
+            .action(block())
+            .action(block())
+            .await
+            .unwrap_err(),
+        create("Rule", AutoModTrigger::keywords(["a"]))
+            .action(block())
+            .exempt_roles((1..=21).map(|id| RoleId::new(id).unwrap()))
+            .await
+            .unwrap_err(),
+        guild
+            .edit_automod_rule(&http, rule)
+            .actions([])
+            .await
+            .unwrap_err(),
+    ];
+    for error in errors {
+        assert!(error.is_user(), "{error}");
+    }
+    assert!(discord.calls().is_empty());
 }

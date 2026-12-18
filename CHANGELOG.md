@@ -10,6 +10,19 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Auto moderation helpers on `GuildIdExt`: `fetch_automod_rules`,
+  `fetch_automod_rule`, `create_automod_rule(name, trigger)`
+  (`CreateAutoModRule`, with `action`, `enabled`, `exempt_roles`,
+  `exempt_channels` and `reason`), `edit_automod_rule`
+  (`EditAutoModRule`) and `delete_automod_rule` (`DeleteAutoModRule`).
+  `AutoModTrigger` describes the rule (`keywords` with `regex` and
+  `allow`, `spam`, `presets`, `mention_spam` with `raid_protection`) and
+  `AutoModAction` what it does (`block`, `block_with`, `alert`,
+  `timeout`). Names, list sizes and entry lengths, mention limits,
+  block messages, timeouts outside 28 days or on rules that cannot time
+  out, and settings a kind of rule does not have fail with a user error
+  before anything is sent; with the permission preflight on, Manage
+  Guild (and Moderate Members for a timeout) is checked first.
 - Scheduled event helpers on `GuildIdExt`: `fetch_scheduled_events`
   and `fetch_scheduled_event` (with `with_user_count`),
   `create_scheduled_event(name, start, location)` for a stage or voice

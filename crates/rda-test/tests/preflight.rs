@@ -471,3 +471,46 @@ async fn an_external_scheduled_event_needs_create_events() {
     );
     assert!(discord.calls().is_empty(), "nothing reached Discord");
 }
+
+#[tokio::test(start_paused = true)]
+async fn auto_moderation_needs_manage_guild_and_moderate_members_for_timeouts() {
+    use rda::ext::{AutoModAction, AutoModTrigger};
+
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let guild = GuildId::new(GUILD).unwrap();
+    let rule = rda_model::id::AutoModerationRuleId::new(30).unwrap();
+
+    let error = guild
+        .create_automod_rule(
+            &via,
+            "No invites",
+            AutoModTrigger::keywords(["discord.gg/*"]),
+        )
+        .action(AutoModAction::timeout(std::time::Duration::from_secs(60)))
+        .await
+        .unwrap_err();
+    let missing = error.user_message().unwrap();
+    assert!(
+        missing.contains("Manage Guild") && missing.contains("Timeout Members"),
+        "{missing}"
+    );
+    for error in [
+        guild.fetch_automod_rules(&via).await.unwrap_err(),
+        guild.fetch_automod_rule(&via, rule).await.unwrap_err(),
+        guild
+            .edit_automod_rule(&via, rule)
+            .enabled(false)
+            .await
+            .unwrap_err(),
+        guild.delete_automod_rule(&via, rule).await.unwrap_err(),
+    ] {
+        assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
+        assert!(
+            error.user_message().unwrap().contains("Manage Guild"),
+            "{:?}",
+            error.user_message()
+        );
+    }
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}
