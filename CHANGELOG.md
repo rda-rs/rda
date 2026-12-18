@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Http::server_date()` returns the `Date` header of the latest response
+  that came straight from Discord (not through a REST proxy) with the
+  instant it arrived, as a `ServerDate`: a coarse reading of Discord's
+  clock, to within a second.
 - `Priority::scope(future)` runs a future with a default request
   priority: every request it sends without its own `.priority(..)` goes
   with that priority instead of `Realtime`, and `Priority::current()`

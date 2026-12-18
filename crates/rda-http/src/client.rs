@@ -36,8 +36,10 @@ use crate::route::{Major, Method, Route, RouteKind};
 use crate::sync::{Sender, oneshot};
 use crate::transport::{Transport, TransportError, TransportErrorKind};
 
+mod date;
 mod scope;
 
+pub use self::date::ServerDate;
 pub use self::scope::PriorityScope;
 
 /// The Discord API version this client speaks.
@@ -86,6 +88,8 @@ struct Guard {
     background_next: Mono,
     /// When the sublimits that answered 429 reset, per request shape.
     sublimits: Sublimits,
+    /// The `Date` of the latest response straight from Discord.
+    server_date: Option<ServerDate>,
 }
 
 /// A request body with its content type.
@@ -626,6 +630,7 @@ impl HttpBuilder {
                 banned_until: Mono::ZERO,
                 background_next: Mono::ZERO,
                 sublimits: Sublimits::default(),
+                server_date: None,
             }),
         };
         // On wasm32 the transport and clock need not be `Send`: everything
@@ -994,6 +999,17 @@ impl Http {
             );
         }
         first
+    }
+
+    /// The `Date` header of the latest response that came straight from
+    /// Discord, with when it arrived; `None` before the first one.
+    /// Responses through a [REST proxy](crate::proxy) are left out, since
+    /// the proxy's clock may answer them.
+    ///
+    /// The clock skew tracking of the `rda` crate uses it to cross-check
+    /// its estimate; see [`ServerDate`] for what it can tell.
+    pub fn server_date(&self) -> Option<ServerDate> {
+        self.0.lock().server_date
     }
 
     /// The dry-run settings, if the client runs a
@@ -1422,6 +1438,15 @@ impl Http {
                     .and_then(|value| value.to_str().ok())
             };
             let headers = RateLimitHeaders::parse(lookup);
+            // A proxy may answer with its own clock: only Discord's counts.
+            if !inner.proxied(route)
+                && let Some(date) = lookup("date").and_then(date::parse)
+            {
+                inner.lock().server_date = Some(ServerDate {
+                    received: inner.clock.mono(),
+                    date,
+                });
+            }
             let status = parts.status.as_u16();
             // Only Discord's own failures count: a 429 or a 4xx is an
             // answer from a working API.
