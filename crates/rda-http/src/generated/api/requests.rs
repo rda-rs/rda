@@ -5073,11 +5073,17 @@ pub struct CreateMessageInteractionCallbackRequest {
 }
 impl CreateMessageInteractionCallbackRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `kind`: How to answer: with a message now, or deferred (the user sees a loading
+    ///   state and the bot edits the response later).
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(kind: rda_model::interaction::InteractionCallbackType) -> Self {
         Self { data: None, kind }
     }
-    /// The `data` field.
+    /// The response message. Not needed for a deferred response, apart from the
+    /// `EPHEMERAL` flag.
     pub fn data(mut self, data: crate::api::IncomingWebhookInteractionRequest) -> Self {
         self.data = Some(data);
         self
@@ -5678,6 +5684,12 @@ pub struct CreateWebhookRequest {
 }
 impl CreateWebhookRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The webhook's default name, 1 to 80 characters. It may not contain
+    ///   `clyde` or `discord` (in any case) and must follow Discord's nickname
+    ///   rules.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -5685,7 +5697,7 @@ impl CreateWebhookRequest {
             name: name.into(),
         }
     }
-    /// The `avatar` field.
+    /// The webhook's default avatar as a data URI.
     pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
         self.avatar = Some(avatar.into());
         self
@@ -6758,6 +6770,10 @@ pub struct GithubAuthor {
 }
 impl GithubAuthor {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The commit author's name.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -6765,7 +6781,7 @@ impl GithubAuthor {
             username: None,
         }
     }
-    /// The `username` field.
+    /// The commit author's GitHub login, when the author has an account.
     pub fn username(mut self, username: impl Into<rda_model::str::Str>) -> Self {
         self.username = Some(username.into());
         self
@@ -6793,6 +6809,10 @@ pub struct GithubCheckApp {
 }
 impl GithubCheckApp {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The app's name.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self { name: name.into() }
@@ -6817,6 +6837,10 @@ pub struct GithubCheckPullRequest {
 }
 impl GithubCheckPullRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `number`: The pull request's number.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(number: i64) -> Self {
         Self { number }
@@ -6847,6 +6871,12 @@ pub struct GithubCheckRun {
 }
 impl GithubCheckRun {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `check_suite`: The suite the check run belongs to.
+    /// - `html_url`: The link to the item on GitHub.
+    /// - `name`: The check's name.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         check_suite: crate::api::GithubCheckSuite,
@@ -6863,22 +6893,22 @@ impl GithubCheckRun {
             pull_requests: None,
         }
     }
-    /// The `conclusion` field.
+    /// The result once finished, such as `success` or `failure`.
     pub fn conclusion(mut self, conclusion: impl Into<rda_model::str::Str>) -> Self {
         self.conclusion = Some(conclusion.into());
         self
     }
-    /// The `details_url` field.
+    /// A link to more details from the check's provider.
     pub fn details_url(mut self, details_url: impl Into<rda_model::str::Str>) -> Self {
         self.details_url = Some(details_url.into());
         self
     }
-    /// The `output` field.
+    /// The check's title and summary.
     pub fn output(mut self, output: crate::api::GithubCheckRunOutput) -> Self {
         self.output = Some(output);
         self
     }
-    /// The `pull_requests` field.
+    /// The pull requests the check ran for.
     pub fn pull_requests(
         mut self,
         pull_requests: impl IntoIterator<Item = crate::api::GithubCheckPullRequest>,
@@ -6925,12 +6955,12 @@ impl GithubCheckRunOutput {
     pub fn new() -> Self {
         Self { summary: None, title: None }
     }
-    /// The `summary` field.
+    /// The summary of the check's output.
     pub fn summary(mut self, summary: impl Into<rda_model::str::Str>) -> Self {
         self.summary = Some(summary.into());
         self
     }
-    /// The `title` field.
+    /// The title of the check's output.
     pub fn title(mut self, title: impl Into<rda_model::str::Str>) -> Self {
         self.title = Some(title.into());
         self
@@ -6969,6 +6999,11 @@ pub struct GithubCheckSuite {
 }
 impl GithubCheckSuite {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `app`: The GitHub App that ran the suite.
+    /// - `head_sha`: The commit hash the suite ran on.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         app: crate::api::GithubCheckApp,
@@ -6982,17 +7017,17 @@ impl GithubCheckSuite {
             pull_requests: None,
         }
     }
-    /// The `conclusion` field.
+    /// The result once finished, such as `success` or `failure`.
     pub fn conclusion(mut self, conclusion: impl Into<rda_model::str::Str>) -> Self {
         self.conclusion = Some(conclusion.into());
         self
     }
-    /// The `head_branch` field.
+    /// The branch the suite ran on.
     pub fn head_branch(mut self, head_branch: impl Into<rda_model::str::Str>) -> Self {
         self.head_branch = Some(head_branch.into());
         self
     }
-    /// The `pull_requests` field.
+    /// The pull requests the check ran for.
     pub fn pull_requests(
         mut self,
         pull_requests: impl IntoIterator<Item = crate::api::GithubCheckPullRequest>,
@@ -7034,6 +7069,13 @@ pub struct GithubComment {
 }
 impl GithubComment {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `body`: The comment text, in GitHub Markdown.
+    /// - `html_url`: The link to the item on GitHub.
+    /// - `id`: The numeric GitHub ID.
+    /// - `user`: The GitHub user who wrote it.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         body: impl Into<rda_model::str::Str>,
@@ -7049,7 +7091,7 @@ impl GithubComment {
             user,
         }
     }
-    /// The `commit_id` field.
+    /// The commit a commit comment is on.
     pub fn commit_id(mut self, commit_id: impl Into<rda_model::str::Str>) -> Self {
         self.commit_id = Some(commit_id.into());
         self
@@ -7083,6 +7125,13 @@ pub struct GithubCommit {
 }
 impl GithubCommit {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `author`: The commit's author.
+    /// - `id`: The commit hash.
+    /// - `message`: The commit message.
+    /// - `url`: The link to the commit.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         author: crate::api::GithubAuthor,
@@ -7125,6 +7174,13 @@ pub struct GithubDiscussion {
 }
 impl GithubDiscussion {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `html_url`: The link to the item on GitHub.
+    /// - `number`: The number shown after `#` in the repository.
+    /// - `title`: The title.
+    /// - `user`: The GitHub user who wrote it.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         html_url: impl Into<rda_model::str::Str>,
@@ -7141,7 +7197,7 @@ impl GithubDiscussion {
             user,
         }
     }
-    /// The `answer_html_url` field.
+    /// The link to the comment marked as the answer.
     pub fn answer_html_url(
         mut self,
         answer_html_url: impl Into<rda_model::str::Str>,
@@ -7149,7 +7205,7 @@ impl GithubDiscussion {
         self.answer_html_url = Some(answer_html_url.into());
         self
     }
-    /// The `body` field.
+    /// The text, in GitHub Markdown.
     pub fn body(mut self, body: impl Into<rda_model::str::Str>) -> Self {
         self.body = Some(body.into());
         self
@@ -7189,6 +7245,14 @@ pub struct GithubIssue {
 }
 impl GithubIssue {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `html_url`: The link to the item on GitHub.
+    /// - `id`: The numeric GitHub ID.
+    /// - `number`: The number shown after `#` in the repository.
+    /// - `title`: The title.
+    /// - `user`: The GitHub user who wrote it.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         html_url: impl Into<rda_model::str::Str>,
@@ -7207,12 +7271,13 @@ impl GithubIssue {
             user,
         }
     }
-    /// The `body` field.
+    /// The text, in GitHub Markdown.
     pub fn body(mut self, body: impl Into<rda_model::str::Str>) -> Self {
         self.body = Some(body.into());
         self
     }
-    /// The `pull_request` field.
+    /// Present when the issue is a pull request; its contents are passed on as
+    /// raw JSON.
     pub fn pull_request(mut self, pull_request: rda_model::raw::RawValue) -> Self {
         self.pull_request = Some(pull_request);
         self
@@ -7250,6 +7315,13 @@ pub struct GithubRelease {
 }
 impl GithubRelease {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `author`: The GitHub user who published the release.
+    /// - `html_url`: The link to the item on GitHub.
+    /// - `id`: The numeric GitHub ID.
+    /// - `tag_name`: The tag the release is for.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         author: crate::api::GithubUser,
@@ -7290,6 +7362,13 @@ pub struct GithubRepository {
 }
 impl GithubRepository {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `full_name`: The repository's name with its owner, as `owner/name`.
+    /// - `html_url`: The link to the repository.
+    /// - `id`: The repository's numeric GitHub ID.
+    /// - `name`: The repository's name.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         full_name: impl Into<rda_model::str::Str>,
@@ -7330,6 +7409,12 @@ pub struct GithubReview {
 }
 impl GithubReview {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `html_url`: The link to the item on GitHub.
+    /// - `state`: The review's verdict, such as `approved` or `changes_requested`.
+    /// - `user`: The GitHub user who wrote it.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         html_url: impl Into<rda_model::str::Str>,
@@ -7343,7 +7428,7 @@ impl GithubReview {
             user,
         }
     }
-    /// The `body` field.
+    /// The text, in GitHub Markdown.
     pub fn body(mut self, body: impl Into<rda_model::str::Str>) -> Self {
         self.body = Some(body.into());
         self
@@ -7376,6 +7461,13 @@ pub struct GithubUser {
 }
 impl GithubUser {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `avatar_url`: The URL of the user's avatar.
+    /// - `html_url`: The link to the user's GitHub profile.
+    /// - `id`: The user's numeric GitHub ID.
+    /// - `login`: The user's GitHub login name.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         avatar_url: impl Into<rda_model::str::Str>,
@@ -7432,6 +7524,10 @@ pub struct GithubWebhook {
 }
 impl GithubWebhook {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `sender`: The GitHub user who triggered the event.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(sender: crate::api::GithubUser) -> Self {
         Self {
@@ -7457,32 +7553,32 @@ impl GithubWebhook {
             sender,
         }
     }
-    /// The `action` field.
+    /// What happened in the event, such as `opened` or `created`.
     pub fn action(mut self, action: impl Into<rda_model::str::Str>) -> Self {
         self.action = Some(action.into());
         self
     }
-    /// The `answer` field.
+    /// The comment marked as the answer of a discussion.
     pub fn answer(mut self, answer: crate::api::GithubComment) -> Self {
         self.answer = Some(answer);
         self
     }
-    /// The `check_run` field.
+    /// The check run of a check run event.
     pub fn check_run(mut self, check_run: crate::api::GithubCheckRun) -> Self {
         self.check_run = Some(check_run);
         self
     }
-    /// The `check_suite` field.
+    /// The check suite of a check suite event.
     pub fn check_suite(mut self, check_suite: crate::api::GithubCheckSuite) -> Self {
         self.check_suite = Some(check_suite);
         self
     }
-    /// The `comment` field.
+    /// The comment of a comment event.
     pub fn comment(mut self, comment: crate::api::GithubComment) -> Self {
         self.comment = Some(comment);
         self
     }
-    /// The `commits` field.
+    /// The pushed commits.
     pub fn commits(
         mut self,
         commits: impl IntoIterator<Item = crate::api::GithubCommit>,
@@ -7490,67 +7586,67 @@ impl GithubWebhook {
         self.commits = Some(commits.into_iter().collect());
         self
     }
-    /// The `compare` field.
+    /// A link comparing the state before and after a push.
     pub fn compare(mut self, compare: impl Into<rda_model::str::Str>) -> Self {
         self.compare = Some(compare.into());
         self
     }
-    /// The `discussion` field.
+    /// The discussion of a discussion event.
     pub fn discussion(mut self, discussion: crate::api::GithubDiscussion) -> Self {
         self.discussion = Some(discussion);
         self
     }
-    /// The `forced` field.
+    /// Whether the push was a force push.
     pub fn forced(mut self, forced: bool) -> Self {
         self.forced = Some(forced);
         self
     }
-    /// The `forkee` field.
+    /// The new repository of a fork event.
     pub fn forkee(mut self, forkee: crate::api::GithubRepository) -> Self {
         self.forkee = Some(forkee);
         self
     }
-    /// The `head_commit` field.
+    /// The newest pushed commit.
     pub fn head_commit(mut self, head_commit: crate::api::GithubCommit) -> Self {
         self.head_commit = Some(head_commit);
         self
     }
-    /// The `issue` field.
+    /// The issue of an issue or issue comment event.
     pub fn issue(mut self, issue: crate::api::GithubIssue) -> Self {
         self.issue = Some(issue);
         self
     }
-    /// The `member` field.
+    /// The user added as a collaborator.
     pub fn member(mut self, member: crate::api::GithubUser) -> Self {
         self.member = Some(member);
         self
     }
-    /// The `pull_request` field.
+    /// The pull request of a pull request event.
     pub fn pull_request(mut self, pull_request: crate::api::GithubIssue) -> Self {
         self.pull_request = Some(pull_request);
         self
     }
-    /// The `ref` field.
+    /// The Git ref (branch or tag) the event concerns.
     pub fn ref_(mut self, ref_: impl Into<rda_model::str::Str>) -> Self {
         self.ref_ = Some(ref_.into());
         self
     }
-    /// The `ref_type` field.
+    /// Whether [`ref`](Self::ref_) is a branch or a tag.
     pub fn ref_type(mut self, ref_type: impl Into<rda_model::str::Str>) -> Self {
         self.ref_type = Some(ref_type.into());
         self
     }
-    /// The `release` field.
+    /// The release of a release event.
     pub fn release(mut self, release: crate::api::GithubRelease) -> Self {
         self.release = Some(release);
         self
     }
-    /// The `repository` field.
+    /// The repository the event happened in.
     pub fn repository(mut self, repository: crate::api::GithubRepository) -> Self {
         self.repository = Some(repository);
         self
     }
-    /// The `review` field.
+    /// The review of a pull request review event.
     pub fn review(mut self, review: crate::api::GithubReview) -> Self {
         self.review = Some(review);
         self
@@ -8390,7 +8486,8 @@ impl IncomingWebhookInteractionRequest {
             tts: None,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Which mentions in the content notify anyone. Unset means only user
+    /// mentions notify. Set it when the response repeats user input.
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -8398,7 +8495,7 @@ impl IncomingWebhookInteractionRequest {
         self.allowed_mentions = Some(allowed_mentions);
         self
     }
-    /// The `attachments` field.
+    /// Metadata for the uploaded files (file name and description), at most 10.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -8406,7 +8503,7 @@ impl IncomingWebhookInteractionRequest {
         self.attachments = Some(attachments.into_iter().collect());
         self
     }
-    /// The `components` field.
+    /// Components to show, up to 40 in total.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -8416,12 +8513,12 @@ impl IncomingWebhookInteractionRequest {
         self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
-    /// The `content` field.
+    /// The message text, up to 2000 characters.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = Some(content.into());
         self
     }
-    /// The `embeds` field.
+    /// Rich embeds to show, at most 10.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -8429,17 +8526,20 @@ impl IncomingWebhookInteractionRequest {
         self.embeds = Some(embeds.into_iter().collect());
         self
     }
-    /// The `flags` field.
+    /// Message flags. Only `SUPPRESS_EMBEDS`, `EPHEMERAL` (visible to the user
+    /// only), `IS_COMPONENTS_V2`, `IS_VOICE_MESSAGE` and `SUPPRESS_NOTIFICATIONS`
+    /// can be set. A deferred response accepts only `EPHEMERAL`; send
+    /// `IS_COMPONENTS_V2` with the later edit instead.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `poll` field.
+    /// A poll to attach to the message.
     pub fn poll(mut self, poll: crate::api::PollCreateRequest) -> Self {
         self.poll = Some(poll);
         self
     }
-    /// The `tts` field.
+    /// Whether the message is read out by text-to-speech.
     pub fn tts(mut self, tts: bool) -> Self {
         self.tts = Some(tts);
         self
@@ -8520,7 +8620,8 @@ impl IncomingWebhookRequestPartial {
             username: None,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Which mentions in the content notify anyone. Unset means only user
+    /// mentions notify (roles, `@everyone` and `@here` do not).
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -8528,7 +8629,8 @@ impl IncomingWebhookRequestPartial {
         self.allowed_mentions = Some(allowed_mentions);
         self
     }
-    /// The `applied_tags` field.
+    /// For a webhook in a forum or media channel: the tags of the new post, at
+    /// most 5.
     pub fn applied_tags(
         mut self,
         applied_tags: impl IntoIterator<
@@ -8538,7 +8640,8 @@ impl IncomingWebhookRequestPartial {
         self.applied_tags = Some(applied_tags.into_iter().collect());
         self
     }
-    /// The `attachments` field.
+    /// Metadata for the uploaded files, at most 10; each entry's `id` matches the
+    /// index of its file part.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -8546,12 +8649,15 @@ impl IncomingWebhookRequestPartial {
         self.attachments = Some(attachments.into_iter().collect());
         self
     }
-    /// The `avatar_url` field.
+    /// The URL of an avatar to post with instead of the webhook's default
+    /// avatar. Not available for interaction followups.
     pub fn avatar_url(mut self, avatar_url: impl Into<rda_model::str::Str>) -> Self {
         self.avatar_url = Some(avatar_url.into());
         self
     }
-    /// The `components` field.
+    /// Components to show, up to 40 in total. Webhooks owned by an application
+    /// can always send them; other webhooks can only send non-interactive ones,
+    /// and only when the request sets `with_components`.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -8561,12 +8667,14 @@ impl IncomingWebhookRequestPartial {
         self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
-    /// The `content` field.
+    /// The message text, up to 2000 characters. The message needs at least one
+    /// of content, embeds, components, files or a poll; with the
+    /// `IS_COMPONENTS_V2` flag it may only have components.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = Some(content.into());
         self
     }
-    /// The `embeds` field.
+    /// Rich embeds to show, at most 10.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -8574,27 +8682,32 @@ impl IncomingWebhookRequestPartial {
         self.embeds = Some(embeds.into_iter().collect());
         self
     }
-    /// The `flags` field.
+    /// Message flags. Only `SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS` and
+    /// `IS_COMPONENTS_V2` can be set; for an interaction followup, `EPHEMERAL`
+    /// (`1 << 6`) makes it visible to the user only.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `poll` field.
+    /// A poll to attach to the message.
     pub fn poll(mut self, poll: crate::api::PollCreateRequest) -> Self {
         self.poll = Some(poll);
         self
     }
-    /// The `thread_name` field.
+    /// For a webhook in a forum or media channel: creates a post with this name
+    /// and sends the message in it, up to 100 characters. Such a webhook needs
+    /// either this or a thread ID in the request.
     pub fn thread_name(mut self, thread_name: impl Into<rda_model::str::Str>) -> Self {
         self.thread_name = Some(thread_name.into());
         self
     }
-    /// The `tts` field.
+    /// Whether the message is read out by text-to-speech.
     pub fn tts(mut self, tts: bool) -> Self {
         self.tts = Some(tts);
         self
     }
-    /// The `username` field.
+    /// A name to post under instead of the webhook's default name, 1 to 80
+    /// characters. Not available for interaction followups.
     pub fn username(mut self, username: impl Into<rda_model::str::Str>) -> Self {
         self.username = Some(username.into());
         self
@@ -8675,7 +8788,8 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
             flags: None,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Which mentions in the content notify anyone. Unset means only user
+    /// mentions notify. Set it when the response repeats user input.
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -8683,7 +8797,7 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
         self.allowed_mentions = Some(allowed_mentions);
         self
     }
-    /// The `attachments` field.
+    /// Metadata for the uploaded files (file name and description), at most 10.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -8691,7 +8805,7 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
         self.attachments = Some(attachments.into_iter().collect());
         self
     }
-    /// The `components` field.
+    /// Components to show, up to 40 in total.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -8701,12 +8815,12 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
         self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
-    /// The `content` field.
+    /// The message text, up to 2000 characters.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = Some(content.into());
         self
     }
-    /// The `embeds` field.
+    /// Rich embeds to show, at most 10.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -8714,7 +8828,7 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
         self.embeds = Some(embeds.into_iter().collect());
         self
     }
-    /// The `flags` field.
+    /// Message flags for the updated message.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
@@ -8780,7 +8894,9 @@ impl IncomingWebhookUpdateRequestPartial {
             poll: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Which mentions in the new content notify anyone. When unset, the edited
+    /// content is parsed with the default rules, whatever the original message
+    /// allowed.
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -8794,7 +8910,8 @@ impl IncomingWebhookUpdateRequestPartial {
         self.allowed_mentions = rda_model::patch::Patch::Null;
         self
     }
-    /// The `attachments` field.
+    /// Every attachment the message keeps after the edit, existing (by ID) and
+    /// newly uploaded; attachments left out are removed.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -8810,7 +8927,9 @@ impl IncomingWebhookUpdateRequestPartial {
         self.attachments = rda_model::patch::Patch::Null;
         self
     }
-    /// The `components` field.
+    /// The message's components after the edit; the list replaces the current
+    /// ones and clearing it removes them. Webhooks not owned by an application
+    /// can only send non-interactive components, with `with_components` set.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -8828,7 +8947,9 @@ impl IncomingWebhookUpdateRequestPartial {
         self.components = rda_model::patch::Patch::Null;
         self
     }
-    /// The `content` field.
+    /// The new message text, up to 2000 characters; clearing it removes the
+    /// text. New content rebuilds the message's mentions following this
+    /// request's [`allowed_mentions`](Self::allowed_mentions).
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = rda_model::patch::Patch::Set(content.into());
         self
@@ -8839,7 +8960,8 @@ impl IncomingWebhookUpdateRequestPartial {
         self.content = rda_model::patch::Patch::Null;
         self
     }
-    /// The `embeds` field.
+    /// The message's embeds after the edit, at most 10; the list replaces the
+    /// current embeds and clearing it removes them.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -8853,7 +8975,9 @@ impl IncomingWebhookUpdateRequestPartial {
         self.embeds = rda_model::patch::Patch::Null;
         self
     }
-    /// The `flags` field.
+    /// The message's flags. `SUPPRESS_EMBEDS` can be set and unset;
+    /// `IS_COMPONENTS_V2` can only be set, and only after the content, embeds,
+    /// files and poll of the message were cleared.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
@@ -8864,7 +8988,8 @@ impl IncomingWebhookUpdateRequestPartial {
         self.flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `poll` field.
+    /// A poll to add. Only possible when editing a deferred interaction
+    /// response.
     pub fn poll(mut self, poll: crate::api::PollCreateRequest) -> Self {
         self.poll = rda_model::patch::Patch::Set(poll);
         self
@@ -13370,7 +13495,7 @@ impl SlackWebhook {
             username: None,
         }
     }
-    /// The `attachments` field.
+    /// Slack attachments, which Discord shows as embeds.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::WebhookSlackEmbed>,
@@ -13378,17 +13503,18 @@ impl SlackWebhook {
         self.attachments = Some(attachments.into_iter().collect());
         self
     }
-    /// The `icon_url` field.
+    /// The URL of an avatar to post with instead of the webhook's default
+    /// avatar.
     pub fn icon_url(mut self, icon_url: impl Into<rda_model::str::Str>) -> Self {
         self.icon_url = Some(icon_url.into());
         self
     }
-    /// The `text` field.
+    /// The message text, up to 2000 characters.
     pub fn text(mut self, text: impl Into<rda_model::str::Str>) -> Self {
         self.text = Some(text.into());
         self
     }
-    /// The `username` field.
+    /// A name to post under instead of the webhook's default name.
     pub fn username(mut self, username: impl Into<rda_model::str::Str>) -> Self {
         self.username = Some(username.into());
         self
@@ -15717,11 +15843,16 @@ pub struct UpdateMessageInteractionCallbackRequest {
 }
 impl UpdateMessageInteractionCallbackRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `kind`: For component and modal interactions: edit the message the component is
+    ///   on now, or acknowledge and edit it later (no loading state is shown).
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(kind: rda_model::interaction::InteractionCallbackType) -> Self {
         Self { data: None, kind }
     }
-    /// The `data` field.
+    /// The new message contents; not needed when deferring.
     pub fn data(
         mut self,
         data: crate::api::IncomingWebhookUpdateForInteractionCallbackRequestPartial,
@@ -16662,7 +16793,8 @@ impl UpdateWebhookByTokenRequest {
             name: None,
         }
     }
-    /// The `avatar` field.
+    /// The webhook's default avatar as a data URI; clearing it removes the
+    /// custom avatar.
     pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
         self.avatar = rda_model::patch::Patch::Set(avatar.into());
         self
@@ -16673,7 +16805,9 @@ impl UpdateWebhookByTokenRequest {
         self.avatar = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The webhook's default name, 1 to 80 characters. It may not contain
+    /// `clyde` or `discord` (in any case) and must follow Discord's nickname
+    /// rules.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -16720,7 +16854,8 @@ impl UpdateWebhookRequest {
             name: None,
         }
     }
-    /// The `avatar` field.
+    /// The webhook's default avatar as a data URI; clearing it removes the
+    /// custom avatar.
     pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
         self.avatar = rda_model::patch::Patch::Set(avatar.into());
         self
@@ -16731,7 +16866,8 @@ impl UpdateWebhookRequest {
         self.avatar = rda_model::patch::Patch::Null;
         self
     }
-    /// The `channel_id` field.
+    /// The channel to move the webhook to. Only possible with the bot token
+    /// endpoint, not with the webhook's own token.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -16745,7 +16881,9 @@ impl UpdateWebhookRequest {
         self.channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The webhook's default name, 1 to 80 characters. It may not contain
+    /// `clyde` or `discord` (in any case) and must follow Discord's nickname
+    /// rules.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -17685,27 +17823,27 @@ impl WebhookSlackEmbed {
             ts: None,
         }
     }
-    /// The `author_icon` field.
+    /// The URL of the author's icon.
     pub fn author_icon(mut self, author_icon: impl Into<rda_model::str::Str>) -> Self {
         self.author_icon = Some(author_icon.into());
         self
     }
-    /// The `author_link` field.
+    /// A link on the author's name.
     pub fn author_link(mut self, author_link: impl Into<rda_model::str::Str>) -> Self {
         self.author_link = Some(author_link.into());
         self
     }
-    /// The `author_name` field.
+    /// The author's name.
     pub fn author_name(mut self, author_name: impl Into<rda_model::str::Str>) -> Self {
         self.author_name = Some(author_name.into());
         self
     }
-    /// The `color` field.
+    /// The accent color as a hex string such as `#36a64f`, up to 7 characters.
     pub fn color(mut self, color: impl Into<rda_model::str::Str>) -> Self {
         self.color = Some(color.into());
         self
     }
-    /// The `fields` field.
+    /// Name and value pairs shown in the attachment.
     pub fn fields(
         mut self,
         fields: impl IntoIterator<Item = crate::api::WebhookSlackEmbedField>,
@@ -17713,47 +17851,47 @@ impl WebhookSlackEmbed {
         self.fields = Some(fields.into_iter().collect());
         self
     }
-    /// The `footer` field.
+    /// The footer text.
     pub fn footer(mut self, footer: impl Into<rda_model::str::Str>) -> Self {
         self.footer = Some(footer.into());
         self
     }
-    /// The `footer_icon` field.
+    /// The URL of the footer icon.
     pub fn footer_icon(mut self, footer_icon: impl Into<rda_model::str::Str>) -> Self {
         self.footer_icon = Some(footer_icon.into());
         self
     }
-    /// The `image_url` field.
+    /// The URL of a large image.
     pub fn image_url(mut self, image_url: impl Into<rda_model::str::Str>) -> Self {
         self.image_url = Some(image_url.into());
         self
     }
-    /// The `pretext` field.
+    /// Text shown before the attachment.
     pub fn pretext(mut self, pretext: impl Into<rda_model::str::Str>) -> Self {
         self.pretext = Some(pretext.into());
         self
     }
-    /// The `text` field.
+    /// The main text of the attachment.
     pub fn text(mut self, text: impl Into<rda_model::str::Str>) -> Self {
         self.text = Some(text.into());
         self
     }
-    /// The `thumb_url` field.
+    /// The URL of a thumbnail image.
     pub fn thumb_url(mut self, thumb_url: impl Into<rda_model::str::Str>) -> Self {
         self.thumb_url = Some(thumb_url.into());
         self
     }
-    /// The `title` field.
+    /// The attachment title.
     pub fn title(mut self, title: impl Into<rda_model::str::Str>) -> Self {
         self.title = Some(title.into());
         self
     }
-    /// The `title_link` field.
+    /// The link on the title.
     pub fn title_link(mut self, title_link: impl Into<rda_model::str::Str>) -> Self {
         self.title_link = Some(title_link.into());
         self
     }
-    /// The `ts` field.
+    /// A Unix timestamp in seconds.
     pub fn ts(mut self, ts: i64) -> Self {
         self.ts = Some(ts);
         self
@@ -17834,17 +17972,17 @@ impl WebhookSlackEmbedField {
             value: None,
         }
     }
-    /// The `inline` field.
+    /// Whether the field may share a line with other inline fields.
     pub fn inline(mut self, inline: bool) -> Self {
         self.inline = Some(inline);
         self
     }
-    /// The `name` field.
+    /// The field's title.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `value` field.
+    /// The field's text.
     pub fn value(mut self, value: impl Into<rda_model::str::Str>) -> Self {
         self.value = Some(value.into());
         self
