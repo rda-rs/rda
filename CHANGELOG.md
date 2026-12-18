@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The guide's "Guild features" page (`docs/guide/guild-features.md`):
+  scheduled events, auto moderation rules, stages, the soundboard,
+  onboarding and the welcome screen.
 - Onboarding and welcome screen helpers on `GuildIdExt`:
   `fetch_onboarding`, `edit_onboarding` (`EditOnboarding`, with
   `enabled`, `mode`, `default_channels`, `prompts` and `reason`),
