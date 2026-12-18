@@ -45,6 +45,7 @@ use std::time::Duration;
 use rda_base::time::{Clock, Mono};
 use rda_cache::Cache;
 use rda_gateway::persist::{DEFAULT_MAX_SESSION_AGE, SessionPark, StoredSession, resume_from};
+use rda_gateway::pipeline::lost_guilds::LostGuildCreates;
 use rda_gateway::shard::command::BotPresence;
 use rda_gateway::shard::control;
 use rda_gateway::shard::session::{SessionConfig, ShardId};
@@ -204,6 +205,9 @@ pub(crate) async fn run(
     let stop_publishing = Cancellation::new();
     let (exits, mut exited) = mpsc::unbounded_channel();
     let routes = Arc::new(commands::Routes::default());
+    // One count for all shards: a guild keeps its count whichever shard
+    // reports it.
+    let lost_guild_creates = Arc::new(LostGuildCreates::new());
     let mut handles = std::collections::HashMap::new();
     for (shard, stored, park) in &mut held {
         let mut session = SessionConfig::new(config.token.clone(), *shard, config.intents);
@@ -237,6 +241,8 @@ pub(crate) async fn run(
             publish::Caches {
                 cache: Arc::clone(&cache),
                 projection: projection.clone(),
+                lost: Arc::clone(&lost_guild_creates),
+                metrics: stats.shard_metrics.clone(),
             },
             session_id,
             Arc::clone(&clock),

@@ -21,16 +21,18 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use rda_base::metrics::Registry;
 use rda_base::time::Clock;
 use rda_cache::{Cache, EventPosition};
 use rda_gateway::dispatch::Payload;
+use rda_gateway::pipeline::lost_guilds::{Loss, LostGuildCreates};
 use rda_gateway::pipeline::process::{mark_unparsed, parse};
 use rda_gateway::pipeline::watermark::SeqToken;
 use rda_gateway::shard::peek::peek;
 use rda_gateway::shard::task::ShardEvent;
 use rda_gateway::source::EventEnvelope;
 use rda_gateway::source::control::{SHARD_GUILDS, ShardGuilds};
-use rda_model::gateway::{DispatchEvent, EventKind};
+use rda_model::gateway::{DispatchEvent, EventKind, GuildCreate};
 use rda_redis::RedisCacheProjection;
 use rda_redis::broker::EntryId;
 use rda_rt::tokio::Cancellation;
@@ -120,6 +122,13 @@ struct LimitedMeta<'a> {
 pub(crate) struct Caches {
     pub(crate) cache: Arc<Cache>,
     pub(crate) projection: Option<Arc<RedisCacheProjection>>,
+    /// The `GUILD_CREATE`s each guild lost in a row, shared by all shards
+    /// of the proxy: a guild whose `GUILD_CREATE` is lost every time is
+    /// reported loudly on the third loss.
+    pub(crate) lost: Arc<LostGuildCreates>,
+    /// Where the third loss is counted
+    /// (`rda_gateway_guild_oversized_repeated_total{shard}`).
+    pub(crate) metrics: Arc<Registry>,
 }
 
 /// Publishes the dispatches of shard `shard` of `total` from `events` until
@@ -174,6 +183,13 @@ pub(crate) async fn run(
                 && let Some(guild) = dropped.guild_id
             {
                 caches.cache.mark_for_refetch(guild);
+                caches.lost.lost(
+                    shard,
+                    guild,
+                    Loss::Oversized,
+                    dropped.bytes,
+                    Some(&*caches.metrics),
+                );
             }
             if let ShardEvent::Dispatch {
                 frame, seq, charge, ..
@@ -221,7 +237,7 @@ pub(crate) async fn run(
         };
         for ((envelope, id), apply) in envelopes.iter().zip(ids).zip(&apply) {
             if *apply
-                && let Some(event) = apply_to(&caches.cache, envelope, id)
+                && let Some(event) = apply_to(&caches, envelope, id)
                 && caches.projection.is_some()
             {
                 projected.push((event, EventPosition::new(id.millis, id.seq)));
@@ -334,18 +350,47 @@ fn controls(ready: &EventEnvelope, total: u32, partitions: u32) -> Vec<EventEnve
         .collect()
 }
 
-/// Applies the stored event `envelope` to `cache` at its entry ID `id`;
-/// returns the parsed event.
-fn apply_to(cache: &Cache, envelope: &EventEnvelope, id: EntryId) -> Option<DispatchEvent> {
+/// Applies the stored event `envelope` to the proxy's cache in `caches` at
+/// its entry ID `id`; returns the parsed event.
+///
+/// A `GUILD_CREATE` that does not parse counts as lost for its guild, one
+/// that parses starts the guild's count over, and so does a `GUILD_DELETE`
+/// for a guild the bot left.
+fn apply_to(caches: &Caches, envelope: &EventEnvelope, id: EntryId) -> Option<DispatchEvent> {
+    let cache = &*caches.cache;
     let event = match parse(envelope.raw.clone()) {
         Payload::Event(event) => event,
         // The cache misses what the event changed; its guild refills.
         Payload::ParseError(failed) => {
             mark_unparsed(cache, &failed);
+            if failed.kind == EventKind::GuildCreate
+                && let Some(guild) = failed.guild_id()
+            {
+                caches.lost.lost(
+                    envelope.shard,
+                    guild,
+                    Loss::Unparsed,
+                    failed.raw.len(),
+                    Some(&*caches.metrics),
+                );
+            }
             return None;
         }
         _ => return None,
     };
+    match &event {
+        DispatchEvent::GuildCreate(created) => {
+            if let GuildCreate::Available(guild) = &**created {
+                caches.lost.forget(guild.id);
+            }
+        }
+        // discord: developers/events/gateway-events.mdx, "Guild Delete":
+        // `unavailable` unset means the bot left the guild.
+        DispatchEvent::GuildDelete(deleted) if deleted.unavailable.is_none() => {
+            caches.lost.forget(deleted.id);
+        }
+        _ => {}
+    }
     let at = EventPosition::new(id.millis, id.seq);
     let applied = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let _ = cache.apply_at(&event, at);
@@ -417,5 +462,73 @@ async fn publish(
             () = clock.sleep(backoff) => {}
         }
         backoff = (backoff * 2).min(MAX_BACKOFF);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rda_base::metrics::{self, Registry};
+    use rda_base::time::Wall;
+
+    use super::*;
+
+    const GUILD: &str = include_str!("../../../rda-model/tests/fixtures/guild_create.json");
+
+    fn caches() -> Caches {
+        Caches {
+            cache: Arc::new(Cache::new()),
+            projection: None,
+            lost: Arc::new(LostGuildCreates::new()),
+            metrics: Arc::new(Registry::new()),
+        }
+    }
+
+    fn stored(caches: &Caches, shard: u32, t: &str, data: &str) {
+        let frame = format!(r#"{{"op":0,"s":1,"t":"{t}","d":{data}}}"#);
+        let envelope = EventEnvelope::new(
+            shard,
+            "session",
+            0,
+            1,
+            0,
+            t,
+            bytes::Bytes::from(frame),
+            Wall::from_unix_millis(0),
+        );
+        let _ = apply_to(caches, &envelope, EntryId::new(1, 0));
+    }
+
+    #[test]
+    fn unparsed_guild_creates_count_across_shards_until_one_parses() {
+        let caches = caches();
+        let broken = r#"{"id":"197038439483310086","roles":1}"#;
+        let counted = |shard: &str| {
+            caches
+                .metrics
+                .value(metrics::GATEWAY_GUILD_OVERSIZED_REPEATED_TOTAL, &[shard])
+        };
+        stored(&caches, 0, "GUILD_CREATE", broken);
+        stored(&caches, 0, "GUILD_CREATE", broken);
+        assert_eq!(caches.lost.len(), 1);
+        assert_eq!(counted("4"), None);
+        // The third loss is reported, whichever shard saw it.
+        stored(&caches, 4, "GUILD_CREATE", broken);
+        assert_eq!(counted("4"), Some(1.0));
+
+        // One that parses starts the count over.
+        stored(&caches, 4, "GUILD_CREATE", GUILD);
+        assert!(caches.lost.is_empty());
+
+        // An outage keeps the count; the bot leaving the guild drops it.
+        stored(&caches, 4, "GUILD_CREATE", broken);
+        stored(
+            &caches,
+            4,
+            "GUILD_DELETE",
+            r#"{"id":"197038439483310086","unavailable":true}"#,
+        );
+        assert_eq!(caches.lost.len(), 1);
+        stored(&caches, 4, "GUILD_DELETE", r#"{"id":"197038439483310086"}"#);
+        assert!(caches.lost.is_empty());
     }
 }

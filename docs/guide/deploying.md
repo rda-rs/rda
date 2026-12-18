@@ -1132,7 +1132,7 @@ What the bot exports, and where each value comes from:
 | | `rda_gateway_session_lease_lost_total{shard,reason}` | when a shard with a persisted session loses its lease and stops |
 | | `rda_gateway_events_total{event}` | per dispatch Discord sends |
 | | `rda_gateway_oversized_total{event}` | per gateway message dropped for being larger than the message limit (`event` is `unknown` for compressed messages, whose contents are not kept); the event is lost |
-| | `rda_gateway_guild_oversized_repeated_total{shard}` | once each time a guild's `GUILD_CREATE` is lost (too large, or did not parse) for the third time in a row on a shard; the guild is fetched over REST each time and stays `Partial` |
+| | `rda_gateway_guild_oversized_repeated_total{shard}` | once each time a guild's `GUILD_CREATE` is lost (too large, or did not parse) for the third time in a row; the count is per guild across all the process's shards and survives a reshard, and `shard` is the shard of the third loss. The guild is fetched over REST each time and stays `Partial` |
 | | `rda_gateway_session_starts_remaining` | from `GET /gateway/bot`, then on every IDENTIFY and refresh |
 | Process | `rda_build_info{version,features}`, `rda_fatal_state{reason}`, `rda_degraded_mode{mode}`, `rda_clock_skew_seconds` | at start-up, on a fatal stop, on each scrape |
 | REST | `rda_rest_requests_total{route,method,status}`, `rda_rest_request_duration_seconds{route}`, `rda_rest_ratelimit_wait_seconds{priority}`, `rda_rest_429_total{scope}`, `rda_cloudflare_ban_total`, `rda_rest_retries_total`, `rda_rest_timeouts_total` | per request |
@@ -1177,7 +1177,9 @@ the two scrape jobs different `job` names and filter by one of them.
 
 `rda-proxy gateway` serves the shard metrics of a bot
 (`rda_gateway_reconnects_total`, `rda_gateway_latency_seconds`,
-`rda_gateway_events_total`, `rda_gateway_zombie_total`) and its own:
+`rda_gateway_events_total`, `rda_gateway_zombie_total`,
+`rda_gateway_guild_oversized_repeated_total{shard}`, counted like in a
+bot across all the proxy's shards) and its own:
 `rda_proxy_gateway_published_total`,
 `rda_proxy_gateway_publish_failures_total`,
 `rda_proxy_gateway_commands_total{outcome}` (worker commands sent,

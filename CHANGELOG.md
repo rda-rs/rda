@@ -4347,6 +4347,11 @@ All crates in the workspace share one version and one changelog.
   `Stages::lost_guild_creates(counts)` shares the counts between the
   stages of several shards; `rda_gateway::pipeline::lost_guilds` is now
   public for processes that count outside the stages.
+- `rda-proxy gateway` counts lost `GUILD_CREATE`s too: an oversized
+  or unparsable `GUILD_CREATE` marks the guild for a refetch as before
+  and now also counts towards the third-loss `error` and
+  `rda_gateway_guild_oversized_repeated_total{shard}` on its metrics
+  port, with one count per guild across all the proxy's shards.
 - A gateway client with an entitlement stream
   (`ClientBuilder::entitlement_events`) no longer waits ten seconds at
   shutdown and then reports handlers still running: the stream kept the
