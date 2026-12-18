@@ -134,6 +134,7 @@ option type, and `Option<T>` makes it optional:
 | `rda::model::id::GenericId` | A user or role (mentionable), read as the ID |
 | `rda::model::id::AttachmentId` | A file upload, read as the ID |
 | `Duration` | Text such as `10m`, `2h` or `1h30m`, read as a `std::time::Duration` |
+| `MessageLink` (`rda::model::utils::args`) | Text holding a message link ("Copy Message Link"), read as the server, channel and message IDs |
 | a `#[derive(Choice)]` enum | A fixed list of choices |
 
 `Member` (also in the prelude) and the channel types live in

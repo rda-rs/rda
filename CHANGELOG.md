@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_model::utils::args::MessageLink`: a message link
+  (`https://discord.com/channels/{server}/{channel}/{message}`, also on
+  the `canary.`, `ptb.`, `www.` and legacy `discordapp.com` hosts, with
+  `@me` for DMs) parsed into its server, channel and message IDs. It is
+  a `FromArg` for prefix commands and a string `SlashOption`, so hybrid
+  commands can take one.
 - Role checks in `rda::interaction::checks`: `requires_role(role)` and
   `any_role(roles)` let only members with one of the roles use a
   command. They work for slash and prefix uses, as

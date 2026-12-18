@@ -1166,6 +1166,30 @@ impl SlashOption for std::time::Duration {
     }
 }
 
+/// A link to a message, from a STRING option: what the Discord client
+/// copies with "Copy Message Link". See
+/// [`MessageLink`](rda_model::utils::args::MessageLink) for the accepted
+/// forms; it reads the same way from a prefix command's text.
+///
+/// Text that is not a message link is a user error naming the option and
+/// showing what a link looks like. Fetch the message with the link's channel and message
+/// IDs; the link alone does not say whether it exists.
+impl SlashOption for rda_model::utils::args::MessageLink {
+    const KIND: OptionKind = OptionKind::String;
+
+    fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+        let text = required(value)?
+            .as_str()
+            .ok_or_else(|| wrong("is not text"))?;
+        Self::parse(text.trim()).ok_or_else(|| {
+            OptionError::invalid(
+                "is not a message link such as \
+                 `https://discord.com/channels/123/456/789`.",
+            )
+        })
+    }
+}
+
 impl<T: SlashOption> SlashOption for Option<T> {
     const KIND: OptionKind = T::KIND;
     const REQUIRED: bool = false;
@@ -1385,6 +1409,27 @@ mod tests {
 
     fn data(json: &str) -> RawValue {
         RawValue::from_json(&mut json.as_bytes().to_vec()).unwrap()
+    }
+
+    #[test]
+    fn message_links_read_from_string_options() {
+        use rda_model::utils::args::MessageLink;
+
+        let used = command(
+            r#"{"name": "quote", "options": [{"name": "link", "type": 3, "value":
+            " https://ptb.discord.com/channels/81384788765712384/381880193700069377/806164913558781963 "},
+            {"name": "bad", "type": 3, "value": "https://discord.com/channels/1/2/3"}]}"#,
+        );
+        let options = Options::from_data(Some(&used), false);
+        let link = options.get::<MessageLink>("link").unwrap();
+        assert_eq!(link.message_id().get(), 806_164_913_558_781_963);
+        let error = options.get::<MessageLink>("bad").unwrap_err();
+        assert!(error.is_user());
+        assert!(
+            error.to_string().contains("is not a message link"),
+            "{error}"
+        );
+        assert_eq!(options.get::<Option<MessageLink>>("missing").unwrap(), None);
     }
 
     #[test]

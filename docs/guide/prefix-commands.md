@@ -92,7 +92,11 @@ with RDA's argument reader (`rda_model::utils::args`):
   "Argument 1: expected an integer, got `abc`."
 
 Option types must work both ways: strings, integers, `f64`, `bool`,
-`UserId`, `ChannelId` and `RoleId` (a mention or an ID). Types that need
+`Duration`, `UserId`, `ChannelId` and `RoleId` (a mention or an ID),
+and `MessageLink`: a link such as
+`https://discord.com/channels/<server>/<channel>/<message>` (also from
+the `canary.` and `ptb.` clients, with `@me` for DMs, or wrapped in
+`<..>`), read as its three IDs. Types that need
 the objects Discord resolves for interactions (`User`, `Member`,
 `Attachment`, ...) and `#[derive(Args)]` groups don't compile in a
 `prefix` command. Extractors must implement `HybridExtract` (`State<T>`,
