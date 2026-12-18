@@ -114,6 +114,16 @@ impl fmt::Display for ParseTimestampError {
 
 impl std::error::Error for ParseTimestampError {}
 
+/// The same instant as a [`Wall`] time; see [`Timestamp::to_wall`].
+///
+/// It lets a method that takes a wall time, such as a member's
+/// `is_timed_out`, take a context's `now()` directly.
+impl From<Timestamp> for Wall {
+    fn from(timestamp: Timestamp) -> Self {
+        timestamp.to_wall()
+    }
+}
+
 impl FromStr for Timestamp {
     type Err = ParseTimestampError;
 

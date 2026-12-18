@@ -559,9 +559,11 @@ pub trait MemberData {
     }
 
     /// Whether the member is timed out at `now`: their timeout ends after
-    /// it. Pass the current wall time from the client's clock, so tests
-    /// can control it.
-    fn is_timed_out(&self, now: Wall) -> bool {
+    /// it. Pass the current time from the client's clock, a context's
+    /// `now()` (a [`Timestamp`]) or a [`Wall`] time, so tests can control
+    /// it; there is no global clock to read it from.
+    fn is_timed_out(&self, now: impl Into<Wall>) -> bool {
+        let now = now.into();
         self.communication_disabled_until()
             .is_some_and(|until| until.as_unix_millis() > now.as_unix_millis())
     }

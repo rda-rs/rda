@@ -3680,6 +3680,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `is_timed_out(now)` on members (`Member` and every `MemberData` type)
+  takes `impl Into<Wall>`, so a context's clock reading works directly:
+  `member.is_timed_out(ctx.now())`. `Timestamp` converts into `Wall`.
 - **Breaking:** the two timeout kinds of `rda::ErrorKind` have distinct
   names: `Timeout { limit }` (a handler ran past its time limit and was
   cancelled) is now `HandlerTimeout { limit }`, and `TimedOut` (waiting

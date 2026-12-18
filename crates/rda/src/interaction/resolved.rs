@@ -374,8 +374,9 @@ impl Member {
     /// (`communication_disabled_until`) ends after it. A timed out member
     /// cannot send messages, react or speak until then.
     ///
-    /// Pass the current wall time, for example
-    /// `ctx.http().clock().wall()`, so tests can control it.
+    /// Pass the current time from the client's clock, usually
+    /// `ctx.now()` (a [`Wall`](rda_base::time::Wall) time works too), so
+    /// tests can control it.
     ///
     /// # Examples
     ///
@@ -386,14 +387,14 @@ impl Member {
     /// /// Tells whether a member is timed out
     /// #[command(guild_only)]
     /// async fn muted(ctx: Ctx, member: Member) -> Result {
-    ///     let now = ctx.http().clock().wall();
-    ///     let answer = if member.is_timed_out(now) { "timed out" } else { "free" };
+    ///     let answer = if member.is_timed_out(ctx.now()) { "timed out" } else { "free" };
     ///     ctx.reply(format!("{} is {answer}.", member.display_name())).await?;
     ///     Ok(())
     /// }
     /// # let _ = muted;
     /// ```
-    pub fn is_timed_out(&self, now: rda_base::time::Wall) -> bool {
+    pub fn is_timed_out(&self, now: impl Into<rda_base::time::Wall>) -> bool {
+        let now = now.into();
         self.member
             .communication_disabled_until
             .is_some_and(|until| until.as_unix_millis() > now.as_unix_millis())
@@ -921,6 +922,10 @@ mod tests {
         assert!(!member.is_timed_out(Wall::from_unix_millis(0)));
         member.member.communication_disabled_until = Some(until);
         assert!(member.is_timed_out(Wall::from_unix_millis(9_999)));
+        // A context's `now()` is a `Timestamp`.
+        let now = rda_model::timestamp::Timestamp::from_unix_millis(9_999).unwrap();
+        assert!(member.is_timed_out(now));
+        assert!(rda_model::guild::MemberData::is_timed_out(&member, now));
         assert!(
             !member.is_timed_out(Wall::from_unix_millis(10_000)),
             "ended"
