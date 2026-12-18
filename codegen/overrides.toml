@@ -382,6 +382,7 @@ nonce = "message::Nonce"
 # shapes extending a schema inherit its field docs. A key may name several
 # schemas whose field means exactly the same, as `{A,B}.field`. Docs are
 # written for RDA, not copied from Discord's documentation.
+# Request body fields are documented in request_docs.toml.
 [field_doc]
 # discord: discord-api-docs developers/resources/audit-log.mdx, "Audit Log
 # Change Structure" and "Audit Log Change Exceptions" (mixed value types).

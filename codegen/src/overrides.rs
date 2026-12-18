@@ -267,6 +267,20 @@ impl DomainRule {
     }
 }
 
+/// The file of request field docs, next to `overrides.toml`.
+pub const REQUEST_DOCS: &str = "request_docs.toml";
+
+/// The contents of `request_docs.toml`: field docs for request bodies,
+/// kept apart from `overrides.toml` because request bodies have many
+/// fields. Keys work as in the `[field_doc]` table of `overrides.toml`; a
+/// field of an inline request body is keyed by the operation ID.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RequestDocs {
+    #[serde(default, deserialize_with = "field_docs")]
+    field_doc: BTreeMap<String, String>,
+}
+
 /// The path of the names lock, relative to the workspace.
 pub const NAMES_LOCK: &str = "codegen/names.lock";
 
@@ -322,17 +336,46 @@ impl Overrides {
         Ok(())
     }
 
-    /// Reads `overrides.toml` from `dir`.
+    /// Reads `overrides.toml` from `dir`, adding the field docs of
+    /// `request_docs.toml` when that file exists.
     ///
     /// # Errors
     ///
-    /// Fails when the file cannot be read or is not valid for this schema of
-    /// overrides (unknown keys are rejected).
+    /// Fails when a file cannot be read or is not valid for this schema of
+    /// overrides (unknown keys are rejected), or when both files document
+    /// the same field.
     pub fn load(dir: &Path) -> Result<Self, String> {
         let path = dir.join("overrides.toml");
         let text = std::fs::read_to_string(&path)
             .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+        let mut overrides: Self =
+            toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let path = dir.join(REQUEST_DOCS);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => overrides.add_request_docs(&text)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+        }
+        Ok(overrides)
+    }
+
+    /// Adds the `[field_doc]` table of `request_docs.toml` (given as `text`)
+    /// to [`field_doc`](Self::field_doc).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the text is not valid or documents a field that already
+    /// has a doc.
+    pub fn add_request_docs(&mut self, text: &str) -> Result<(), String> {
+        let docs: RequestDocs = toml::from_str(text).map_err(|e| format!("{REQUEST_DOCS}: {e}"))?;
+        for (key, doc) in docs.field_doc {
+            if self.field_doc.insert(key.clone(), doc).is_some() {
+                return Err(format!(
+                    "{REQUEST_DOCS}: `{key}` is documented in overrides.toml too"
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// The module a schema belongs to, or `None` when no entry or rule matches.
@@ -351,6 +394,22 @@ impl Overrides {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn request_docs_add_to_the_field_docs() {
+        let mut overrides: Overrides =
+            toml::from_str("[field_doc]\n\"One.id\" = \"an id\"\n").unwrap();
+        overrides
+            .add_request_docs("[field_doc]\n\"{make_one, Two}.name\" = \"a name\"\n")
+            .unwrap();
+        assert_eq!(overrides.field_doc["make_one.name"], "a name");
+        assert_eq!(overrides.field_doc["Two.name"], "a name");
+        let error = overrides
+            .add_request_docs("[field_doc]\n\"One.id\" = \"again\"\n")
+            .unwrap_err();
+        assert!(error.contains("`One.id`"), "{error}");
+        assert!(overrides.add_request_docs("[other]\n").is_err());
+    }
 
     #[test]
     fn field_doc_keys_may_name_several_schemas() {

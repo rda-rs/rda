@@ -17,7 +17,8 @@ impl ActionGuildJoinRequestRequest {
             rejection_reason: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `action` field.
+    /// The decision on the join request: approve it to let the applicant in, or
+    /// reject it.
     pub fn action(
         mut self,
         action: rda_model::guild::GuildJoinRequestApplicationStatus,
@@ -25,7 +26,8 @@ impl ActionGuildJoinRequestRequest {
         self.action = Some(action);
         self
     }
-    /// The `rejection_reason` field.
+    /// Why the request was rejected, up to 160 characters. Only used when
+    /// [`action`](Self::action) rejects the request.
     pub fn rejection_reason(
         mut self,
         rejection_reason: impl Into<rda_model::str::Str>,
@@ -34,6 +36,7 @@ impl ActionGuildJoinRequestRequest {
         self
     }
     /// Sends `rejection_reason` as `null`, which clears it.
+    /// See [`rejection_reason`](Self::rejection_reason) for what the field holds.
     pub fn clear_rejection_reason(mut self) -> Self {
         self.rejection_reason = rda_model::patch::Patch::Null;
         self
@@ -1259,6 +1262,7 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `contexts` as `null`, which clears it.
+    /// See [`contexts`](Self::contexts) for what the field holds.
     pub fn clear_contexts(mut self) -> Self {
         self.contexts = rda_model::patch::Patch::Null;
         self
@@ -1274,6 +1278,7 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `default_member_permissions` as `null`, which clears it.
+    /// See [`default_member_permissions`](Self::default_member_permissions) for what the field holds.
     pub fn clear_default_member_permissions(mut self) -> Self {
         self.default_member_permissions = rda_model::patch::Patch::Null;
         self
@@ -1284,6 +1289,7 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
     pub fn clear_description(mut self) -> Self {
         self.description = rda_model::patch::Patch::Null;
         self
@@ -1302,6 +1308,7 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `description_localizations` as `null`, which clears it.
+    /// See [`description_localizations`](Self::description_localizations) for what the field holds.
     pub fn clear_description_localizations(mut self) -> Self {
         self.description_localizations = rda_model::patch::Patch::Null;
         self
@@ -1312,6 +1319,7 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `dm_permission` as `null`, which clears it.
+    /// See [`dm_permission`](Self::dm_permission) for what the field holds.
     pub fn clear_dm_permission(mut self) -> Self {
         self.dm_permission = rda_model::patch::Patch::Null;
         self
@@ -1325,6 +1333,7 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `handler` as `null`, which clears it.
+    /// See [`handler`](Self::handler) for what the field holds.
     pub fn clear_handler(mut self) -> Self {
         self.handler = rda_model::patch::Patch::Null;
         self
@@ -1342,6 +1351,7 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `integration_types` as `null`, which clears it.
+    /// See [`integration_types`](Self::integration_types) for what the field holds.
     pub fn clear_integration_types(mut self) -> Self {
         self.integration_types = rda_model::patch::Patch::Null;
         self
@@ -1363,6 +1373,7 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `name_localizations` as `null`, which clears it.
+    /// See [`name_localizations`](Self::name_localizations) for what the field holds.
     pub fn clear_name_localizations(mut self) -> Self {
         self.name_localizations = rda_model::patch::Patch::Null;
         self
@@ -1380,6 +1391,7 @@ impl ApplicationCommandPatchRequestPartial {
         self
     }
     /// Sends `options` as `null`, which clears it.
+    /// See [`options`](Self::options) for what the field holds.
     pub fn clear_options(mut self) -> Self {
         self.options = rda_model::patch::Patch::Null;
         self
@@ -2363,6 +2375,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `cover_image` as `null`, which clears it.
+    /// See [`cover_image`](Self::cover_image) for what the field holds.
     pub fn clear_cover_image(mut self) -> Self {
         self.cover_image = rda_model::patch::Patch::Null;
         self
@@ -2378,6 +2391,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `custom_install_url` as `null`, which clears it.
+    /// See [`custom_install_url`](Self::custom_install_url) for what the field holds.
     pub fn clear_custom_install_url(mut self) -> Self {
         self.custom_install_url = rda_model::patch::Patch::Null;
         self
@@ -2388,6 +2402,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
     pub fn clear_description(mut self) -> Self {
         self.description = rda_model::patch::Patch::Null;
         self
@@ -2401,6 +2416,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `event_webhooks_status` as `null`, which clears it.
+    /// See [`event_webhooks_status`](Self::event_webhooks_status) for what the field holds.
     pub fn clear_event_webhooks_status(mut self) -> Self {
         self.event_webhooks_status = rda_model::patch::Patch::Null;
         self
@@ -2418,6 +2434,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `event_webhooks_types` as `null`, which clears it.
+    /// See [`event_webhooks_types`](Self::event_webhooks_types) for what the field holds.
     pub fn clear_event_webhooks_types(mut self) -> Self {
         self.event_webhooks_types = rda_model::patch::Patch::Null;
         self
@@ -2433,6 +2450,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `event_webhooks_url` as `null`, which clears it.
+    /// See [`event_webhooks_url`](Self::event_webhooks_url) for what the field holds.
     pub fn clear_event_webhooks_url(mut self) -> Self {
         self.event_webhooks_url = rda_model::patch::Patch::Null;
         self
@@ -2448,6 +2466,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `explicit_content_filter` as `null`, which clears it.
+    /// See [`explicit_content_filter`](Self::explicit_content_filter) for what the field holds.
     pub fn clear_explicit_content_filter(mut self) -> Self {
         self.explicit_content_filter = rda_model::patch::Patch::Null;
         self
@@ -2458,6 +2477,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
     pub fn clear_flags(mut self) -> Self {
         self.flags = rda_model::patch::Patch::Null;
         self
@@ -2468,6 +2488,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `icon` as `null`, which clears it.
+    /// See [`icon`](Self::icon) for what the field holds.
     pub fn clear_icon(mut self) -> Self {
         self.icon = rda_model::patch::Patch::Null;
         self
@@ -2481,6 +2502,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `install_params` as `null`, which clears it.
+    /// See [`install_params`](Self::install_params) for what the field holds.
     pub fn clear_install_params(mut self) -> Self {
         self.install_params = rda_model::patch::Patch::Null;
         self
@@ -2499,6 +2521,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `integration_types_config` as `null`, which clears it.
+    /// See [`integration_types_config`](Self::integration_types_config) for what the field holds.
     pub fn clear_integration_types_config(mut self) -> Self {
         self.integration_types_config = rda_model::patch::Patch::Null;
         self
@@ -2514,6 +2537,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `interactions_endpoint_url` as `null`, which clears it.
+    /// See [`interactions_endpoint_url`](Self::interactions_endpoint_url) for what the field holds.
     pub fn clear_interactions_endpoint_url(mut self) -> Self {
         self.interactions_endpoint_url = rda_model::patch::Patch::Null;
         self
@@ -2524,6 +2548,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `max_participants` as `null`, which clears it.
+    /// See [`max_participants`](Self::max_participants) for what the field holds.
     pub fn clear_max_participants(mut self) -> Self {
         self.max_participants = rda_model::patch::Patch::Null;
         self
@@ -2539,6 +2564,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `role_connections_verification_url` as `null`, which clears it.
+    /// See [`role_connections_verification_url`](Self::role_connections_verification_url) for what the field holds.
     pub fn clear_role_connections_verification_url(mut self) -> Self {
         self.role_connections_verification_url = rda_model::patch::Patch::Null;
         self
@@ -2549,6 +2575,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `tags` as `null`, which clears it.
+    /// See [`tags`](Self::tags) for what the field holds.
     pub fn clear_tags(mut self) -> Self {
         self.tags = rda_model::patch::Patch::Null;
         self
@@ -2562,6 +2589,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `team_id` as `null`, which clears it.
+    /// See [`team_id`](Self::team_id) for what the field holds.
     pub fn clear_team_id(mut self) -> Self {
         self.team_id = rda_model::patch::Patch::Null;
         self
@@ -2572,6 +2600,7 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Sends `type` as `null`, which clears it.
+    /// See [`kind`](Self::kind) for what the field holds.
     pub fn clear_kind(mut self) -> Self {
         self.kind = rda_model::patch::Patch::Null;
         self
@@ -2675,12 +2704,15 @@ impl BanUserFromGuildRequest {
             delete_message_seconds: None,
         }
     }
-    /// The `delete_message_days` field.
+    /// How many days of the user's recent messages to delete, 0 to 7. Deprecated:
+    /// use [`delete_message_seconds`](Self::delete_message_seconds), which allows
+    /// finer steps.
     pub fn delete_message_days(mut self, delete_message_days: i64) -> Self {
         self.delete_message_days = Some(delete_message_days);
         self
     }
-    /// The `delete_message_seconds` field.
+    /// How far back to delete the banned user's messages, in seconds, from 0 to
+    /// 604800 (7 days). Nothing is deleted when it is unset or 0.
     pub fn delete_message_seconds(mut self, delete_message_seconds: i64) -> Self {
         self.delete_message_seconds = Some(delete_message_seconds);
         self
@@ -2943,6 +2975,7 @@ impl BotAccountPatchRequest {
         self
     }
     /// Sends `avatar` as `null`, which clears it.
+    /// See [`avatar`](Self::avatar) for what the field holds.
     pub fn clear_avatar(mut self) -> Self {
         self.avatar = rda_model::patch::Patch::Null;
         self
@@ -2953,6 +2986,7 @@ impl BotAccountPatchRequest {
         self
     }
     /// Sends `banner` as `null`, which clears it.
+    /// See [`banner`](Self::banner) for what the field holds.
     pub fn clear_banner(mut self) -> Self {
         self.banner = rda_model::patch::Patch::Null;
         self
@@ -2988,6 +3022,13 @@ pub struct BotAddGuildMemberRequest {
 }
 impl BotAddGuildMemberRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `access_token`: An OAuth2 access token of the user to add, granted to this bot's
+    ///   application with the `guilds.join` scope. The request itself must be
+    ///   authorized with the same application's bot token, and the bot must be in
+    ///   the guild with the `CREATE_INSTANT_INVITE` permission.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(access_token: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -2999,27 +3040,33 @@ impl BotAddGuildMemberRequest {
             roles: None,
         }
     }
-    /// The `deaf` field.
+    /// Whether the member joins server-deafened in voice channels. Needs the
+    /// `DEAFEN_MEMBERS` permission.
     pub fn deaf(mut self, deaf: bool) -> Self {
         self.deaf = Some(deaf);
         self
     }
-    /// The `flags` field.
+    /// Guild member flags to give the new member. The only flag apps may set is
+    /// `BYPASSES_VERIFICATION` (`1 << 2`), which lets the member talk without
+    /// meeting the guild's verification level.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `mute` field.
+    /// Whether the member joins server-muted in voice channels. Needs the
+    /// `MUTE_MEMBERS` permission.
     pub fn mute(mut self, mute: bool) -> Self {
         self.mute = Some(mute);
         self
     }
-    /// The `nick` field.
+    /// The member's nickname in the guild, up to 32 characters. Needs the
+    /// `MANAGE_NICKNAMES` permission.
     pub fn nick(mut self, nick: impl Into<rda_model::str::Str>) -> Self {
         self.nick = Some(nick.into());
         self
     }
-    /// The `roles` field.
+    /// The roles the member joins with, up to 250. Needs the `MANAGE_ROLES`
+    /// permission.
     pub fn roles(
         mut self,
         roles: impl IntoIterator<
@@ -3173,6 +3220,12 @@ pub struct BulkBanUsersRequest {
 }
 impl BulkBanUsersRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `user_ids`: The users to ban, at most 200. Users that cannot be banned, or are
+    ///   banned already, are listed as failed in the response rather than failing
+    ///   the request; Discord fails the request only when none could be banned.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         user_ids: impl IntoIterator<
@@ -3184,7 +3237,8 @@ impl BulkBanUsersRequest {
             user_ids: user_ids.into_iter().collect(),
         }
     }
-    /// The `delete_message_seconds` field.
+    /// How far back to delete the banned user's messages, in seconds, from 0 to
+    /// 604800 (7 days). Nothing is deleted when it is unset or 0.
     pub fn delete_message_seconds(mut self, delete_message_seconds: i64) -> Self {
         self.delete_message_seconds = Some(delete_message_seconds);
         self
@@ -3369,6 +3423,7 @@ impl BulkUpdateGuildChannelsRequestItem {
         self
     }
     /// Sends `id` as `null`, which clears it.
+    /// See [`id`](Self::id) for what the field holds.
     pub fn clear_id(mut self) -> Self {
         self.id = rda_model::patch::Patch::Null;
         self
@@ -3379,6 +3434,7 @@ impl BulkUpdateGuildChannelsRequestItem {
         self
     }
     /// Sends `lock_permissions` as `null`, which clears it.
+    /// See [`lock_permissions`](Self::lock_permissions) for what the field holds.
     pub fn clear_lock_permissions(mut self) -> Self {
         self.lock_permissions = rda_model::patch::Patch::Null;
         self
@@ -3392,6 +3448,7 @@ impl BulkUpdateGuildChannelsRequestItem {
         self
     }
     /// Sends `parent_id` as `null`, which clears it.
+    /// See [`parent_id`](Self::parent_id) for what the field holds.
     pub fn clear_parent_id(mut self) -> Self {
         self.parent_id = rda_model::patch::Patch::Null;
         self
@@ -3402,6 +3459,7 @@ impl BulkUpdateGuildChannelsRequestItem {
         self
     }
     /// Sends `position` as `null`, which clears it.
+    /// See [`position`](Self::position) for what the field holds.
     pub fn clear_position(mut self) -> Self {
         self.position = rda_model::patch::Patch::Null;
         self
@@ -4178,6 +4236,13 @@ pub struct CreateApplicationEmojiRequest {
 }
 impl CreateApplicationEmojiRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `image`: The emoji image as a data URI, 128x128 pixels. The file may be at most
+    ///   256 KiB; a GIF makes an animated emoji.
+    /// - `name`: The emoji's name, 2 to 32 characters; it is what goes between the colons
+    ///   in `:name:`.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         image: impl Into<rda_model::str::Str>,
@@ -4595,6 +4660,13 @@ pub struct CreateGuildEmojiRequest {
 }
 impl CreateGuildEmojiRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `image`: The emoji image as a data URI, 128x128 pixels. The file may be at most
+    ///   256 KiB; a GIF makes an animated emoji.
+    /// - `name`: The emoji's name, 2 to 32 characters; it is what goes between the colons
+    ///   in `:name:`.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         image: impl Into<rda_model::str::Str>,
@@ -4606,7 +4678,8 @@ impl CreateGuildEmojiRequest {
             roles: None,
         }
     }
-    /// The `roles` field.
+    /// The roles allowed to use the emoji. Everyone may use it when the list is
+    /// unset or empty.
     pub fn roles(
         mut self,
         roles: impl IntoIterator<
@@ -4772,6 +4845,10 @@ pub struct CreateGuildTemplateRequest {
 }
 impl CreateGuildTemplateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The template's name, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(name: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -4779,7 +4856,7 @@ impl CreateGuildTemplateRequest {
             name: name.into(),
         }
     }
-    /// The `description` field.
+    /// A description of the template, up to 120 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
@@ -5182,37 +5259,45 @@ impl CreateRoleRequest {
             unicode_emoji: None,
         }
     }
-    /// The `color` field.
+    /// The role color as an RGB integer (`0xRRGGBB`); 0 means no color.
+    /// Deprecated in favor of [`colors`](Self::colors), which also supports
+    /// gradients.
     pub fn color(mut self, color: i64) -> Self {
         self.color = Some(color);
         self
     }
-    /// The `colors` field.
+    /// The role's colors: one primary color, or a gradient when secondary and
+    /// tertiary colors are set. A new role has no color when it is unset.
     pub fn colors(mut self, colors: crate::api::RoleColors) -> Self {
         self.colors = Some(colors);
         self
     }
-    /// The `hoist` field.
+    /// Whether members with the role are listed in their own group in the member
+    /// list. Off by default.
     pub fn hoist(mut self, hoist: bool) -> Self {
         self.hoist = Some(hoist);
         self
     }
-    /// The `icon` field.
+    /// The role icon as a data URI. Needs the `ROLE_ICONS` guild feature; see
+    /// [`unicode_emoji`](Self::unicode_emoji) for a standard emoji instead.
     pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
         self.icon = Some(icon.into());
         self
     }
-    /// The `mentionable` field.
+    /// Whether anyone may mention the role with `@role`. Off by default.
     pub fn mentionable(mut self, mentionable: bool) -> Self {
         self.mentionable = Some(mentionable);
         self
     }
-    /// The `name` field.
+    /// The role's name, 1 to 100 characters. A new role is called "new role"
+    /// when it is unset.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `permissions` field.
+    /// The permissions the role grants. A new role gets the permissions of
+    /// `@everyone` when it is unset. The bot can only give a role permissions it
+    /// has itself, and only edit roles below its highest role.
     pub fn permissions(
         mut self,
         permissions: rda_model::permissions::Permissions,
@@ -5220,7 +5305,8 @@ impl CreateRoleRequest {
         self.permissions = Some(permissions);
         self
     }
-    /// The `unicode_emoji` field.
+    /// A standard Unicode emoji shown as the role icon, up to 100 characters.
+    /// Needs the `ROLE_ICONS` guild feature.
     pub fn unicode_emoji(
         mut self,
         unicode_emoji: impl Into<rda_model::str::Str>,
@@ -5853,6 +5939,7 @@ impl EditLobbyChannelLinkRequest {
         self
     }
     /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
     pub fn clear_channel_id(mut self) -> Self {
         self.channel_id = rda_model::patch::Patch::Null;
         self
@@ -5908,6 +5995,7 @@ impl EditLobbyRequest {
         self
     }
     /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
     pub fn clear_flags(mut self) -> Self {
         self.flags = rda_model::patch::Patch::Null;
         self
@@ -5918,6 +6006,7 @@ impl EditLobbyRequest {
         self
     }
     /// Sends `idle_timeout_seconds` as `null`, which clears it.
+    /// See [`idle_timeout_seconds`](Self::idle_timeout_seconds) for what the field holds.
     pub fn clear_idle_timeout_seconds(mut self) -> Self {
         self.idle_timeout_seconds = rda_model::patch::Patch::Null;
         self
@@ -5931,6 +6020,7 @@ impl EditLobbyRequest {
         self
     }
     /// Sends `members` as `null`, which clears it.
+    /// See [`members`](Self::members) for what the field holds.
     pub fn clear_members(mut self) -> Self {
         self.members = rda_model::patch::Patch::Null;
         self
@@ -5944,6 +6034,7 @@ impl EditLobbyRequest {
         self
     }
     /// Sends `metadata` as `null`, which clears it.
+    /// See [`metadata`](Self::metadata) for what the field holds.
     pub fn clear_metadata(mut self) -> Self {
         self.metadata = rda_model::patch::Patch::Null;
         self
@@ -5954,6 +6045,7 @@ impl EditLobbyRequest {
         self
     }
     /// Sends `name` as `null`, which clears it.
+    /// See [`name`](Self::name) for what the field holds.
     pub fn clear_name(mut self) -> Self {
         self.name = rda_model::patch::Patch::Null;
         self
@@ -5969,6 +6061,7 @@ impl EditLobbyRequest {
         self
     }
     /// Sends `override_event_webhooks_url` as `null`, which clears it.
+    /// See [`override_event_webhooks_url`](Self::override_event_webhooks_url) for what the field holds.
     pub fn clear_override_event_webhooks_url(mut self) -> Self {
         self.override_event_webhooks_url = rda_model::patch::Patch::Null;
         self
@@ -7409,7 +7502,9 @@ impl GuildIncidentActionsRequest {
             invites_disabled_until: None,
         }
     }
-    /// The `dms_disabled_until` field.
+    /// Turns direct messages in the guild off until this time, at most 24 hours
+    /// from now. Discord turns them back on when the field is `null`; this body
+    /// leaves the field out when it is unset.
     pub fn dms_disabled_until(
         mut self,
         dms_disabled_until: rda_model::timestamp::Timestamp,
@@ -7417,7 +7512,9 @@ impl GuildIncidentActionsRequest {
         self.dms_disabled_until = Some(dms_disabled_until);
         self
     }
-    /// The `invites_disabled_until` field.
+    /// Pauses invites to the guild until this time, at most 24 hours from now.
+    /// Discord lifts the pause when the field is `null`; this body leaves the
+    /// field out when it is unset.
     pub fn invites_disabled_until(
         mut self,
         invites_disabled_until: rda_model::timestamp::Timestamp,
@@ -7515,7 +7612,8 @@ impl GuildPatchRequestPartial {
             verification_level: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `afk_channel_id` field.
+    /// The voice channel members are moved to after being idle for
+    /// [`afk_timeout`](Self::afk_timeout). Clearing it turns AFK moving off.
     pub fn afk_channel_id(
         mut self,
         afk_channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -7524,31 +7622,39 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `afk_channel_id` as `null`, which clears it.
+    /// See [`afk_channel_id`](Self::afk_channel_id) for what the field holds.
     pub fn clear_afk_channel_id(mut self) -> Self {
         self.afk_channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `afk_timeout` field.
+    /// How long a member may stay idle in voice before being moved to the AFK
+    /// channel. Only 1, 5, 15, 30 or 60 minutes are allowed, which is why the
+    /// type is an enum rather than a number of seconds.
     pub fn afk_timeout(mut self, afk_timeout: rda_model::guild::AfkTimeout) -> Self {
         self.afk_timeout = rda_model::patch::Patch::Set(afk_timeout);
         self
     }
     /// Sends `afk_timeout` as `null`, which clears it.
+    /// See [`afk_timeout`](Self::afk_timeout) for what the field holds.
     pub fn clear_afk_timeout(mut self) -> Self {
         self.afk_timeout = rda_model::patch::Patch::Null;
         self
     }
-    /// The `banner` field.
+    /// The guild banner as a 16:9 PNG or JPEG data URI. Needs the `BANNER`
+    /// feature; an animated GIF banner also needs `ANIMATED_BANNER`. Clearing it
+    /// removes the banner.
     pub fn banner(mut self, banner: impl Into<rda_model::str::Str>) -> Self {
         self.banner = rda_model::patch::Patch::Set(banner.into());
         self
     }
     /// Sends `banner` as `null`, which clears it.
+    /// See [`banner`](Self::banner) for what the field holds.
     pub fn clear_banner(mut self) -> Self {
         self.banner = rda_model::patch::Patch::Null;
         self
     }
-    /// The `default_message_notifications` field.
+    /// Whether members who never changed their notification settings are
+    /// notified of every message or only of mentions.
     pub fn default_message_notifications(
         mut self,
         default_message_notifications: rda_model::user::UserNotificationSettings,
@@ -7559,21 +7665,25 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `default_message_notifications` as `null`, which clears it.
+    /// See [`default_message_notifications`](Self::default_message_notifications) for what the field holds.
     pub fn clear_default_message_notifications(mut self) -> Self {
         self.default_message_notifications = rda_model::patch::Patch::Null;
         self
     }
-    /// The `description` field.
+    /// The guild description shown in Server Discovery and on invites, up to 300
+    /// characters. Clearing it removes the description.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = rda_model::patch::Patch::Set(description.into());
         self
     }
     /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
     pub fn clear_description(mut self) -> Self {
         self.description = rda_model::patch::Patch::Null;
         self
     }
-    /// The `discovery_splash` field.
+    /// The image shown for the guild in Server Discovery, as a 16:9 PNG or JPEG
+    /// data URI. Needs the `DISCOVERABLE` feature; clearing it removes the image.
     pub fn discovery_splash(
         mut self,
         discovery_splash: impl Into<rda_model::str::Str>,
@@ -7582,11 +7692,13 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `discovery_splash` as `null`, which clears it.
+    /// See [`discovery_splash`](Self::discovery_splash) for what the field holds.
     pub fn clear_discovery_splash(mut self) -> Self {
         self.discovery_splash = rda_model::patch::Patch::Null;
         self
     }
-    /// The `explicit_content_filter` field.
+    /// Which members' messages Discord scans for explicit media: nobody's, those
+    /// of members without roles, or everyone's.
     pub fn explicit_content_filter(
         mut self,
         explicit_content_filter: rda_model::guild::GuildExplicitContentFilterType,
@@ -7597,11 +7709,17 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `explicit_content_filter` as `null`, which clears it.
+    /// See [`explicit_content_filter`](Self::explicit_content_filter) for what the field holds.
     pub fn clear_explicit_content_filter(mut self) -> Self {
         self.explicit_content_filter = rda_model::patch::Patch::Null;
         self
     }
-    /// The `features` field.
+    /// The complete list of guild features after the edit. Only a few features
+    /// can be switched this way: `COMMUNITY` and `DISCOVERABLE` (both need the
+    /// `ADMINISTRATOR` permission; discovery also needs the guild to meet the
+    /// discovery requirements), `INVITES_DISABLED` and `RAID_ALERTS_DISABLED`
+    /// (`MANAGE_GUILD`). The list stands for the guild's features as a whole, so
+    /// include the ones it already has.
     pub fn features(
         mut self,
         features: impl IntoIterator<Item = Option<rda_model::str::Str>>,
@@ -7610,36 +7728,43 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `features` as `null`, which clears it.
+    /// See [`features`](Self::features) for what the field holds.
     pub fn clear_features(mut self) -> Self {
         self.features = rda_model::patch::Patch::Null;
         self
     }
-    /// The `home_header` field.
+    /// The header image of the guild's home page. Discord's API reference does
+    /// not describe this field; it is listed only in the request schema.
     pub fn home_header(mut self, home_header: impl Into<rda_model::str::Str>) -> Self {
         self.home_header = rda_model::patch::Patch::Set(home_header.into());
         self
     }
     /// Sends `home_header` as `null`, which clears it.
+    /// See [`home_header`](Self::home_header) for what the field holds.
     pub fn clear_home_header(mut self) -> Self {
         self.home_header = rda_model::patch::Patch::Null;
         self
     }
-    /// The `icon` field.
+    /// The guild icon as a data URI, 1024x1024 pixels, PNG, JPEG or GIF. An
+    /// animated GIF only animates when the guild has the `ANIMATED_ICON` feature.
+    /// Clearing it removes the icon.
     pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
         self.icon = rda_model::patch::Patch::Set(icon.into());
         self
     }
     /// Sends `icon` as `null`, which clears it.
+    /// See [`icon`](Self::icon) for what the field holds.
     pub fn clear_icon(mut self) -> Self {
         self.icon = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The guild's new name, 2 to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `preferred_locale` field.
+    /// The main language of a Community guild, used in Server Discovery and in
+    /// notices from Discord. Discord uses `en-US` when none is set.
     pub fn preferred_locale(
         mut self,
         preferred_locale: rda_model::user::Locale,
@@ -7648,11 +7773,12 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `preferred_locale` as `null`, which clears it.
+    /// See [`preferred_locale`](Self::preferred_locale) for what the field holds.
     pub fn clear_preferred_locale(mut self) -> Self {
         self.preferred_locale = rda_model::patch::Patch::Null;
         self
     }
-    /// The `premium_progress_bar_enabled` field.
+    /// Whether the boost progress bar is shown under the guild name.
     pub fn premium_progress_bar_enabled(
         mut self,
         premium_progress_bar_enabled: bool,
@@ -7663,11 +7789,13 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `premium_progress_bar_enabled` as `null`, which clears it.
+    /// See [`premium_progress_bar_enabled`](Self::premium_progress_bar_enabled) for what the field holds.
     pub fn clear_premium_progress_bar_enabled(mut self) -> Self {
         self.premium_progress_bar_enabled = rda_model::patch::Patch::Null;
         self
     }
-    /// The `public_updates_channel_id` field.
+    /// The channel in a Community guild where Discord sends notices meant for
+    /// admins and moderators.
     pub fn public_updates_channel_id(
         mut self,
         public_updates_channel_id: rda_model::id::Id<
@@ -7680,21 +7808,24 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `public_updates_channel_id` as `null`, which clears it.
+    /// See [`public_updates_channel_id`](Self::public_updates_channel_id) for what the field holds.
     pub fn clear_public_updates_channel_id(mut self) -> Self {
         self.public_updates_channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `region` field.
+    /// The ID of the voice region for the guild. Deprecated: voice regions are
+    /// picked per voice channel now (`rtc_region` on the channel).
     pub fn region(mut self, region: impl Into<rda_model::str::Str>) -> Self {
         self.region = rda_model::patch::Patch::Set(region.into());
         self
     }
     /// Sends `region` as `null`, which clears it.
+    /// See [`region`](Self::region) for what the field holds.
     pub fn clear_region(mut self) -> Self {
         self.region = rda_model::patch::Patch::Null;
         self
     }
-    /// The `rules_channel_id` field.
+    /// The channel a Community guild shows its rules or guidelines in.
     pub fn rules_channel_id(
         mut self,
         rules_channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -7703,11 +7834,13 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `rules_channel_id` as `null`, which clears it.
+    /// See [`rules_channel_id`](Self::rules_channel_id) for what the field holds.
     pub fn clear_rules_channel_id(mut self) -> Self {
         self.rules_channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `safety_alerts_channel_id` field.
+    /// The channel in a Community guild where Discord sends safety alerts, such
+    /// as raid warnings, to admins and moderators.
     pub fn safety_alerts_channel_id(
         mut self,
         safety_alerts_channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -7718,31 +7851,40 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `safety_alerts_channel_id` as `null`, which clears it.
+    /// See [`safety_alerts_channel_id`](Self::safety_alerts_channel_id) for what the field holds.
     pub fn clear_safety_alerts_channel_id(mut self) -> Self {
         self.safety_alerts_channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `splash` field.
+    /// The invite splash image as a 16:9 PNG or JPEG data URI. Only guilds with
+    /// the `INVITE_SPLASH` feature can set it; clearing it removes the splash.
     pub fn splash(mut self, splash: impl Into<rda_model::str::Str>) -> Self {
         self.splash = rda_model::patch::Patch::Set(splash.into());
         self
     }
     /// Sends `splash` as `null`, which clears it.
+    /// See [`splash`](Self::splash) for what the field holds.
     pub fn clear_splash(mut self) -> Self {
         self.splash = rda_model::patch::Patch::Null;
         self
     }
-    /// The `system_channel_flags` field.
+    /// Bits that turn kinds of system message off: `1 << 0` member joins,
+    /// `1 << 1` server boosts, `1 << 2` server setup tips, `1 << 3` the sticker
+    /// reply button on join messages, `1 << 4` role subscription purchases and
+    /// renewals, `1 << 5` the sticker reply button on those. Send the whole set:
+    /// bits left out are turned back on.
     pub fn system_channel_flags(mut self, system_channel_flags: i64) -> Self {
         self.system_channel_flags = rda_model::patch::Patch::Set(system_channel_flags);
         self
     }
     /// Sends `system_channel_flags` as `null`, which clears it.
+    /// See [`system_channel_flags`](Self::system_channel_flags) for what the field holds.
     pub fn clear_system_channel_flags(mut self) -> Self {
         self.system_channel_flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `system_channel_id` field.
+    /// The text channel Discord posts system messages to, such as member joins
+    /// and server boosts. Clearing it stops those messages.
     pub fn system_channel_id(
         mut self,
         system_channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -7751,11 +7893,14 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `system_channel_id` as `null`, which clears it.
+    /// See [`system_channel_id`](Self::system_channel_id) for what the field holds.
     pub fn clear_system_channel_id(mut self) -> Self {
         self.system_channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `verification_level` field.
+    /// What a member needs before they can talk in the guild: nothing, a
+    /// verified email, an account older than 5 minutes, guild membership for over
+    /// 10 minutes, or a verified phone number.
     pub fn verification_level(
         mut self,
         verification_level: rda_model::guild::VerificationLevel,
@@ -7764,6 +7909,7 @@ impl GuildPatchRequestPartial {
         self
     }
     /// Sends `verification_level` as `null`, which clears it.
+    /// See [`verification_level`](Self::verification_level) for what the field holds.
     pub fn clear_verification_level(mut self) -> Self {
         self.verification_level = rda_model::patch::Patch::Null;
         self
@@ -7957,6 +8103,7 @@ impl GuildScheduledEventExceptionPatchRequestPartial {
         self
     }
     /// Sends `is_canceled` as `null`, which clears it.
+    /// See [`is_canceled`](Self::is_canceled) for what the field holds.
     pub fn clear_is_canceled(mut self) -> Self {
         self.is_canceled = rda_model::patch::Patch::Null;
         self
@@ -7970,6 +8117,7 @@ impl GuildScheduledEventExceptionPatchRequestPartial {
         self
     }
     /// Sends `scheduled_end_time` as `null`, which clears it.
+    /// See [`scheduled_end_time`](Self::scheduled_end_time) for what the field holds.
     pub fn clear_scheduled_end_time(mut self) -> Self {
         self.scheduled_end_time = rda_model::patch::Patch::Null;
         self
@@ -7983,6 +8131,7 @@ impl GuildScheduledEventExceptionPatchRequestPartial {
         self
     }
     /// Sends `scheduled_start_time` as `null`, which clears it.
+    /// See [`scheduled_start_time`](Self::scheduled_start_time) for what the field holds.
     pub fn clear_scheduled_start_time(mut self) -> Self {
         self.scheduled_start_time = rda_model::patch::Patch::Null;
         self
@@ -8023,6 +8172,11 @@ pub struct GuildWelcomeChannel {
 }
 impl GuildWelcomeChannel {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `channel_id`: The channel to recommend.
+    /// - `description`: The text shown next to the channel, 1 to 50 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -8035,7 +8189,8 @@ impl GuildWelcomeChannel {
             emoji_name: None,
         }
     }
-    /// The `emoji_id` field.
+    /// The ID of a custom emoji shown with the channel. Leave it unset for a
+    /// standard emoji and put the character in [`emoji_name`](Self::emoji_name).
     pub fn emoji_id(
         mut self,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
@@ -8043,7 +8198,9 @@ impl GuildWelcomeChannel {
         self.emoji_id = Some(emoji_id);
         self
     }
-    /// The `emoji_name` field.
+    /// The emoji shown with the channel: the Unicode character of a standard
+    /// emoji, or the name of the custom emoji given in
+    /// [`emoji_id`](Self::emoji_id). Unset means no emoji.
     pub fn emoji_name(mut self, emoji_name: impl Into<rda_model::str::Str>) -> Self {
         self.emoji_name = Some(emoji_name.into());
         self
@@ -8494,6 +8651,7 @@ impl IncomingWebhookUpdateRequestPartial {
         self
     }
     /// Sends `allowed_mentions` as `null`, which clears it.
+    /// See [`allowed_mentions`](Self::allowed_mentions) for what the field holds.
     pub fn clear_allowed_mentions(mut self) -> Self {
         self.allowed_mentions = rda_model::patch::Patch::Null;
         self
@@ -8509,6 +8667,7 @@ impl IncomingWebhookUpdateRequestPartial {
         self
     }
     /// Sends `attachments` as `null`, which clears it.
+    /// See [`attachments`](Self::attachments) for what the field holds.
     pub fn clear_attachments(mut self) -> Self {
         self.attachments = rda_model::patch::Patch::Null;
         self
@@ -8526,6 +8685,7 @@ impl IncomingWebhookUpdateRequestPartial {
         self
     }
     /// Sends `components` as `null`, which clears it.
+    /// See [`components`](Self::components) for what the field holds.
     pub fn clear_components(mut self) -> Self {
         self.components = rda_model::patch::Patch::Null;
         self
@@ -8536,6 +8696,7 @@ impl IncomingWebhookUpdateRequestPartial {
         self
     }
     /// Sends `content` as `null`, which clears it.
+    /// See [`content`](Self::content) for what the field holds.
     pub fn clear_content(mut self) -> Self {
         self.content = rda_model::patch::Patch::Null;
         self
@@ -8549,6 +8710,7 @@ impl IncomingWebhookUpdateRequestPartial {
         self
     }
     /// Sends `embeds` as `null`, which clears it.
+    /// See [`embeds`](Self::embeds) for what the field holds.
     pub fn clear_embeds(mut self) -> Self {
         self.embeds = rda_model::patch::Patch::Null;
         self
@@ -8559,6 +8721,7 @@ impl IncomingWebhookUpdateRequestPartial {
         self
     }
     /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
     pub fn clear_flags(mut self) -> Self {
         self.flags = rda_model::patch::Patch::Null;
         self
@@ -8569,6 +8732,7 @@ impl IncomingWebhookUpdateRequestPartial {
         self
     }
     /// Sends `poll` as `null`, which clears it.
+    /// See [`poll`](Self::poll) for what the field holds.
     pub fn clear_poll(mut self) -> Self {
         self.poll = rda_model::patch::Patch::Null;
         self
@@ -10167,6 +10331,7 @@ impl MessageEditRequestPartial {
         self
     }
     /// Sends `allowed_mentions` as `null`, which clears it.
+    /// See [`allowed_mentions`](Self::allowed_mentions) for what the field holds.
     pub fn clear_allowed_mentions(mut self) -> Self {
         self.allowed_mentions = rda_model::patch::Patch::Null;
         self
@@ -10182,6 +10347,7 @@ impl MessageEditRequestPartial {
         self
     }
     /// Sends `attachments` as `null`, which clears it.
+    /// See [`attachments`](Self::attachments) for what the field holds.
     pub fn clear_attachments(mut self) -> Self {
         self.attachments = rda_model::patch::Patch::Null;
         self
@@ -10199,6 +10365,7 @@ impl MessageEditRequestPartial {
         self
     }
     /// Sends `components` as `null`, which clears it.
+    /// See [`components`](Self::components) for what the field holds.
     pub fn clear_components(mut self) -> Self {
         self.components = rda_model::patch::Patch::Null;
         self
@@ -10209,6 +10376,7 @@ impl MessageEditRequestPartial {
         self
     }
     /// Sends `content` as `null`, which clears it.
+    /// See [`content`](Self::content) for what the field holds.
     pub fn clear_content(mut self) -> Self {
         self.content = rda_model::patch::Patch::Null;
         self
@@ -10222,6 +10390,7 @@ impl MessageEditRequestPartial {
         self
     }
     /// Sends `embeds` as `null`, which clears it.
+    /// See [`embeds`](Self::embeds) for what the field holds.
     pub fn clear_embeds(mut self) -> Self {
         self.embeds = rda_model::patch::Patch::Null;
         self
@@ -10232,6 +10401,7 @@ impl MessageEditRequestPartial {
         self
     }
     /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
     pub fn clear_flags(mut self) -> Self {
         self.flags = rda_model::patch::Patch::Null;
         self
@@ -10249,6 +10419,7 @@ impl MessageEditRequestPartial {
         self
     }
     /// Sends `sticker_ids` as `null`, which clears it.
+    /// See [`sticker_ids`](Self::sticker_ids) for what the field holds.
     pub fn clear_sticker_ids(mut self) -> Self {
         self.sticker_ids = rda_model::patch::Patch::Null;
         self
@@ -10686,6 +10857,10 @@ pub struct OnboardingPromptOptionRequest {
 }
 impl OnboardingPromptOptionRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `title`: The option's label, 1 to 50 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(title: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -10699,7 +10874,7 @@ impl OnboardingPromptOptionRequest {
             title: title.into(),
         }
     }
-    /// The `channel_ids` field.
+    /// The channels a member is added to when choosing this option, up to 50.
     pub fn channel_ids(
         mut self,
         channel_ids: impl IntoIterator<
@@ -10709,17 +10884,18 @@ impl OnboardingPromptOptionRequest {
         self.channel_ids = Some(channel_ids.into_iter().collect());
         self
     }
-    /// The `description` field.
+    /// A line of text under the option, up to 100 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `emoji_animated` field.
+    /// Whether the custom emoji in [`emoji_id`](Self::emoji_id) is animated.
     pub fn emoji_animated(mut self, emoji_animated: bool) -> Self {
         self.emoji_animated = Some(emoji_animated);
         self
     }
-    /// The `emoji_id` field.
+    /// The ID of a custom emoji shown with the option. Requests set the emoji
+    /// through these `emoji_*` fields, not an emoji object.
     pub fn emoji_id(
         mut self,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
@@ -10727,12 +10903,15 @@ impl OnboardingPromptOptionRequest {
         self.emoji_id = Some(emoji_id);
         self
     }
-    /// The `emoji_name` field.
+    /// The emoji shown with the option: the Unicode character of a standard emoji
+    /// or the name of the custom emoji in [`emoji_id`](Self::emoji_id), up to 100
+    /// characters.
     pub fn emoji_name(mut self, emoji_name: impl Into<rda_model::str::Str>) -> Self {
         self.emoji_name = Some(emoji_name.into());
         self
     }
-    /// The `id` field.
+    /// The option's ID. Set it to the existing ID to keep or change an option;
+    /// the spec lets it be unset.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -10740,7 +10919,7 @@ impl OnboardingPromptOptionRequest {
         self.id = Some(id);
         self
     }
-    /// The `role_ids` field.
+    /// The roles a member gets when choosing this option, up to 50.
     pub fn role_ids(
         mut self,
         role_ids: impl IntoIterator<
@@ -11224,17 +11403,23 @@ impl PruneGuildRequest {
             include_roles: None,
         }
     }
-    /// The `compute_prune_count` field.
+    /// Whether the response says how many members were removed. Counting is
+    /// slow in large guilds, so set it to `false` there; the count is then
+    /// `null`. Discord counts by default.
     pub fn compute_prune_count(mut self, compute_prune_count: bool) -> Self {
         self.compute_prune_count = Some(compute_prune_count);
         self
     }
-    /// The `days` field.
+    /// How many days without activity make a member prunable, 1 to 30. Discord
+    /// uses 7 when it is unset.
     pub fn days(mut self, days: i64) -> Self {
         self.days = Some(days);
         self
     }
-    /// The `include_roles` field.
+    /// Roles whose members may be pruned too, up to 100 IDs. By default members
+    /// with any role are kept; with this set, a member is pruned only when all of
+    /// their roles are in the list. The spec allows a list of IDs or a
+    /// comma-separated string, so the value is raw JSON.
     pub fn include_roles(mut self, include_roles: rda_model::raw::RawValue) -> Self {
         self.include_roles = Some(include_roles);
         self
@@ -12251,17 +12436,21 @@ impl RoleColors {
             tertiary_color: None,
         }
     }
-    /// The `primary_color` field.
+    /// The main role color as an RGB integer (`0xRRGGBB`), 0 to `0xFFFFFF`.
     pub fn primary_color(mut self, primary_color: i64) -> Self {
         self.primary_color = Some(primary_color);
         self
     }
-    /// The `secondary_color` field.
+    /// A second color that turns the role color into a gradient from the primary
+    /// color. Needs the `ENHANCED_ROLE_COLORS` guild feature.
     pub fn secondary_color(mut self, secondary_color: i64) -> Self {
         self.secondary_color = Some(secondary_color);
         self
     }
-    /// The `tertiary_color` field.
+    /// A third color that makes the role holographic. Needs the
+    /// `ENHANCED_ROLE_COLORS` guild feature. When it is set, Discord ignores the
+    /// given values and uses its fixed holographic colors (11127295, 16759788
+    /// and 16761760).
     pub fn tertiary_color(mut self, tertiary_color: i64) -> Self {
         self.tertiary_color = Some(tertiary_color);
         self
@@ -13166,6 +13355,7 @@ impl SoundboardPatchRequestPartial {
         self
     }
     /// Sends `emoji_id` as `null`, which clears it.
+    /// See [`emoji_id`](Self::emoji_id) for what the field holds.
     pub fn clear_emoji_id(mut self) -> Self {
         self.emoji_id = rda_model::patch::Patch::Null;
         self
@@ -13176,6 +13366,7 @@ impl SoundboardPatchRequestPartial {
         self
     }
     /// Sends `emoji_name` as `null`, which clears it.
+    /// See [`emoji_name`](Self::emoji_name) for what the field holds.
     pub fn clear_emoji_name(mut self) -> Self {
         self.emoji_name = rda_model::patch::Patch::Null;
         self
@@ -13191,6 +13382,7 @@ impl SoundboardPatchRequestPartial {
         self
     }
     /// Sends `volume` as `null`, which clears it.
+    /// See [`volume`](Self::volume) for what the field holds.
     pub fn clear_volume(mut self) -> Self {
         self.volume = rda_model::patch::Patch::Null;
         self
@@ -14098,7 +14290,7 @@ impl UpdateApplicationEmojiRequest {
     pub fn new() -> Self {
         Self { name: None }
     }
-    /// The `name` field.
+    /// The emoji's new name, 2 to 32 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -14396,6 +14588,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `available_tags` as `null`, which clears it.
+    /// See [`available_tags`](Self::available_tags) for what the field holds.
     pub fn clear_available_tags(mut self) -> Self {
         self.available_tags = rda_model::patch::Patch::Null;
         self
@@ -14406,6 +14599,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `bitrate` as `null`, which clears it.
+    /// See [`bitrate`](Self::bitrate) for what the field holds.
     pub fn clear_bitrate(mut self) -> Self {
         self.bitrate = rda_model::patch::Patch::Null;
         self
@@ -14421,6 +14615,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `default_auto_archive_duration` as `null`, which clears it.
+    /// See [`default_auto_archive_duration`](Self::default_auto_archive_duration) for what the field holds.
     pub fn clear_default_auto_archive_duration(mut self) -> Self {
         self.default_auto_archive_duration = rda_model::patch::Patch::Null;
         self
@@ -14434,6 +14629,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `default_forum_layout` as `null`, which clears it.
+    /// See [`default_forum_layout`](Self::default_forum_layout) for what the field holds.
     pub fn clear_default_forum_layout(mut self) -> Self {
         self.default_forum_layout = rda_model::patch::Patch::Null;
         self
@@ -14449,6 +14645,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `default_reaction_emoji` as `null`, which clears it.
+    /// See [`default_reaction_emoji`](Self::default_reaction_emoji) for what the field holds.
     pub fn clear_default_reaction_emoji(mut self) -> Self {
         self.default_reaction_emoji = rda_model::patch::Patch::Null;
         self
@@ -14462,6 +14659,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `default_sort_order` as `null`, which clears it.
+    /// See [`default_sort_order`](Self::default_sort_order) for what the field holds.
     pub fn clear_default_sort_order(mut self) -> Self {
         self.default_sort_order = rda_model::patch::Patch::Null;
         self
@@ -14475,6 +14673,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `default_tag_setting` as `null`, which clears it.
+    /// See [`default_tag_setting`](Self::default_tag_setting) for what the field holds.
     pub fn clear_default_tag_setting(mut self) -> Self {
         self.default_tag_setting = rda_model::patch::Patch::Null;
         self
@@ -14490,6 +14689,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `default_thread_rate_limit_per_user` as `null`, which clears it.
+    /// See [`default_thread_rate_limit_per_user`](Self::default_thread_rate_limit_per_user) for what the field holds.
     pub fn clear_default_thread_rate_limit_per_user(mut self) -> Self {
         self.default_thread_rate_limit_per_user = rda_model::patch::Patch::Null;
         self
@@ -14500,6 +14700,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
     pub fn clear_flags(mut self) -> Self {
         self.flags = rda_model::patch::Patch::Null;
         self
@@ -14515,6 +14716,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `nsfw` as `null`, which clears it.
+    /// See [`nsfw`](Self::nsfw) for what the field holds.
     pub fn clear_nsfw(mut self) -> Self {
         self.nsfw = rda_model::patch::Patch::Null;
         self
@@ -14528,6 +14730,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `parent_id` as `null`, which clears it.
+    /// See [`parent_id`](Self::parent_id) for what the field holds.
     pub fn clear_parent_id(mut self) -> Self {
         self.parent_id = rda_model::patch::Patch::Null;
         self
@@ -14545,6 +14748,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `permission_overwrites` as `null`, which clears it.
+    /// See [`permission_overwrites`](Self::permission_overwrites) for what the field holds.
     pub fn clear_permission_overwrites(mut self) -> Self {
         self.permission_overwrites = rda_model::patch::Patch::Null;
         self
@@ -14555,6 +14759,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `position` as `null`, which clears it.
+    /// See [`position`](Self::position) for what the field holds.
     pub fn clear_position(mut self) -> Self {
         self.position = rda_model::patch::Patch::Null;
         self
@@ -14565,6 +14770,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `rate_limit_per_user` as `null`, which clears it.
+    /// See [`rate_limit_per_user`](Self::rate_limit_per_user) for what the field holds.
     pub fn clear_rate_limit_per_user(mut self) -> Self {
         self.rate_limit_per_user = rda_model::patch::Patch::Null;
         self
@@ -14575,6 +14781,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `rtc_region` as `null`, which clears it.
+    /// See [`rtc_region`](Self::rtc_region) for what the field holds.
     pub fn clear_rtc_region(mut self) -> Self {
         self.rtc_region = rda_model::patch::Patch::Null;
         self
@@ -14585,6 +14792,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `topic` as `null`, which clears it.
+    /// See [`topic`](Self::topic) for what the field holds.
     pub fn clear_topic(mut self) -> Self {
         self.topic = rda_model::patch::Patch::Null;
         self
@@ -14595,6 +14803,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `type` as `null`, which clears it.
+    /// See [`kind`](Self::kind) for what the field holds.
     pub fn clear_kind(mut self) -> Self {
         self.kind = rda_model::patch::Patch::Null;
         self
@@ -14605,6 +14814,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `user_limit` as `null`, which clears it.
+    /// See [`user_limit`](Self::user_limit) for what the field holds.
     pub fn clear_user_limit(mut self) -> Self {
         self.user_limit = rda_model::patch::Patch::Null;
         self
@@ -14618,6 +14828,7 @@ impl UpdateGuildChannelRequestPartial {
         self
     }
     /// Sends `video_quality_mode` as `null`, which clears it.
+    /// See [`video_quality_mode`](Self::video_quality_mode) for what the field holds.
     pub fn clear_video_quality_mode(mut self) -> Self {
         self.video_quality_mode = rda_model::patch::Patch::Null;
         self
@@ -14728,12 +14939,13 @@ impl UpdateGuildEmojiRequest {
             roles: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `name` field.
+    /// The emoji's new name, 2 to 32 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `roles` field.
+    /// The roles allowed to use the emoji; the list replaces the current one.
+    /// Clearing it lets everyone use the emoji again.
     pub fn roles(
         mut self,
         roles: impl IntoIterator<
@@ -14744,6 +14956,7 @@ impl UpdateGuildEmojiRequest {
         self
     }
     /// Sends `roles` as `null`, which clears it.
+    /// See [`roles`](Self::roles) for what the field holds.
     pub fn clear_roles(mut self) -> Self {
         self.roles = rda_model::patch::Patch::Null;
         self
@@ -14802,7 +15015,9 @@ impl UpdateGuildMemberRequest {
             roles: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `channel_id` field.
+    /// The voice channel to move the member to, when they are connected to
+    /// voice. Needs `MOVE_MEMBERS` and permission to connect to that channel.
+    /// Clearing it disconnects the member from voice.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -14811,11 +15026,15 @@ impl UpdateGuildMemberRequest {
         self
     }
     /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
     pub fn clear_channel_id(mut self) -> Self {
         self.channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `communication_disabled_until` field.
+    /// Times the member out until this moment, at most 28 days ahead; until
+    /// then they cannot communicate in the guild. Clearing it ends the timeout
+    /// early. Needs `MODERATE_MEMBERS`; members with `ADMINISTRATOR` and
+    /// the guild owner cannot be timed out (Discord answers 403).
     pub fn communication_disabled_until(
         mut self,
         communication_disabled_until: rda_model::timestamp::Timestamp,
@@ -14826,51 +15045,65 @@ impl UpdateGuildMemberRequest {
         self
     }
     /// Sends `communication_disabled_until` as `null`, which clears it.
+    /// See [`communication_disabled_until`](Self::communication_disabled_until) for what the field holds.
     pub fn clear_communication_disabled_until(mut self) -> Self {
         self.communication_disabled_until = rda_model::patch::Patch::Null;
         self
     }
-    /// The `deaf` field.
+    /// Whether the member is server-deafened in voice channels. Needs the
+    /// `DEAFEN_MEMBERS` permission; Discord answers 400 when the member is not
+    /// connected to voice.
     pub fn deaf(mut self, deaf: bool) -> Self {
         self.deaf = rda_model::patch::Patch::Set(deaf);
         self
     }
     /// Sends `deaf` as `null`, which clears it.
+    /// See [`deaf`](Self::deaf) for what the field holds.
     pub fn clear_deaf(mut self) -> Self {
         self.deaf = rda_model::patch::Patch::Null;
         self
     }
-    /// The `flags` field.
+    /// The member's guild member flags. Only `BYPASSES_VERIFICATION` (`1 << 2`)
+    /// can be changed. Needs `MANAGE_GUILD`, `MANAGE_ROLES`, or all of
+    /// `MODERATE_MEMBERS`, `KICK_MEMBERS` and `BAN_MEMBERS`.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
     }
     /// Sends `flags` as `null`, which clears it.
+    /// See [`flags`](Self::flags) for what the field holds.
     pub fn clear_flags(mut self) -> Self {
         self.flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `mute` field.
+    /// Whether the member is server-muted in voice channels. Needs the
+    /// `MUTE_MEMBERS` permission; Discord answers 400 when the member is not
+    /// connected to voice.
     pub fn mute(mut self, mute: bool) -> Self {
         self.mute = rda_model::patch::Patch::Set(mute);
         self
     }
     /// Sends `mute` as `null`, which clears it.
+    /// See [`mute`](Self::mute) for what the field holds.
     pub fn clear_mute(mut self) -> Self {
         self.mute = rda_model::patch::Patch::Null;
         self
     }
-    /// The `nick` field.
+    /// The member's nickname in the guild, up to 32 characters. Needs the
+    /// `MANAGE_NICKNAMES` permission.
     pub fn nick(mut self, nick: impl Into<rda_model::str::Str>) -> Self {
         self.nick = rda_model::patch::Patch::Set(nick.into());
         self
     }
     /// Sends `nick` as `null`, which clears it.
+    /// See [`nick`](Self::nick) for what the field holds.
     pub fn clear_nick(mut self) -> Self {
         self.nick = rda_model::patch::Patch::Null;
         self
     }
-    /// The `roles` field.
+    /// The member's complete role list after the edit, up to 350 roles; roles
+    /// left out are taken away. Needs the `MANAGE_ROLES` permission, and the bot
+    /// can only hand out roles below its own highest role.
     pub fn roles(
         mut self,
         roles: impl IntoIterator<
@@ -14881,6 +15114,7 @@ impl UpdateGuildMemberRequest {
         self
     }
     /// Sends `roles` as `null`, which clears it.
+    /// See [`roles`](Self::roles) for what the field holds.
     pub fn clear_roles(mut self) -> Self {
         self.roles = rda_model::patch::Patch::Null;
         self
@@ -14948,7 +15182,9 @@ impl UpdateGuildOnboardingRequest {
             prompts: None,
         }
     }
-    /// The `default_channel_ids` field.
+    /// The channels every new member is opted into, up to 500. While onboarding
+    /// is enabled, Discord requires at least 7 of them, 5 of which `@everyone`
+    /// can send messages in.
     pub fn default_channel_ids(
         mut self,
         default_channel_ids: impl IntoIterator<
@@ -14958,17 +15194,20 @@ impl UpdateGuildOnboardingRequest {
         self.default_channel_ids = Some(default_channel_ids.into_iter().collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether onboarding is turned on. Discord rejects turning it on while the
+    /// default channel requirements are not met.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `mode` field.
+    /// What counts toward the onboarding requirements: only the default channels,
+    /// or the default channels and the prompts.
     pub fn mode(mut self, mode: rda_model::guild::GuildOnboardingMode) -> Self {
         self.mode = Some(mode);
         self
     }
-    /// The `prompts` field.
+    /// The questions of the onboarding flow, at most 15. The list replaces the
+    /// current prompts.
     pub fn prompts(
         mut self,
         prompts: impl IntoIterator<Item = crate::api::UpdateOnboardingPromptRequest>,
@@ -15022,22 +15261,26 @@ impl UpdateGuildStickerRequest {
             tags: None,
         }
     }
-    /// The `description` field.
+    /// The sticker's description, 2 to 100 characters. Clearing it removes the
+    /// description.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = rda_model::patch::Patch::Set(description.into());
         self
     }
     /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
     pub fn clear_description(mut self) -> Self {
         self.description = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The sticker's new name, 2 to 30 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `tags` field.
+    /// Keywords that suggest the sticker while typing, up to 200 characters in
+    /// all. Standard stickers use a comma-separated list, but that is only a
+    /// convention; Discord's own client puts the name of a standard emoji here.
     pub fn tags(mut self, tags: impl Into<rda_model::str::Str>) -> Self {
         self.tags = Some(tags.into());
         self
@@ -15083,17 +15326,18 @@ impl UpdateGuildTemplateRequest {
             name: None,
         }
     }
-    /// The `description` field.
+    /// A description of the template, up to 120 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = rda_model::patch::Patch::Set(description.into());
         self
     }
     /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
     pub fn clear_description(mut self) -> Self {
         self.description = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The template's name, 1 to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -15138,7 +15382,8 @@ impl UpdateGuildWidgetSettingsRequest {
             enabled: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `channel_id` field.
+    /// The channel the widget invites people to. Clearing it removes the
+    /// channel.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -15147,16 +15392,18 @@ impl UpdateGuildWidgetSettingsRequest {
         self
     }
     /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
     pub fn clear_channel_id(mut self) -> Self {
         self.channel_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `enabled` field.
+    /// Whether the guild widget (and its public JSON) is turned on.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = rda_model::patch::Patch::Set(enabled);
         self
     }
     /// Sends `enabled` as `null`, which clears it.
+    /// See [`enabled`](Self::enabled) for what the field holds.
     pub fn clear_enabled(mut self) -> Self {
         self.enabled = rda_model::patch::Patch::Null;
         self
@@ -15239,42 +15486,50 @@ impl UpdateMyGuildMemberRequest {
             nick: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `avatar` field.
+    /// A guild-only avatar for the bot, as a data URI. Clearing it goes back to
+    /// the bot's global avatar.
     pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
         self.avatar = rda_model::patch::Patch::Set(avatar.into());
         self
     }
     /// Sends `avatar` as `null`, which clears it.
+    /// See [`avatar`](Self::avatar) for what the field holds.
     pub fn clear_avatar(mut self) -> Self {
         self.avatar = rda_model::patch::Patch::Null;
         self
     }
-    /// The `banner` field.
+    /// A guild-only profile banner for the bot, as a data URI. Clearing it goes
+    /// back to the global banner.
     pub fn banner(mut self, banner: impl Into<rda_model::str::Str>) -> Self {
         self.banner = rda_model::patch::Patch::Set(banner.into());
         self
     }
     /// Sends `banner` as `null`, which clears it.
+    /// See [`banner`](Self::banner) for what the field holds.
     pub fn clear_banner(mut self) -> Self {
         self.banner = rda_model::patch::Patch::Null;
         self
     }
-    /// The `bio` field.
+    /// A guild-only "about me" text for the bot, up to 300 characters. Clearing
+    /// it goes back to the global one.
     pub fn bio(mut self, bio: impl Into<rda_model::str::Str>) -> Self {
         self.bio = rda_model::patch::Patch::Set(bio.into());
         self
     }
     /// Sends `bio` as `null`, which clears it.
+    /// See [`bio`](Self::bio) for what the field holds.
     pub fn clear_bio(mut self) -> Self {
         self.bio = rda_model::patch::Patch::Null;
         self
     }
-    /// The `nick` field.
+    /// The bot's own nickname in the guild, up to 32 characters. Needs the
+    /// `CHANGE_NICKNAME` permission; clearing it goes back to the username.
     pub fn nick(mut self, nick: impl Into<rda_model::str::Str>) -> Self {
         self.nick = rda_model::patch::Patch::Set(nick.into());
         self
     }
     /// Sends `nick` as `null`, which clears it.
+    /// See [`nick`](Self::nick) for what the field holds.
     pub fn clear_nick(mut self) -> Self {
         self.nick = rda_model::patch::Patch::Null;
         self
@@ -15321,6 +15576,12 @@ pub struct UpdateOnboardingPromptRequest {
 }
 impl UpdateOnboardingPromptRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The prompt's ID; use the existing ID to keep or change a prompt.
+    /// - `options`: The answers to choose from, 1 to 50.
+    /// - `title`: The question, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -15337,22 +15598,23 @@ impl UpdateOnboardingPromptRequest {
             kind: None,
         }
     }
-    /// The `in_onboarding` field.
+    /// Whether the prompt is part of the onboarding flow. When `false` it only
+    /// shows in the Channels & Roles page.
     pub fn in_onboarding(mut self, in_onboarding: bool) -> Self {
         self.in_onboarding = Some(in_onboarding);
         self
     }
-    /// The `required` field.
+    /// Whether a member must answer the prompt to finish onboarding.
     pub fn required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
     }
-    /// The `single_select` field.
+    /// Whether a member may pick only one option.
     pub fn single_select(mut self, single_select: bool) -> Self {
         self.single_select = Some(single_select);
         self
     }
-    /// The `type` field.
+    /// How the prompt is shown: as multiple choice buttons or as a dropdown.
     pub fn kind(mut self, kind: rda_model::guild::OnboardingPromptType) -> Self {
         self.kind = Some(kind);
         self
@@ -15396,7 +15658,7 @@ impl UpdateRolePositionsRequest {
     pub fn new() -> Self {
         Self { id: None, position: None }
     }
-    /// The `id` field.
+    /// The role to move.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -15404,7 +15666,8 @@ impl UpdateRolePositionsRequest {
         self.id = Some(id);
         self
     }
-    /// The `position` field.
+    /// The role's new position; higher is above. Roles that end up at the same
+    /// position are ordered by ID.
     pub fn position(mut self, position: i64) -> Self {
         self.position = Some(position);
         self
@@ -15459,67 +15722,81 @@ impl UpdateRoleRequestPartial {
             unicode_emoji: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `color` field.
+    /// The role color as an RGB integer (`0xRRGGBB`); 0 means no color.
+    /// Deprecated in favor of [`colors`](Self::colors), which also supports
+    /// gradients.
     pub fn color(mut self, color: i64) -> Self {
         self.color = rda_model::patch::Patch::Set(color);
         self
     }
     /// Sends `color` as `null`, which clears it.
+    /// See [`color`](Self::color) for what the field holds.
     pub fn clear_color(mut self) -> Self {
         self.color = rda_model::patch::Patch::Null;
         self
     }
-    /// The `colors` field.
+    /// The role's colors: one primary color, or a gradient when secondary and
+    /// tertiary colors are set. A new role has no color when it is unset.
     pub fn colors(mut self, colors: crate::api::RoleColors) -> Self {
         self.colors = rda_model::patch::Patch::Set(colors);
         self
     }
     /// Sends `colors` as `null`, which clears it.
+    /// See [`colors`](Self::colors) for what the field holds.
     pub fn clear_colors(mut self) -> Self {
         self.colors = rda_model::patch::Patch::Null;
         self
     }
-    /// The `hoist` field.
+    /// Whether members with the role are listed in their own group in the member
+    /// list. Off by default.
     pub fn hoist(mut self, hoist: bool) -> Self {
         self.hoist = rda_model::patch::Patch::Set(hoist);
         self
     }
     /// Sends `hoist` as `null`, which clears it.
+    /// See [`hoist`](Self::hoist) for what the field holds.
     pub fn clear_hoist(mut self) -> Self {
         self.hoist = rda_model::patch::Patch::Null;
         self
     }
-    /// The `icon` field.
+    /// The role icon as a data URI. Needs the `ROLE_ICONS` guild feature; see
+    /// [`unicode_emoji`](Self::unicode_emoji) for a standard emoji instead.
     pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
         self.icon = rda_model::patch::Patch::Set(icon.into());
         self
     }
     /// Sends `icon` as `null`, which clears it.
+    /// See [`icon`](Self::icon) for what the field holds.
     pub fn clear_icon(mut self) -> Self {
         self.icon = rda_model::patch::Patch::Null;
         self
     }
-    /// The `mentionable` field.
+    /// Whether anyone may mention the role with `@role`. Off by default.
     pub fn mentionable(mut self, mentionable: bool) -> Self {
         self.mentionable = rda_model::patch::Patch::Set(mentionable);
         self
     }
     /// Sends `mentionable` as `null`, which clears it.
+    /// See [`mentionable`](Self::mentionable) for what the field holds.
     pub fn clear_mentionable(mut self) -> Self {
         self.mentionable = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The role's name, 1 to 100 characters. A new role is called "new role"
+    /// when it is unset.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = rda_model::patch::Patch::Set(name.into());
         self
     }
     /// Sends `name` as `null`, which clears it.
+    /// See [`name`](Self::name) for what the field holds.
     pub fn clear_name(mut self) -> Self {
         self.name = rda_model::patch::Patch::Null;
         self
     }
-    /// The `permissions` field.
+    /// The permissions the role grants. A new role gets the permissions of
+    /// `@everyone` when it is unset. The bot can only give a role permissions it
+    /// has itself, and only edit roles below its highest role.
     pub fn permissions(
         mut self,
         permissions: rda_model::permissions::Permissions,
@@ -15528,11 +15805,13 @@ impl UpdateRoleRequestPartial {
         self
     }
     /// Sends `permissions` as `null`, which clears it.
+    /// See [`permissions`](Self::permissions) for what the field holds.
     pub fn clear_permissions(mut self) -> Self {
         self.permissions = rda_model::patch::Patch::Null;
         self
     }
-    /// The `unicode_emoji` field.
+    /// A standard Unicode emoji shown as the role icon, up to 100 characters.
+    /// Needs the `ROLE_ICONS` guild feature.
     pub fn unicode_emoji(
         mut self,
         unicode_emoji: impl Into<rda_model::str::Str>,
@@ -15541,6 +15820,7 @@ impl UpdateRoleRequestPartial {
         self
     }
     /// Sends `unicode_emoji` as `null`, which clears it.
+    /// See [`unicode_emoji`](Self::unicode_emoji) for what the field holds.
     pub fn clear_unicode_emoji(mut self) -> Self {
         self.unicode_emoji = rda_model::patch::Patch::Null;
         self
@@ -15614,6 +15894,7 @@ impl UpdateSelfVoiceStateRequestPartial {
         self
     }
     /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
     pub fn clear_channel_id(mut self) -> Self {
         self.channel_id = rda_model::patch::Patch::Null;
         self
@@ -15629,6 +15910,7 @@ impl UpdateSelfVoiceStateRequestPartial {
         self
     }
     /// Sends `request_to_speak_timestamp` as `null`, which clears it.
+    /// See [`request_to_speak_timestamp`](Self::request_to_speak_timestamp) for what the field holds.
     pub fn clear_request_to_speak_timestamp(mut self) -> Self {
         self.request_to_speak_timestamp = rda_model::patch::Patch::Null;
         self
@@ -15639,6 +15921,7 @@ impl UpdateSelfVoiceStateRequestPartial {
         self
     }
     /// Sends `suppress` as `null`, which clears it.
+    /// See [`suppress`](Self::suppress) for what the field holds.
     pub fn clear_suppress(mut self) -> Self {
         self.suppress = rda_model::patch::Patch::Null;
         self
@@ -16017,6 +16300,7 @@ impl UpdateVoiceStateRequestPartial {
         self
     }
     /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
     pub fn clear_channel_id(mut self) -> Self {
         self.channel_id = rda_model::patch::Patch::Null;
         self
@@ -16027,6 +16311,7 @@ impl UpdateVoiceStateRequestPartial {
         self
     }
     /// Sends `suppress` as `null`, which clears it.
+    /// See [`suppress`](Self::suppress) for what the field holds.
     pub fn clear_suppress(mut self) -> Self {
         self.suppress = rda_model::patch::Patch::Null;
         self
@@ -16075,6 +16360,7 @@ impl UpdateWebhookByTokenRequest {
         self
     }
     /// Sends `avatar` as `null`, which clears it.
+    /// See [`avatar`](Self::avatar) for what the field holds.
     pub fn clear_avatar(mut self) -> Self {
         self.avatar = rda_model::patch::Patch::Null;
         self
@@ -16132,6 +16418,7 @@ impl UpdateWebhookRequest {
         self
     }
     /// Sends `avatar` as `null`, which clears it.
+    /// See [`avatar`](Self::avatar) for what the field holds.
     pub fn clear_avatar(mut self) -> Self {
         self.avatar = rda_model::patch::Patch::Null;
         self
@@ -16145,6 +16432,7 @@ impl UpdateWebhookRequest {
         self
     }
     /// Sends `channel_id` as `null`, which clears it.
+    /// See [`channel_id`](Self::channel_id) for what the field holds.
     pub fn clear_channel_id(mut self) -> Self {
         self.channel_id = rda_model::patch::Patch::Null;
         self
@@ -17296,27 +17584,30 @@ impl WelcomeScreenPatchRequestPartial {
             welcome_channels: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `description` field.
+    /// The text at the top of the welcome screen, up to 140 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = rda_model::patch::Patch::Set(description.into());
         self
     }
     /// Sends `description` as `null`, which clears it.
+    /// See [`description`](Self::description) for what the field holds.
     pub fn clear_description(mut self) -> Self {
         self.description = rda_model::patch::Patch::Null;
         self
     }
-    /// The `enabled` field.
+    /// Whether new members see the welcome screen.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = rda_model::patch::Patch::Set(enabled);
         self
     }
     /// Sends `enabled` as `null`, which clears it.
+    /// See [`enabled`](Self::enabled) for what the field holds.
     pub fn clear_enabled(mut self) -> Self {
         self.enabled = rda_model::patch::Patch::Null;
         self
     }
-    /// The `welcome_channels` field.
+    /// The channels the welcome screen recommends, at most 5, in display order.
+    /// The list replaces the current one.
     pub fn welcome_channels(
         mut self,
         welcome_channels: impl IntoIterator<Item = crate::api::GuildWelcomeChannel>,
@@ -17327,6 +17618,7 @@ impl WelcomeScreenPatchRequestPartial {
         self
     }
     /// Sends `welcome_channels` as `null`, which clears it.
+    /// See [`welcome_channels`](Self::welcome_channels) for what the field holds.
     pub fn clear_welcome_channels(mut self) -> Self {
         self.welcome_channels = rda_model::patch::Patch::Null;
         self
