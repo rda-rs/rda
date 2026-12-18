@@ -3616,6 +3616,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- A coalesced `GET` (identical requests in flight at once, sent once)
+  goes with the most urgent priority of the callers that joined it, not
+  only the first caller's: a handler that joins a background job's
+  lookup raises it, from its next pass through the rate limiter. The
+  new `rest_coalesced_total{route}` counter counts the callers that
+  joined a request already in flight.
 - Jobs, tasks (`#[task]`) and HTTP-mode cron handlers run inside a
   `Priority::Background` scope, so their REST requests yield to event
   handlers when both compete for the global rate limit; a request that

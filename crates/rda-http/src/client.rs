@@ -19,7 +19,7 @@ use rda_model::secret::Token;
 use tracing::Instrument;
 
 use crate::circuit::{Admit, Breakers, CircuitClass, CircuitState};
-use crate::coalesce::{FlightKey, Flights};
+use crate::coalesce::{FlightKey, Flights, SharedPriority};
 use crate::dry_run::DryRun;
 use crate::error::{DiscordError, HttpError};
 use crate::observe::RestMetrics;
@@ -842,10 +842,11 @@ fn background_spacing(per_second: u32) -> Duration {
 /// - Identical `GET` requests (same path, query string and kind of
 ///   credentials) that are in flight at the same time are sent once, and
 ///   every caller receives a copy of the outcome; see
-///   [`HttpBuilder::coalesce_gets`]. The shared request runs with the
-///   priority and `max_wait` of the caller that started it, and it keeps
-///   running for the others if that caller is dropped. Requests with a body
-///   and other methods are never shared.
+///   [`HttpBuilder::coalesce_gets`]. The shared request goes with the most
+///   urgent priority of the callers that joined it (taking effect the next
+///   time it passes the rate limiter) and the `max_wait` of the caller that
+///   started it, and it keeps running for the others if that caller is
+///   dropped. Requests with a body and other methods are never shared.
 /// - [Circuit breakers](crate::circuit) stop sending a group of routes
 ///   whose requests keep failing on Discord's side (`5xx`, timeouts);
 ///   while one is open, its requests fail at once with
@@ -1223,8 +1224,9 @@ impl Http {
             || body.is_some()
             || !headers.is_empty()
         {
+            let priority = SharedPriority::new(priority);
             return self
-                .send(route, query, body, headers, priority, max_wait, stats)
+                .send(route, query, body, headers, &priority, max_wait, stats)
                 .await;
         }
         let key = FlightKey {
@@ -1232,7 +1234,7 @@ impl Http {
             path: route.path().to_owned(),
             query: query.to_owned(),
         };
-        let waiter = self.0.flights.join(key, || {
+        let (waiter, joined) = self.0.flights.join(key, priority, |shared| {
             // The shared request owns everything it needs, so it does not
             // borrow from the caller that started it and can outlive it.
             let http = self.clone();
@@ -1250,13 +1252,16 @@ impl Http {
                     &query,
                     None,
                     ExtraHeaders::default(),
-                    priority,
+                    &shared,
                     max_wait,
                     &mut RateLimitStats::default(),
                 )
                 .await
             })
         });
+        if joined {
+            self.0.metrics.coalesced(route);
+        }
         match waiter.await {
             Some(outcome) => {
                 if let Ok(response) = &outcome {
@@ -1271,7 +1276,7 @@ impl Http {
                     query,
                     None,
                     ExtraHeaders::default(),
-                    priority,
+                    &SharedPriority::new(priority),
                     max_wait,
                     stats,
                 )
@@ -1289,7 +1294,7 @@ impl Http {
         query: &str,
         body: Option<Body>,
         headers: ExtraHeaders,
-        priority: Priority,
+        priority: &SharedPriority,
         max_wait: Duration,
         stats: &mut RateLimitStats,
     ) -> Result<RawResponse, HttpError> {
@@ -1325,7 +1330,7 @@ impl Http {
         query: &str,
         body: Option<Body>,
         headers: ExtraHeaders,
-        priority: Priority,
+        shared_priority: &SharedPriority,
         max_wait: Duration,
         stats: &mut RateLimitStats,
     ) -> Result<RawResponse, HttpError> {
@@ -1335,6 +1340,9 @@ impl Http {
         let mut attempt = 0;
         loop {
             attempt += 1;
+            // Read on every attempt: a coalesced request is raised when a
+            // more urgent caller joins it.
+            let priority = shared_priority.get();
             inner
                 .wait_sublimit(route, &sublimit, max_wait, stats)
                 .await?;

@@ -188,3 +188,68 @@ async fn finished_requests_are_not_cached_and_coalescing_can_be_disabled() {
     b.unwrap();
     assert_eq!(transport.calls(), 2);
 }
+
+/// Answers with the given statuses in turn, each after a second.
+struct Sequence {
+    clock: TestClock,
+    statuses: Mutex<std::collections::VecDeque<u16>>,
+}
+
+impl Transport for Sequence {
+    fn send(
+        &self,
+        _request: http::Request<Bytes>,
+    ) -> BoxFuture<'static, Result<http::Response<Bytes>, TransportError>> {
+        let status = self.statuses.lock().unwrap().pop_front().expect("a status");
+        let response = http::Response::builder()
+            .status(status)
+            .body(Bytes::from_static(br#"{"id": "7"}"#))
+            .unwrap();
+        let delay = self.clock.sleep(secs(1));
+        Box::pin(async move {
+            delay.await;
+            Ok(response)
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_more_urgent_caller_raises_the_shared_request_and_is_counted() {
+    use rda_base::metrics::{self, Registry};
+    use rda_base::time::ms;
+    use rda_http::client::Priority;
+
+    let clock = TestClock::new(Wall::from_unix_millis(0));
+    let transport = Arc::new(Sequence {
+        clock: clock.clone(),
+        statuses: Mutex::new([500, 200].into()),
+    });
+    let registry = Arc::new(Registry::new());
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .base_url("https://discord.test/api/v10")
+        .transport(transport)
+        .metrics(registry.clone())
+        .build(&runtime, Arc::new(clock.clone()))
+        .unwrap();
+    // A background lookup starts the request; a handler asks for the same
+    // channel while the first attempt is under way.
+    let background = Priority::Background.scope(get(&http));
+    let realtime = async {
+        clock.sleep(ms(100)).await;
+        get(&http).await
+    };
+    let (background, realtime) = tokio::join!(background, realtime);
+    assert!(background.is_ok() && realtime.is_ok());
+
+    let template = "/channels/{channel_id}";
+    assert_eq!(
+        registry.value(metrics::REST_COALESCED_TOTAL, &[template]),
+        Some(1.0)
+    );
+    // The first attempt went at the starter's priority, the retry after
+    // the 500 at the joiner's.
+    let waits = |priority: &str| registry.value(metrics::REST_RATELIMIT_WAIT_SECONDS, &[priority]);
+    assert_eq!(waits("background"), Some(1.0));
+    assert_eq!(waits("realtime"), Some(1.0));
+}

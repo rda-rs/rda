@@ -353,6 +353,9 @@ metrics! {
     REST_INVALID_REQUESTS_WINDOW = "rest_invalid_requests_window", Gauge, [];
     /// Requests sent again after a retryable failure.
     REST_RETRIES_TOTAL = "rest_retries_total", Counter, [];
+    /// `GET` requests that joined an identical one already in flight
+    /// instead of being sent, by route template.
+    REST_COALESCED_TOTAL = "rest_coalesced_total", Counter, ["route"];
     /// Changing requests a dry run refused, by method.
     REST_DRY_RUN_BLOCKED_TOTAL = "rest_dry_run_blocked_total", Counter, ["method"];
     /// Requests that timed out.

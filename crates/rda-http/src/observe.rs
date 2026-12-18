@@ -76,6 +76,13 @@ impl RestMetrics {
         }
     }
 
+    /// A `GET` that joined an identical one in flight instead of going out.
+    pub(crate) fn coalesced(&self, route: &Route) {
+        if let Some(sink) = self.sink() {
+            sink.increment(metrics::REST_COALESCED_TOTAL, &[route.template()]);
+        }
+    }
+
     /// A request about to be sent again.
     pub(crate) fn retry(&self) {
         if let Some(sink) = self.sink() {
