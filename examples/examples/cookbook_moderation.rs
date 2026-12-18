@@ -1,7 +1,7 @@
 //! Cookbook: `/ban`, `/kick` and `/timeout`, each confirmed with buttons
 //! first, with the reason in the audit log, visible by default only to
 //! members with the matching permission, and refused for members the
-//! moderator does not outrank.
+//! moderator or the bot does not outrank.
 //!
 //! ```text
 //! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_moderation
@@ -12,35 +12,28 @@ use std::sync::Arc;
 use rda::model::format::TimestampStyle;
 use rda::prelude::*;
 
-/// Fails with a message for the moderator unless they may act on
-/// `target`: not themselves, not the owner, and only below their own
-/// highest role (the owner outranks everyone). Whether the *bot* outranks
-/// the target is checked by the preflight (see `main`).
-fn check_target(ctx: &Ctx, cache: &Cache, target: &Member) -> Result {
-    rda::ensure!(
-        target.id() != ctx.user_id(),
-        "You cannot do that to yourself."
-    );
-    let guild = cache
-        .guild(ctx.guild_id()?)
-        .or_user("The server is not loaded yet; try again in a moment.")?
-        .structure();
-    rda::ensure!(
-        Some(target.id()) != guild.owner_id(),
-        "Nobody can do that to the server owner."
-    );
-    let moderator = ctx.member()?;
-    // The owner outranks everyone; otherwise the highest roles decide.
-    rda::ensure!(
-        guild.member_outranks(
-            moderator.id(),
-            &moderator.member.roles,
-            target.id(),
-            &target.member.roles,
-        ),
-        "{} has a role as high as or higher than yours.",
-        target.display_name()
-    );
+/// Fails with a message for the moderator unless both they and the bot
+/// may do `action` to `target`: nobody acts on themselves or on the
+/// owner, and only on members below their own highest role. Discord
+/// checks the bot's rank itself, but not the moderator's.
+fn check_target(ctx: &Ctx, cache: &Cache, target: &Member, action: ModerationAction) -> Result {
+    let name = target.display_name();
+    if let Some(block) = target.moderation_block_by(ctx, cache, ctx.member()?, action)? {
+        rda::bail!(
+            "{}",
+            match block {
+                ModerationBlock::TargetIsSelf => "You cannot do that to yourself.".to_owned(),
+                ModerationBlock::TargetIsOwner =>
+                    "Nobody can do that to the server owner.".to_owned(),
+                ModerationBlock::RoleHierarchy { .. } =>
+                    format!("{name} has a role as high as or higher than yours."),
+                other => format!("You cannot do that to {name}: {other}."),
+            }
+        );
+    }
+    if let Some(block) = target.moderation_block(ctx, cache, action)? {
+        rda::bail!("I cannot do that to {name}: {block}.");
+    }
     Ok(())
 }
 
@@ -69,7 +62,7 @@ async fn ban(
     #[option(desc = "Delete their messages of the last days", min = 0, max = 7)]
     delete_days: Option<i64>,
 ) -> Result {
-    check_target(&ctx, &cache, &member)?;
+    check_target(&ctx, &cache, &member, ModerationAction::Ban)?;
     let question = format!("Ban {}?", member.display_name());
     if !ctx.confirm(question).yes("Ban").danger().await? {
         ctx.followup("Nobody was banned.").ephemeral().await?;
@@ -99,7 +92,7 @@ async fn kick(
     #[option(desc = "Who to kick")] member: Member,
     #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
 ) -> Result {
-    check_target(&ctx, &cache, &member)?;
+    check_target(&ctx, &cache, &member, ModerationAction::Kick)?;
     let question = format!("Kick {}?", member.display_name());
     if !ctx.confirm(question).yes("Kick").danger().await? {
         ctx.followup("Nobody was kicked.").ephemeral().await?;
@@ -133,7 +126,7 @@ async fn timeout(
         !duration.is_zero() && duration <= days(28),
         "A timeout lasts from one second up to 28 days."
     );
-    check_target(&ctx, &cache, &member)?;
+    check_target(&ctx, &cache, &member, ModerationAction::Timeout)?;
     // Shown as "in 2 hours", in each reader's language and kept current.
     let ends = Timestamp::from_wall(ctx.now().to_wall().saturating_add(duration))
         .or_user("That is too far in the future.")?

@@ -3699,6 +3699,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The `rda new --template moderation` project and the moderation
+  cookbook recipe check the moderator and the bot with
+  `moderation_block_by` and `moderation_block` instead of comparing
+  roles by hand, so the bot's own rank is checked without the preflight
+  and a timeout of an Administrator is refused with a clear message.
 - `is_timed_out(now)` on members (`Member` and every `MemberData` type)
   takes `impl Into<Wall>`, so a context's clock reading works directly:
   `member.is_timed_out(ctx.now())`. `Timestamp` converts into `Wall`.

@@ -51,7 +51,7 @@ and never overwrites a file.
 |---|---|
 | `--template standard` | default: commands in their own module with a test, and a store on disk with session persistence, so restarts resume (see below) |
 | `--template minimal` | one `main.rs` with one command |
-| `--template moderation` | `/ban`, `/kick` and `/timeout` in their own module: each asks the moderator to confirm, is shown by default only to members with the matching permission, checks the moderator's and (with the preflight) the bot's place in the role hierarchy, and writes the reason into the audit log; with tests |
+| `--template moderation` | `/ban`, `/kick` and `/timeout` in their own module: each asks the moderator to confirm, is shown by default only to members with the matching permission, checks the moderator's and the bot's place in the role hierarchy, and writes the reason into the audit log; with tests |
 | `--template http-worker` | a Cloudflare Worker that receives interactions over HTTP (see [Serverless and Cloudflare Workers](workers.md)) |
 | `--template production` | a bot ready to run sharded on Kubernetes: a Redis store, the pod's shard range from `BOT_POD_ORDINAL`, `BOT_SHARDS_PER_POD` and `BOT_SHARD_TOTAL`, saved sessions for rolling updates, leader-only command sync, logs from `rda::telemetry` (JSON with `RDA_LOG_FORMAT=json`), `/healthz`, `/readyz` and `/metrics`, plus a distroless `Dockerfile` and `k8s/statefulset.yaml` (see [Deploying](deploying.md)) |
 | `--template plugin` | a [plugin](commands.md#plugins) as a library crate: `Greetings` registers a `/greet` command and its settings as state, with tests that set it up on a client and answer the command through `rda-test`'s `TestBot` |
