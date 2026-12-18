@@ -590,6 +590,26 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
         })
     }
 
+    /// The subcommands of a prefix group (`#[group(prefix)]`): the commands
+    /// a message can name after the group's name (`!config set ..`).
+    /// Each must have a [`prefix`](Self::prefix) form; its name and
+    /// aliases are matched like a command's. Default: none, the command
+    /// itself is invoked.
+    fn prefix_subcommands(&self) -> Vec<Arc<dyn Command>> {
+        Vec::new()
+    }
+
+    /// Handles a use from a message `depth` levels down the subcommand
+    /// path the framework resolved from the message (see
+    /// [`prefix_subcommand_at`](super::prefix::prefix_subcommand_at)). A
+    /// group runs its own checks and hands the use to the subcommand
+    /// named at `depth` with `depth + 1`. The default calls
+    /// [`call_prefix`](Self::call_prefix).
+    fn call_prefix_at(&self, ctx: super::ctx::Ctx, depth: usize) -> BoxFuture<'static, Result> {
+        let _ = depth;
+        self.call_prefix(ctx)
+    }
+
     /// Every permission the bot may need for some use of the command: its
     /// own [`bot`](RequiredPermissions::bot) requirement and, for a group,
     /// each subcommand's. Used for a least-privilege invite link (see

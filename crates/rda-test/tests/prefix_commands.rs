@@ -979,3 +979,124 @@ fn names_used_twice_do_not_build() {
         "{error}"
     );
 }
+
+/// Sets a setting
+#[command(name = "set", prefix, aliases = ["put"])]
+async fn config_set(
+    ctx: Ctx,
+    #[option(desc = "Setting")] key: String,
+    #[option(desc = "Value", rest)] value: String,
+) -> Result {
+    ctx.reply(format!("{key} = {value}")).await?;
+    Ok(())
+}
+
+/// Shows a setting
+#[command(name = "get", prefix, user_permissions = MANAGE_GUILD)]
+async fn config_get(ctx: Ctx, #[option(desc = "Setting")] key: String) -> Result {
+    ctx.reply(format!("{key} is unset")).await?;
+    Ok(())
+}
+
+/// Resets every setting
+#[command(name = "reset", prefix)]
+async fn config_reset(ctx: Ctx) -> Result {
+    ctx.reply("reset").await?;
+    Ok(())
+}
+
+/// Advanced settings
+#[group(name = "advanced", prefix, subcommands(config_reset))]
+pub struct config_advanced;
+
+/// Changes the settings
+#[group(
+    name = "config",
+    prefix,
+    aliases = ["cfg"],
+    subcommands(config_set, config_get, config_advanced)
+)]
+pub struct settings;
+
+#[tokio::test]
+async fn groups_pick_subcommands_from_the_next_words() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(settings)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!config set lang de", "").await;
+    send(&mut running, 101, 40, "!cfg PUT  lang  en", "").await;
+    send(&mut running, 102, 40, "!config advanced reset", "").await;
+    send(&mut running, 103, 40, "!config", "").await;
+    send(&mut running, 104, 40, "!config drop lang", "").await;
+    send(&mut running, 105, 40, "!config advanced", "").await;
+    let bodies = posted(&running, 6).await;
+    assert_eq!(reply_to(&bodies, "100"), "lang = de");
+    assert_eq!(reply_to(&bodies, "101"), "lang = en");
+    assert_eq!(reply_to(&bodies, "102"), "reset");
+    let choose = "❌ Choose a subcommand: `advanced`, `get`, `set`.";
+    assert_eq!(reply_to(&bodies, "103"), choose);
+    assert_eq!(reply_to(&bodies, "104"), choose);
+    assert_eq!(reply_to(&bodies, "105"), "❌ Choose a subcommand: `reset`.");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn group_subcommands_keep_their_permissions() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(settings)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    let everyone = format!(
+        r#"{{"id":"{GUILD}","name":"@everyone","color":0,
+        "colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},
+        "hoist":false,"position":0,
+        "permissions":"{}","managed":false,"mentionable":false,"flags":0}}"#,
+        (Permissions::VIEW_CHANNEL | Permissions::SEND_MESSAGES).bits()
+    );
+    let guild = FIXTURE.replacen(
+        "\n  \"roles\": [],",
+        &format!("\n  \"roles\": [{everyone}],"),
+        1,
+    );
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild)
+        .await
+        .unwrap();
+    send(&mut running, 100, 40, "!config get lang", &in_guild(&[])).await;
+    send(&mut running, 101, 40, "!config set lang de", &in_guild(&[])).await;
+    let bodies = posted(&running, 2).await;
+    assert!(
+        reply_to(&bodies, "100").contains("Manage Guild"),
+        "{bodies:?}"
+    );
+    assert_eq!(reply_to(&bodies, "101"), "lang = de");
+    running.stop_within(LIMIT).await;
+}
+
+#[test]
+fn group_subcommands_without_a_prefix_form_do_not_build() {
+    /// Slash only
+    #[command(name = "only")]
+    async fn slash_only(ctx: Ctx) -> Result {
+        let _ = ctx;
+        Ok(())
+    }
+    /// Mixed
+    #[group(prefix, subcommands(slash_only))]
+    pub struct mixed;
+
+    let error = builder(PrefixConfig::new().prefix("!"))
+        .commands(mixed)
+        .build()
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("`mixed only` has no prefix form"),
+        "{error}"
+    );
+}

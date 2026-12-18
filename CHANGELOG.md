@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Prefix groups: `#[group(prefix, aliases = [..])]` (and `prefix_only`)
+  invokes subcommands from messages (`!config set lang de`), matching
+  subcommand names and aliases, applying the groups' checks,
+  permissions, middleware and error handlers, and answering a missing or
+  unknown subcommand with the choices. New `Command::prefix_subcommands`,
+  `Command::call_prefix_at` and `prefix::prefix_subcommand_at` for
+  hand-written groups.
 - Prefix-only commands: `#[command(prefix_only)]` (or
   `Command::is_prefix_only`) makes a command that answers messages only.
   It is left out of the commands synced with Discord (also by the

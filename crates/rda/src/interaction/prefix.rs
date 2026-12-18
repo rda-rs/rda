@@ -63,6 +63,17 @@
 //!   work.
 //! - Messages from bots (the bot itself included), webhooks and system
 //!   messages never invoke a command.
+//!
+//! # Groups
+//!
+//! `#[group(prefix, subcommands(..))]` makes a group that messages invoke
+//! as `!config set lang de`: the word after the group's name picks the
+//! subcommand (by name or alias), and the rest is its options. Every
+//! listed subcommand needs `prefix` (or `prefix_only`) itself; nested
+//! groups work the same way. A missing or unknown subcommand is answered
+//! with the subcommands to choose from. The group's checks, permissions,
+//! middleware and error handler apply to its subcommands as for slash
+//! uses.
 
 // Without the gateway no message reaches the dispatcher; its routes are
 // still built so commands register the same way in every build.
@@ -480,6 +491,27 @@ pub fn prefix_arguments(ctx: &Ctx) -> Option<&str> {
     ctx.message_source().map(|source| source.arguments.as_str())
 }
 
+/// The name of the subcommand at `depth` of the path a message invoked
+/// (`set` at depth 0 for `!config set lang de`), as registered (not the
+/// alias the user typed). For hand-written
+/// [`Command::call_prefix_at`](super::command::Command::call_prefix_at)
+/// implementations of groups.
+///
+/// # Errors
+///
+/// An internal error when `ctx` answers an interaction or the path is
+/// shorter: the group's subcommands do not match the code.
+pub fn prefix_subcommand_at(ctx: &Ctx, depth: usize) -> Result<String> {
+    ctx.message_source()
+        .and_then(|source| source.path.get(depth))
+        .cloned()
+        .ok_or_else(|| {
+            Error::internal(format!(
+                "a prefix group expected a subcommand at depth {depth}"
+            ))
+        })
+}
+
 /// One prefix invocation: the message, and what answering it needs.
 pub(crate) struct MessageSource {
     /// The invoking message.
@@ -490,7 +522,9 @@ pub(crate) struct MessageSource {
     pub(crate) outgoing: Option<Chain<point::Outgoing>>,
     /// The command's registered name.
     pub(crate) command: String,
-    /// The text after the command name.
+    /// The subcommand names after a group's name, as registered.
+    pub(crate) path: Vec<String>,
+    /// The text after the command name (and the subcommand names).
     pub(crate) arguments: String,
     /// What ephemeral answers do.
     pub(crate) ephemeral: EphemeralFallback,

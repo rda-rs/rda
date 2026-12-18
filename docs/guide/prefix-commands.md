@@ -67,6 +67,33 @@ permissions, middleware) works as for a hybrid command. It still needs
 a description and option descriptions: help listings show them. The
 `/help` command lists slash commands only and leaves it out.
 
+## Groups and subcommands
+
+A `#[group]` with `prefix` is invoked from messages too: the word after
+the group's name picks the subcommand, and the rest are its options.
+
+```rust
+/// Sets a setting
+#[command(name = "set", prefix, aliases = ["put"])]
+async fn config_set(ctx: Ctx, key: String, #[option(rest)] value: String) -> Result {
+    ctx.reply(format!("{key} = {value}")).await?;
+    Ok(())
+}
+
+/// Changes the settings
+#[group(name = "config", prefix, aliases = ["cfg"], subcommands(config_set, config_get))]
+pub struct settings;
+```
+
+`!config set lang de` and `!cfg put lang de` both run `config_set`.
+Every subcommand needs `prefix` (or `prefix_only`) itself, or the client
+does not build; nested groups follow the same rule. Subcommand names
+and aliases are matched like command names (case-insensitively when the
+config says so). `!config` alone or with an unknown word is answered
+with the subcommands to choose from. The group's checks, permissions,
+middleware and error handler apply to every subcommand, as for slash
+uses. `prefix_only` on a group keeps the whole group off Discord.
+
 ## Triggers
 
 `PrefixConfig` decides what starts a command:

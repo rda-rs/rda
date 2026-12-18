@@ -17,7 +17,7 @@ use super::{MessageSource, PrefixConfig, PrefixSpec};
 use crate::error::{Error, ErrorKind, Result};
 #[cfg(feature = "gateway")]
 use crate::event::EventCtx;
-use crate::interaction::command::{Owners, RequiredPermissions};
+use crate::interaction::command::{Command, Owners, RequiredPermissions};
 use crate::interaction::ctx::{Ctx, GUILD_ONLY};
 use crate::interaction::router::{ErrorHandler, ErrorSource, Router, run_error_handlers};
 use crate::interaction::scope::Scope;
@@ -39,23 +39,161 @@ pub(crate) struct PrefixRoute {
     pub(crate) scope: Scope,
     /// The plugin scope the command was registered in.
     pub(crate) plugin: Option<usize>,
+    /// The subcommands of a prefix group; empty for a command.
+    pub(crate) subcommands: Vec<Arc<dyn Command>>,
     pub(crate) call: Call,
 }
 
 /// A prefix route with what applies to its uses, resolved once when the
 /// client is built: the same middleware and error handlers as its slash
-/// uses.
+/// uses, per subcommand path of a group.
 struct Resolved {
     route: Arc<PrefixRoute>,
+    /// The subcommands a message can name next; empty for a command.
+    tree: Node,
+    /// What applies to each path: `[]` for a command, and for a group's
+    /// own refusals (a missing or unknown subcommand).
+    uses: HashMap<Vec<String>, Use>,
+}
+
+/// The subcommands below a group, by name and alias (lowercase when
+/// matching ignores case): the registered name and what is below it.
+#[derive(Default)]
+struct Node(HashMap<String, (String, Arc<Node>)>);
+
+/// What applies to one subcommand path.
+struct Use {
+    /// The restrictions of the command and the groups above it.
+    spec: PrefixSpec,
+    /// The permissions of the command and the groups above it.
+    permissions: RequiredPermissions,
+    /// Whether the command answers ephemerally by default.
+    ephemeral: bool,
     /// The command middleware: global, then the plugins', then the
-    /// command's own.
+    /// groups' and the command's own.
     middleware: Chain<point::Command>,
     /// The outgoing middleware its answers pass, in the same order;
     /// `None` when there are none.
     outgoing: Option<Chain<point::Outgoing>>,
-    /// The error handlers: the command's, the plugins' (innermost first)
-    /// and the global one.
+    /// The error handlers: the command's, the groups', the plugins'
+    /// (innermost first) and the global one.
     error_handlers: Vec<Arc<dyn ErrorHandler>>,
+}
+
+/// Where a group's subcommands are collected, while resolving routes.
+struct Walk<'a> {
+    router: &'a Router,
+    /// The name of the top-level command, for problems.
+    root: &'a str,
+    case_insensitive: bool,
+    problems: &'a mut Vec<String>,
+    uses: HashMap<Vec<String>, Use>,
+}
+
+impl Walk<'_> {
+    /// Records the use at `path`, then the subcommands below it.
+    fn visit(
+        &mut self,
+        path: &[String],
+        subcommands: &[Arc<dyn Command>],
+        spec: &PrefixSpec,
+        scopes: Vec<Scope>,
+        permissions: RequiredPermissions,
+        ephemeral: bool,
+    ) -> Node {
+        let outgoing = self.router.chain::<point::Outgoing>(&scopes);
+        self.uses.insert(
+            path.to_vec(),
+            Use {
+                spec: spec.clone(),
+                permissions,
+                ephemeral,
+                middleware: self.router.chain(&scopes),
+                outgoing: (!outgoing.is_empty()).then_some(outgoing),
+                error_handlers: self.router.error_handlers(&scopes),
+            },
+        );
+        let mut node = Node::default();
+        for child in subcommands {
+            let shown = std::iter::once(self.root)
+                .chain(path.iter().map(String::as_str))
+                .chain([child.spec().name()])
+                .collect::<Vec<_>>()
+                .join(" ");
+            let Some(child_spec) = child.prefix() else {
+                self.problems.push(format!(
+                    "prefix group subcommand `{shown}` has no prefix form; add `prefix` to it"
+                ));
+                continue;
+            };
+            let mut below = path.to_vec();
+            below.push(child_spec.name.clone());
+            let mut scopes = scopes.clone();
+            scopes.push(child.scope());
+            scopes.retain(|scope| !scope.is_empty());
+            let ephemeral = child.settings().ephemeral.unwrap_or(ephemeral);
+            let tree = self.visit(
+                &below,
+                &child.prefix_subcommands(),
+                &restricted(spec, &child_spec),
+                scopes,
+                permissions.union(child.permissions()),
+                ephemeral,
+            );
+            let tree = Arc::new(tree);
+            for name in std::iter::once(&child_spec.name).chain(&child_spec.aliases) {
+                let key = typed(name, self.case_insensitive, self.problems, &shown);
+                let Some(key) = key else { continue };
+                let entry = (child_spec.name.clone(), Arc::clone(&tree));
+                if node.0.insert(key, entry).is_some() {
+                    self.problems.push(format!(
+                        "prefix group `{}` has two subcommands named `{name}`",
+                        std::iter::once(self.root)
+                            .chain(path.iter().map(String::as_str))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    ));
+                }
+            }
+        }
+        node
+    }
+}
+
+/// The restrictions of `group` and its subcommand `child` together: a
+/// place either refuses is refused.
+fn restricted(group: &PrefixSpec, child: &PrefixSpec) -> PrefixSpec {
+    let mut spec = child.clone();
+    spec.guild_only |= group.guild_only;
+    spec.dm_only |= group.dm_only;
+    spec.nsfw |= group.nsfw;
+    spec.default_permissions = match (group.default_permissions, child.default_permissions) {
+        (Some(group), Some(child)) => Some(group | child),
+        (group, child) => group.or(child),
+    };
+    spec
+}
+
+/// `name` as a table key, or `None` (with a problem) when it cannot be
+/// typed.
+fn typed(
+    name: &str,
+    case_insensitive: bool,
+    problems: &mut Vec<String>,
+    of: &str,
+) -> Option<String> {
+    if name.is_empty() || name.contains(char::is_whitespace) {
+        problems.push(format!(
+            "prefix command `{of}`: the name `{name}` is empty or contains whitespace, so it \
+             cannot be typed"
+        ));
+        return None;
+    }
+    Some(if case_insensitive {
+        name.to_lowercase()
+    } else {
+        name.to_owned()
+    })
 }
 
 /// Turns messages into prefix command uses.
@@ -76,28 +214,31 @@ impl PrefixDispatch {
     pub(crate) fn new(config: PrefixConfig, router: &Router, problems: &mut Vec<String>) -> Self {
         let mut table: HashMap<String, Arc<Resolved>> = HashMap::new();
         for route in router.prefix_routes() {
-            let scopes = router.prefix_scopes(route);
-            let outgoing = router.chain::<point::Outgoing>(&scopes);
+            let mut walk = Walk {
+                router,
+                root: &route.spec.name,
+                case_insensitive: config.case_insensitive,
+                problems,
+                uses: HashMap::new(),
+            };
+            let tree = walk.visit(
+                &[],
+                &route.subcommands,
+                &route.spec,
+                router.prefix_scopes(route),
+                route.permissions,
+                route.ephemeral,
+            );
             let resolved = Arc::new(Resolved {
                 route: Arc::clone(route),
-                middleware: router.chain(&scopes),
-                outgoing: (!outgoing.is_empty()).then_some(outgoing),
-                error_handlers: router.error_handlers(&scopes),
+                tree,
+                uses: walk.uses,
             });
             let names = std::iter::once(&route.spec.name).chain(&route.spec.aliases);
             for name in names {
-                if name.is_empty() || name.contains(char::is_whitespace) {
-                    problems.push(format!(
-                        "prefix command `{}`: the name `{name}` is empty or contains whitespace, \
-                         so it cannot be typed",
-                        route.spec.name
-                    ));
+                let Some(key) = typed(name, config.case_insensitive, problems, &route.spec.name)
+                else {
                     continue;
-                }
-                let key = if config.case_insensitive {
-                    name.to_lowercase()
-                } else {
-                    name.clone()
                 };
                 if let Some(other) = table.insert(key, Arc::clone(&resolved)) {
                     problems.push(format!(
@@ -152,33 +293,48 @@ impl PrefixDispatch {
         let Some((resolved, arguments)) = self.find(&message, bot) else {
             return Box::pin(async { Ok(()) });
         };
+        let (path, arguments, usage) =
+            match resolve_path(&resolved.tree, &arguments, self.config.case_insensitive) {
+                Ok((path, arguments)) => (path, arguments, None),
+                Err(usage) => (Vec::new(), arguments, Some(usage)),
+            };
+        let Some(used) = resolved.uses.get(&path) else {
+            return Box::pin(async { Ok(()) });
+        };
         let route = Arc::clone(&resolved.route);
         let source = MessageSource {
             message: message.into_payload(),
             http: event.http().clone(),
             states: event.states().clone(),
-            outgoing: resolved.outgoing.clone(),
+            outgoing: used.outgoing.clone(),
             command: route.spec.name.clone(),
+            path,
             arguments,
             ephemeral: self.config.ephemeral,
-            ephemeral_by_default: route.ephemeral,
+            ephemeral_by_default: used.ephemeral,
         };
         let ctx = Ctx::from_message(source);
         let overwrites = self.overwrites.clone();
+        let permissions = used.permissions;
+        let spec = used.spec.clone();
+        let middleware = used.middleware.clone();
+        let error_handlers = used.error_handlers.clone();
         Box::pin(async move {
             let name = route.spec.name.clone();
             let run = {
                 let ctx = ctx.clone();
-                let middleware = resolved.middleware.clone();
                 async move {
                     // Inside the middleware, like a slash command's
                     // built-in checks, so a middleware (a plugin's
                     // per-guild switch) also sees the uses they refuse.
                     let call = move |ctx: Ctx| -> BoxFuture<'static, Result> {
                         Box::pin(async move {
-                            check(&route, &ctx)?;
+                            check(&spec, &permissions, &ctx)?;
                             if let Some(overwrites) = overwrites {
                                 overwrites.check(&ctx, &route.spec.name).await?;
+                            }
+                            if let Some(usage) = usage {
+                                return Err(usage);
                             }
                             (route.call)(ctx).await
                         })
@@ -201,7 +357,7 @@ impl PrefixDispatch {
                 let translator = Translator::without_locale(ctx.states());
                 let source = ErrorSource::Message(ctx.clone());
                 let unhandled =
-                    run_error_handlers(&resolved.error_handlers, error, &source, &translator).await;
+                    run_error_handlers(&error_handlers, error, &source, &translator).await;
                 if let Some(error) = unhandled {
                     present(&ctx, &error).await;
                 }
@@ -244,6 +400,45 @@ impl PrefixDispatch {
     }
 }
 
+/// Follows `arguments` down `tree`: the registered names of the
+/// subcommands they name and the text after them.
+///
+/// # Errors
+///
+/// A user error listing the subcommands when a group's subcommand is
+/// missing or unknown.
+fn resolve_path(
+    tree: &Node,
+    arguments: &str,
+    case_insensitive: bool,
+) -> Result<(Vec<String>, String)> {
+    let mut path = Vec::new();
+    let mut node = tree;
+    let mut rest = arguments.trim_start();
+    while !node.0.is_empty() {
+        let (word, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        let key = if case_insensitive {
+            word.to_lowercase()
+        } else {
+            word.to_owned()
+        };
+        let Some((name, below)) = node.0.get(&key) else {
+            let mut names: Vec<&str> = node.0.values().map(|(name, _)| name.as_str()).collect();
+            names.sort_unstable();
+            names.dedup();
+            let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+            return Err(Error::user(format!(
+                "Choose a subcommand: {}.",
+                names.join(", ")
+            )));
+        };
+        path.push(name.clone());
+        node = below;
+        rest = after.trim_start();
+    }
+    Ok((path, rest.to_owned()))
+}
+
 /// The text for a DM-only command used in a server.
 const DM_ONLY: &str = "This only works in DMs.";
 
@@ -254,12 +449,10 @@ const UNCHECKED: &str = "This is temporarily unavailable. Please try again later
 /// Enforces what Discord enforces for slash commands only: the contexts,
 /// the age restriction, the default permissions, and the command's own
 /// requirements, from the cache since a message carries no permissions.
-fn check(route: &PrefixRoute, ctx: &Ctx) -> Result {
+fn check(spec: &PrefixSpec, required: &RequiredPermissions, ctx: &Ctx) -> Result {
     let Some(message) = ctx.origin().message() else {
         return Ok(());
     };
-    let spec = &route.spec;
-    let required = &route.permissions;
     let in_guild = message.guild_id.is_some();
     if spec.guild_only && spec.dm_only {
         return Err(Error::needs_interaction());

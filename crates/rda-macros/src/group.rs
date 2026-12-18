@@ -21,6 +21,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut subcommands: Vec<Path> = Vec::new();
     let mut top = TopLevel::default();
     let mut krate: Path = syn::parse_quote!(::rda);
+    let mut prefix = false;
+    let mut prefix_only = false;
+    let mut aliases: Vec<LitStr> = Vec::new();
     let parser = syn::meta::parser(|meta| {
         let key = meta
             .path
@@ -37,10 +40,23 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 subcommands.extend(list);
             }
             "crate" => krate = meta.value()?.parse()?,
+            "prefix" => prefix = true,
+            "prefix_only" => {
+                prefix = true;
+                prefix_only = true;
+            }
+            "aliases" => {
+                let content;
+                let value = meta.value()?;
+                syn::bracketed!(content in value);
+                let list = Punctuated::<LitStr, Token![,]>::parse_terminated(&content)?;
+                aliases.extend(list);
+            }
             _ => {
                 if !top.parse(&key, &meta)? {
                     return Err(meta.error(format!(
-                        "unknown `#[group]` key; expected name, desc, subcommands, {KEYS} or crate"
+                        "unknown `#[group]` key; expected name, desc, subcommands, prefix, prefix_only, \
+                         aliases, {KEYS} or crate"
                     )));
                 }
             }
@@ -90,6 +106,18 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         String::new()
     });
     check_description(&group_desc, ident.span(), &mut errors);
+    if !prefix && let Some(alias) = aliases.first() {
+        errors.at(
+            alias.span(),
+            "`aliases` are names for prefix uses; add `prefix` too",
+        );
+    }
+    for alias in &aliases {
+        let value = alias.value();
+        if value.is_empty() || value.contains(char::is_whitespace) {
+            errors.at(alias.span(), "an alias is one word without whitespace");
+        }
+    }
     if let Some(error) = errors.0 {
         return error.to_compile_error();
     }
@@ -195,6 +223,61 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         quote!(let __checked = #private::Command::autocomplete_checks_at(self, &interaction, depth);)
     });
     let complete = dispatch(quote!(autocomplete_at), autocomplete_checks);
+    let prefix_methods = prefix.then(|| {
+        let rules = top.prefix_rules(&private);
+        let run_checks = top.run_checks(&private);
+        let only = prefix_only.then(|| {
+            quote! {
+                fn is_prefix_only(&self) -> bool {
+                    true
+                }
+            }
+        });
+        quote! {
+            #only
+
+            fn prefix(&self) -> ::core::option::Option<#private::PrefixSpec> {
+                ::core::option::Option::Some(
+                    #private::PrefixSpec::new(#group_name)
+                        .aliases::<&str>([#(#aliases),*])
+                        #rules
+                )
+            }
+
+            fn prefix_subcommands(&self) -> ::std::vec::Vec<::std::sync::Arc<dyn #private::Command>> {
+                ::std::vec![
+                    #( ::std::sync::Arc::new(#subcommands) as ::std::sync::Arc<dyn #private::Command> ),*
+                ]
+            }
+
+            fn call_prefix(
+                &self,
+                ctx: #private::Ctx,
+            ) -> #private::BoxFuture<'static, #private::Result> {
+                self.call_prefix_at(ctx, 0)
+            }
+
+            fn call_prefix_at(
+                &self,
+                __ctx: #private::Ctx,
+                depth: usize,
+            ) -> #private::BoxFuture<'static, #private::Result> {
+                ::std::boxed::Box::pin(async move {
+                    // The group's checks run before the subcommand's own;
+                    // a concurrency permit is held until it returns.
+                    #run_checks
+                    let name = #private::prefix_subcommand_at(&__ctx, depth)?;
+                    #(
+                        if #private::Command::spec(&#subcommands).name() == name {
+                            return #private::Command::call_prefix_at(&#subcommands, __ctx, depth + 1)
+                                .await;
+                        }
+                    )*
+                    ::core::result::Result::Err(#private::unknown_subcommand(&name))
+                })
+            }
+        }
+    });
     let settings_const = top.spec_settings_const();
     // A listed subcommand (or nested group) with keys Discord applies only
     // to a whole command fails to compile: they cannot be registered on a
@@ -364,6 +447,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
             #is_hidden
             #is_owners_only
+            #prefix_methods
         }
     }
 }

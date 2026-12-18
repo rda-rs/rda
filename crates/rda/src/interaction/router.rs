@@ -710,6 +710,7 @@ impl Router {
                     ephemeral: command.settings().ephemeral.unwrap_or(false),
                     scope: command.scope(),
                     plugin: self.current_scope,
+                    subcommands: command.prefix_subcommands(),
                     call: Box::new(move |ctx| for_prefix.call_prefix(ctx)),
                 }));
         }
