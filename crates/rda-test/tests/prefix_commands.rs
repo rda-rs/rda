@@ -749,6 +749,218 @@ async fn dm_only_commands_are_refused_in_servers() {
     running.stop_within(LIMIT).await;
 }
 
+/// Pins a message
+#[command(prefix, check = requires_role(RoleId::new(MOD).unwrap()))]
+async fn pin(ctx: Ctx) -> Result {
+    ctx.reply("pinned").await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn role_checks_read_the_roles_of_the_message() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(pin)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!pin", &in_guild(&[MOD])).await;
+    send(&mut running, 101, 40, "!pin", &in_guild(&[31])).await;
+    send(&mut running, 102, 40, "!pin", "").await;
+    let bodies = posted(&running, 3).await;
+    assert_eq!(reply_to(&bodies, "100"), "pinned");
+    assert_eq!(
+        reply_to(&bodies, "101"),
+        "❌ You don't have the role needed to use this."
+    );
+    assert_eq!(reply_to(&bodies, "102"), "❌ This only works in a server.");
+    running.stop_within(LIMIT).await;
+}
+
+/// Shows a member
+#[command(prefix)]
+async fn whois(ctx: Ctx, member: Member) -> Result {
+    ctx.reply(format!(
+        "member {} {}",
+        member.user.id,
+        member.display_name()
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Shows a user
+#[command(prefix)]
+async fn user_info(ctx: Ctx, user: User, #[option(rest)] note: Option<String>) -> Result {
+    ctx.reply(format!("user {} {}", user.id, note.unwrap_or_default()))
+        .await?;
+    Ok(())
+}
+
+/// Greets someone
+#[command(prefix)]
+async fn greet(ctx: Ctx, member: Option<Member>, #[option(rest)] text: Option<String>) -> Result {
+    let text = text.unwrap_or_default();
+    let name = member.map_or("nobody".to_owned(), |member| {
+        member.user.username.to_string()
+    });
+    ctx.reply(format!("{name}: {text}")).await?;
+    Ok(())
+}
+
+/// Shows a role
+#[command(prefix)]
+async fn role_info(ctx: Ctx, role: GuildRole) -> Result {
+    ctx.reply(format!("role {} {}", role.id, role.name)).await?;
+    Ok(())
+}
+
+const SEARCH: &str = "/guilds/{guild_id}/members/search";
+const MEMBER: &str = "/guilds/{guild_id}/members/{user_id}";
+
+/// A guild member with `user`'s ID and `name` as username.
+fn member_json(id: u64, name: &str, nick: &str) -> String {
+    format!(
+        r#"{{"user": {{"id": "{id}", "username": "{name}", "discriminator": "0", "avatar": null}},
+            "nick": {nick}, "roles": [], "joined_at": "2026-01-02T03:04:05.678+00:00",
+            "deaf": false, "mute": false, "flags": 0}}"#
+    )
+}
+
+#[tokio::test]
+async fn objects_are_read_by_mention_id_or_name() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands((whois, user_info, greet, role_info))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    let guild = FIXTURE.replacen(
+        "\n  \"roles\": [],",
+        r#"
+  "roles": [{"id":"30","name":"Moderators","color":0,
+    "colors":{"primary_color":0,"secondary_color":null,"tertiary_color":null},"hoist":false,"position":1,
+    "permissions":"0","managed":false,"mentionable":false,"flags":0}],"#,
+        1,
+    );
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild)
+        .await
+        .unwrap();
+    let alex = member_json(80_351_110_224_678_912, "alex", r#""Mod Alex""#);
+    let alexa = member_json(80_351_110_224_678_913, "alexa", "null");
+    running
+        .discord
+        .respond_always(Method::Get, MEMBER, MockResponse::json(200, alex.clone()));
+    running.discord.respond_always(
+        Method::Get,
+        SEARCH,
+        MockResponse::json(200, format!("[{alex}, {alexa}]")),
+    );
+    let here = in_guild(&[]);
+    send(&mut running, 100, 40, "!whois <@!80351110224678912>", &here).await;
+    send(&mut running, 101, 40, "!whois \\\"mod alex\\\"", &here).await;
+    send(&mut running, 102, 40, "!whois ale", &here).await;
+    send(&mut running, 103, 40, "!user_info ALEX hi", &here).await;
+    send(&mut running, 104, 40, "!greet bob is here", &here).await;
+    send(&mut running, 105, 40, "!greet alexa hello", &here).await;
+    send(&mut running, 106, 40, "!role_info moderators", &here).await;
+    send(&mut running, 107, 40, "!role_info admins", &here).await;
+    send(&mut running, 108, 40, "!whois alex", "").await;
+    send(&mut running, 109, 40, "!greet alex hi", "").await;
+    let bodies = posted(&running, 10).await;
+    assert_eq!(
+        reply_to(&bodies, "100"),
+        "member 80351110224678912 Mod Alex"
+    );
+    assert_eq!(
+        reply_to(&bodies, "101"),
+        "member 80351110224678912 Mod Alex"
+    );
+    let none = reply_to(&bodies, "102");
+    assert!(
+        none.starts_with("❌ Argument 1: expected a member mention, ID or name, got `ale`"),
+        "only exact names count: {none}"
+    );
+    assert_eq!(reply_to(&bodies, "103"), "user 80351110224678912 hi");
+    assert_eq!(
+        reply_to(&bodies, "104"),
+        "nobody: bob is here",
+        "an unknown name is left for the next option"
+    );
+    assert_eq!(reply_to(&bodies, "105"), "alexa: hello");
+    assert_eq!(reply_to(&bodies, "106"), "role 30 Moderators");
+    assert!(
+        reply_to(&bodies, "107").contains("no role has that name"),
+        "{}",
+        reply_to(&bodies, "107")
+    );
+    assert_eq!(reply_to(&bodies, "108"), "❌ This only works in a server.");
+    assert_eq!(
+        reply_to(&bodies, "109"),
+        "nobody: alex hi",
+        "outside a server an optional member is absent"
+    );
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn names_several_members_share_are_refused() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(whois)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    let one = member_json(80_351_110_224_678_912, "sam", "null");
+    let two = member_json(80_351_110_224_678_913, "other", r#""Sam""#);
+    running.discord.respond_always(
+        Method::Get,
+        SEARCH,
+        MockResponse::json(200, format!("[{one}, {two}]")),
+    );
+    send(&mut running, 100, 40, "!whois sam", &in_guild(&[])).await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(
+        reply_to(&bodies, "100"),
+        "❌ Argument 1: 2 members are named `sam`; use a mention or an ID."
+    );
+    running.stop_within(LIMIT).await;
+}
+
+/// Repeats what you say
+#[command(prefix_only, aliases = ["echo2"])]
+async fn say(ctx: Ctx, #[option(rest)] text: String) -> Result {
+    ctx.reply(text).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn prefix_only_commands_answer_messages_and_stay_off_discord() {
+    let router = rda::interaction::router::Router::new(Arc::new(RealClock::new()))
+        .register(say)
+        .register(roll);
+    let names: Vec<_> = router.specs().iter().map(|spec| spec.name()).collect();
+    assert_eq!(names, ["roll"], "only the hybrid command is synced");
+
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(say)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!say hello there", "").await;
+    send(&mut running, 101, 40, "!echo2 again", "").await;
+    let bodies = posted(&running, 2).await;
+    assert_eq!(reply_to(&bodies, "100"), "hello there");
+    assert_eq!(reply_to(&bodies, "101"), "again");
+    for sync in running
+        .discord
+        .calls_to(Method::Put, support::GUILD_COMMANDS)
+    {
+        let body = String::from_utf8_lossy(&sync.body).into_owned();
+        assert!(!body.contains("\"say\""), "{body}");
+    }
+    running.stop_within(LIMIT).await;
+}
+
 #[test]
 fn names_used_twice_do_not_build() {
     /// Rolls two dice
@@ -766,4 +978,321 @@ fn names_used_twice_do_not_build() {
         error.problems()[0].contains("both use the name `roll`"),
         "{error}"
     );
+}
+
+/// Sets a setting
+#[command(name = "set", prefix, aliases = ["put"])]
+async fn config_set(
+    ctx: Ctx,
+    #[option(desc = "Setting")] key: String,
+    #[option(desc = "Value", rest)] value: String,
+) -> Result {
+    ctx.reply(format!("{key} = {value}")).await?;
+    Ok(())
+}
+
+/// Shows a setting
+#[command(name = "get", prefix, user_permissions = MANAGE_GUILD)]
+async fn config_get(ctx: Ctx, #[option(desc = "Setting")] key: String) -> Result {
+    ctx.reply(format!("{key} is unset")).await?;
+    Ok(())
+}
+
+/// Resets every setting
+#[command(name = "reset", prefix)]
+async fn config_reset(ctx: Ctx) -> Result {
+    ctx.reply("reset").await?;
+    Ok(())
+}
+
+/// Advanced settings
+#[group(name = "advanced", prefix, subcommands(config_reset))]
+pub struct config_advanced;
+
+/// Changes the settings
+#[group(
+    name = "config",
+    prefix,
+    aliases = ["cfg"],
+    subcommands(config_set, config_get, config_advanced)
+)]
+pub struct settings;
+
+#[tokio::test]
+async fn groups_pick_subcommands_from_the_next_words() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(settings)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!config set lang de", "").await;
+    send(&mut running, 101, 40, "!cfg PUT  lang  en", "").await;
+    send(&mut running, 102, 40, "!config advanced reset", "").await;
+    send(&mut running, 103, 40, "!config", "").await;
+    send(&mut running, 104, 40, "!config drop lang", "").await;
+    send(&mut running, 105, 40, "!config advanced", "").await;
+    let bodies = posted(&running, 6).await;
+    assert_eq!(reply_to(&bodies, "100"), "lang = de");
+    assert_eq!(reply_to(&bodies, "101"), "lang = en");
+    assert_eq!(reply_to(&bodies, "102"), "reset");
+    let choose = "❌ Choose a subcommand: `advanced`, `get`, `set`.";
+    assert_eq!(reply_to(&bodies, "103"), choose);
+    assert_eq!(reply_to(&bodies, "104"), choose);
+    assert_eq!(reply_to(&bodies, "105"), "❌ Choose a subcommand: `reset`.");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn group_subcommands_keep_their_permissions() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(settings)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    let everyone = format!(
+        r#"{{"id":"{GUILD}","name":"@everyone","color":0,
+        "colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},
+        "hoist":false,"position":0,
+        "permissions":"{}","managed":false,"mentionable":false,"flags":0}}"#,
+        (Permissions::VIEW_CHANNEL | Permissions::SEND_MESSAGES).bits()
+    );
+    let guild = FIXTURE.replacen(
+        "\n  \"roles\": [],",
+        &format!("\n  \"roles\": [{everyone}],"),
+        1,
+    );
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild)
+        .await
+        .unwrap();
+    send(&mut running, 100, 40, "!config get lang", &in_guild(&[])).await;
+    send(&mut running, 101, 40, "!config set lang de", &in_guild(&[])).await;
+    let bodies = posted(&running, 2).await;
+    assert!(
+        reply_to(&bodies, "100").contains("Manage Guild"),
+        "{bodies:?}"
+    );
+    assert_eq!(reply_to(&bodies, "101"), "lang = de");
+    running.stop_within(LIMIT).await;
+}
+
+#[test]
+fn group_subcommands_without_a_prefix_form_do_not_build() {
+    /// Slash only
+    #[command(name = "only")]
+    async fn slash_only(ctx: Ctx) -> Result {
+        let _ = ctx;
+        Ok(())
+    }
+    /// Mixed
+    #[group(prefix, subcommands(slash_only))]
+    pub struct mixed;
+
+    let error = builder(PrefixConfig::new().prefix("!"))
+        .commands(mixed)
+        .build()
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("`mixed only` has no prefix form"),
+        "{error}"
+    );
+}
+
+async fn edit(running: &mut Running, id: u64, content: &str) {
+    running
+        .connection
+        .dispatch("MESSAGE_UPDATE", &message(id, &user(40), content, ""))
+        .await
+        .unwrap();
+}
+
+/// Waits until `count` calls of `method` to `route` were made.
+async fn calls(
+    running: &Running,
+    method: Method,
+    route: &str,
+    count: usize,
+) -> Vec<rda_test::mock::MockCall> {
+    let clock = RealClock::new();
+    timeout(LIMIT, async {
+        loop {
+            let calls = running.discord.calls_to(method, route);
+            if calls.len() >= count {
+                return calls;
+            }
+            clock.sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the calls are made")
+}
+
+/// Real time, with monotonic time moved forward on demand: the client
+/// keeps working on real sockets while edit tracking sees time pass.
+struct ShiftedClock {
+    real: RealClock,
+    shift: std::sync::atomic::AtomicU64,
+}
+
+impl ShiftedClock {
+    fn shift(&self) -> std::time::Duration {
+        std::time::Duration::from_nanos(self.shift.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    fn advance(&self, by: std::time::Duration) {
+        let nanos = u64::try_from(by.as_nanos()).unwrap();
+        self.shift
+            .fetch_add(nanos, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl rda_base::time::Clock for ShiftedClock {
+    fn mono(&self) -> rda_base::time::Mono {
+        self.real.mono() + self.shift()
+    }
+    fn wall(&self) -> rda_base::time::Wall {
+        self.real.wall()
+    }
+    fn boot(&self) -> rda_base::time::Boot {
+        self.real.boot()
+    }
+    fn sleep_until(&self, deadline: rda_base::time::Mono) -> rda_base::time::Sleep {
+        let real = deadline.checked_sub(self.shift()).unwrap_or(deadline);
+        self.real.sleep_until(real)
+    }
+    fn epoch(&self) -> rda_base::time::ClockEpoch {
+        self.real.epoch()
+    }
+    fn subscribe_jumps(&self) -> rda_base::time::ClockJumps {
+        self.real.subscribe_jumps()
+    }
+}
+
+#[tokio::test]
+async fn edited_invocations_run_again_and_edit_the_answer() {
+    use rda::interaction::prefix::EditTracking;
+
+    let clock = Arc::new(ShiftedClock {
+        real: RealClock::new(),
+        shift: std::sync::atomic::AtomicU64::new(0),
+    });
+    let tracking = EditTracking::new(std::time::Duration::from_secs(60)).track_deletion();
+    let client = builder(PrefixConfig::new().prefix("!").edit_tracking(tracking))
+        .clock(clock.clone())
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    running.discord.respond_always(
+        Method::Patch,
+        MESSAGE,
+        MockResponse::json(200, message(900, &user(1), "edited", "")),
+    );
+    running
+        .discord
+        .respond_always(Method::Delete, MESSAGE, MockResponse::no_content());
+
+    send(&mut running, 100, 40, "!roll 6", "").await;
+    posted(&running, 1).await;
+    // Same text (a link preview, a pin): nothing runs.
+    edit(&mut running, 100, "!roll 6").await;
+    edit(&mut running, 100, "!roll 8").await;
+    let patches = calls(&running, Method::Patch, MESSAGE, 1).await;
+    let body: serde_json::Value = serde_json::from_slice(&patches[0].body).unwrap();
+    assert_eq!(body["content"], "message 100: d8");
+    assert_eq!(
+        body["embeds"],
+        serde_json::json!([]),
+        "the answer is replaced"
+    );
+    assert_eq!(body["attachments"], serde_json::json!([]));
+    assert!(
+        patches[0].path_and_query.ends_with("/messages/900"),
+        "{}",
+        patches[0].path_and_query
+    );
+
+    // A typo fixed by an edit runs the command it now names.
+    send(&mut running, 101, 40, "!rol 4", "").await;
+    edit(&mut running, 101, "!roll 4").await;
+    let bodies = posted(&running, 2).await;
+    assert_eq!(reply_to(&bodies, "101"), "message 101: d4");
+
+    // Past the window, edits are ignored and deletions keep the answer.
+    clock.advance(std::time::Duration::from_secs(61));
+    edit(&mut running, 100, "!roll 9").await;
+    running
+        .connection
+        .dispatch(
+            "MESSAGE_DELETE",
+            &format!(r#"{{"id": "101", "channel_id": "{TEXT}"}}"#),
+        )
+        .await
+        .unwrap();
+    // A new invocation, deleted within the window, takes its answer along.
+    send(&mut running, 102, 40, "!roll", "").await;
+    posted(&running, 3).await;
+    running
+        .connection
+        .dispatch(
+            "MESSAGE_DELETE",
+            &format!(r#"{{"id": "102", "channel_id": "{TEXT}"}}"#),
+        )
+        .await
+        .unwrap();
+    let deletes = calls(&running, Method::Delete, MESSAGE, 1).await;
+    assert!(
+        deletes[0].path_and_query.ends_with("/messages/900"),
+        "{}",
+        deletes[0].path_and_query
+    );
+    assert_eq!(running.discord.calls_to(Method::Patch, MESSAGE).len(), 1);
+    assert_eq!(running.discord.calls_to(Method::Delete, MESSAGE).len(), 1);
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn prefix_help_lists_and_explains_prefix_commands() {
+    let client = builder(PrefixConfig::new().prefix("?"))
+        .commands((
+            settings,
+            rda::builtins::prefix_help().aliases(["commands"]),
+            rda::builtins::help(),
+        ))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "?help", "").await;
+    send(&mut running, 101, 40, "?help cfg PUT", "").await;
+    send(&mut running, 102, 40, "?commands config", "").await;
+    send(&mut running, 103, 40, "?help nothing", "").await;
+    let bodies = posted(&running, 4).await;
+    let embed = |id: &str| {
+        bodies
+            .iter()
+            .find(|body| body["message_reference"]["message_id"] == id)
+            .map(|body| body["embeds"][0].clone())
+            .unwrap()
+    };
+    let list = embed("100")["description"].as_str().unwrap().to_owned();
+    assert!(list.contains("`?roll`: Rolls a die"), "{list}");
+    assert!(list.contains("`?config set`: Sets a setting"), "{list}");
+    assert!(list.contains("`?config advanced reset`"), "{list}");
+    assert!(list.contains("`?help`"), "{list}");
+    assert!(!list.contains("`?shutdown`"), "owner-only: {list}");
+    let set = embed("101");
+    assert_eq!(set["title"], "?config set");
+    let about = set["description"].as_str().unwrap();
+    assert!(about.contains("`?config set <key> <value>`"), "{about}");
+    assert!(about.contains("**Aliases**: `put`"), "{about}");
+    assert!(about.contains("`key`: Setting (required)"), "{about}");
+    let group = embed("102");
+    assert_eq!(group["title"], "?config");
+    let lines = group["description"].as_str().unwrap();
+    assert!(lines.contains("`?config get`"), "{lines}");
+    assert!(!lines.contains("`?roll`"), "{lines}");
+    assert_eq!(embed("103")["description"], "There is no such command.");
+    running.stop_within(LIMIT).await;
 }

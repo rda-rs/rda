@@ -615,6 +615,16 @@ impl<'a> Invocation<'a> {
         self
     }
 
+    /// Sends it from a server member with the roles `roles`, which role
+    /// checks read. Call it after [`guild`](Self::guild); outside a server
+    /// it has no effect, as Discord sends no member there.
+    pub fn member_roles(mut self, roles: &[u64]) -> Self {
+        if let Some(member) = self.payload.get_mut("member") {
+            member["roles"] = roles.iter().map(ToString::to_string).collect();
+        }
+        self
+    }
+
     /// Delivers the interaction and waits for its handler to finish.
     pub async fn send(self) -> TestOutcome {
         self.bot.run(self.payload).await

@@ -134,6 +134,7 @@ option type, and `Option<T>` makes it optional:
 | `rda::model::id::GenericId` | A user or role (mentionable), read as the ID |
 | `rda::model::id::AttachmentId` | A file upload, read as the ID |
 | `Duration` | Text such as `10m`, `2h` or `1h30m`, read as a `std::time::Duration` |
+| `MessageLink` (`rda::model::utils::args`) | Text holding a message link ("Copy Message Link"), read as the server, channel and message IDs |
 | a `#[derive(Choice)]` enum | A fixed list of choices |
 
 `Member` (also in the prelude) and the channel types live in
@@ -877,6 +878,41 @@ async fn secret(ctx: Ctx) -> Result {
 `check` can be repeated; `check = all(a, b)` needs every check (and shows
 the first rejection), `check = any(a, b)` needs one (and shows the last
 rejection, so put the most helpful one last).
+
+### Role checks
+
+`requires_role` and `any_role` are ready-made checks that let only
+members with a role use a command:
+
+```rust
+const MODERATOR: RoleId = RoleId::new(80351110224678912).unwrap();
+const ADMIN: RoleId = RoleId::new(80351110224678913).unwrap();
+
+/// Warns a member
+#[command(guild_only, check = requires_role(MODERATOR))]
+async fn warn(ctx: Ctx, user: UserId) -> Result { /* .. */ Ok(()) }
+
+/// Kicks a member
+#[command(guild_only, check = any_role(MODERATOR, ADMIN))]
+async fn kick(ctx: Ctx, user: UserId) -> Result { /* .. */ Ok(()) }
+```
+
+- They read the roles Discord sends with the use (the interaction's or
+  the message's member), so they work for slash and prefix uses alike
+  and need no cache.
+- Roles exist only in servers: a use in a DM is refused with "This only
+  works in a server.". Add `guild_only` so the slash command is not
+  offered in DMs at all.
+- Only roles count. An administrator without the role is refused too;
+  write `check = any(is_admin, requires_role(MODERATOR))` with your own
+  `is_admin` check to let them through.
+- A refused member sees "You don't have the role needed to use this."
+  (or "... any of the roles ..." for several). The roles are not named,
+  so the answer never pings one. The text's key is `rda-missing-role`.
+- On a `#[group]` the check covers every subcommand. The builders have
+  `.requires_role(role)` and `.any_role([..])`, and a whole plugin or
+  scope takes one as middleware: `app.middleware(requires_role(MODERATOR))`
+  (import it from `rda::interaction::checks`).
 
 A cooldown limits how often a command can be used. A user on cooldown is
 told how long to wait:

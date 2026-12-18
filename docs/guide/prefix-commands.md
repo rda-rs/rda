@@ -47,6 +47,104 @@ Now `/roll 20`, `!roll 20`, `!r 20` and `@YourBot roll 20` all run the
 same handler. Command names and aliases match regardless of case
 (`!Roll`); prefixes are matched exactly.
 
+## Prefix-only commands
+
+`prefix_only` instead of `prefix` makes a command that is used from
+messages only:
+
+```rust
+/// Repeats what you say
+#[command(prefix_only, aliases = ["echo"])]
+async fn say(ctx: Ctx, #[option(rest)] text: String) -> Result {
+    ctx.reply(text).await?;
+    Ok(())
+}
+```
+
+It is not registered with Discord, so it has no slash form and no
+interaction ever reaches it; everything else (options, checks,
+permissions, middleware) works as for a hybrid command. It still needs
+a description and option descriptions: help listings show them. The
+`/help` command lists slash commands only and leaves it out.
+
+## Groups and subcommands
+
+A `#[group]` with `prefix` is invoked from messages too: the word after
+the group's name picks the subcommand, and the rest are its options.
+
+```rust
+/// Sets a setting
+#[command(name = "set", prefix, aliases = ["put"])]
+async fn config_set(ctx: Ctx, key: String, #[option(rest)] value: String) -> Result {
+    ctx.reply(format!("{key} = {value}")).await?;
+    Ok(())
+}
+
+/// Changes the settings
+#[group(name = "config", prefix, aliases = ["cfg"], subcommands(config_set, config_get))]
+pub struct settings;
+```
+
+`!config set lang de` and `!cfg put lang de` both run `config_set`.
+Every subcommand needs `prefix` (or `prefix_only`) itself, or the client
+does not build; nested groups follow the same rule. Subcommand names
+and aliases are matched like command names (case-insensitively when the
+config says so). `!config` alone or with an unknown word is answered
+with the subcommands to choose from. The group's checks, permissions,
+middleware and error handler apply to every subcommand, as for slash
+uses. `prefix_only` on a group keeps the whole group off Discord.
+
+## Re-running edited commands
+
+With edit tracking on, a user who fixes a command message gets the
+answer fixed too: the command runs again and edits the bot's earlier
+answer instead of posting a second one.
+
+```rust
+use std::time::Duration;
+use rda::interaction::prefix::{EditTracking, PrefixConfig};
+
+let config = PrefixConfig::new()
+    .prefix("!")
+    .edit_tracking(EditTracking::new(Duration::from_secs(5 * 60)).track_deletion());
+```
+
+- Only edits within the window (here five minutes after sending) count,
+  and only when the text changed; Discord also sends edits for link
+  previews and pins, which run nothing.
+- Every message starting with a trigger is remembered, so turning
+  `!rol 6` into `!roll 6` works. Memory is bounded by the window and by
+  `capacity` (1000 by default).
+- The re-run's first message replaces the earlier answer completely
+  (text, embeds, components, files). A poll cannot be added by an edit,
+  so such an answer is posted new, as is one whose predecessor was
+  deleted.
+- `track_deletion` deletes the answer when the invocation is deleted
+  within the window.
+- The re-run passes the same checks, cooldowns and middleware as any
+  use; a cooldown can therefore refuse it.
+
+## A help command for messages
+
+`rda::builtins::prefix_help()` adds `!help`, which lists the prefix
+commands and subcommands with their descriptions (20 per page, `!help 2`
+for the next) and explains one in detail with `!help config set`:
+description, usage (`!config set <key> <value>`), aliases and options.
+
+```rust
+use rda::builtins::{help, prefix_help};
+
+Client::builder(token)
+    .prefix(PrefixConfig::new().prefix("!"))
+    .commands((help(), prefix_help().aliases(["commands"])))
+```
+
+It is prefix-only, so it sits next to the slash `/help` without a name
+clash. Commands are shown with the prefix the user typed. Hidden
+commands are left out, owner-only commands are shown to the owners
+only, as in `/help`. Its texts are English, or your default locale's
+translations of the `rda-help-*` keys (German is built in).
+
 ## Triggers
 
 `PrefixConfig` decides what starts a command:
@@ -92,10 +190,36 @@ with RDA's argument reader (`rda_model::utils::args`):
   "Argument 1: expected an integer, got `abc`."
 
 Option types must work both ways: strings, integers, `f64`, `bool`,
-`UserId`, `ChannelId` and `RoleId` (a mention or an ID). Types that need
-the objects Discord resolves for interactions (`User`, `Member`,
-`Attachment`, ...) and `#[derive(Args)]` groups don't compile in a
-`prefix` command. Extractors must implement `HybridExtract` (`State<T>`,
+`Duration`, `UserId`, `ChannelId` and `RoleId` (a mention or an ID),
+and `MessageLink`: a link such as
+`https://discord.com/channels/<server>/<channel>/<message>` (also from
+the `canary.` and `ptb.` clients, with `@me` for DMs, or wrapped in
+`<..>`), read as its three IDs.
+
+`User`, `Member` and `GuildRole` (and `Option` of them) work too, with
+the `cache` feature (on by default). From a message they are looked up
+in this order:
+
+1. A mention (`<@id>`, `<@!id>`, `<@&id>` for roles) or a raw ID: the
+   object is fetched (the invoking user and member come from the
+   message; roles from the cache, else from Discord). An ID that names
+   nothing is an error.
+2. Otherwise a name, compared without case: for users and members their
+   username, display name or server nickname, found with Discord's
+   member search (one request per lookup, so mentions are cheaper); for
+   roles the role name, from the cache or else from Discord. Only exact
+   names count: `ale` does not find `alex`. A name several members or
+   roles share is refused with "use a mention or an ID".
+
+`Member` and `GuildRole` need a server: in a DM a required one answers
+"This only works in a server.", an optional one reads as `None`. In a DM
+a `User` name matches only the author. An optional parameter whose name
+matches nothing reads as `None` and leaves the word for the next option,
+like other optional options.
+
+Channel objects (`ResolvedChannel`, `TextChannel`, ...), `Attachment`
+and `#[derive(Args)]` groups don't compile in a `prefix` command; take a
+`ChannelId` (a mention or an ID) instead of a channel. Extractors must implement `HybridExtract` (`State<T>`,
 `Http` and the cache do); an interaction-only extractor such as
 `Target<User>` is a compile error, and the first parameter must be `Ctx`.
 
@@ -169,7 +293,9 @@ enforces them:
   otherwise the request goes to Discord, which refuses what the bot may
   not do.
 - `owners_only`, `check`, `cooldown` and `concurrency` work as for slash
-  commands.
+  commands. The role checks `requires_role` and `any_role` read the
+  roles of the message's member; in DMs they refuse with "This only
+  works in a server.".
 - `nsfw` and `requires_sku` commands are refused from messages: only an
   interaction tells reliably whether a channel is age-restricted for the
   user and what they are entitled to.

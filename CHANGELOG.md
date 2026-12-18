@@ -32,6 +32,55 @@ All crates in the workspace share one version and one changelog.
   through a context: the outgoing middleware, the client's
   `allowed_mentions` default and the permission preflight. The
   `http()` accessors of every context say the same.
+- `builtins::prefix_help()`: a prefix-only `help` command listing the
+  prefix commands and group subcommands with the prefix the user typed,
+  and showing one with its usage, aliases and options. New texts
+  `rda-help-usage`, `rda-help-aliases` and `rda-help-empty-prefix`
+  (English and German built in).
+- Edit tracking for prefix commands: `PrefixConfig::edit_tracking` with
+  `EditTracking` runs a command again when its message text is edited
+  within a window, editing the earlier answer instead of posting a new
+  one, and optionally deletes the answer with the invocation. Memory is
+  bounded by the window and a capacity; time comes from the client's
+  clock.
+- Prefix groups: `#[group(prefix, aliases = [..])]` (and `prefix_only`)
+  invokes subcommands from messages (`!config set lang de`), matching
+  subcommand names and aliases, applying the groups' checks,
+  permissions, middleware and error handlers, and answering a missing or
+  unknown subcommand with the choices. New `Command::prefix_subcommands`,
+  `Command::call_prefix_at` and `prefix::prefix_subcommand_at` for
+  hand-written groups.
+- Prefix-only commands: `#[command(prefix_only)]` (or
+  `Command::is_prefix_only`) makes a command that answers messages only.
+  It is left out of the commands synced with Discord (also by the
+  `register` built-in), gets no interactions and is not listed by
+  `/help`.
+- Prefix commands accept `User`, `Member` and `GuildRole` parameters
+  (and `Option` of them; feature `cache`), so hybrid commands can take
+  the same objects as slash commands. A mention or ID is fetched; any
+  other word is looked up by name, ignoring case: users and members by
+  username, display name or nickname through Discord's member search,
+  roles by name from the cache or Discord. Unknown IDs, names that match
+  nothing and names several objects share are answered with a clear
+  argument error; an optional parameter whose name matches nothing reads
+  as `None` and leaves the word for the next option.
+- `rda_model::utils::args::MessageLink`: a message link
+  (`https://discord.com/channels/{server}/{channel}/{message}`, also on
+  the `canary.`, `ptb.`, `www.` and legacy `discordapp.com` hosts, with
+  `@me` for DMs) parsed into its server, channel and message IDs. It is
+  a `FromArg` for prefix commands and a string `SlashOption`, so hybrid
+  commands can take one.
+- Role checks in `rda::interaction::checks`: `requires_role(role)` and
+  `any_role(roles)` let only members with one of the roles use a
+  command. They work for slash and prefix uses, as
+  `check = requires_role(MODERATOR)` / `check = any_role(A, B)` in
+  `#[command]` and `#[group]` (also inside `all(..)` and `any(..)`), as
+  `requires_role` / `any_role` on `CommandBuilder` and `GroupBuilder`,
+  and as command middleware for plugins and scopes. Uses outside a
+  server are refused with "This only works in a server."; a member
+  without the role gets the new `rda-missing-role` text (English and
+  German). `rda-test`'s `Invocation::member_roles` sets the invoking
+  member's roles.
 - The guide's "Commands" chapter documents error handlers per command,
   group and plugin (`on_error`, `App::on_error`) and the order the
   error chain runs in.

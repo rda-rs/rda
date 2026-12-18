@@ -1064,6 +1064,7 @@ pub mod __private {
     pub use crate::interaction::autocomplete::{
         AutocompleteCtx, IntoSuggestions, Suggestion, suggest,
     };
+    pub use crate::interaction::checks::{any_role, requires_role};
     pub use crate::interaction::command::param::Param;
     pub use crate::interaction::command::{
         Args, Command, Focused, OptionError, Options, SlashOption,
@@ -1072,10 +1073,10 @@ pub mod __private {
     pub use crate::interaction::ctx::sealed::EntryImpl;
     pub use crate::interaction::ctx::{Ctx, Entry, Extract, HybridExtract};
     pub use crate::interaction::modal::Modal;
-    pub use crate::interaction::prefix::PrefixSpec;
     pub use crate::interaction::prefix::param::{
         PrefixParam, PrefixRest, check_bounds, prefix_args, prefix_finish, prefix_text,
     };
+    pub use crate::interaction::prefix::{PrefixSpec, prefix_subcommand_at};
     pub use crate::interaction::resolved::sealed::FileTypesImpl;
     pub use crate::interaction::scope::Scope;
     #[cfg(any(

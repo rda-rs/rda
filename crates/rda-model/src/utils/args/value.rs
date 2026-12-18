@@ -13,7 +13,8 @@ use crate::str::Str;
 ///
 /// Implemented for integers, floats, `bool`, `String`, [`Duration`], the
 /// IDs of users, channels and roles (from a mention or a raw ID), other IDs
-/// (raw), [`Mention`] and [`CustomEmoji`]. Implement it for your own types
+/// (raw), [`Mention`], [`CustomEmoji`] and
+/// [`MessageLink`](super::MessageLink). Implement it for your own types
 /// to read them the same way.
 ///
 /// # Examples
@@ -163,7 +164,7 @@ impl FromArg for bool {
 /// a name made of digits) is never mistaken for an ID. A snowflake holds
 /// its creation time in milliseconds since 2015 shifted left by 22 bits, so
 /// every ID created after January 2015 has at least 17 digits.
-fn raw_id<M>(text: &str) -> Option<Id<M>> {
+pub(super) fn raw_id<M>(text: &str) -> Option<Id<M>> {
     if (15..=20).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit()) {
         text.parse().ok()
     } else {

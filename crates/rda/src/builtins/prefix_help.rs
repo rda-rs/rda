@@ -1,0 +1,300 @@
+//! The `help` command for messages.
+
+use std::sync::Arc;
+
+use rda_base::rt::BoxFuture;
+use rda_http::builders::Embed;
+use rda_model::command::{CommandOption, CommandSpec};
+
+use super::{
+    Entry, HELP_ALIASES, HELP_EMPTY_PREFIX, HELP_OPTIONS, HELP_PAGE, HELP_REQUIRED, HELP_TITLE,
+    HELP_UNKNOWN, HELP_USAGE, entries, paginate, remove_unlisted, text, translator,
+};
+use crate::error::{Error, Result};
+use crate::interaction::IncomingInteraction;
+use crate::interaction::command::{Command, Owners};
+use crate::interaction::ctx::Ctx;
+use crate::interaction::prefix::PrefixSpec;
+use crate::interaction::router::{Catalog, Listed};
+
+/// The `help` prefix command (`!help`): lists the commands messages can
+/// invoke, with their descriptions, and shows one command in detail.
+///
+/// - `!help` lists every prefix command and subcommand of a prefix group
+///   (`!config set`), sorted and split into pages of at most 20 lines;
+///   `!help 2` shows the second page.
+/// - `!help roll` or `!help config set` (names or aliases) shows the
+///   description, how to use it (`!roll [sides]`: `<required>` and
+///   `[optional]` options), its aliases and its options. A group shows
+///   its subcommands.
+///
+/// Commands are written with the prefix the user typed, so `?help`
+/// lists `?roll`. Hidden and owner-only commands follow the rules of
+/// [`help`](super::help): hidden ones are never listed (shown by name to
+/// the owners only), owner-only ones are shown to the owners only. The
+/// descriptions are the commands' default ones, since a message carries
+/// no user locale; the framework texts come in English, or in the
+/// client's default locale with [`ClientBuilder::locales`] (German is
+/// built in).
+///
+/// It is a prefix-only command: it is never registered with Discord, so
+/// it can be added next to the slash [`help`](super::help), which lists
+/// the slash commands.
+///
+/// ```
+/// use rda::builtins::{help, prefix_help};
+/// use rda::interaction::command::Command;
+///
+/// let commands = (help(), prefix_help());
+/// assert!(commands.1.is_prefix_only());
+/// ```
+///
+#[cfg_attr(
+    all(feature = "i18n", feature = "gateway", not(target_arch = "wasm32")),
+    doc = "[`ClientBuilder::locales`]: crate::client::ClientBuilder::locales"
+)]
+#[cfg_attr(
+    not(all(feature = "i18n", feature = "gateway", not(target_arch = "wasm32"))),
+    doc = "[`ClientBuilder::locales`]: crate#feature-flags"
+)]
+pub fn prefix_help() -> PrefixHelp {
+    PrefixHelp {
+        prefix: PrefixSpec::new("help"),
+    }
+}
+
+/// The `help` prefix command; see [`prefix_help`].
+#[derive(Clone, Debug)]
+pub struct PrefixHelp {
+    prefix: PrefixSpec,
+}
+
+impl PrefixHelp {
+    /// Also answers to `aliases` (`!commands`), besides `help`.
+    #[must_use]
+    pub fn aliases<S: Into<String>>(mut self, aliases: impl IntoIterator<Item = S>) -> Self {
+        self.prefix = self.prefix.aliases(aliases);
+        self
+    }
+}
+
+impl Command for PrefixHelp {
+    fn spec(&self) -> CommandSpec {
+        CommandSpec::slash("help", "Lists the bot's commands")
+            .description_localization("de", "Zeigt die Befehle des Bots")
+            .option(
+                CommandOption::string("command", "A command to show in detail")
+                    .description_localization("de", "Ein Befehl, der ausführlich gezeigt wird"),
+            )
+    }
+
+    fn call(&self, _: IncomingInteraction) -> BoxFuture<'static, Result> {
+        // Never registered with Discord, so no interaction reaches it.
+        Box::pin(async { Err(Error::internal("the prefix help received an interaction")) })
+    }
+
+    fn prefix(&self) -> Option<PrefixSpec> {
+        Some(self.prefix.clone())
+    }
+
+    fn is_prefix_only(&self) -> bool {
+        true
+    }
+
+    fn call_prefix(&self, ctx: Ctx) -> BoxFuture<'static, Result> {
+        Box::pin(async move {
+            let embed = help_embed(&ctx);
+            ctx.reply(embed).await?;
+            Ok(())
+        })
+    }
+}
+
+/// The answer of `!help` with the text after it.
+fn help_embed(ctx: &Ctx) -> Embed {
+    let translator = translator(ctx);
+    let (trigger, arguments) = ctx
+        .message_source()
+        .map(|source| (source.trigger.clone(), source.arguments.trim().to_owned()))
+        .unwrap_or_default();
+    let listed: Vec<Listed> = ctx
+        .states()
+        .get::<Catalog>()
+        .map(|catalog| catalog.listed())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|listed| listed.command.prefix().is_some())
+        .collect();
+    let specs: Vec<CommandSpec> = listed.iter().map(|listed| listed.spec.clone()).collect();
+    let mut all = entries(&specs, None);
+    let owner = ctx
+        .states()
+        .get::<Owners>()
+        .is_ok_and(|owners| owners.contains(ctx.user_id()));
+    let (query, page) = match arguments.parse::<i64>() {
+        Ok(page) => (None, page),
+        Err(_) if arguments.is_empty() => (None, 1),
+        Err(_) => (Some(canonical(&listed, &arguments)), 1),
+    };
+    remove_unlisted(&mut all, &listed, query.is_some() && owner, owner);
+    let mut title = translator.show_key(HELP_TITLE, "Commands");
+    if let Some(query) = query {
+        let Some(query) = query else {
+            return unknown(&translator);
+        };
+        all.retain(|entry| {
+            entry.path == query
+                || entry
+                    .path
+                    .strip_prefix(&query)
+                    .is_some_and(|rest| rest.starts_with(' '))
+        });
+        match all.as_slice() {
+            [] => return unknown(&translator),
+            [entry] if entry.path == query => {
+                return detail(&translator, &trigger, entry, &aliases(&listed, &query));
+            }
+            _ => title = format!("{trigger}{query}"),
+        }
+    }
+    if all.is_empty() {
+        let empty = translator.show_key(HELP_EMPTY_PREFIX, "This bot has no prefix commands.");
+        return Embed::new().title(title).description(empty);
+    }
+    let pages = paginate(all.iter().map(|entry| {
+        if entry.description.is_empty() {
+            format!("`{trigger}{}`", entry.path)
+        } else {
+            format!("`{trigger}{}`: {}", entry.path, entry.description)
+        }
+    }));
+    let count = pages.len();
+    let index = usize::try_from(page.max(1))
+        .unwrap_or(usize::MAX)
+        .min(count);
+    let mut embed = Embed::new()
+        .title(title)
+        .description(pages[index - 1].join("\n"));
+    if count > 1 {
+        let numbers = [
+            ("page", u64::try_from(index).unwrap_or(0)),
+            ("pages", u64::try_from(count).unwrap_or(0)),
+        ];
+        let footer = translator.show(&text(HELP_PAGE, &numbers), || {
+            format!("Page {index} of {count}")
+        });
+        embed = embed.footer(footer);
+    }
+    embed
+}
+
+fn unknown(translator: &crate::messages::Translator) -> Embed {
+    Embed::new().description(translator.show_key(HELP_UNKNOWN, "There is no such command."))
+}
+
+/// One command in detail: description, usage, aliases and options.
+fn detail(
+    translator: &crate::messages::Translator,
+    trigger: &str,
+    entry: &Entry,
+    aliases: &[String],
+) -> Embed {
+    let mut usage = format!("{trigger}{}", entry.path);
+    for (name, _, required) in &entry.options {
+        if *required {
+            usage.push_str(&format!(" <{name}>"));
+        } else {
+            usage.push_str(&format!(" [{name}]"));
+        }
+    }
+    let mut description = entry.description.clone();
+    description.push_str(&format!(
+        "\n\n**{}**: `{usage}`",
+        translator.show_key(HELP_USAGE, "Usage")
+    ));
+    if !aliases.is_empty() {
+        let aliases: Vec<String> = aliases.iter().map(|alias| format!("`{alias}`")).collect();
+        description.push_str(&format!(
+            "\n**{}**: {}",
+            translator.show_key(HELP_ALIASES, "Aliases"),
+            aliases.join(", ")
+        ));
+    }
+    if !entry.options.is_empty() {
+        let required = translator.show_key(HELP_REQUIRED, "required");
+        description.push_str(&format!(
+            "\n\n**{}**",
+            translator.show_key(HELP_OPTIONS, "Options")
+        ));
+        for (name, about, is_required) in &entry.options {
+            description.push_str(&format!("\n`{name}`: {about}"));
+            if *is_required {
+                description.push_str(&format!(" ({required})"));
+            }
+        }
+    }
+    Embed::new()
+        .title(format!("{trigger}{}", entry.path))
+        .description(description)
+}
+
+/// The path of registered names that `words` (names or aliases, any
+/// case) name; `None` when a word names nothing.
+fn canonical(listed: &[Listed], words: &str) -> Option<String> {
+    let mut words = words.split_whitespace();
+    let first = words.next()?;
+    let mut command: Arc<dyn Command> = listed
+        .iter()
+        .map(|listed| Arc::clone(&listed.command))
+        .find(|command| named(command.as_ref(), first))?;
+    let mut path = vec![command.spec().name().to_owned()];
+    for word in words {
+        let subcommands = command.prefix_subcommands();
+        if subcommands.is_empty() {
+            return None;
+        }
+        command = subcommands
+            .into_iter()
+            .find(|sub| named(sub.as_ref(), word))?;
+        path.push(command.spec().name().to_owned());
+    }
+    Some(path.join(" "))
+}
+
+/// Whether `command` answers to `word` from messages.
+fn named(command: &dyn Command, word: &str) -> bool {
+    command.prefix().is_some_and(|spec| {
+        std::iter::once(&spec.name)
+            .chain(&spec.aliases)
+            .any(|name| name.eq_ignore_ascii_case(word))
+    })
+}
+
+/// The aliases of the command at `path`.
+fn aliases(listed: &[Listed], path: &str) -> Vec<String> {
+    let mut words = path.split(' ');
+    let Some(first) = words.next() else {
+        return Vec::new();
+    };
+    let Some(mut command) = listed
+        .iter()
+        .map(|listed| Arc::clone(&listed.command))
+        .find(|command| command.spec().name() == first)
+    else {
+        return Vec::new();
+    };
+    for word in words {
+        let Some(sub) = command
+            .prefix_subcommands()
+            .into_iter()
+            .find(|sub| sub.spec().name() == word)
+        else {
+            return Vec::new();
+        };
+        command = sub;
+    }
+    command
+        .prefix()
+        .map(|spec| spec.aliases)
+        .unwrap_or_default()
+}

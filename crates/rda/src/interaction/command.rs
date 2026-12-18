@@ -561,6 +561,19 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
         None
     }
 
+    /// Whether the command is used from messages only (`prefix_only` on
+    /// `#[command]`): it is not registered with Discord, has no slash
+    /// form and receives no interactions, while [`prefix`](Self::prefix)
+    /// and [`call_prefix`](Self::call_prefix) work as for a hybrid
+    /// command. Its [`spec`](Self::spec) still gives the name and the
+    /// descriptions that help listings show. A command that returns `true`
+    /// here but no [`prefix`](Self::prefix) is never invoked.
+    ///
+    /// Default: `false`.
+    fn is_prefix_only(&self) -> bool {
+        false
+    }
+
     /// Handles one use from a message. `ctx` answers the invoking message
     /// ([`Origin::Message`](super::ctx::Origin::Message)); the text after
     /// the command name is [`prefix_arguments`](super::prefix::prefix_arguments).
@@ -575,6 +588,26 @@ pub trait Command: MaybeSend + MaybeSync + 'static {
                 "the command declares a prefix form but does not implement `call_prefix`",
             ))
         })
+    }
+
+    /// The subcommands of a prefix group (`#[group(prefix)]`): the commands
+    /// a message can name after the group's name (`!config set ..`).
+    /// Each must have a [`prefix`](Self::prefix) form; its name and
+    /// aliases are matched like a command's. Default: none, the command
+    /// itself is invoked.
+    fn prefix_subcommands(&self) -> Vec<Arc<dyn Command>> {
+        Vec::new()
+    }
+
+    /// Handles a use from a message `depth` levels down the subcommand
+    /// path the framework resolved from the message (see
+    /// [`prefix_subcommand_at`](super::prefix::prefix_subcommand_at)). A
+    /// group runs its own checks and hands the use to the subcommand
+    /// named at `depth` with `depth + 1`. The default calls
+    /// [`call_prefix`](Self::call_prefix).
+    fn call_prefix_at(&self, ctx: super::ctx::Ctx, depth: usize) -> BoxFuture<'static, Result> {
+        let _ = depth;
+        self.call_prefix(ctx)
     }
 
     /// Every permission the bot may need for some use of the command: its
@@ -1166,6 +1199,30 @@ impl SlashOption for std::time::Duration {
     }
 }
 
+/// A link to a message, from a STRING option: what the Discord client
+/// copies with "Copy Message Link". See
+/// [`MessageLink`](rda_model::utils::args::MessageLink) for the accepted
+/// forms; it reads the same way from a prefix command's text.
+///
+/// Text that is not a message link is a user error naming the option and
+/// showing what a link looks like. Fetch the message with the link's channel and message
+/// IDs; the link alone does not say whether it exists.
+impl SlashOption for rda_model::utils::args::MessageLink {
+    const KIND: OptionKind = OptionKind::String;
+
+    fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+        let text = required(value)?
+            .as_str()
+            .ok_or_else(|| wrong("is not text"))?;
+        Self::parse(text.trim()).ok_or_else(|| {
+            OptionError::invalid(
+                "is not a message link such as \
+                 `https://discord.com/channels/123/456/789`.",
+            )
+        })
+    }
+}
+
 impl<T: SlashOption> SlashOption for Option<T> {
     const KIND: OptionKind = T::KIND;
     const REQUIRED: bool = false;
@@ -1385,6 +1442,27 @@ mod tests {
 
     fn data(json: &str) -> RawValue {
         RawValue::from_json(&mut json.as_bytes().to_vec()).unwrap()
+    }
+
+    #[test]
+    fn message_links_read_from_string_options() {
+        use rda_model::utils::args::MessageLink;
+
+        let used = command(
+            r#"{"name": "quote", "options": [{"name": "link", "type": 3, "value":
+            " https://ptb.discord.com/channels/81384788765712384/381880193700069377/806164913558781963 "},
+            {"name": "bad", "type": 3, "value": "https://discord.com/channels/1/2/3"}]}"#,
+        );
+        let options = Options::from_data(Some(&used), false);
+        let link = options.get::<MessageLink>("link").unwrap();
+        assert_eq!(link.message_id().get(), 806_164_913_558_781_963);
+        let error = options.get::<MessageLink>("bad").unwrap_err();
+        assert!(error.is_user());
+        assert!(
+            error.to_string().contains("is not a message link"),
+            "{error}"
+        );
+        assert_eq!(options.get::<Option<MessageLink>>("missing").unwrap(), None);
     }
 
     #[test]

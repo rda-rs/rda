@@ -63,11 +63,26 @@
 //!   work.
 //! - Messages from bots (the bot itself included), webhooks and system
 //!   messages never invoke a command.
+//!
+//! # Groups
+//!
+//! `#[group(prefix, subcommands(..))]` makes a group that messages invoke
+//! as `!config set lang de`: the word after the group's name picks the
+//! subcommand (by name or alias), and the rest is its options. Every
+//! listed subcommand needs `prefix` (or `prefix_only`) itself; nested
+//! groups work the same way. A missing or unknown subcommand is answered
+//! with the subcommands to choose from. The group's checks, permissions,
+//! middleware and error handler apply to its subcommands as for slash
+//! uses.
 
 // Without the gateway no message reaches the dispatcher; its routes are
 // still built so commands register the same way in every build.
 #[cfg_attr(not(feature = "gateway"), allow(dead_code, unused_imports))]
 mod dispatch;
+#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+mod edits;
+#[cfg(feature = "cache")]
+mod object;
 #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
 mod overwrites;
 pub(crate) mod param;
@@ -85,6 +100,7 @@ use rda_model::permissions::Permissions;
 #[cfg(feature = "gateway")]
 pub(crate) use self::dispatch::PrefixDispatch;
 pub(crate) use self::dispatch::{PrefixRoute, present};
+pub use self::edits::EditTracking;
 
 use super::ctx::{Ctx, States};
 use crate::error::{Error, Result};
@@ -350,6 +366,7 @@ pub struct PrefixConfig {
     pub(crate) case_insensitive: bool,
     pub(crate) command_permissions: bool,
     pub(crate) ephemeral: EphemeralFallback,
+    pub(crate) edit_tracking: Option<EditTracking>,
 }
 
 impl Default for PrefixConfig {
@@ -367,6 +384,7 @@ impl fmt::Debug for PrefixConfig {
             .field("case_insensitive", &self.case_insensitive)
             .field("command_permissions", &self.command_permissions)
             .field("ephemeral", &self.ephemeral)
+            .field("edit_tracking", &self.edit_tracking)
             .finish()
     }
 }
@@ -383,6 +401,7 @@ impl PrefixConfig {
             case_insensitive: true,
             command_permissions: true,
             ephemeral: EphemeralFallback::Error,
+            edit_tracking: None,
         }
     }
 
@@ -468,6 +487,37 @@ impl PrefixConfig {
         self.ephemeral = fallback;
         self
     }
+
+    /// Runs a command again when the user edits the message that invoked
+    /// it, within [`EditTracking::window`] of sending it, and edits the
+    /// bot's first answer to that message instead of posting a new one.
+    /// Off by default.
+    ///
+    /// - Only a change of the text re-runs the command: Discord also
+    ///   sends an update when it adds a link preview or the message is
+    ///   pinned. The re-run goes through the same checks, cooldowns and
+    ///   middleware as the first run.
+    /// - Every message that starts with a trigger is remembered, even
+    ///   one naming no command, so fixing a typo (`!rol` to `!roll`)
+    ///   runs the command. A message edited to start with a trigger
+    ///   later was never remembered and runs nothing.
+    /// - The re-run's first message replaces the earlier answer (its
+    ///   text, embeds, components and files); one with a poll, which
+    ///   cannot be added by an edit, is posted as a new message. When
+    ///   the earlier answer was deleted meanwhile, a new one is posted.
+    ///   Its further messages are posted as usual.
+    /// - With [`EditTracking::track_deletion`], deleting the invocation
+    ///   within the window deletes the bot's answer too.
+    /// - Memory stays bounded: invocations older than the window, and the
+    ///   oldest beyond [`EditTracking::capacity`], are forgotten.
+    ///
+    /// Message edits arrive with the `GUILD_MESSAGES` and
+    /// `DIRECT_MESSAGES` intents, as new messages do.
+    #[must_use]
+    pub fn edit_tracking(mut self, tracking: EditTracking) -> Self {
+        self.edit_tracking = Some(tracking);
+        self
+    }
 }
 
 /// The text after the command name of a prefix command, as typed (`20`
@@ -476,6 +526,27 @@ impl PrefixConfig {
 /// implementations: read it with [`Args`](rda_model::utils::args::Args).
 pub fn prefix_arguments(ctx: &Ctx) -> Option<&str> {
     ctx.message_source().map(|source| source.arguments.as_str())
+}
+
+/// The name of the subcommand at `depth` of the path a message invoked
+/// (`set` at depth 0 for `!config set lang de`), as registered (not the
+/// alias the user typed). For hand-written
+/// [`Command::call_prefix_at`](super::command::Command::call_prefix_at)
+/// implementations of groups.
+///
+/// # Errors
+///
+/// An internal error when `ctx` answers an interaction or the path is
+/// shorter: the group's subcommands do not match the code.
+pub fn prefix_subcommand_at(ctx: &Ctx, depth: usize) -> Result<String> {
+    ctx.message_source()
+        .and_then(|source| source.path.get(depth))
+        .cloned()
+        .ok_or_else(|| {
+            Error::internal(format!(
+                "a prefix group expected a subcommand at depth {depth}"
+            ))
+        })
 }
 
 /// One prefix invocation: the message, and what answering it needs.
@@ -488,13 +559,21 @@ pub(crate) struct MessageSource {
     pub(crate) outgoing: Option<Chain<point::Outgoing>>,
     /// The command's registered name.
     pub(crate) command: String,
-    /// The text after the command name.
+    /// The trigger as typed (`!`), with a space after a mention.
+    pub(crate) trigger: String,
+    /// The subcommand names after a group's name, as registered.
+    pub(crate) path: Vec<String>,
+    /// The text after the command name (and the subcommand names).
     pub(crate) arguments: String,
     /// What ephemeral answers do.
     pub(crate) ephemeral: EphemeralFallback,
     /// Whether the command answers ephemerally by default (its
     /// `ephemeral` key).
     pub(crate) ephemeral_by_default: bool,
+    /// The remembered invocation, with edit tracking.
+    pub(crate) tracked: Option<Arc<edits::Tracked>>,
+    /// Whether this run posted its first message.
+    pub(crate) answered: std::sync::atomic::AtomicBool,
 }
 
 impl MessageSource {
@@ -526,13 +605,50 @@ impl MessageSource {
         let reference = as_reply.then(|| {
             rda_http::api::MessageReferenceRequest::new(self.message.id).fail_if_not_exists(false)
         });
+        // With edit tracking, the first message of a run replaces the
+        // answer of the run before, if there was one.
+        let first = !self
+            .answered
+            .swap(true, std::sync::atomic::Ordering::Relaxed);
+        let tracked = self.tracked.as_ref().filter(|_| first);
+        if let Some(tracked) = tracked
+            && let Some((channel, previous)) = tracked.answer()
+            && !reply.has_poll()
+        {
+            // discord: developers/resources/message.mdx, "Edit Message":
+            // `attachments` lists every attachment kept; an empty list
+            // removes the old files, new uploads are added.
+            let body =
+                rda_http::api::MessageEditRequestPartial::from(reply.clone().replace_message())
+                    .attachments(Vec::new());
+            match self
+                .http
+                .api()
+                .update_message(channel, previous, body)
+                .files(&files)
+                .await
+            {
+                Ok(message) => return Ok(message),
+                Err(error) => {
+                    let error = Error::from(error);
+                    if !error.is_not_found() {
+                        return Err(error);
+                    }
+                    // The answer was deleted: post a new one.
+                }
+            }
+        }
         let body = reply.into_message(reference, false);
-        Ok(self
+        let message = self
             .http
             .api()
             .create_message(self.message.channel_id, body)
             .files(&files)
-            .await?)
+            .await?;
+        if let Some(tracked) = tracked {
+            tracked.set_answer(Some((message.channel_id, message.id)));
+        }
+        Ok(message)
     }
 
     /// Shows the typing indicator in the message's channel; a failure is

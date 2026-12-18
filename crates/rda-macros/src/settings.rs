@@ -245,7 +245,7 @@ impl TopLevel {
         if self.checks.is_empty() {
             return None;
         }
-        let checks = self.checks.iter().map(Check::tokens);
+        let checks = self.checks.iter().map(|check| check.tokens(private));
         Some(quote! {
             let __checks: #private::Result = async {
                 #( #checks?; )*
@@ -264,7 +264,7 @@ impl TopLevel {
     /// checks, so a rejected use costs nothing). Used inside an `impl` of
     /// the command, where `Self` names it.
     pub(crate) fn run_checks(&self, private: &TokenStream) -> TokenStream {
-        let checks = self.checks.iter().map(Check::tokens);
+        let checks = self.checks.iter().map(|check| check.tokens(private));
         let cooldown = self.cooldown.as_ref().map(|expr| {
             quote! {
                 #private::command_cooldown(&__ctx, ::core::any::TypeId::of::<Self>(), || {
@@ -458,6 +458,9 @@ pub(crate) enum Check {
     /// `any(a, b, ..)`: one check must pass; if none does, the last
     /// rejection counts (write the most helpful check last).
     Any(Vec<Check>),
+    /// `requires_role(role)` or `any_role(a, b, ..)`: the member needs one
+    /// of the roles, `RoleId` expressions.
+    Roles(Vec<Expr>),
 }
 
 impl Check {
@@ -468,6 +471,22 @@ impl Check {
                 let Expr::Path(function) = &*call.func else {
                     return Err(syn::Error::new_spanned(&call.func, CHECK_SHAPE));
                 };
+                if function.path.is_ident("requires_role") {
+                    if call.args.len() != 1 {
+                        return Err(syn::Error::new_spanned(
+                            call,
+                            "`requires_role` takes one role; use `any_role(a, b, ..)` for \
+                             several",
+                        ));
+                    }
+                    return Ok(Self::Roles(call.args.iter().cloned().collect()));
+                }
+                if function.path.is_ident("any_role") {
+                    if call.args.is_empty() {
+                        return Err(syn::Error::new_spanned(call, "list at least one role"));
+                    }
+                    return Ok(Self::Roles(call.args.iter().cloned().collect()));
+                }
                 let children = call
                     .args
                     .iter()
@@ -490,27 +509,58 @@ impl Check {
 
     /// An expression evaluating to the check's `Result`, inside an async
     /// block where `__ctx` is the `Ctx`.
-    fn tokens(&self) -> TokenStream {
+    fn tokens(&self, private: &TokenStream) -> TokenStream {
         match self {
             Self::Function(path) => quote!(#path(::core::clone::Clone::clone(&__ctx)).await),
-            Self::All(children) => fold(children, quote!(is_err)),
-            Self::Any(children) => fold(children, quote!(is_ok)),
+            Self::Roles(roles) => {
+                quote!(#private::any_role([#(#roles),*]).check(&__ctx))
+            }
+            Self::All(children) => fold(children, quote!(is_err), private),
+            Self::Any(children) => fold(children, quote!(is_ok), private),
         }
     }
 }
 
-const CHECK_SHAPE: &str = "expected a check function, `all(check, ..)` or `any(check, ..)`";
+const CHECK_SHAPE: &str = "expected a check function, `all(check, ..)`, `any(check, ..)`, \
+     `requires_role(role)` or `any_role(role, ..)`";
 
 /// Runs `children` in order, stopping at the first whose result satisfies
 /// `stop` (`is_err` for `all`, `is_ok` for `any`); otherwise the last
 /// result.
-fn fold(children: &[Check], stop: TokenStream) -> TokenStream {
+fn fold(children: &[Check], stop: TokenStream, private: &TokenStream) -> TokenStream {
     let (last, rest) = children.split_last().expect("checked to be non-empty");
-    rest.iter().rev().fold(last.tokens(), |inner, child| {
-        let child = child.tokens();
-        quote! {{
-            let __result = #child;
-            if __result.#stop() { __result } else { #inner }
-        }}
-    })
+    rest.iter()
+        .rev()
+        .fold(last.tokens(private), |inner, child| {
+            let child = child.tokens(private);
+            quote! {{
+                let __result = #child;
+                if __result.#stop() { __result } else { #inner }
+            }}
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tokens(expr: Expr) -> syn::Result<String> {
+        Check::parse(&expr).map(|check| check.tokens(&quote!(p)).to_string())
+    }
+
+    #[test]
+    fn role_checks_take_role_expressions() {
+        let one = tokens(syn::parse_quote!(requires_role(MODERATOR))).unwrap();
+        assert!(one.contains("p :: any_role ([MODERATOR])"), "{one}");
+        let nested = tokens(syn::parse_quote!(any(
+            is_owner,
+            any_role(A, RoleId::new(5).unwrap())
+        )))
+        .unwrap();
+        assert!(nested.contains("is_owner"), "{nested}");
+        assert!(nested.contains("p :: any_role ([A , RoleId :: new (5) . unwrap ()])"));
+        assert!(tokens(syn::parse_quote!(requires_role(A, B))).is_err());
+        assert!(tokens(syn::parse_quote!(any_role())).is_err());
+        assert!(tokens(syn::parse_quote!(has_role(A))).is_err());
+    }
 }
