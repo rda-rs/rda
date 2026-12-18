@@ -28,7 +28,7 @@ struct Inner {
     late_by: Duration,
     missed: u64,
     stop: Cancellation,
-    http: Option<Http>,
+    http: Http,
     states: States,
     /// The client's outgoing middleware, from `states`.
     outgoing: Option<Chain<point::Outgoing>>,
@@ -48,7 +48,7 @@ impl TaskCtx {
         name: Arc<str>,
         run: Run,
         stop: Cancellation,
-        http: Option<Http>,
+        http: Http,
         states: States,
         lease: Option<Arc<Held>>,
         clock: Arc<dyn Clock>,
@@ -172,18 +172,8 @@ impl TaskCtx {
     /// with `spawn` keep that default.
     ///
     /// [`Priority::Background`]: rda_http::client::Priority::Background
-    ///
-    /// # Errors
-    ///
-    /// An error when the runner has none (a [`Runner`](super::Runner)
-    /// started without [`Runner::http`](super::Runner::http)).
-    pub fn http(&self) -> Result<&Http> {
-        self.inner.http.as_ref().ok_or_else(|| {
-            Error::internal(
-                "this task runner has no REST client; give it one with `Runner::http` \
-                 or let the client run the tasks",
-            )
-        })
+    pub fn http(&self) -> &Http {
+        &self.inner.http
     }
 
     /// The shared value of type `T` given to the client with
@@ -220,21 +210,9 @@ impl TaskCtx {
 /// [outgoing middleware](crate::middleware::point::Outgoing) first, and
 /// the helpers run the client's permission preflight when it is on. A
 /// runner started by hand has neither.
-///
-/// # Panics
-///
-/// When the task has no REST client: only for a task runner started by hand
-/// without one ([`TaskCtx::http`] says so as an error instead). A task the
-/// client runs always has one.
 impl crate::ext::AsHttp for TaskCtx {
     fn as_http(&self) -> &Http {
-        match &self.inner.http {
-            Some(http) => http,
-            None => panic!(
-                "this task runner has no REST client, so `TaskCtx` cannot reach Discord; give it \
-                 one with `Runner::http` or let the client run it"
-            ),
-        }
+        &self.inner.http
     }
 
     fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {

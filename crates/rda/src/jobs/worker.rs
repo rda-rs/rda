@@ -77,9 +77,9 @@ const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
 /// # Examples
 ///
 /// ```no_run
-/// # async fn demo(jobs: rda::jobs::Jobs) {
+/// # async fn demo(jobs: rda::jobs::Jobs, http: rda::http::client::Http) {
 /// let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-/// let worker = tokio::spawn(jobs.worker().concurrency(2).run(async move {
+/// let worker = tokio::spawn(jobs.worker(http).concurrency(2).run(async move {
 ///     let _ = stopped.await;
 /// }));
 /// // ... later: stop it and wait for the running jobs.
@@ -96,7 +96,7 @@ pub struct Worker {
     poll_interval: Duration,
     grace: Duration,
     dead_retention: Duration,
-    http: Option<Http>,
+    http: Http,
     states: States,
 }
 
@@ -126,7 +126,7 @@ struct Running {
 }
 
 impl Worker {
-    pub(super) fn new(jobs: Jobs) -> Self {
+    pub(super) fn new(jobs: Jobs, http: Http) -> Self {
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         Self {
             jobs,
@@ -137,7 +137,7 @@ impl Worker {
             poll_interval: Duration::from_secs(30),
             grace: Duration::from_secs(5),
             dead_retention: DEAD_RETENTION,
-            http: None,
+            http,
             states: States::default(),
         }
     }
@@ -202,13 +202,6 @@ impl Worker {
     #[must_use]
     pub fn dead_retention(mut self, retention: Duration) -> Self {
         self.dead_retention = retention;
-        self
-    }
-
-    /// The REST client jobs reach with [`JobCtx::http`].
-    #[must_use]
-    pub fn http(mut self, http: Http) -> Self {
-        self.http = Some(http);
         self
     }
 
@@ -372,7 +365,7 @@ impl Pool<'_> {
     /// The metrics sink of the worker's REST client, else the one
     /// attached to its jobs ([`Jobs::attach_metrics`]).
     fn sink(&self) -> Option<&Arc<dyn MetricsSink>> {
-        self.worker.jobs.runner_sink(self.worker.http.as_ref())
+        self.worker.jobs.runner_sink(Some(&self.worker.http))
     }
 
     /// The store's current time, which the run and due times in the store

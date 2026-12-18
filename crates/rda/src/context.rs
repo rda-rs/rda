@@ -124,16 +124,9 @@ pub trait Context: sealed::Sealed + MaybeSend + MaybeSync + 'static {
     /// the context itself to the helpers (`channel.send(&ctx, ..)`) to
     /// keep both.
     ///
-    /// Most contexts always have one, and their inherent `http()` returns
-    /// it directly; `TaskCtx` and `JobCtx` have none when their runner or
-    /// worker was started by hand without one, so the common form is a
-    /// `Result`.
-    ///
-    /// # Errors
-    ///
-    /// An internal error when the context has no REST client: only for a
-    /// task runner or job worker started without one.
-    fn http(&self) -> Result<&Http>;
+    /// Every context has one: the client's, or for a task runner or job
+    /// worker started by hand, the one it was given.
+    fn http(&self) -> &Http;
 
     /// The shared value of type `T`, given to the client with
     /// [`state`](crate::interaction::router::Router::state) (on the client
@@ -182,24 +175,14 @@ pub trait Context: sealed::Sealed + MaybeSend + MaybeSync + 'static {
     /// A [`Resolver`](crate::resolve::Resolver) that looks guild data up
     /// in the client's cache, then in the client's external store, then
     /// at Discord; see `Ctx::resolve`.
-    ///
-    /// Most contexts always have a REST client, and their inherent
-    /// `resolve` returns the resolver directly; `TaskCtx` and `JobCtx`
-    /// have none when their runner or worker was started by hand without
-    /// one, so the common form is a `Result`.
-    ///
-    /// # Errors
-    ///
-    /// An internal error when the context has no REST client (see
-    /// [`http`](Self::http)).
     #[cfg(feature = "cache")]
-    fn resolve(&self) -> Result<crate::resolve::Resolver> {
-        Ok(crate::resolve::Resolver::from_context(
-            self.http()?.clone(),
+    fn resolve(&self) -> crate::resolve::Resolver {
+        crate::resolve::Resolver::from_context(
+            self.http().clone(),
             self.state().ok(),
             self.state().ok(),
             self.state().ok(),
-        ))
+        )
     }
 }
 
@@ -274,14 +257,14 @@ pub trait CanOpenModal: InteractionContext {
 }
 
 /// Implements [`Context`] for a type with inherent `http` and `state`
-/// methods, `http` returning `&Http` (`infallible`) or a `Result`.
+/// methods, `spawn` returning the handle (`infallible`) or a `Result`.
 macro_rules! context {
     ($type:ty, infallible) => {
         impl sealed::Sealed for $type {}
 
         impl Context for $type {
-            fn http(&self) -> Result<&Http> {
-                Ok(<$type>::http(self))
+            fn http(&self) -> &Http {
+                <$type>::http(self)
             }
 
             fn state<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>> {
@@ -309,7 +292,7 @@ macro_rules! context {
         impl sealed::Sealed for $type {}
 
         impl Context for $type {
-            fn http(&self) -> Result<&Http> {
+            fn http(&self) -> &Http {
                 <$type>::http(self)
             }
 
@@ -477,11 +460,10 @@ run_tasks!(crate::tasks::TaskCtx, "task");
 run_tasks!(crate::jobs::JobCtx, "job");
 
 /// Adds the inherent `resolve` to a context type with inherent `http`
-/// and `state` methods, `http` returning `&Http` (`infallible`) or a
-/// `Result`.
+/// and `state` methods.
 #[cfg(feature = "cache")]
 macro_rules! resolver {
-    ($type:ty, $path:literal, infallible) => {
+    ($type:ty, $path:literal) => {
         impl $type {
             /// A [`Resolver`](crate::resolve::Resolver) for guild data
             /// the handler needs but the event or interaction did not
@@ -514,56 +496,31 @@ macro_rules! resolver {
             }
         }
     };
-    ($type:ty, fallible) => {
-        impl $type {
-            /// A [`Resolver`](crate::resolve::Resolver) that looks guild
-            /// data up in the client's cache, then in its external store,
-            /// then at Discord; see [`Ctx::resolve`].
-            ///
-            /// # Errors
-            ///
-            /// An internal error when the runner or worker was started by
-            /// hand without a REST client.
-            pub fn resolve(&self) -> Result<crate::resolve::Resolver> {
-                Ok(crate::resolve::Resolver::from_context(
-                    <$type>::http(self)?.clone(),
-                    <$type>::state(self).ok(),
-                    <$type>::state(self).ok(),
-                    <$type>::state(self).ok(),
-                ))
-            }
-        }
-    };
 }
 
 #[cfg(feature = "cache")]
-resolver!(Ctx, "rda::interaction::ctx::Ctx", infallible);
+resolver!(Ctx, "rda::interaction::ctx::Ctx");
 // `ComponentCtx` and `ModalCtx` deref to `Ctx`, but the trait's `resolve`
 // would be found before `Ctx::resolve`.
 #[cfg(feature = "cache")]
-resolver!(
-    ComponentCtx,
-    "rda::interaction::component::ComponentCtx",
-    infallible
-);
+resolver!(ComponentCtx, "rda::interaction::component::ComponentCtx");
 #[cfg(feature = "cache")]
-resolver!(ModalCtx, "rda::interaction::modal::ModalCtx", infallible);
+resolver!(ModalCtx, "rda::interaction::modal::ModalCtx");
 #[cfg(feature = "cache")]
 resolver!(
     AutocompleteCtx,
-    "rda::interaction::autocomplete::AutocompleteCtx",
-    infallible
+    "rda::interaction::autocomplete::AutocompleteCtx"
 );
 #[cfg(feature = "cache")]
-resolver!(ErrorCtx, "rda::interaction::router::ErrorCtx", infallible);
+resolver!(ErrorCtx, "rda::interaction::router::ErrorCtx");
 #[cfg(all(feature = "cache", feature = "gateway", not(target_arch = "wasm32")))]
-resolver!(crate::event::EventCtx, "rda::event::EventCtx", infallible);
+resolver!(crate::event::EventCtx, "rda::event::EventCtx");
 #[cfg(all(feature = "cache", feature = "gateway", not(target_arch = "wasm32")))]
-resolver!(crate::tasks::TaskCtx, fallible);
+resolver!(crate::tasks::TaskCtx, "rda::tasks::TaskCtx");
 #[cfg(all(feature = "cache", feature = "gateway", not(target_arch = "wasm32")))]
-resolver!(crate::jobs::JobCtx, fallible);
+resolver!(crate::jobs::JobCtx, "rda::jobs::JobCtx");
 #[cfg(all(feature = "cache", feature = "flows", not(target_arch = "wasm32")))]
-resolver!(crate::flow::Flow, "rda::flow::Flow", infallible);
+resolver!(crate::flow::Flow, "rda::flow::Flow");
 
 /// Adds the inherent `t` to a context type whose texts `$translator`
 /// picks from `$ctx`.

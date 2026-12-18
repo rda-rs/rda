@@ -67,7 +67,7 @@ const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
 #[must_use = "a drain does nothing until it is run"]
 pub struct Drain {
     jobs: Jobs,
-    http: Option<Http>,
+    http: Http,
     states: States,
     max_jobs: usize,
     time_budget: Duration,
@@ -102,11 +102,12 @@ impl std::fmt::Debug for Drain {
 }
 
 impl Jobs {
-    /// A [`Drain`] that runs the jobs due now and returns.
-    pub fn drain(&self) -> Drain {
+    /// A [`Drain`] that runs the jobs due now and returns; the jobs reach
+    /// Discord through `http` ([`JobCtx::http`]).
+    pub fn drain(&self, http: Http) -> Drain {
         Drain {
             jobs: self.clone(),
-            http: None,
+            http,
             states: States::default(),
             max_jobs: 50,
             time_budget: Duration::from_secs(30),
@@ -116,12 +117,6 @@ impl Jobs {
 }
 
 impl Drain {
-    /// The REST client jobs reach with [`JobCtx::http`].
-    pub fn http(mut self, http: Http) -> Self {
-        self.http = Some(http);
-        self
-    }
-
     /// Adds `value` to the shared values jobs reach with
     /// [`JobCtx::state`], replacing an earlier value of the same type.
     pub fn state<T: rda_base::rt::MaybeSend + rda_base::rt::MaybeSync + 'static>(
@@ -232,7 +227,7 @@ impl Drain {
     /// The metrics sink of the REST client, else the one attached to the
     /// jobs ([`Jobs::attach_metrics`]).
     fn sink(&self) -> Option<&Arc<dyn MetricsSink>> {
-        self.jobs.runner_sink(self.http.as_ref())
+        self.jobs.runner_sink(Some(&self.http))
     }
 
     /// Runs or settles one claimed job.

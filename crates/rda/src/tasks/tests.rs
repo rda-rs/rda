@@ -8,6 +8,11 @@ use tokio::sync::oneshot;
 use super::*;
 use crate::error::Error;
 
+/// A REST client for runs that never reach Discord.
+fn test_http() -> rda_http::client::Http {
+    rda_http::client::Http::new(rda_model::secret::Token::new("token").unwrap())
+}
+
 pub(super) const START: i64 = 1_800_000_000_000;
 
 /// The start times of a task's runs, in seconds since [`START`].
@@ -64,7 +69,7 @@ async fn runs_of(options: TaskOptions, work: Duration, for_: Duration) -> Vec<i6
     let clock = clock();
     let log = Log::default();
     let tasks = Tasks::new().add("probe", options, probe(&clock, &log, work));
-    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone())));
+    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
     clock.sleep(for_).await;
     seconds(&log)
 }
@@ -134,7 +139,7 @@ async fn failing_and_panicking_runs_do_not_stop_the_task() {
             }
         }
     });
-    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone())));
+    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
     clock.sleep(secs(25)).await;
     assert_eq!(*count.lock().unwrap(), 3);
 }
@@ -153,7 +158,7 @@ async fn tasks_send_at_background_priority_by_default() {
             Ok(())
         }
     });
-    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone())));
+    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
     clock.sleep(secs(1)).await;
     assert_eq!(*seen.lock().unwrap(), [Some(Priority::Background)]);
 }
@@ -181,7 +186,7 @@ async fn shutdown_signals_runs_and_drops_those_past_the_grace() {
         });
     let (stop, runner) = spawn(
         tasks
-            .runner(Arc::new(clock.clone()))
+            .runner(Arc::new(clock.clone()), test_http())
             .shutdown_grace(secs(5)),
     );
     clock.sleep(secs(1)).await;
@@ -215,7 +220,7 @@ async fn guard_fails_once_the_runner_stops() {
             Ok(())
         }
     });
-    let (stop, runner) = spawn(tasks.runner(Arc::new(clock.clone())));
+    let (stop, runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
     clock.sleep(secs(1)).await;
     stop.send(()).unwrap();
     runner.await.unwrap();
@@ -235,7 +240,7 @@ async fn now_reads_the_runner_clock() {
             Ok(())
         }
     });
-    let (stop, runner) = spawn(tasks.runner(Arc::new(clock.clone())));
+    let (stop, runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
     clock.sleep(secs(1)).await;
     stop.send(()).unwrap();
     runner.await.unwrap();
@@ -315,7 +320,7 @@ fn singleton_runner(
             TaskOptions::every(secs(60)).singleton(),
             singleton_probe(clock, process, seen, ended),
         )
-        .runner(Arc::new(clock.clone()))
+        .runner(Arc::new(clock.clone()), test_http())
         .store(store.clone())
 }
 
@@ -391,7 +396,7 @@ async fn singletons_without_a_store_do_not_run() {
         TaskOptions::every(secs(10)).singleton(),
         probe(&clock, &log, secs(1)),
     );
-    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone())));
+    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
     clock.sleep(secs(30)).await;
     assert!(seconds(&log).is_empty());
 }
@@ -427,10 +432,14 @@ impl Process {
         });
         let jobs = crate::jobs::Jobs::new(store.clone()).register(tasks.occurrences());
         let (stop_worker, stopped) = oneshot::channel::<()>();
-        let worker = tokio::spawn(jobs.worker().run(async move {
+        let worker = tokio::spawn(jobs.worker(test_http()).run(async move {
             let _ = stopped.await;
         }));
-        let (stop_runner, runner) = spawn(tasks.runner(Arc::new(clock.clone())).jobs(jobs));
+        let (stop_runner, runner) = spawn(
+            tasks
+                .runner(Arc::new(clock.clone()), test_http())
+                .jobs(jobs),
+        );
         Self {
             stop_runner,
             runner,
@@ -511,7 +520,11 @@ async fn cluster_tasks_without_registered_jobs_do_not_run() {
     let tasks = Tasks::new().add("report", cluster(secs(10)), probe(&clock, &log, secs(1)));
     let store = crate::store::Store::memory(Arc::new(clock.clone()));
     let jobs = crate::jobs::Jobs::new(store);
-    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone())).jobs(jobs));
+    let (_stop, _runner) = spawn(
+        tasks
+            .runner(Arc::new(clock.clone()), test_http())
+            .jobs(jobs),
+    );
     clock.sleep(secs(30)).await;
     assert!(seconds(&log).is_empty());
 }
@@ -550,7 +563,7 @@ async fn cron_tasks_run_at_matching_wall_times() {
         TaskOptions::cron(cron),
         probe(&clock, &log, secs(1)),
     );
-    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone())));
+    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
     clock.sleep(secs(25)).await;
     clock.jump_wall(rda_base::time::JumpKind::Forward, secs(100));
     clock.sleep(secs(20)).await;
@@ -606,8 +619,8 @@ fn merged_tasks_keep_names_unique() {
     let _ = (Idle::<0>, Tasks::new().register(Idle::<0>)).add_to(Tasks::new());
 }
 
-#[test]
-fn task_contexts_run_the_outgoing_middleware_of_their_shared_values() {
+#[tokio::test]
+async fn task_contexts_run_the_outgoing_middleware_of_their_shared_values() {
     use crate::ext::AsHttp as _;
     use crate::middleware::{self, OutgoingMiddleware, point};
 
@@ -623,7 +636,7 @@ fn task_contexts_run_the_outgoing_middleware_of_their_shared_values() {
             "report".into(),
             run,
             stop,
-            None,
+            test_http(),
             states,
             None,
             Arc::clone(&clock),

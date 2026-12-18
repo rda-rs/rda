@@ -51,8 +51,8 @@ impl JobHandler for FlowTimeouts {
 
     fn run(&self, ctx: JobCtx, (id, turn): (String, u32)) -> BoxFuture<'static, Result> {
         let store = ctx.jobs().store().clone();
-        let http = ctx.http().ok().cloned();
-        Box::pin(async move { expire(&store, http.as_ref(), &id, turn).await })
+        let http = ctx.http().clone();
+        Box::pin(async move { expire(&store, &http, &id, turn).await })
     }
 }
 
@@ -74,7 +74,7 @@ pub(super) async fn schedule(jobs: Option<&Jobs>, id: &str, turn: u32, at: rda_b
 
 /// Ends instance `id` if it still waits for prompt `turn` past its
 /// deadline, and removes the prompt's components.
-async fn expire(store: &Store, http: Option<&Http>, id: &str, turn: u32) -> Result {
+async fn expire(store: &Store, http: &Http, id: &str, turn: u32) -> Result {
     let key = record_key(id);
     let Some(entry) = store.kv().get(&key).await? else {
         return Ok(());
@@ -108,7 +108,7 @@ async fn expire(store: &Store, http: Option<&Http>, id: &str, turn: u32) -> Resu
         Err(error) if error.kind() == StoreErrorKind::Conflict => return Ok(()),
         Err(error) => return Err(error.into()),
     }
-    if let (Some(http), Some(channel), Some(message)) = (http, record.channel, record.message) {
+    if let (Some(channel), Some(message)) = (record.channel, record.message) {
         let edit = http
             .api()
             .update_message(channel, message, Reply::new().clear_components().into())

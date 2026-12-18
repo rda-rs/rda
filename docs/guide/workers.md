@@ -234,7 +234,7 @@ struct Reminder {
 /// Sends a reminder.
 #[rda::job(max_attempts = 5)]
 async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
-    reminder.channel.send(ctx.http()?, reminder.text).await?;
+    reminder.channel.send(ctx.http(), reminder.text).await?;
     Ok(())
 }
 

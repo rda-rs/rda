@@ -17,7 +17,7 @@
 //! /// Sends a reminder.
 //! #[rda::job(max_attempts = 5, timeout = secs(30))]
 //! async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
-//!     reminder.channel.send(ctx.http()?, reminder.text).await?;
+//!     reminder.channel.send(ctx.http(), reminder.text).await?;
 //!     Ok(())
 //! }
 //! # let _ = remind;
@@ -117,7 +117,7 @@
 //! /// Sends a reminder.
 //! #[rda::job(version = 2, migrate_from = ReminderV1)]
 //! async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
-//!     reminder.channel.send(ctx.http()?, reminder.text).await?;
+//!     reminder.channel.send(ctx.http(), reminder.text).await?;
 //!     Ok(())
 //! }
 //! # let _ = remind;
@@ -585,7 +585,7 @@ impl DeadJob {
 ///     } else {
 ///         text
 ///     };
-///     channel.send(ctx.http()?, text).await?;
+///     channel.send(ctx.http(), text).await?;
 ///     Ok(())
 /// }
 /// # let _ = remind;
@@ -1061,8 +1061,8 @@ impl Jobs {
     ///
     /// A [`Worker`] or [`Drain`] records the metrics of the jobs it runs
     /// (claims, outcomes, durations, schedule lag and attempts) in the
-    /// sink of its REST client ([`Worker::http`], [`Drain::http`]), and in
-    /// this sink when it has no REST client or the client has no sink.
+    /// sink of its REST client ([`JobCtx::http`]), and in this sink when
+    /// the client has no sink.
     pub fn attach_metrics(&self, sink: Arc<dyn rda_base::metrics::MetricsSink>) -> bool {
         self.shared.metrics.set(sink).is_ok()
     }
@@ -1305,11 +1305,12 @@ impl Jobs {
         Ok(purged)
     }
 
-    /// A worker that runs these jobs; see [`Worker`]. Not on wasm32, where
-    /// no task stays up to run one: use [`drain`](Self::drain) there.
+    /// A worker that runs these jobs, which reach Discord through `http`
+    /// ([`JobCtx::http`]); see [`Worker`]. Not on wasm32, where no task
+    /// stays up to run one: use [`drain`](Self::drain) there.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn worker(&self) -> Worker {
-        Worker::new(self.clone())
+    pub fn worker(&self, http: rda_http::client::Http) -> Worker {
+        Worker::new(self.clone(), http)
     }
 
     /// The store the jobs are saved in.

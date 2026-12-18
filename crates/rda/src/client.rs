@@ -2827,8 +2827,8 @@ impl Client {
         if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
             jobs.set_shard_total(total);
             jobs.attach_metrics(inner.metrics.registry.clone());
-            for worker in jobs.workers(range.shards()) {
-                let worker = worker.http(http.clone()).states(inner.router.states());
+            for worker in jobs.workers(range.shards(), &http) {
+                let worker = worker.states(inner.router.states());
                 let stop = cancel.clone();
                 // Tracked: shutdown waits for the running jobs.
                 let _ = tracker.spawn(async move { worker.run(stop.cancelled()).await });
@@ -2842,8 +2842,7 @@ impl Client {
             .ok()
             .map(|tasks| {
                 let mut runner = tasks
-                    .runner(Arc::clone(&inner.clock))
-                    .http(http.clone())
+                    .runner(Arc::clone(&inner.clock), http.clone())
                     .states(inner.router.states());
                 if let Ok(store) = inner.router.states().get::<crate::store::Store>() {
                     runner = runner.store(crate::store::Store::clone(&store));
@@ -3288,10 +3287,8 @@ impl Client {
                         let old = active.as_ref().map_or(0, |generation| generation.range.total());
                         // The old shards' workers stay for the jobs queued
                         // under the old count.
-                        for worker in jobs.workers(old..range.total()) {
-                            let worker = worker
-                                .http(reshard_http.clone())
-                                .states(inner.router.states());
+                        for worker in jobs.workers(old..range.total(), &reshard_http) {
+                            let worker = worker.states(inner.router.states());
                             let stop = cancel.clone();
                             // Tracked: shutdown waits for the running jobs.
                             let _ = tracker.spawn(async move { worker.run(stop.cancelled()).await });

@@ -187,7 +187,7 @@ impl Pacer {
     ///
     /// #[rda::job(timeout = hours(1))]
     /// async fn unban_all(ctx: JobCtx, Job((guild, users)): Job<(GuildId, Vec<UserId>)>) -> Result {
-    ///     let http = ctx.http()?;
+    ///     let http = ctx.http();
     ///     for user in users {
     ///         ctx.pacer().send(http.api().unban_user_from_guild(guild, user)).await?;
     ///     }
@@ -241,7 +241,7 @@ impl Pacer {
     ///
     /// #[rda::job(timeout = hours(1))]
     /// async fn grant(ctx: JobCtx, Job((guild, role, members)): Job<(GuildId, RoleId, Vec<UserId>)>) -> Result {
-    ///     let (http, pacer) = (ctx.http()?.clone(), ctx.pacer().clone());
+    ///     let (http, pacer) = (ctx.http().clone(), ctx.pacer().clone());
     ///     let done = ctx
     ///         .pacer()
     ///         .each(members, move |member| {

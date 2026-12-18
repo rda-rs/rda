@@ -98,7 +98,7 @@ impl JobHandler for TaskOccurrences {
                     .unwrap_or_default(),
                 missed,
             };
-            let http = ctx.http().ok().cloned();
+            let http = ctx.http().clone();
             let clock = Arc::clone(ctx.jobs().store().clock());
             let task_ctx = TaskCtx::new(
                 Arc::clone(&entry.name),

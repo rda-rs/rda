@@ -120,7 +120,7 @@ async fn jobs_survive_reopening_the_store_and_then_run() {
     let store = open(&dir, &clock);
     let jobs = Jobs::new(store.clone()).register(count);
     let (stop, stopped) = oneshot::channel::<()>();
-    let worker = tokio::spawn(jobs.worker().run(async {
+    let worker = tokio::spawn(jobs.worker(test_http()).run(async {
         let _ = stopped.await;
     }));
     // Not due yet: nothing runs.
@@ -137,4 +137,9 @@ async fn jobs_survive_reopening_the_store_and_then_run() {
         store.queues().next_due("rda:jobs").await.unwrap().is_none(),
         "the finished job is removed from the file"
     );
+}
+
+/// A REST client for jobs that never reach Discord.
+fn test_http() -> rda::http::client::Http {
+    rda::http::client::Http::new(rda::model::secret::Token::new("token").unwrap())
 }

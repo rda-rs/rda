@@ -82,7 +82,7 @@ async fn save_raw(jobs: &Jobs, json: &str) {
 
 async fn run_for(clock: &TestClock, jobs: &Jobs, seconds: u64) {
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let worker = tokio::spawn(jobs.worker().run(async move {
+    let worker = tokio::spawn(jobs.worker(test_http()).run(async move {
         let _ = stopped.await;
     }));
     clock.sleep(secs(seconds)).await;
@@ -148,4 +148,9 @@ async fn unique_args_deduplicates_equal_payloads() {
         matches!(keyed, Enqueued::Created(_)),
         "an explicit key takes precedence"
     );
+}
+
+/// A REST client for jobs that never reach Discord.
+fn test_http() -> rda::http::client::Http {
+    rda::http::client::Http::new(rda::model::secret::Token::new("token").unwrap())
 }

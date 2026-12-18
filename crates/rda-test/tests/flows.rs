@@ -301,7 +301,7 @@ async fn a_timeout_job_ends_a_flow_nobody_answers() {
     let modal = modal_id(&clicked);
 
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let worker = tokio::spawn(jobs.worker().http(bot.http().clone()).run(async move {
+    let worker = tokio::spawn(jobs.worker(bot.http().clone()).run(async move {
         let _ = stopped.await;
     }));
     setup.clock.sleep(Duration::from_secs(4 * 60)).await;

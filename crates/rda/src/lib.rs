@@ -848,7 +848,7 @@ pub use rda_macros::group;
 /// /// Deletes a channel after a while.
 /// #[rda::job(max_attempts = 5, timeout = secs(30), backoff = exponential(secs(5), hours(1)))]
 /// async fn delete_later(ctx: JobCtx, Job(channel): Job<ChannelId>) -> Result {
-///     ctx.http()?.api().delete_channel(channel).await?;
+///     ctx.http().api().delete_channel(channel).await?;
 ///     Ok(())
 /// }
 ///

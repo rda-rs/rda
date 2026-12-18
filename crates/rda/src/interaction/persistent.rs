@@ -874,7 +874,7 @@ impl JobHandler for PersistentViewExpiry {
         (channel, message, at): (u64, u64, i64),
     ) -> BoxFuture<'static, Result> {
         let store = ctx.jobs().store().clone();
-        let http = ctx.http().cloned();
+        let http = ctx.http().clone();
         Box::pin(async move {
             let (Some(channel), Some(message)) = (ChannelId::new(channel), MessageId::new(message))
             else {
@@ -888,7 +888,7 @@ impl JobHandler for PersistentViewExpiry {
                 // Rendered again since: a later job handles it.
                 return Ok(());
             }
-            let edit = http?
+            let edit = http
                 .api()
                 .update_message(channel, message, Reply::new().clear_components().into())
                 .await;

@@ -145,7 +145,7 @@ async fn grant_role(ctx: JobCtx, Job(task): Job<GrantRole>) -> Result {
             let start = cursor.unwrap_or(0);
             let end = (start + 100).min(total);
             for &member in &task.members[start..end] {
-                ctx.http()?.api().add_guild_member_role(task.guild, member, task.role).await?;
+                ctx.http().api().add_guild_member_role(task.guild, member, task.role).await?;
             }
             let done = (end - start) as u64;
             Ok(if end == total { Chunk::finished(done) } else { Chunk::next(end, done) })
@@ -181,7 +181,7 @@ priority, so users' commands always go first, and never wait past the
 job's timeout. `each` runs a batch of items through it:
 
 ```rust
-let (http, pacer) = (ctx.http()?.clone(), ctx.pacer().clone());
+let (http, pacer) = (ctx.http().clone(), ctx.pacer().clone());
 let done = ctx
     .pacer()
     .each(task.members[start..end].to_vec(), move |member| {
@@ -398,11 +398,11 @@ with `outcome`.
 
 ## Running jobs elsewhere
 
-`jobs.worker()` builds a worker you run yourself, for example in a
+`jobs.worker(http)` builds a worker you run yourself, for example in a
 separate process or in a test:
 
 ```rust
-let worker = jobs.worker().concurrency(8).http(http);
+let worker = jobs.worker(http).concurrency(8);
 tokio::spawn(worker.run(async move { stop.await.ok(); }));
 ```
 

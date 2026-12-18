@@ -38,7 +38,7 @@ struct Inner {
     late_by: Duration,
     jobs: Jobs,
     stop: Cancellation,
-    http: Option<Http>,
+    http: Http,
     states: States,
     /// The client's outgoing middleware, from `states`.
     outgoing: Option<Chain<point::Outgoing>>,
@@ -59,7 +59,7 @@ impl JobCtx {
         late_by: Duration,
         jobs: Jobs,
         stop: Cancellation,
-        http: Option<Http>,
+        http: Http,
         states: States,
         #[cfg(not(target_arch = "wasm32"))] pacer: super::Pacer,
     ) -> Self {
@@ -206,19 +206,8 @@ impl JobCtx {
     /// sends at `Bulk`). Tasks it spawns with `spawn` keep that default.
     ///
     /// [`Priority::Background`]: rda_http::client::Priority::Background
-    ///
-    /// # Errors
-    ///
-    /// An internal [`Error`] when the worker was started without one
-    /// (a standalone [`Worker`](super::Worker) without
-    /// [`http`](super::Worker::http)).
-    pub fn http(&self) -> Result<&Http> {
-        self.inner.http.as_ref().ok_or_else(|| {
-            Error::internal(
-                "this job worker has no REST client; give it one with `Worker::http` \
-                 or let the client run the jobs",
-            )
-        })
+    pub fn http(&self) -> &Http {
+        &self.inner.http
     }
 
     /// The pacer of this run, for bulk REST work: it sends requests with
@@ -326,21 +315,9 @@ impl JobCtx {
 /// [outgoing middleware](crate::middleware::point::Outgoing) first, and
 /// the helpers run the client's permission preflight when it is on. A
 /// worker or [`Drain`](super::Drain) started by hand has neither.
-///
-/// # Panics
-///
-/// When the job has no REST client: only for a job worker started by hand
-/// without one ([`JobCtx::http`] says so as an error instead). A job the
-/// client runs always has one.
 impl crate::ext::AsHttp for JobCtx {
     fn as_http(&self) -> &Http {
-        match &self.inner.http {
-            Some(http) => http,
-            None => panic!(
-                "this job worker has no REST client, so `JobCtx` cannot reach Discord; give it \
-                 one with `Worker::http` or let the client run it"
-            ),
-        }
+        &self.inner.http
     }
 
     fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {

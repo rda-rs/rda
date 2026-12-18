@@ -395,7 +395,8 @@ fn page(limit: usize) -> u32 {
 ///
 /// Jobs reach Discord with the REST client built from the bot token in
 /// the [`TOKEN_SECRET`](super::TOKEN_SECRET) secret ([`JobCtx::http`]);
-/// without the secret they run without one.
+/// without the secret the object does not start and every request and
+/// alarm fails with an error naming the missing secret.
 ///
 /// [`JobCtx::http`]: crate::jobs::JobCtx::http
 pub struct JobQueue {
@@ -406,7 +407,7 @@ pub struct JobQueue {
 struct Inner {
     store: TableStore<SqlTables>,
     jobs: Jobs,
-    http: Option<Http>,
+    http: Http,
     /// The shared values and limits given to each alarm's drain.
     settings: Vec<Box<dyn Fn(Drain) -> Drain>>,
 }
@@ -449,13 +450,7 @@ impl JobQueue {
             Jobs::new(Store::new(store.clone(), Arc::clone(&clock))),
             env,
         )?;
-        let http = match super::http_client(env, clock) {
-            Ok(http) => Some(http),
-            Err(error) => {
-                tracing::warn!(%error, "jobs run without a REST client");
-                None
-            }
-        };
+        let http = super::http_client(env, clock)?;
         Ok(Inner {
             store,
             jobs,
@@ -540,10 +535,7 @@ impl JobQueue {
         let inner = self.inner()?;
         let storage = self.state.storage();
         storage.set_alarm(SAFETY_ALARM).await?;
-        let mut drain = inner.jobs.drain();
-        if let Some(http) = &inner.http {
-            drain = drain.http(http.clone());
-        }
+        let mut drain = inner.jobs.drain(inner.http.clone());
         for set in &inner.settings {
             drain = set(drain);
         }

@@ -31,7 +31,8 @@ use crate::store::Store;
 /// ```no_run
 /// # async fn demo(tasks: rda::tasks::Tasks, clock: std::sync::Arc<dyn rda_base::time::Clock>) {
 /// let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-/// let runner = tokio::spawn(tasks.runner(clock).run(async move {
+/// # let http: rda::http::client::Http = unimplemented!();
+/// let runner = tokio::spawn(tasks.runner(clock, http).run(async move {
 ///     let _ = stopped.await;
 /// }));
 /// // ... later: stop the tasks and wait for running ones.
@@ -50,18 +51,18 @@ pub struct Runner {
 #[derive(Clone)]
 pub(super) struct Common {
     pub(super) clock: Arc<dyn Clock>,
-    pub(super) http: Option<Http>,
+    pub(super) http: Http,
     pub(super) states: States,
     pub(super) grace: Duration,
 }
 
 impl Runner {
-    pub(super) fn new(tasks: Tasks, clock: Arc<dyn Clock>) -> Self {
+    pub(super) fn new(tasks: Tasks, clock: Arc<dyn Clock>, http: Http) -> Self {
         Self {
             tasks,
             common: Common {
                 clock,
-                http: None,
+                http,
                 states: States::default(),
                 grace: Duration::from_secs(5),
             },
@@ -88,13 +89,6 @@ impl Runner {
     #[must_use]
     pub fn store(mut self, store: Store) -> Self {
         self.store = Some(store);
-        self
-    }
-
-    /// The REST client tasks reach with [`TaskCtx::http`].
-    #[must_use]
-    pub fn http(mut self, http: Http) -> Self {
-        self.common.http = Some(http);
         self
     }
 
@@ -254,7 +248,7 @@ pub(super) async fn schedule(
                     "error"
                 }
             };
-            record_run(http.as_ref(), &name, outcome);
+            record_run(Some(&http), &name, outcome);
         });
     };
     loop {
@@ -263,7 +257,7 @@ pub(super) async fn schedule(
             biased;
             () = stop.cancelled() => break,
             Some(done) = runs.join_next(), if !runs.is_empty() => {
-                report(&entry.name, common.http.as_ref(), done);
+                report(&entry.name, Some(&common.http), done);
                 if fixed_delay {
                     next = Some(clock.mono() + period);
                 } else if let Some(tick) = queued.take_if(|_| runs.is_empty()) {
@@ -290,11 +284,9 @@ pub(super) async fn schedule(
                     next = None;
                     continue;
                 }
-                if !runs.is_empty()
-                    && let Some(http) = &common.http
-                {
+                if !runs.is_empty() {
                     crate::observe::count_with(
-                        http,
+                        &common.http,
                         metrics::TASK_OVERRUNS_TOTAL,
                         &[&entry.name],
                     );
@@ -307,7 +299,7 @@ pub(super) async fn schedule(
                     }
                     _ => {
                         tracing::debug!(task = %entry.name, "skipping a tick: the last run is still going");
-                        record_run(common.http.as_ref(), &entry.name, "skipped");
+                        record_run(Some(&common.http), &entry.name, "skipped");
                     }
                 }
                 next = match wall_next {
@@ -321,7 +313,7 @@ pub(super) async fn schedule(
             }
         }
     }
-    finish(&entry.name, common.http.as_ref(), clock, common.grace, runs).await;
+    finish(&entry.name, Some(&common.http), clock, common.grace, runs).await;
 }
 
 /// Counts a run of the task `name` with `outcome` (`ok`, `error`,

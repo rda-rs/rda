@@ -86,15 +86,19 @@ impl Jobs {
     /// jobs, one per queue and shard in `owned`.
     #[cfg(not(target_arch = "wasm32"))]
     #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
-    pub(crate) fn workers(&self, owned: std::ops::Range<u32>) -> Vec<super::Worker> {
+    pub(crate) fn workers(
+        &self,
+        owned: std::ops::Range<u32>,
+        http: &rda_http::client::Http,
+    ) -> Vec<super::Worker> {
         let mut workers = Vec::new();
         for queue in self.queue_names() {
-            workers.push(self.worker().queue(queue));
+            workers.push(self.worker(http.clone()).queue(queue));
             if self.is_shard_affine() {
                 workers.extend(
                     owned
                         .clone()
-                        .map(|shard| self.worker().queue(queue).shard(shard)),
+                        .map(|shard| self.worker(http.clone()).queue(queue).shard(shard)),
                 );
             }
         }

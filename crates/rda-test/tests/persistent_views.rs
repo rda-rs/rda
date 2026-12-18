@@ -381,7 +381,7 @@ async fn an_expired_view_loses_its_buttons_when_asked_to() {
     bot.discord()
         .respond_always(Method::Patch, EDIT, MockResponse::json(200, EDITED));
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let worker = tokio::spawn(jobs.worker().http(bot.http().clone()).run(async move {
+    let worker = tokio::spawn(jobs.worker(bot.http().clone()).run(async move {
         let _ = stopped.await;
     }));
 

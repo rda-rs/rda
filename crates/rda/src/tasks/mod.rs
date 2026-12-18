@@ -628,9 +628,14 @@ impl Tasks {
         self.entries.is_empty()
     }
 
-    /// A runner for these tasks on `clock`; see [`Runner`].
-    pub fn runner(&self, clock: Arc<dyn rda_base::time::Clock>) -> Runner {
-        Runner::new(self.clone(), clock)
+    /// A runner for these tasks on `clock`, whose tasks reach Discord
+    /// through `http` ([`TaskCtx::http`]); see [`Runner`].
+    pub fn runner(
+        &self,
+        clock: Arc<dyn rda_base::time::Clock>,
+        http: rda_http::client::Http,
+    ) -> Runner {
+        Runner::new(self.clone(), clock, http)
     }
 }
 

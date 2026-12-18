@@ -3734,6 +3734,16 @@ All crates in the workspace share one version and one changelog.
   `Box<dyn std::error::Error>`), not only from `std::error::Error`
   types: `anyhow::Error`, boxed errors, `String` and `&str` now work with
   `?` too, as internal errors.
+- **Breaking:** `Context::http()` returns `&Http` instead of
+  `Result<&Http>`, as on the interaction contexts, and `Context::resolve()`
+  returns the `Resolver` directly. Task runners and job workers now take
+  their REST client when they are built, so `TaskCtx::http()`,
+  `JobCtx::http()` and their `resolve()` cannot fail and `TaskCtx` and
+  `JobCtx` no longer panic when passed to the message helpers:
+  `Tasks::runner(clock, http)`, `Jobs::worker(http)` and
+  `Jobs::drain(http)` replace `Runner::http`, `Worker::http` and
+  `Drain::http`. The Cloudflare Workers `JobQueue` fails to start
+  without the bot token secret instead of running jobs without a client.
 - **Breaking:** one member type and a `Role` name in the prelude. The
   prelude no longer exports `GuildMember`, `GuildRole` and `MemberData`
   by name: `Member` (the member a handler reads from an interaction) is

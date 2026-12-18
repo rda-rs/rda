@@ -10,6 +10,11 @@ use tokio::sync::oneshot;
 use super::*;
 use crate::store::Store;
 
+/// A REST client for runs that never reach Discord.
+fn test_http() -> rda_http::client::Http {
+    rda_http::client::Http::new(rda_model::secret::Token::new("token").unwrap())
+}
+
 const START: i64 = 1_800_000_000_000;
 
 /// What a test job did: one entry per attempt, with how late it ran.
@@ -347,7 +352,7 @@ impl Setup {
 #[tokio::test(start_paused = true)]
 async fn enqueued_jobs_run_and_complete() {
     let s = setup(Act::Succeed, fast());
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     let id = s.jobs.enqueue_as::<Probe>("hi".into()).await.unwrap();
     assert!(matches!(id, Enqueued::Created(_)));
     s.clock.sleep(secs(1)).await;
@@ -378,7 +383,7 @@ async fn jobs_send_at_background_priority_by_default() {
     let seen = Arc::default();
     let jobs = Jobs::new(Store::memory(Arc::new(clock.clone())))
         .register(PriorityProbe(Arc::clone(&seen)));
-    let (_stop, _worker) = spawn(jobs.worker());
+    let (_stop, _worker) = spawn(jobs.worker(test_http()));
     jobs.enqueue_as::<PriorityProbe>(()).await.unwrap();
     clock.sleep(secs(1)).await;
     assert_eq!(*seen.lock().unwrap(), [Some(Priority::Background)]);
@@ -387,7 +392,7 @@ async fn jobs_send_at_background_priority_by_default() {
 #[tokio::test(start_paused = true)]
 async fn delayed_jobs_wait_for_their_time() {
     let s = setup(Act::Succeed, fast());
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     let at = Wall::from_unix_millis(START + 120_000);
     s.jobs
         .enqueue_as::<Probe>("later".into())
@@ -409,7 +414,7 @@ async fn delayed_jobs_wait_for_their_time() {
 async fn a_forward_clock_jump_fires_due_timers_at_once() {
     let s = setup(Act::Succeed, fast());
     // A long poll interval: only the jump can wake the worker early.
-    let (_stop, _worker) = spawn(s.jobs.worker().poll_interval(hours(2)));
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()).poll_interval(hours(2)));
     s.jobs
         .enqueue_as::<Probe>("timer".into())
         .after(mins(30))
@@ -429,7 +434,7 @@ async fn a_forward_clock_jump_fires_due_timers_at_once() {
 async fn a_job_enqueued_by_another_process_wakes_the_worker() {
     let s = setup(Act::Succeed, fast());
     // A long poll interval: only the store's signal can wake the worker.
-    let (_stop, _worker) = spawn(s.jobs.worker().poll_interval(hours(2)));
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()).poll_interval(hours(2)));
     s.clock.sleep(secs(1)).await;
     // Another process: a `Jobs` of its own on the same store.
     let other = Jobs::new(s.jobs.store().clone()).register(Probe {
@@ -446,7 +451,7 @@ async fn a_job_enqueued_by_another_process_wakes_the_worker() {
 #[tokio::test(start_paused = true)]
 async fn failures_retry_with_backoff_then_succeed() {
     let s = setup(Act::FailUntil(4), fast());
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(secs(30)).await;
     // Waits of 1, 2 and 4 seconds after the failed attempts.
@@ -462,7 +467,7 @@ async fn failures_retry_with_backoff_then_succeed() {
 #[tokio::test(start_paused = true)]
 async fn jobs_move_to_the_dead_set_after_their_last_attempt() {
     let s = setup(Act::FailUntil(u32::MAX), fast().max_attempts(3));
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     let id = s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap().id();
     s.clock.sleep(secs(120)).await;
     assert_eq!(s.runs(), [(1, 0), (2, 1), (3, 3)]);
@@ -483,7 +488,7 @@ async fn jobs_move_to_the_dead_set_after_their_last_attempt() {
 #[tokio::test(start_paused = true)]
 async fn give_up_ends_a_job_without_retrying() {
     let s = setup(Act::GiveUp, fast());
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(secs(60)).await;
     assert_eq!(s.runs(), [(1, 0)]);
@@ -510,7 +515,7 @@ async fn higher_priorities_run_first() {
     }
     let queued: Vec<_> = s.queued().await.iter().map(|j| j.priority).collect();
     assert_eq!(queued[0], JobPriority::Low, "the job type's priority");
-    let (_stop, _worker) = spawn(s.jobs.worker().concurrency(1));
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()).concurrency(1));
     s.clock.sleep(secs(1)).await;
     let names: Vec<String> = s.log.lock().unwrap().iter().map(|e| e.0.clone()).collect();
     assert_eq!(names, ["high", "normal", "low", "bulk"]);
@@ -525,7 +530,7 @@ async fn late_jobs_run_and_know_how_late_they_are() {
         .await
         .unwrap();
     s.clock.sleep(secs(7200)).await;
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.clock.sleep(secs(1)).await;
     let log = s.log.lock().unwrap();
     assert_eq!(log.len(), 1, "fire_now runs a job however late");
@@ -545,7 +550,7 @@ async fn misfire_policies_expire_jobs_that_are_too_late() {
         let s = setup(Act::Succeed, fast().misfire(misfire));
         s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
         s.clock.sleep(late).await;
-        let (_stop, _worker) = spawn(s.jobs.worker());
+        let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
         s.clock.sleep(secs(1)).await;
         assert_eq!(
             s.log.lock().unwrap().len(),
@@ -582,7 +587,7 @@ async fn lateness_is_measured_on_the_stores_clock() {
     // it: a job claimed as soon as it is due is not late either way.
     for store_ahead in [-120_000, 120_000] {
         let s = setup_skewed(Act::Succeed, fast().misfire(Misfire::skip()), store_ahead);
-        let (_stop, _worker) = spawn(s.jobs.worker());
+        let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
         s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
         s.clock.sleep(secs(1)).await;
         let log = s.log.lock().unwrap();
@@ -596,7 +601,7 @@ async fn lateness_is_measured_on_the_stores_clock() {
 async fn retries_wait_their_backoff_on_the_stores_clock() {
     for store_ahead in [-120_000, 120_000] {
         let s = setup_skewed(Act::FailUntil(2), fast(), store_ahead);
-        let (_stop, _worker) = spawn(s.jobs.worker());
+        let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
         s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
         s.clock.sleep(secs(5)).await;
         assert_eq!(s.runs(), [(1, 0), (2, 1)], "{store_ahead} ms");
@@ -618,7 +623,7 @@ async fn delayed_jobs_are_due_by_the_stores_clock() {
             run_at: Wall::from_unix_millis(START - 120_000 + 60_000)
         }
     );
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.clock.sleep(secs(59)).await;
     assert!(s.runs().is_empty());
     s.clock.sleep(secs(2)).await;
@@ -637,7 +642,7 @@ fn misfire_policies_compare_lateness() {
 #[tokio::test(start_paused = true)]
 async fn dead_jobs_can_be_retried_deleted_and_expire() {
     let s = setup(Act::FailFirst, fast().max_attempts(1));
-    let (_stop, _worker) = spawn(s.jobs.worker().dead_retention(secs(7200)));
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()).dead_retention(secs(7200)));
     let id = s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap().id();
     s.clock.sleep(secs(10)).await;
     assert_eq!(s.jobs.dead(10).await.unwrap().len(), 1);
@@ -683,7 +688,7 @@ async fn jobs_that_cannot_be_read_move_to_the_dead_set() {
         .unwrap();
     let bad = envelope::encode("probe", 1, b"{not json");
     queues.enqueue(QUEUE, NewJob::new(bad)).await.unwrap();
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.clock.sleep(secs(1)).await;
     assert!(s.runs().is_empty());
     let dead = s.jobs.dead(10).await.unwrap();
@@ -700,7 +705,7 @@ async fn jobs_that_cannot_be_read_move_to_the_dead_set() {
 #[tokio::test(start_paused = true)]
 async fn a_panicking_job_is_retried_and_the_worker_survives() {
     let s = setup(Act::Panic, fast());
-    let (_stop, worker) = spawn(s.jobs.worker());
+    let (_stop, worker) = spawn(s.jobs.worker(test_http()));
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(secs(10)).await;
     assert_eq!(s.runs(), [(1, 0), (2, 1)]);
@@ -711,7 +716,7 @@ async fn a_panicking_job_is_retried_and_the_worker_survives() {
 async fn a_job_over_its_timeout_counts_as_failed() {
     let options = fast().timeout(secs(5)).max_attempts(2);
     let s = setup(Act::Work(secs(60), false), options);
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(secs(30)).await;
     // Second attempt 5 s (timeout) + 1 s (backoff) after the first.
@@ -736,7 +741,7 @@ async fn unique_keys_deduplicate_until_the_job_is_done() {
         .await
         .unwrap();
     assert_eq!(second, Enqueued::Existing(first.id()));
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.clock.sleep(secs(20)).await;
     assert_eq!(s.log.lock().unwrap().len(), 1);
     let third = s
@@ -756,7 +761,7 @@ async fn a_lapsed_claim_is_picked_up_again() {
     let queues = s.jobs.store().queues();
     let claimed = queues.claim(QUEUE, "dead", 1, secs(10)).await.unwrap();
     assert_eq!(claimed.len(), 1);
-    let (_stop, _worker) = spawn(s.jobs.worker().poll_interval(secs(60)));
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()).poll_interval(secs(60)));
     s.clock.sleep(secs(9)).await;
     assert!(s.runs().is_empty());
     s.clock.sleep(secs(5)).await;
@@ -766,7 +771,7 @@ async fn a_lapsed_claim_is_picked_up_again() {
 #[tokio::test(start_paused = true)]
 async fn heartbeats_keep_a_long_job_claimed() {
     let s = setup(Act::Work(secs(100), false), fast());
-    let (_stop, _worker) = spawn(s.jobs.worker().visibility(secs(9)));
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()).visibility(secs(9)));
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(secs(150)).await;
     assert_eq!(s.runs(), [(1, 0)]);
@@ -776,7 +781,7 @@ async fn heartbeats_keep_a_long_job_claimed() {
 #[tokio::test(start_paused = true)]
 async fn a_job_whose_claim_cannot_be_renewed_is_stopped_before_it_lapses() {
     let (s, faulty) = setup_faulty(Act::Work(secs(100), false), fast());
-    let (_stop, _worker) = spawn(s.jobs.worker().visibility(secs(9)));
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()).visibility(secs(9)));
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(secs(1)).await;
     // The store stops answering renewals; the claim lapses at 9 s.
@@ -800,7 +805,7 @@ async fn a_job_whose_claim_cannot_be_renewed_is_stopped_before_it_lapses() {
 #[tokio::test(start_paused = true)]
 async fn a_job_whose_renewal_hangs_is_stopped_at_the_fence() {
     let (s, faulty) = setup_faulty(Act::Work(secs(100), false), fast());
-    let (_stop, _worker) = spawn(s.jobs.worker().visibility(secs(9)));
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()).visibility(secs(9)));
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(secs(1)).await;
     // From now on the store never answers a renewal; the first one is
@@ -819,7 +824,7 @@ async fn a_job_whose_renewal_hangs_is_stopped_at_the_fence() {
 #[tokio::test(start_paused = true)]
 async fn shutdown_waits_for_running_jobs() {
     let s = setup(Act::Work(secs(3), false), fast());
-    let (stop, worker) = spawn(s.jobs.worker());
+    let (stop, worker) = spawn(s.jobs.worker(test_http()));
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(secs(1)).await;
     stop.send(()).unwrap();
@@ -832,7 +837,7 @@ async fn shutdown_waits_for_running_jobs() {
 async fn shutdown_puts_back_unfinished_jobs_without_using_an_attempt() {
     for listens in [false, true] {
         let s = setup(Act::Work(secs(60), listens), fast());
-        let (stop, worker) = spawn(s.jobs.worker().shutdown_grace(secs(5)));
+        let (stop, worker) = spawn(s.jobs.worker(test_http()).shutdown_grace(secs(5)));
         s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
         s.clock.sleep(secs(1)).await;
         stop.send(()).unwrap();
@@ -850,7 +855,11 @@ async fn shutdown_puts_back_unfinished_jobs_without_using_an_attempt() {
 #[tokio::test(start_paused = true)]
 async fn a_job_that_finishes_while_the_shutdown_grace_runs_out_is_done() {
     let (s, faulty) = setup_faulty(Act::Work(secs(5), false), fast());
-    let worker = s.jobs.worker().visibility(secs(12)).shutdown_grace(secs(5));
+    let worker = s
+        .jobs
+        .worker(test_http())
+        .visibility(secs(12))
+        .shutdown_grace(secs(5));
     let (stop, worker) = spawn(worker);
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(Duration::from_millis(500)).await;
@@ -871,7 +880,12 @@ async fn a_job_that_finishes_while_the_shutdown_grace_runs_out_is_done() {
 #[tokio::test(start_paused = true)]
 async fn a_job_claimed_again_while_it_runs_is_not_started_twice() {
     let s = setup(Act::Work(secs(30), false), fast());
-    let (_stop, _worker) = spawn(s.jobs.worker().visibility(secs(9)).concurrency(4));
+    let (_stop, _worker) = spawn(
+        s.jobs
+            .worker(test_http())
+            .visibility(secs(9))
+            .concurrency(4),
+    );
     s.jobs.enqueue_as::<Probe>("long".into()).await.unwrap();
     s.clock.sleep(secs(1)).await;
     // The wall clock jumps past the claim, and a new job wakes the worker
@@ -906,7 +920,7 @@ async fn a_job_whose_runs_never_finished_uses_up_its_attempts() {
         );
         s.clock.sleep(secs(11)).await;
     }
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.clock.sleep(secs(5)).await;
     assert!(s.runs().is_empty(), "a third attempt did not run");
     assert!(s.queued().await.is_empty(), "the job left the queue");
@@ -920,7 +934,7 @@ async fn a_job_whose_runs_never_finished_uses_up_its_attempts() {
 #[tokio::test(start_paused = true)]
 async fn an_interrupted_job_is_put_back_with_its_checkpoint() {
     let s = setup(Act::Interruptible(secs(60), true), fast());
-    let (stop, worker) = spawn(s.jobs.worker());
+    let (stop, worker) = spawn(s.jobs.worker(test_http()));
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(secs(1)).await;
     stop.send(()).unwrap();
@@ -941,7 +955,7 @@ async fn an_interrupted_job_is_put_back_with_its_checkpoint() {
 #[tokio::test(start_paused = true)]
 async fn a_job_that_returns_ok_at_shutdown_is_done() {
     let s = setup(Act::Interruptible(secs(60), false), fast());
-    let (stop, worker) = spawn(s.jobs.worker());
+    let (stop, worker) = spawn(s.jobs.worker(test_http()));
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(secs(1)).await;
     stop.send(()).unwrap();
@@ -952,7 +966,7 @@ async fn a_job_that_returns_ok_at_shutdown_is_done() {
 #[tokio::test(start_paused = true)]
 async fn oversized_checkpoints_are_refused() {
     let s = setup(Act::BigCheckpoint, fast());
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(secs(1)).await;
     let log = s.log.lock().unwrap();
@@ -970,7 +984,7 @@ async fn the_worker_purges_expired_store_entries() {
         .put("old", b"x".to_vec(), Some(secs(60)), Expect::Any)
         .await
         .unwrap();
-    let (_stop, _worker) = spawn(jobs.worker());
+    let (_stop, _worker) = spawn(jobs.worker(test_http()));
     clock.sleep(secs(3601)).await;
     assert_eq!(memory.purge_expired(), 0, "the worker purged it already");
 }
@@ -978,7 +992,7 @@ async fn the_worker_purges_expired_store_entries() {
 #[tokio::test(start_paused = true)]
 async fn cancelled_jobs_do_not_run() {
     let s = setup(Act::Succeed, fast());
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     let id = s
         .jobs
         .enqueue_as::<Probe>("x".into())
@@ -1038,7 +1052,7 @@ async fn runs_record_their_duration_lag_and_attempts() {
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     // Due now, claimed 10 seconds later.
     s.clock.sleep(secs(10)).await;
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.clock.sleep(secs(5)).await;
     assert_eq!(s.jobs.counters().done, 1);
     assert_eq!(registry.value(JOB_DURATION_SECONDS, &["probe"]), Some(1.0));
@@ -1062,7 +1076,7 @@ async fn attempts_are_observed_once_when_a_job_ends() {
     let s = setup(Act::FailUntil(3), fast());
     let registry = Arc::new(rda_base::metrics::Registry::new());
     assert!(s.jobs.attach_metrics(registry.clone()));
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(secs(30)).await;
     assert_eq!(s.runs().len(), 3);
@@ -1098,7 +1112,7 @@ async fn jobs_of_an_unknown_type_move_to_the_dead_set_after_a_day() {
     let unknown = envelope::encode("retired", 1, b"1");
     let queues = s.jobs.store().queues();
     queues.enqueue(QUEUE, NewJob::new(unknown)).await.unwrap();
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.clock.sleep(secs(23 * 3600)).await;
     let queued = s.queued().await;
     assert_eq!(queued.len(), 1, "put back while another worker may know it");
@@ -1117,7 +1131,7 @@ async fn the_day_of_an_unknown_job_counts_across_worker_restarts() {
     let unknown = envelope::encode("retired", 1, b"1");
     let queues = s.jobs.store().queues();
     queues.enqueue(QUEUE, NewJob::new(unknown)).await.unwrap();
-    let (stop, worker) = spawn(s.jobs.worker());
+    let (stop, worker) = spawn(s.jobs.worker(test_http()));
     s.clock.sleep(secs(12 * 3600)).await;
     stop.send(()).unwrap();
     worker.await.unwrap();
@@ -1131,7 +1145,7 @@ async fn the_day_of_an_unknown_job_counts_across_worker_restarts() {
     );
 
     // A new worker (a restart) moves it after the rest of the day.
-    let (_stop, _worker) = spawn(s.jobs.worker());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.clock.sleep(secs(11 * 3600)).await;
     assert!(s.jobs.dead(10).await.unwrap().is_empty());
     s.clock.sleep(secs(3600 + 120)).await;
@@ -1147,11 +1161,11 @@ async fn drains_move_unknown_jobs_to_the_dead_set_after_a_day() {
     let queues = s.jobs.store().queues();
     queues.enqueue(QUEUE, NewJob::new(unknown)).await.unwrap();
     for _ in 0..24 {
-        s.jobs.drain().run().await.unwrap();
+        s.jobs.drain(test_http()).run().await.unwrap();
         assert!(s.jobs.dead(10).await.unwrap().is_empty());
         s.clock.sleep(secs(3600)).await;
     }
-    let report = s.jobs.drain().run().await.unwrap();
+    let report = s.jobs.drain(test_http()).run().await.unwrap();
     assert_eq!(report.handled, 1);
     assert_eq!(report.next_due, None, "the queue is empty");
     let dead = s.jobs.dead(10).await.unwrap();
@@ -1160,7 +1174,7 @@ async fn drains_move_unknown_jobs_to_the_dead_set_after_a_day() {
 
     // Put back by hand while still unknown, it gets a new day.
     s.jobs.retry_dead(dead[0].id).await.unwrap();
-    s.jobs.drain().run().await.unwrap();
+    s.jobs.drain(test_http()).run().await.unwrap();
     assert_eq!(s.queued().await.len(), 1);
     assert!(s.jobs.dead(10).await.unwrap().is_empty());
 }
@@ -1258,7 +1272,7 @@ async fn jobs_are_listed_by_name_and_state_and_counted() {
 #[tokio::test(start_paused = true)]
 async fn dead_jobs_page_and_are_retried_together() {
     let s = setup(Act::GiveUp, fast());
-    let (stop, worker) = spawn(s.jobs.worker());
+    let (stop, worker) = spawn(s.jobs.worker(test_http()));
     for text in ["a", "b", "c"] {
         s.jobs.enqueue_as::<Probe>(text.into()).await.unwrap();
     }
@@ -1331,7 +1345,7 @@ async fn each_queue_has_its_own_workers() {
     let s = setup(Act::Succeed, fast());
     let jobs = two_queues(&s);
     assert_eq!(jobs.queue_names(), ["default", "mail"]);
-    let (_stop, _worker) = spawn(jobs.worker());
+    let (_stop, _worker) = spawn(jobs.worker(test_http()));
     jobs.enqueue_as::<Probe>("probe".into()).await.unwrap();
     let mail = jobs.enqueue_by_name("mail", "letter").await;
     s.clock.sleep(secs(1)).await;
@@ -1355,7 +1369,7 @@ async fn each_queue_has_its_own_workers() {
     assert_eq!(jobs.queue_stats("mail").await.unwrap().due, 1);
     assert_eq!(jobs.queue_stats("default").await.unwrap().due, 0);
     // A worker of the mail queue runs it.
-    let (_stop, _mail_worker) = spawn(jobs.worker().queue("mail"));
+    let (_stop, _mail_worker) = spawn(jobs.worker(test_http()).queue("mail"));
     s.clock.sleep(secs(1)).await;
     assert_eq!(names(), ["probe", "letter"]);
     // Cancelling finds a job in any queue.
@@ -1378,9 +1392,13 @@ async fn shard_affine_jobs_run_where_their_shard_runs() {
 
     let jobs = s.jobs.clone().shard_affine();
     jobs.set_shard_total(2);
-    assert_eq!(jobs.workers(0..1).len(), 2, "the queue and shard 0's part");
-    let (_stop, _worker) = spawn(jobs.worker());
-    let (_stop, _shard_0) = spawn(jobs.worker().shard(0));
+    assert_eq!(
+        jobs.workers(0..1, &test_http()).len(),
+        2,
+        "the queue and shard 0's part"
+    );
+    let (_stop, _worker) = spawn(jobs.worker(test_http()));
+    let (_stop, _shard_0) = spawn(jobs.worker(test_http()).shard(0));
     jobs.enqueue_as::<Probe>("shard 1".into())
         .guild(guild)
         .await
@@ -1393,7 +1411,7 @@ async fn shard_affine_jobs_run_where_their_shard_runs() {
         1,
         "listed with the shard parts"
     );
-    let (_stop, _shard_1) = spawn(jobs.worker().shard(1));
+    let (_stop, _shard_1) = spawn(jobs.worker(test_http()).shard(1));
     s.clock.sleep(secs(1)).await;
     assert_eq!(names(), ["anywhere", "shard 1"]);
 }
@@ -1427,8 +1445,8 @@ async fn a_global_limit_holds_across_workers() {
     assert_eq!(jobs.global_limit_of(DEFAULT_QUEUE), Some(1));
     assert_eq!(jobs.global_limit_of("other"), None);
     // Two processes' workers, each allowed four jobs at once.
-    let (_stop, _a) = spawn(jobs.worker().concurrency(4));
-    let (_stop, _b) = spawn(jobs.worker().concurrency(4));
+    let (_stop, _a) = spawn(jobs.worker(test_http()).concurrency(4));
+    let (_stop, _b) = spawn(jobs.worker(test_http()).concurrency(4));
     for n in 0..3 {
         jobs.enqueue_as::<Probe>(format!("job {n}")).await.unwrap();
     }
@@ -1463,7 +1481,7 @@ async fn a_slot_whose_renewal_hangs_is_given_up_at_the_fence() {
     let store = store.with_leases(Arc::clone(&leases) as Arc<dyn rda_store::LeaseStore>);
     let s = setup_on(store, clock, Act::Work(secs(100), false), fast());
     let jobs = s.jobs.clone().global_limit(DEFAULT_QUEUE, 1);
-    let (_stop, _worker) = spawn(jobs.worker().visibility(secs(9)));
+    let (_stop, _worker) = spawn(jobs.worker(test_http()).visibility(secs(9)));
     jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
     s.clock.sleep(secs(1)).await;
     assert_eq!(s.runs(), [(1, 0)]);
@@ -1529,8 +1547,8 @@ async fn a_global_limit_holds_on(one: Store, two: Store) {
     };
     let (a, b) = (build(one), build(two));
     assert_eq!(a.queue_names(), [DEFAULT_QUEUE, queue]);
-    let (_stop_a, _a) = spawn(a.worker().queue(queue).concurrency(4));
-    let (_stop_b, _b) = spawn(b.worker().queue(queue).concurrency(4));
+    let (_stop_a, _a) = spawn(a.worker(test_http()).queue(queue).concurrency(4));
+    let (_stop_b, _b) = spawn(b.worker(test_http()).queue(queue).concurrency(4));
     for n in 0..3 {
         a.enqueue_as::<Slow>(n).await.unwrap();
     }
@@ -1649,7 +1667,7 @@ async fn bulk_jobs_resume_from_their_last_chunk() {
         clock: clock.clone(),
         starts: Arc::clone(&starts),
     });
-    let (stop, worker) = spawn(jobs.worker().shutdown_grace(secs(5)));
+    let (stop, worker) = spawn(jobs.worker(test_http()).shutdown_grace(secs(5)));
     jobs.enqueue_as::<Batch>(()).await.unwrap();
     clock.sleep(Duration::from_millis(1500)).await;
     let listed = jobs.list(&JobFilter::new()).await.unwrap().items;
@@ -1671,7 +1689,7 @@ async fn bulk_jobs_resume_from_their_last_chunk() {
 
     // The next worker continues at 6; the failed chunk is retried, the
     // finished ones are not.
-    let (_stop, _worker) = spawn(jobs.worker());
+    let (_stop, _worker) = spawn(jobs.worker(test_http()));
     clock.sleep(secs(30)).await;
     assert_eq!(
         *starts.lock().unwrap(),
@@ -1783,7 +1801,7 @@ async fn a_job_exists_only_when_its_postgres_transaction_commits() {
         Enqueued::Existing(id)
     );
 
-    let (stop, worker) = spawn(jobs.worker());
+    let (stop, worker) = spawn(jobs.worker(test_http()));
     for _ in 0..100 {
         if !log.lock().unwrap().is_empty() {
             break;
@@ -1886,13 +1904,13 @@ mod drain {
             .after(mins(5))
             .await
             .unwrap();
-        let report = jobs.drain().run().await.unwrap();
+        let report = jobs.drain(test_http()).run().await.unwrap();
         assert_eq!((report.handled, report.more), (1, false));
         assert_eq!(report.next_due, Some(clock.wall().saturating_add(mins(5))));
         assert_eq!(log.lock().unwrap().len(), 1);
 
         clock.advance(mins(5)).await;
-        let report = jobs.drain().run().await.unwrap();
+        let report = jobs.drain(test_http()).run().await.unwrap();
         assert_eq!((report.handled, report.next_due), (1, None));
         assert_eq!(jobs.counters().done, 2);
     }
@@ -1901,13 +1919,13 @@ mod drain {
     async fn retries_with_backoff_and_buries_after_the_last_attempt() {
         let Setup { clock, jobs, log } = setup(Act::FailUntil(9), fast().max_attempts(2));
         jobs.enqueue_as::<Probe>("job".into()).await.unwrap();
-        let report = jobs.drain().run().await.unwrap();
+        let report = jobs.drain(test_http()).run().await.unwrap();
         // The first failure waits one second (the backoff without jitter).
         assert_eq!(report.next_due, Some(clock.wall().saturating_add(secs(1))));
         assert!(jobs.dead(10).await.unwrap().is_empty());
 
         clock.advance(secs(1)).await;
-        let report = jobs.drain().run().await.unwrap();
+        let report = jobs.drain(test_http()).run().await.unwrap();
         assert_eq!((report.handled, report.next_due), (1, None));
         let dead = jobs.dead(10).await.unwrap();
         assert_eq!(dead.len(), 1);
@@ -1922,9 +1940,9 @@ mod drain {
         for n in 0..3 {
             jobs.enqueue_as::<Probe>(n.to_string()).await.unwrap();
         }
-        let report = jobs.drain().max_jobs(2).run().await.unwrap();
+        let report = jobs.drain(test_http()).max_jobs(2).run().await.unwrap();
         assert_eq!((report.handled, report.more), (2, true));
-        let report = jobs.drain().max_jobs(2).run().await.unwrap();
+        let report = jobs.drain(test_http()).max_jobs(2).run().await.unwrap();
         assert_eq!((report.handled, report.more), (1, false));
         assert_eq!(log.lock().unwrap().len(), 3);
     }
@@ -1942,7 +1960,7 @@ mod drain {
             clock.sleep(secs(1)).await;
             clock.jump_wall(rda_base::time::JumpKind::Forward, secs(10));
         };
-        let (report, ()) = tokio::join!(jobs.drain().time_budget(secs(5)).run(), jump);
+        let (report, ()) = tokio::join!(jobs.drain(test_http()).time_budget(secs(5)).run(), jump);
         let report = report.unwrap();
         assert_eq!((report.handled, report.more), (2, true));
         assert_eq!(log.lock().unwrap().len(), 2);
@@ -1958,7 +1976,7 @@ mod drain {
                 .unwrap();
         }
         jobs.enqueue_by_name("mail", "letter").await;
-        let report = jobs.drain().max_jobs(2).run().await.unwrap();
+        let report = jobs.drain(test_http()).max_jobs(2).run().await.unwrap();
         assert_eq!((report.handled, report.more), (2, true));
         let names: Vec<String> = s.log.lock().unwrap().iter().map(|e| e.0.clone()).collect();
         assert_eq!(names, ["probe 0", "letter"]);
@@ -1970,7 +1988,7 @@ mod drain {
         let Setup { clock, jobs, .. } = setup(Act::Work(mins(1), false), options);
         jobs.enqueue_as::<Probe>("slow".into()).await.unwrap();
         let started = clock.wall();
-        let report = jobs.drain().run().await.unwrap();
+        let report = jobs.drain(test_http()).run().await.unwrap();
         assert_eq!(clock.wall(), started.saturating_add(secs(10)));
         assert_eq!(report.next_due, Some(clock.wall().saturating_add(secs(1))));
         assert_eq!(jobs.counters().retried, 1);
@@ -1980,12 +1998,12 @@ mod drain {
     async fn panics_and_give_ups_are_settled() {
         let Setup { jobs, .. } = setup(Act::Panic, fast());
         jobs.enqueue_as::<Probe>("p".into()).await.unwrap();
-        jobs.drain().run().await.unwrap();
+        jobs.drain(test_http()).run().await.unwrap();
         assert_eq!(jobs.counters().retried, 1);
 
         let Setup { jobs, .. } = setup(Act::GiveUp, fast());
         jobs.enqueue_as::<Probe>("g".into()).await.unwrap();
-        jobs.drain().run().await.unwrap();
+        jobs.drain(test_http()).run().await.unwrap();
         assert_eq!(jobs.dead(10).await.unwrap()[0].reason, DeadReason::GaveUp);
     }
 
@@ -1994,7 +2012,7 @@ mod drain {
         let Setup { clock, jobs, log } = setup(Act::Succeed, fast());
         let other = Jobs::new(jobs.store().clone()).register(Noop::<0>);
         other.enqueue_as::<Noop<0>>(()).await.unwrap();
-        let report = jobs.drain().run().await.unwrap();
+        let report = jobs.drain(test_http()).run().await.unwrap();
         assert_eq!(report.handled, 1);
         assert_eq!(report.next_due, Some(clock.wall().saturating_add(mins(1))));
         assert!(log.lock().unwrap().is_empty());
