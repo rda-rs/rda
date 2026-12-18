@@ -523,6 +523,12 @@ pub use rda_base::metrics;
 /// Discord filters the picker and RDA rejects other files with a user
 /// error, see
 /// [`check_file_types`](crate::interaction::resolved::check_file_types)),
+/// `default = expr` (the option becomes optional while the parameter keeps
+/// its plain type `T`, not `Option<T>`; a missing option, or a missing
+/// word in a prefix use, takes the expression's value, evaluated each
+/// time; a string literal converts with `Into`, so `default = "en"` works
+/// for `String`; Discord never sees the value, so name it in the
+/// description if users should know it),
 /// and `autocomplete = path` naming an
 /// `async fn(AutocompleteCtx, String) -> impl IntoSuggestions` that gets what
 /// the user typed so far (see
@@ -1072,7 +1078,7 @@ pub use rda_macros::include_skus;
 /// and described by the first paragraph of its doc comment (or
 /// `#[option(desc)]`; the field name if neither). The field keys are those
 /// of `#[command]` parameters (`min`, `max`, `min_length`, `max_length`,
-/// `channel_types`, `types`, `autocomplete`, `checks`). Several `Args` and plain options can be mixed in one
+/// `channel_types`, `types`, `default`, `autocomplete`, `checks`). Several `Args` and plain options can be mixed in one
 /// command; overlapping option names are rejected when the command is
 /// validated. `#[args(crate = path)]` changes the `rda` path.
 #[cfg(feature = "framework")]

@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `#[option(default = expr)]` on `#[command]` parameters and
+  `#[derive(Args)]` fields: the option is registered as optional, the
+  parameter keeps its plain type, and a missing option (or a missing word
+  in a prefix use) takes the expression's value.
 - `#[view]` on an inherent impl block makes the type a `View`: its
   `render` moves into the impl, and each `#[action] async fn` becomes a
   variant of a generated `{Type}Action` enum whose custom ID text is the

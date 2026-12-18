@@ -173,21 +173,30 @@ Describe and limit an option with `#[option(..)]`:
 #[command]
 async fn roll(
     ctx: Ctx,
-    #[option(desc = "How many sides (default 6)", min = 2, max = 100)] sides: Option<i64>,
-    #[option(desc = "How many dice (default 1)", min = 1, max = 10)] count: Option<u8>,
+    #[option(desc = "How many sides (default 6)", min = 2, max = 100, default = 6)] sides: i64,
+    #[option(desc = "How many dice (default 1)", min = 1, max = 10, default = 1)] count: u8,
 ) -> Result {
-    let sides = sides.unwrap_or(6);
-    let count = count.unwrap_or(1);
     ctx.reply(format!("Rolling {count}d{sides}...")).await?;
     Ok(())
 }
 ```
 
 Keys: `name`, `desc`, `min`, `max` (numbers), `min_length`, `max_length`
-(text), `channel_types` (channels), `types` (files), and `autocomplete`
-(see below). Discord enforces the limits in its client, so the handler
-only sees valid values. Required options must come before optional ones;
-the macro tells you if they do not.
+(text), `channel_types` (channels), `types` (files), `default`, and
+`autocomplete` (see below). Discord enforces the limits in its client, so
+the handler only sees valid values. Required options must come before
+optional ones; the macro tells you if they do not.
+
+`default = <expr>` makes an option optional while the parameter keeps its
+plain type: when the user leaves the option out, the handler gets the
+expression's value instead of `None`. Write the type itself (`sides: i64`,
+not `Option<i64>`); a string literal works for `String`
+(`default = "en"`), and any other expression of the parameter's type is
+fine too (`default = Unit::Celsius`, `default = MAX_SIDES`). The
+expression is evaluated each time the option is missing. Discord never
+sees the default, so mention it in the description if users should know
+it. Defaults work the same in `#[derive(Args)]` fields and for prefix
+commands, where a missing word takes the default.
 
 `channel_types = [text, announcement]` limits the channels a
 `ResolvedChannel` or `ChannelId` option offers. The names are Discord's

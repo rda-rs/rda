@@ -66,6 +66,9 @@ pub(crate) struct OptionParam {
     /// `#[option(rest)]`: a prefix invocation fills it with the rest of
     /// the text.
     rest: bool,
+    /// `#[option(default = ..)]`: the value used when the option is left
+    /// out; the parameter has the plain type and the option is optional.
+    default: Option<Expr>,
 }
 
 impl OptionParam {
@@ -89,7 +92,39 @@ impl OptionParam {
             span,
             extractor_only: false,
             rest: false,
+            default: None,
         }
+    }
+
+    /// The type the option is read as: `Option<T>` for a parameter with a
+    /// default, which is filled in after reading.
+    pub(crate) fn read_ty(&self) -> Type {
+        let ty = &self.ty;
+        match self.default {
+            Some(_) => syn::parse_quote!(::core::option::Option<#ty>),
+            None => ty.clone(),
+        }
+    }
+
+    /// The statement replacing a missing value of the read binding with
+    /// the default, if the option has one.
+    pub(crate) fn fill_default(&self) -> Option<TokenStream> {
+        let default = self.default.as_ref()?;
+        let OptionParam { binding, ty, .. } = self;
+        // A string literal converts, so `default = "en"` works for
+        // `String` and other owned string types.
+        let value = match default {
+            Expr::Lit(syn::ExprLit {
+                lit: Lit::Str(_), ..
+            }) => quote!(::core::convert::Into::into(#default)),
+            _ => quote!(#default),
+        };
+        Some(quote_spanned! {default.span()=>
+            let #binding: #ty = match #binding {
+                ::core::option::Option::Some(value) => value,
+                ::core::option::Option::None => #value,
+            };
+        })
     }
 
     /// Whether a key that only a single option can take is set; such a
@@ -102,6 +137,7 @@ impl OptionParam {
             || self.channel_types.is_some()
             || self.file_types.is_some()
             || self.autocomplete.is_some()
+            || self.default.is_some()
     }
 
     /// Whether `checks = false` turned the built-in checks off for the
@@ -149,7 +185,8 @@ impl OptionParam {
 
 /// The option definition expression for `option` as a `SlashOption`.
 pub(crate) fn option_spec(option: &OptionParam, krate: &Path) -> TokenStream {
-    let OptionParam { ty, name, desc, .. } = option;
+    let OptionParam { name, desc, .. } = option;
+    let ty = option.read_ty();
     let mut spec = quote!(<#ty as #krate::__private::SlashOption>::option(#name, #desc));
     // Each bound is set on its own, so one bound keeps the other one the
     // type already set (an integer type's range, for example).
@@ -181,9 +218,8 @@ pub(crate) fn option_spec(option: &OptionParam, krate: &Path) -> TokenStream {
 /// if it has any.
 pub(crate) fn file_type_check(option: &OptionParam, krate: &Path) -> Option<TokenStream> {
     let types = option.file_types.as_ref()?;
-    let OptionParam {
-        binding, ty, name, ..
-    } = option;
+    let OptionParam { binding, name, .. } = option;
+    let ty = option.read_ty();
     Some(quote_spanned! {ty.span()=>
         <#ty as #krate::__private::FileTypesImpl>::check_file_types(&#binding, #name, &[#(#types),*])?;
     })
@@ -682,7 +718,9 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             quote!(let #binding: #ty = <#ty as #krate::__private::Extract>::extract(&__ctx).await?;)
         } else if option.is_single() {
             let check = file_type_check(option, krate);
-            quote!(let #binding: #ty = __ctx.options().get::<#ty>(#name)?; #check)
+            let read_ty = option.read_ty();
+            let fill = option.fill_default();
+            quote!(let #binding: #read_ty = __ctx.options().get::<#read_ty>(#name)?; #check #fill)
         } else {
             quote! {
                 let #binding: #ty =
@@ -814,7 +852,8 @@ fn prefix_methods(
     let run_checks = args.top.run_checks(&private);
     let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
     let reads = options.iter().map(|option| {
-        let OptionParam { binding, ty, .. } = option;
+        let OptionParam { binding, .. } = option;
+        let ty = option.read_ty();
         if option.extractor_only {
             return quote! {
                 let #binding: #ty = <#ty as #private::PrefixParam<_>>::prefix_read(
@@ -828,7 +867,8 @@ fn prefix_methods(
             quote!(<#ty as #private::PrefixParam<_>>::prefix_read(&__ctx, &mut __args).await?)
         };
         let bounds = prefix_bounds(option, &private);
-        quote!(let #binding: #ty = #read; #bounds)
+        let fill = option.fill_default();
+        quote!(let #binding: #ty = #read; #bounds #fill)
     });
     let ident = format_ident!("run");
     let prefix_only = args.prefix_only.then(|| {
@@ -970,15 +1010,26 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
             }
             "types" => option.file_types = Some(parse_file_types(meta.value()?)?),
             "rest" => option.rest = true,
+            "default" => option.default = Some(meta.value()?.parse()?),
             _ => {
                 return Err(meta.error(
                     "unknown `#[option]` key; expected name, desc, min, max, min_length, \
-                     max_length, channel_types, types, autocomplete, checks or rest",
+                     max_length, channel_types, types, autocomplete, checks, default or rest",
                 ));
             }
         }
         Ok(())
     })?;
+    if option.default.is_some() {
+        if is_option(&option.ty) {
+            return Err(syn::Error::new_spanned(
+                &option.ty,
+                "an option with a `default` takes the plain type: write `T`, not `Option<T>`",
+            ));
+        }
+        // With a default the option may be left out.
+        option.optional = true;
+    }
     if option.checks.is_some() && option.autocomplete.is_none() {
         return Err(syn::Error::new_spanned(
             attr,
@@ -1193,6 +1244,32 @@ mod tests {
         let attr: Attribute = syn::parse_quote!(#[option(autocomplete = names, checks = false)]);
         parse_option_attr(&attr, &mut option).unwrap();
         assert!(option.unchecked());
+    }
+
+    #[test]
+    fn a_default_makes_the_plain_type_optional() {
+        let attr: Attribute = syn::parse_quote!(#[option(default = 6)]);
+        let mut option = OptionParam::new(
+            format_ident!("sides"),
+            syn::parse_quote!(u8),
+            Span::call_site(),
+        );
+        parse_option_attr(&attr, &mut option).unwrap();
+        assert!(option.optional && option.is_single());
+        let read_ty = option.read_ty();
+        assert_eq!(
+            quote!(#read_ty).to_string(),
+            quote!(::core::option::Option<u8>).to_string()
+        );
+        assert!(option.fill_default().is_some());
+
+        let mut option = OptionParam::new(
+            format_ident!("sides"),
+            syn::parse_quote!(Option<u8>),
+            Span::call_site(),
+        );
+        let error = parse_option_attr(&attr, &mut option).unwrap_err();
+        assert!(error.to_string().contains("not `Option<T>`"), "{error}");
     }
 
     #[test]

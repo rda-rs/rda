@@ -1249,3 +1249,52 @@ async fn a_user_menu_leaves_the_slash_command_autocomplete_alone() {
         Some("Weather for the member")
     );
 }
+
+/// Picks a language
+#[rda::command]
+async fn language(
+    interaction: IncomingInteraction,
+    #[option(desc = "Language code", default = "en")] code: String,
+    #[option(desc = "How many", min = 1, max = 5, default = 1)] copies: u8,
+    place: Region,
+) -> rda::Result {
+    interaction
+        .responder
+        .reply(Reply::new().content(format!(
+            "{code} x{copies} in {} ({})",
+            place.region, place.zone
+        )))
+        .await?;
+    Ok(())
+}
+
+#[derive(rda::Args)]
+struct Region {
+    /// Region name
+    #[option(default = "eu")]
+    region: String,
+    /// Time zone offset
+    #[option(default = 0)]
+    zone: i64,
+}
+
+#[tokio::test(start_paused = true)]
+async fn defaults_fill_options_that_are_left_out() {
+    let spec = language.spec();
+    assert_eq!(spec.validate(), Ok(()));
+    let json = spec.normalized().to_json();
+    assert!(!json.contains(r#""required""#), "defaulted options: {json}");
+    assert!(json.contains(r#""max_value":5,"min_value":1"#), "{json}");
+
+    let bot = TestBot::new(|router| router.register(language));
+    let out = bot.slash("language").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("en x1 in eu (0)"));
+    let out = bot
+        .slash("language")
+        .option("code", "de")
+        .option("copies", 3)
+        .option("zone", 2)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("de x3 in eu (2)"));
+}
