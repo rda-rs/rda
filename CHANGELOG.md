@@ -4115,6 +4115,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The guide's compatibility page lists every feature flag of `rda`
+  (`memstats`, `persistent-views`, `flows`, `config-file`, `persist`,
+  `cron`, `local-store`, `redis`, `postgres` and `tokio-postgres-07`
+  were missing), and the deploying guide's limits describe `rda-voice`
+  instead of saying there is no voice support.
 - A job worker under a global limit (`Jobs::global_limit`) waited for
   its queue slot renewals without a time limit, so a store that stopped
   answering held up the whole worker, and the claims of its running jobs

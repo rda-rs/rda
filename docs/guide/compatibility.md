@@ -45,6 +45,7 @@ Fields Discord adds later do not break parsing.
 | `gateway` | yes | The gateway `Client`, event handlers, prefix commands, tasks and jobs (native targets). Implies `framework`. |
 | `framework` | yes | Commands, components, modals, middleware and the prelude: the part gateway bots and HTTP-mode bots share. |
 | `cache` | yes | The in-memory cache (`rda::cache`, `Arc<Cache>` parameters, old values on update events). |
+| `memstats` | no | Estimated cache memory per resource: `cache.stats().bytes_by_resource()` and the `rda_cache_bytes_estimate` metric. Implies `cache`. |
 | `compress-zlib` | yes | zlib-stream compression of gateway traffic (pure Rust). |
 | `compress-zstd` | no | zstd-stream compression of gateway traffic; compiles the C zstd library. |
 | `i18n` | no | Translations from Fluent files: command names, descriptions and choices for every Discord locale, and `Ctx::t` for replies in the user's language. |
@@ -52,7 +53,16 @@ Fields Discord adds later do not break parsing.
 | `http-mode` | no | `rda::http_mode::HttpBot`: receive interactions on an Interactions Endpoint URL with the same commands, components and modals. Implies `framework`, not `gateway`: an HTTP-only bot builds without the gateway stack; enable both for a bot that runs either way. |
 | `worker-09` | no | `rda::workers`: answer interactions from a Cloudflare Worker's `fetch` handler, on the `worker` 0.9 crate (`wasm32` only; adds nothing elsewhere). Implies `http-mode`. See [Serverless and Cloudflare Workers](workers.md). |
 | `webhook-events` | no | `rda::webhook_events`: receive webhook events (app authorizations, entitlements and more) over HTTP. |
+| `persistent-views` | no | `rda::interaction::persistent`: Views whose state lives in signed custom IDs (or the store), so their buttons keep working after a restart. Implies `gateway`. See [Views that survive a restart](components-and-modals.md#views-that-survive-a-restart). |
+| `flows` | no | `rda::flow`: one `async fn` that spans several interactions and is resumed after a restart by replaying its recorded steps. Implies `gateway`. See [Flows](flows.md). |
+| `config-file` | no | `Config::load` also reads `rda.toml`, with typed sections of your own that are read again on a reload. Implies `gateway`. See [Deploying](deploying.md#configuration). |
+| `persist` | no | `rda::persist`: zero-downtime deploys that save the gateway sessions on shutdown and resume them at the next start. Implies `gateway`. See [Zero-downtime deploys](deploying.md#zero-downtime-deploys). |
 | `lavalink` | no | `rda::lavalink` and `ClientBuilder::lavalink`: play music through Lavalink v4 servers (implies `gateway`). See [Music with Lavalink](music.md). |
+| `cron` | no | Cron schedules with IANA time zones for recurring tasks (`rda::tasks::Cron`, `#[task(cron = .., tz = ..)]`). Implies `gateway`. See [Recurring tasks](tasks.md). |
+| `local-store` | no | `Store::local`: the bot's store in one file on disk, for a bot that runs in one process. Not available on `wasm32`. See [Choosing a store](deploying.md#choosing-a-store). |
+| `redis` | no | `Store::redis` and `rda::redis`: Redis as the bot's store (state, leases, queues and identify pacing shared by several processes; `rediss://` URLs use TLS), and the Redis cache projection for `rda::resolve`. |
+| `postgres` | no | `Store::postgres` and `rda::postgres`: PostgreSQL as the bot's store (state, leases and queues shared by several processes; `sslmode=require` URLs use TLS). |
+| `tokio-postgres-07` | no | Adds a job inside a `tokio_postgres` 0.7 transaction of your own in one call (`TransactionalJob::execute`). Implies `postgres`. See [Jobs in your own Postgres transaction](jobs.md#jobs-in-your-own-postgres-transaction). |
 | `record` | no | `rda::record` and `ClientBuilder::record`: write a redacted recording of the bot's gateway dispatches and REST calls, for replay with the `replay` feature of `rda-test`. See [Recording, replay and dry runs](debugging.md). |
 | `unstable-event-source` | no | `ClientBuilder::source`: events from an external source instead of the client's own shards (workers of a split deployment). Unstable: may change in a minor release. |
 | `unstable-broker`, `unstable-nats`, `unstable-kafka` | no | `rda::broker`: workers fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway`. Unstable like `unstable-event-source`. See [Deploying](deploying.md#several-processes-the-gateway-proxy-and-workers). |

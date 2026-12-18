@@ -1336,8 +1336,12 @@ Plan around these limits:
   [HTTP interactions and webhook events](http-interactions.md)), but
   replay protection is per process (per request on Cloudflare Workers;
   see [Serverless and Cloudflare Workers](workers.md)).
-- **No voice** in the core client (music goes through
-  [Lavalink](music.md)).
+- **Voice is a separate crate with gaps.** The `rda` crate itself sends
+  no audio. The `rda-voice` crate joins voice channels and plays Opus,
+  Ogg Opus, WAV and PCM audio with Discord's end-to-end encryption, but
+  does not decode MP3, AAC or FLAC yet and is not on crates.io yet (see
+  [Voice without Lavalink](voice.md#what-works-and-what-does-not)).
+  Music bots that need decoding or search use [Lavalink](music.md).
 
 These are planned for later versions; the API is designed so they can be
 added without breaking your code.

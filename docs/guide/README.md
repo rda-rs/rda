@@ -24,7 +24,7 @@ can run.
    and forum posts, and permission checks.
 6. [Deploying](deploying.md): configuration, command sync, graceful
    shutdown, several processes on Redis, metrics, dashboards and the
-   container image, and what v0.1 does not do yet.
+   container image, and the current limits.
 7. [OAuth2 and linked roles](oauth2.md): act on a user's behalf with the
    authorization code grant and PKCE, keep tokens fresh, and set up
    linked roles.

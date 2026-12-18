@@ -13,6 +13,11 @@ changes below say what to write instead. Behaviour changes that do not
 show up as compile errors are listed in
 [Behaviour changes](#behaviour-changes); read them before you deploy.
 
+> RDA has not been released yet, so no 1.0 or 0.x version exists on
+> crates.io. This page collects the breaking changes made on the `main`
+> branch on the way to 1.0, for code written against an earlier state of
+> it.
+
 ## Checklist
 
 1. Rename the features in `Cargo.toml`: `broker`, `nats` and `kafka` are
