@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Component validation refuses thumbnail and media gallery alt text over
+  1024 characters (`component::MAX_ALT_TEXT_CHARS`) before sending,
+  naming the item by its path.
 - The guide's "Guild features" page (`docs/guide/guild-features.md`):
   scheduled events, auto moderation rules, stages, the soundboard,
   onboarding and the welcome screen.
