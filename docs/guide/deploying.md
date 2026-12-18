@@ -1148,6 +1148,8 @@ What the bot exports, and where each value comes from:
 | Interactions | `rda_interaction_ack_latency_seconds{kind}`, `rda_interactions_expired_total`, `rda_interaction_callback_failures_total`, `rda_interactions_autodeferred_total` | per interaction |
 | Jobs | `rda_jobs_enqueued_total{kind}` | per enqueue that saved a job |
 | | `rda_jobs_claimed_total{queue}`, `rda_jobs_finished_total{kind,outcome}`, `rda_job_lease_lost_total{kind}` | as workers run jobs |
+| | `rda_job_schedule_lag_seconds{queue}` | per claimed job: how long after it became due it was picked up, on the store's clock |
+| | `rda_job_duration_seconds{kind}`, `rda_job_attempts{kind}` | per run that ended, and once per job when it completes or moves to the dead set: how many attempts it used |
 | | `rda_jobs_due{queue}`, `rda_jobs_running{queue}`, `rda_jobs_dead{queue}` | from the store on each scrape |
 | Tasks | `rda_task_runs_total{task,outcome}`, `rda_task_overruns_total{task}` | per run or tick |
 | Cache | `rda_cache_entities{resource}`; with the `memstats` feature `rda_cache_bytes_estimate{resource}` | on each scrape |

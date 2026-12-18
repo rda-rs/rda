@@ -1053,8 +1053,23 @@ impl Jobs {
     /// [registry](crate::client::Client::metrics) when it starts; attach
     /// your own sink to jobs you enqueue without a client. Returns whether
     /// the sink was attached: only the first one is.
+    ///
+    /// A [`Worker`] or [`Drain`] records the metrics of the jobs it runs
+    /// (claims, outcomes, durations, schedule lag and attempts) in the
+    /// sink of its REST client ([`Worker::http`], [`Drain::http`]), and in
+    /// this sink when it has no REST client or the client has no sink.
     pub fn attach_metrics(&self, sink: Arc<dyn rda_base::metrics::MetricsSink>) -> bool {
         self.shared.metrics.set(sink).is_ok()
+    }
+
+    /// The sink a runner with the REST client `http` records job metrics
+    /// in: the client's, else the [attached](Self::attach_metrics) one.
+    pub(super) fn runner_sink<'a>(
+        &'a self,
+        http: Option<&'a rda_http::client::Http>,
+    ) -> Option<&'a Arc<dyn rda_base::metrics::MetricsSink>> {
+        http.and_then(rda_http::client::Http::metrics)
+            .or_else(|| self.shared.metrics.get())
     }
 
     /// Registers `job`, so it can be enqueued and run. Register every job

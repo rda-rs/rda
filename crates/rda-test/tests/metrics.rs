@@ -284,6 +284,12 @@ async fn metrics_show_what_the_bot_did() {
         1.0,
     );
     expect(r#"rda_jobs_claimed_total{queue="default"}"#, 1.0);
+    expect(r#"rda_job_duration_seconds_count{kind="probe"}"#, 1.0);
+    expect(
+        r#"rda_job_schedule_lag_seconds_count{queue="default"}"#,
+        1.0,
+    );
+    expect(r#"rda_job_attempts_sum{kind="probe"}"#, 1.0);
     expect(r#"rda_jobs_due{queue="default"}"#, 0.0);
     expect(r#"rda_jobs_dead{queue="default"}"#, 0.0);
     // Cache.

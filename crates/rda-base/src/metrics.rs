@@ -425,6 +425,19 @@ metrics! {
     /// Runs whose claim on their job was lost to a cancellation or another
     /// worker, by job name.
     JOB_LEASE_LOST_TOTAL = "job_lease_lost_total", Counter, ["kind"];
+    /// How long job runs took, from the start of a run to its end
+    /// (success, failure, panic or timeout), by job name. Runs stopped
+    /// because their claim was lost are not measured.
+    JOB_DURATION_SECONDS = "job_duration_seconds", Histogram, ["kind"];
+    /// How late claimed jobs were picked up, by queue: the time between
+    /// the moment a job became due (its run time, or the lapse of an
+    /// earlier claim) and its claim, both on the store's clock. A lag that
+    /// grows means the workers do not keep up.
+    JOB_SCHEDULE_LAG_SECONDS = "job_schedule_lag_seconds", Histogram, ["queue"];
+    /// How many attempts jobs used, by job name, observed once per job
+    /// when a run ends it for good: it completed, or it moved to the dead
+    /// set.
+    JOB_ATTEMPTS = "job_attempts", Histogram, ["kind"];
 
     // Monetization.
     /// Entitlement changes not delivered again because another source

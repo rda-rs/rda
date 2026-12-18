@@ -200,6 +200,40 @@ pub(super) fn finish(outcome: Outcome, run: &Finished<'_>, now: Wall) -> Write {
     Write::Fail(Retry::at(at).refund_if(run.adopted), error.to_string())
 }
 
+/// Records in `sink` how late `claim` was picked up: from when it became
+/// due to `claimed_at`, when the store made the claim (both store times),
+/// under the job queue `queue`.
+pub(super) fn observe_lag(
+    sink: Option<&Arc<dyn MetricsSink>>,
+    queue: &str,
+    claim: &ClaimedJob,
+    claimed_at: Wall,
+) {
+    if let Some(sink) = sink {
+        let lag = claimed_at
+            .checked_duration_since(claim.due_at)
+            .unwrap_or_default();
+        sink.observe_duration(metrics::JOB_SCHEDULE_LAG_SECONDS, &[queue], lag);
+    }
+}
+
+/// Records in `sink` a run of the job type `name` that started as attempt
+/// `attempt`, took `took` and is settled with `write`: its duration, and
+/// its attempts when `write` ends the job for good.
+pub(super) fn observe_run(
+    sink: Option<&Arc<dyn MetricsSink>>,
+    name: &str,
+    attempt: u32,
+    took: Duration,
+    write: &Write,
+) {
+    let Some(sink) = sink else { return };
+    sink.observe_duration(metrics::JOB_DURATION_SECONDS, &[name], took);
+    if matches!(write, Write::Complete | Write::Bury(..)) {
+        sink.observe(metrics::JOB_ATTEMPTS, &[name], f64::from(attempt));
+    }
+}
+
 /// The `kind` label of `claim`: its job's registered name, or `unknown`
 /// for a job this process has no type for (the label stays bounded
 /// whatever the store holds).

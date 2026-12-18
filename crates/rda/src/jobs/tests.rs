@@ -999,6 +999,55 @@ async fn enqueues_are_counted_per_job_name_in_an_attached_sink() {
     assert_eq!(s.jobs.counters().enqueued, 2);
 }
 
+#[tokio::test(start_paused = true)]
+async fn runs_record_their_duration_lag_and_attempts() {
+    use rda_base::metrics::{JOB_ATTEMPTS, JOB_DURATION_SECONDS, JOB_SCHEDULE_LAG_SECONDS};
+
+    let s = setup(Act::Work(secs(3), false), fast());
+    let registry = Arc::new(rda_base::metrics::Registry::new());
+    assert!(s.jobs.attach_metrics(registry.clone()));
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    // Due now, claimed 10 seconds later.
+    s.clock.sleep(secs(10)).await;
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    s.clock.sleep(secs(5)).await;
+    assert_eq!(s.jobs.counters().done, 1);
+    assert_eq!(registry.value(JOB_DURATION_SECONDS, &["probe"]), Some(1.0));
+    assert_eq!(
+        registry.value(JOB_SCHEDULE_LAG_SECONDS, &[DEFAULT_QUEUE]),
+        Some(1.0)
+    );
+    assert_eq!(registry.value(JOB_ATTEMPTS, &["probe"]), Some(1.0));
+    let text = registry.render();
+    for line in [
+        "rda_job_duration_seconds_sum{kind=\"probe\"} 3\n",
+        "rda_job_schedule_lag_seconds_sum{queue=\"default\"} 10\n",
+        "rda_job_attempts_sum{kind=\"probe\"} 1\n",
+    ] {
+        assert!(text.contains(line), "{line} missing from\n{text}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn attempts_are_observed_once_when_a_job_ends() {
+    let s = setup(Act::FailUntil(3), fast());
+    let registry = Arc::new(rda_base::metrics::Registry::new());
+    assert!(s.jobs.attach_metrics(registry.clone()));
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(30)).await;
+    assert_eq!(s.runs().len(), 3);
+    let durations = rda_base::metrics::JOB_DURATION_SECONDS;
+    assert_eq!(registry.value(durations, &["probe"]), Some(3.0));
+    let attempts = rda_base::metrics::JOB_ATTEMPTS;
+    assert_eq!(registry.value(attempts, &["probe"]), Some(1.0));
+    assert!(
+        registry
+            .render()
+            .contains("rda_job_attempts_sum{kind=\"probe\"} 3\n")
+    );
+}
+
 #[test]
 fn envelopes_round_trip() {
     let mut bytes = envelope::encode("remind", 1, br#"{"a":1}"#);

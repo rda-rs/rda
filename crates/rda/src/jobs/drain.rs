@@ -227,9 +227,10 @@ impl Drain {
         })
     }
 
-    /// The metrics sink of the REST client, if it has one.
+    /// The metrics sink of the REST client, else the one attached to the
+    /// jobs ([`Jobs::attach_metrics`]).
     fn sink(&self) -> Option<&Arc<dyn MetricsSink>> {
-        self.http.as_ref().and_then(Http::metrics)
+        self.jobs.runner_sink(self.http.as_ref())
     }
 
     /// Runs or settles one claimed job.
@@ -240,6 +241,8 @@ impl Drain {
         let queues = &**store.queues();
         let mut payload = claim.payload.clone();
         let claimed_at = store_time::claimed_at(&claim, CLAIM_MARGIN);
+        let queue = super::queues::job_queue(&claim.queue);
+        settle::observe_lag(self.sink(), queue, &claim, claimed_at);
         let ready = match settle::start(jobs, &claim, &mut payload, claimed_at) {
             Start::Run(ready) => ready,
             Start::Settle(write) => {
@@ -290,6 +293,7 @@ impl Drain {
                 return settle::apply(jobs, queues, self.sink(), &claim, write).await;
             }
         };
+        let started = clock.mono();
         let outcome = match first(CatchUnwind(run), clock.sleep(options.timeout)).await {
             Either::Left(Ok(Ok(()))) => Outcome::Done,
             Either::Left(Ok(Err(error))) => Outcome::Failed(error),
@@ -306,6 +310,8 @@ impl Drain {
             adopted: false,
         };
         let write = settle::finish(outcome, &finished, jobs.store_now());
+        let took = clock.mono().saturating_duration_since(started);
+        settle::observe_run(self.sink(), name, claim.attempt, took, &write);
         settle::apply(jobs, queues, self.sink(), &claim, write).await;
     }
 }

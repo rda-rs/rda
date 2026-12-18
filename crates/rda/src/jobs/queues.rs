@@ -29,6 +29,19 @@ pub(crate) fn store_queue(queue: &str, shard: Option<u32>) -> String {
     }
 }
 
+/// The job queue whose store queue (or shard part) is `store_queue`: the
+/// inverse of [`store_queue`], for metric labels.
+pub(crate) fn job_queue(store_queue: &str) -> &str {
+    let base = match store_queue.rsplit_once("@shard:") {
+        Some((base, shard)) if shard.parse::<u32>().is_ok() => base,
+        _ => store_queue,
+    };
+    match base.strip_prefix(QUEUE) {
+        Some("") | None => DEFAULT_QUEUE,
+        Some(rest) => rest.strip_prefix(':').unwrap_or(rest),
+    }
+}
+
 impl Jobs {
     /// The queues of the registered job types, [`DEFAULT_QUEUE`] first
     /// (always there), the others by name. The client runs a
@@ -142,5 +155,14 @@ mod tests {
         assert_eq!(store_queue("mail", None), "rda:jobs:mail");
         assert_eq!(store_queue(DEFAULT_QUEUE, Some(3)), "rda:jobs@shard:3");
         assert_eq!(store_queue("mail", Some(0)), "rda:jobs:mail@shard:0");
+    }
+
+    #[test]
+    fn job_queues_invert_store_queues() {
+        for queue in [DEFAULT_QUEUE, "mail", "a@b"] {
+            for shard in [None, Some(0), Some(12)] {
+                assert_eq!(job_queue(&store_queue(queue, shard)), queue);
+            }
+        }
     }
 }

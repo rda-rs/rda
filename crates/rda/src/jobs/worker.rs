@@ -129,6 +129,8 @@ struct Running {
     /// When the request of the last successful claim or renewal was sent:
     /// the claim lasts at least the visibility from then.
     renewed: Mono,
+    /// When the run started, for its duration.
+    started: Mono,
     name: &'static str,
     options: JobOptions,
     stop: Cancellation,
@@ -382,9 +384,10 @@ struct Pool<'a> {
 }
 
 impl Pool<'_> {
-    /// The metrics sink of the worker's REST client, if it has one.
+    /// The metrics sink of the worker's REST client, else the one
+    /// attached to its jobs ([`Jobs::attach_metrics`]).
     fn sink(&self) -> Option<&Arc<dyn MetricsSink>> {
-        self.worker.http.as_ref().and_then(Http::metrics)
+        self.worker.jobs.runner_sink(self.worker.http.as_ref())
     }
 
     /// The store's current time, which the run and due times in the store
@@ -438,6 +441,8 @@ impl Pool<'_> {
             );
         }
         for claim in claimed {
+            let claimed_at = store_time::claimed_at(&claim, self.worker.visibility);
+            settle::observe_lag(self.sink(), &self.worker.queue, &claim, claimed_at);
             self.start(claim, sent).await;
         }
         self.trim_slots().await;
@@ -574,6 +579,7 @@ impl Pool<'_> {
                 run: number,
                 adopted: false,
                 renewed: sent,
+                started: self.clock.mono(),
                 name,
                 options,
                 stop,
@@ -632,6 +638,8 @@ impl Pool<'_> {
             adopted: run.adopted,
         };
         let write = settle::finish(outcome, &finished, self.store_now());
+        let took = self.clock.mono().saturating_duration_since(run.started);
+        settle::observe_run(self.sink(), run.name, run.attempt, took, &write);
         self.write(&run.claim, write).await;
     }
 

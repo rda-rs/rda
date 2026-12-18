@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Job histograms: `rda_job_duration_seconds{kind}` (how long each run
+  took), `rda_job_schedule_lag_seconds{queue}` (how late each claimed
+  job was picked up, on the store's clock) and `rda_job_attempts{kind}`
+  (the attempts a job used, once per job when it completes or dies),
+  recorded by `Worker` and `Drain`. Runners without a REST client sink
+  now record their job metrics in the sink given to
+  `Jobs::attach_metrics`.
 - `ChannelDelete` of a channel the bot could not see carries the
   channel's obfuscated record as the cache kept it (ID, type, position
   and parent) in the new `old_obfuscated` field (with the `cache`
