@@ -61,6 +61,8 @@ js-sys = "0.3.107"
 # Windows and read from the system elsewhere.
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-platform", "tzdb-zoneinfo", "tzdb-concatenated"] }
 aws-lc-rs = { version = "1.20.0", default-features = false }
+# The `tls-ring` backend of rda-rt (TLS provider and native `crypto`).
+ring = { version = "0.17.14", default-features = false }
 # DAVE (end-to-end encryption of voice) for rda-voice: the MLS group and
 # the media frame cryptor. Kept out of rda-voice's public API.
 davey = { version = "0.2.1", default-features = false }
@@ -126,6 +128,8 @@ subtle = "2.6.1"
 tokio = { version = "1.54.1", default-features = false }
 tokio-util = { version = "0.7.20", default-features = false }
 tokio-websockets = { version = "0.13.4", default-features = false, features = ["client", "fastrand", "aws_lc_rs", "rustls-platform-verifier"] }
+# rda-rt's TLS connector for stream clients; the version tokio-websockets uses.
+tokio-rustls = { version = "0.26.6", default-features = false }
 syn = { version = "3.0.10", features = ["full"] }
 toml = { version = "1.2.3", default-features = false }
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }

@@ -97,9 +97,7 @@ mod tests {
             let message = bytes(message);
             let signature = array::<64>(signature);
             assert!(verify_ed25519(&key, &message, &signature));
-            assert!(super::super::aws_lc::verify_ed25519(
-                &key, &message, &signature
-            ));
+            assert!(super::super::verify_ed25519(&key, &message, &signature));
             let mut altered = message.clone();
             altered.push(0);
             assert!(!verify_ed25519(&key, &altered, &signature));
@@ -184,7 +182,7 @@ mod tests {
             assert_eq!(tag.to_vec(), bytes(expected));
             let (head, tail) = data.split_at(data.len() / 2);
             assert_eq!(HmacKey::new(key).tag(&[head, tail]), tag, "split input");
-            assert_eq!(super::super::aws_lc::HmacKey::new(key).tag(&[data]), tag);
+            assert_eq!(super::super::HmacKey::new(key).tag(&[data]), tag);
         }
     }
 

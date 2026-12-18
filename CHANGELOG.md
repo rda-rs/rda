@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_rt::tls`: the rustls client configuration of RDA's connections,
+  with the crypto provider named explicitly instead of taken from
+  rustls's process-wide default. The features `tls-aws-lc` and
+  `tls-ring` of `rda-rt` pick the backend; `tls-aws-lc` wins when both
+  are on (`TlsBackend::selected`). With `tls-ring` alone, `rda_rt::crypto`
+  uses ring on native targets too.
 - The `anyhow` feature of `rda`: `rda::Error::downcast_ref` sees through
   an `anyhow::Error` to the error it was made from, and
   `From<rda::Error> for anyhow::Error` (native targets) lets helpers that

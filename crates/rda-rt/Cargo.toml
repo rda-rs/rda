@@ -15,9 +15,18 @@ categories = ["api-bindings", "asynchronous", "wasm"]
 # The controllable `TestClock`. Turns on tokio's test utilities; never enable
 # it in production builds.
 test-util = ["tokio/test-util"]
-# Ed25519 request verification and HMAC signing (`rda_rt::crypto`), backed by
-# aws-lc-rs on native targets and by pure-Rust crates on wasm32.
+# Ed25519 request verification and HMAC signing (`rda_rt::crypto`), backed
+# by aws-lc-rs on native targets (ring with only `tls-ring`) and by
+# pure-Rust crates on wasm32.
 crypto = ["dep:aws-lc-rs", "dep:ed25519-dalek", "dep:hmac", "dep:sha2", "dep:subtle"]
+# The rustls client configuration of every connection (`rda_rt::tls`), on
+# native targets. Needs a backend to connect: `tls-aws-lc` or `tls-ring`.
+tls = ["dep:rustls", "dep:rustls-platform-verifier", "dep:tokio-rustls"]
+# TLS and native `crypto` through aws-lc-rs (needs a C compiler). Takes
+# precedence over `tls-ring` when both are on.
+tls-aws-lc = ["tls", "dep:aws-lc-rs", "rustls/aws_lc_rs"]
+# TLS and native `crypto` through ring, for builds without aws-lc.
+tls-ring = ["tls", "dep:ring", "rustls/ring", "dep:subtle"]
 
 [dependencies]
 rda-base = { workspace = true }
@@ -25,7 +34,13 @@ pin-project-lite = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 aws-lc-rs = { workspace = true, optional = true, features = ["aws-lc-sys", "prebuilt-nasm"] }
+ring = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+rustls-platform-verifier = { workspace = true, optional = true }
+# Constant-time comparison of the ring backend of `crypto`.
+subtle = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["rt", "time", "sync"] }
+tokio-rustls = { workspace = true, optional = true }
 tokio-util = { workspace = true, features = ["rt"] }
 
 # The suspend-aware clock behind `RealClock::boot`: `CLOCK_BOOTTIME` on
