@@ -565,6 +565,10 @@ impl HttpBot {
         shutdown: impl Future<Output = ()>,
     ) -> Result {
         let tracker = TaskTracker::new();
+        #[cfg(feature = "webhook-events")]
+        if let Some(events) = &self.webhook_events {
+            events.provide_http(&http);
+        }
         let endpoint = Arc::new(
             Interactions::new(
                 self.key,

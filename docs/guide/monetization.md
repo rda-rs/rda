@@ -301,7 +301,9 @@ reconciliation pass, which runs hourly by default (see below). With it,
 handlers run at least once per change still visible in Discord's
 listing and, barring failures, exactly once. A webhook event that
 arrives while the client is still starting waits up to two minutes for
-its REST client. An event passes as `via` to REST helpers, so a consumable
+its REST client. An `HttpBot` serving the webhook events gives the
+stream its REST client by itself; a stream behind a standalone
+`WebhookEvents` server needs one from `EntitlementEvents::http`. An event passes as `via` to REST helpers, so a consumable
 can be redeemed right in the handler with
 `ledger.redeem_event(&event, ..)`.
 

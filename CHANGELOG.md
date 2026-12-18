@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- An `HttpBot` serving webhook events gives the entitlement streams they
+  feed (`WebhookEvents::entitlement_events`) its own REST client when it
+  starts serving, so such a stream no longer needs
+  `EntitlementEvents::http`; a client set there is kept.
+  `WebhookEvents::entitlement_events` is now available without the
+  `gateway` feature, for HTTP-only bots.
 - Voice messages: `Reply::voice_message(VoiceMessage)` attaches a
   recording with its duration and waveform (`rda::builders::voice`) and
   sets the voice message flag. The recording is uploaded with an
