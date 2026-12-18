@@ -1636,3 +1636,100 @@ Whether the whole container is blurred until clicked. Off by default."""
 "{UnfurledMediaRequest,UnfurledMediaRequestWithAttachmentReferenceRequired}.url" = """
 Any URL, or `attachment://filename` for a file uploaded with the
 message."""
+
+# ---------------------------------------------------------------------------
+# Auto moderation
+# discord: discord-api-docs developers/resources/auto-moderation.mdx, "Auto
+# Moderation Rule Object" (Trigger Types, Trigger Metadata, Trigger
+# Metadata Field Limits, Keyword Preset Types, Event Types, Keyword
+# Matching Strategies), "Auto Moderation Action Object" (Action Types,
+# Action Metadata), "Auto Moderation Permission Requirements", "Create
+# Auto Moderation Rule", "Modify Auto Moderation Rule". Every rule
+# endpoint needs `MANAGE_GUILD`.
+"{KeywordUpsertRequest,DefaultKeywordListUpsertRequest,MLSpamUpsertRequest,MentionSpamUpsertRequest,UserProfileUpsertRequest}.name" = """
+The rule's name, up to 100 characters."""
+"{KeywordUpsertRequestPartial,DefaultKeywordListUpsertRequestPartial,MLSpamUpsertRequestPartial,MentionSpamUpsertRequestPartial,UserProfileUpsertRequestPartial}.name" = """
+The rule's new name, up to 100 characters."""
+"{KeywordUpsertRequest,DefaultKeywordListUpsertRequest,MLSpamUpsertRequest,MentionSpamUpsertRequest,UserProfileUpsertRequest}.event_type" = """
+When the rule is checked: when a member sends or edits a message, or
+when a member edits their profile."""
+"{KeywordUpsertRequestPartial,DefaultKeywordListUpsertRequestPartial,MLSpamUpsertRequestPartial,MentionSpamUpsertRequestPartial,UserProfileUpsertRequestPartial}.event_type" = """
+When the rule is checked: when a member sends or edits a message, or
+when a member edits their profile."""
+"{KeywordUpsertRequest,DefaultKeywordListUpsertRequest,MLSpamUpsertRequest,MentionSpamUpsertRequest,UserProfileUpsertRequest}.trigger_type" = """
+What the rule looks for. Each rule struct accepts only its own trigger
+type. A guild may have up to 6 keyword rules and one rule of each other
+trigger type."""
+"{KeywordUpsertRequestPartial,DefaultKeywordListUpsertRequestPartial,MLSpamUpsertRequestPartial,MentionSpamUpsertRequestPartial,UserProfileUpsertRequestPartial}.trigger_type" = """
+The rule's trigger type. Discord's documentation of rule edits does not
+list this field; the request schema does."""
+"{KeywordUpsertRequest,DefaultKeywordListUpsertRequest,MLSpamUpsertRequest,MentionSpamUpsertRequest,UserProfileUpsertRequest,KeywordUpsertRequestPartial,DefaultKeywordListUpsertRequestPartial,MLSpamUpsertRequestPartial,MentionSpamUpsertRequestPartial,UserProfileUpsertRequestPartial}.actions" = """
+What happens when the rule triggers, 1 to 5 actions."""
+"{KeywordUpsertRequest,DefaultKeywordListUpsertRequest,MLSpamUpsertRequest,MentionSpamUpsertRequest,UserProfileUpsertRequest}.enabled" = """
+Whether the rule is active. A new rule is disabled when it is unset."""
+"{KeywordUpsertRequestPartial,DefaultKeywordListUpsertRequestPartial,MLSpamUpsertRequestPartial,MentionSpamUpsertRequestPartial,UserProfileUpsertRequestPartial}.enabled" = """
+Whether the rule is active."""
+"{KeywordUpsertRequest,DefaultKeywordListUpsertRequest,MLSpamUpsertRequest,MentionSpamUpsertRequest,UserProfileUpsertRequest,KeywordUpsertRequestPartial,DefaultKeywordListUpsertRequestPartial,MLSpamUpsertRequestPartial,MentionSpamUpsertRequestPartial,UserProfileUpsertRequestPartial}.exempt_roles" = """
+Roles whose members the rule ignores, at most 20."""
+"{KeywordUpsertRequest,DefaultKeywordListUpsertRequest,MLSpamUpsertRequest,MentionSpamUpsertRequest,UserProfileUpsertRequest,KeywordUpsertRequestPartial,DefaultKeywordListUpsertRequestPartial,MLSpamUpsertRequestPartial,MentionSpamUpsertRequestPartial,UserProfileUpsertRequestPartial}.exempt_channels" = """
+Channels the rule ignores, at most 50."""
+"{KeywordUpsertRequest,KeywordUpsertRequestPartial}.trigger_metadata" = """
+The keywords, patterns and allowed words the rule matches against."""
+"{DefaultKeywordListUpsertRequest,DefaultKeywordListUpsertRequestPartial}.trigger_metadata" = """
+The preset word lists to use and the words to allow anyway."""
+"{MLSpamUpsertRequest,MLSpamUpsertRequestPartial}.trigger_metadata" = """
+Metadata for the spam trigger, which Discord's documentation lists no
+fields for; it is passed on as raw JSON."""
+"{MentionSpamUpsertRequest,MentionSpamUpsertRequestPartial}.trigger_metadata" = """
+The mention limit and whether mention raids are detected."""
+"{UserProfileUpsertRequest,UserProfileUpsertRequestPartial}.trigger_metadata" = """
+The keywords, patterns and allowed words the rule matches against member
+profiles."""
+"{KeywordTriggerMetadata,UserProfileMetadata}.keyword_filter" = """
+Words or phrases to look for, at most 1000 of up to 60 characters each,
+matched case-insensitively. A `*` at the start or end of a keyword makes
+it match the end or the start of a word (`*cat`, `cat*`), `*` on both
+sides matches anywhere (`*cat*`), and a keyword without `*` only matches
+whole words or phrases."""
+"{KeywordTriggerMetadata,UserProfileMetadata}.regex_patterns" = """
+Regular expressions to match, at most 10 of up to 260 characters each.
+Discord evaluates them with Rust regex syntax."""
+"{KeywordTriggerMetadata,UserProfileMetadata}.allow_list" = """
+Words or phrases that never trigger the rule, at most 100 of up to 60
+characters each; `*` works as in the keyword filter."""
+"DefaultKeywordListTriggerMetadata.allow_list" = """
+Words or phrases that never trigger the rule, at most 1000 of up to 60
+characters each; `*` works as in keyword filters."""
+"DefaultKeywordListTriggerMetadata.presets" = """
+Discord's predefined word lists to check: profanity, sexual content
+and slurs."""
+"MentionSpamTriggerMetadata.mention_total_limit" = """
+How many distinct user and role mentions a message may have, at most 50."""
+"MentionSpamTriggerMetadata.mention_raid_protection_enabled" = """
+Whether Discord also detects mention raids on its own."""
+"BlockMessageAction.type" = """
+Always the block message action: the message is not posted."""
+"BlockMessageAction.metadata" = """
+An optional explanation shown to the member."""
+"BlockMessageActionMetadata.custom_message" = """
+The explanation members see when their message is blocked. Discord
+documents a limit of 150 characters; the request schema allows 300."""
+"FlagToChannelAction.type" = """
+Always the alert action: the flagged content is logged to a channel."""
+"FlagToChannelAction.metadata" = """
+The channel to log to."""
+"FlagToChannelActionMetadata.channel_id" = """
+The existing channel flagged content is logged to."""
+"UserCommunicationDisabledAction.type" = """
+Always the timeout action. Only keyword and mention spam rules can use it,
+and creating it needs the `MODERATE_MEMBERS` permission."""
+"UserCommunicationDisabledAction.metadata" = """
+How long the timeout lasts."""
+"UserCommunicationDisabledActionMetadata.duration_seconds" = """
+The timeout length in seconds, at most 2419200 (4 weeks)."""
+"QuarantineUserAction.type" = """
+Always the block member interaction action: the member can no longer use
+text, voice or other interactions."""
+"QuarantineUserAction.metadata" = """
+Metadata for the action, which Discord's documentation lists no fields
+for; it is passed on as raw JSON."""

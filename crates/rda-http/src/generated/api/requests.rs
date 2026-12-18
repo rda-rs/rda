@@ -3109,11 +3109,15 @@ pub struct BlockMessageAction {
 }
 impl BlockMessageAction {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `kind`: Always the block message action: the message is not posted.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(kind: rda_model::automod::AutomodActionType) -> Self {
         Self { metadata: None, kind }
     }
-    /// The `metadata` field.
+    /// An optional explanation shown to the member.
     pub fn metadata(mut self, metadata: crate::api::BlockMessageActionMetadata) -> Self {
         self.metadata = Some(metadata);
         self
@@ -3145,7 +3149,8 @@ impl BlockMessageActionMetadata {
     pub fn new() -> Self {
         Self { custom_message: None }
     }
-    /// The `custom_message` field.
+    /// The explanation members see when their message is blocked. Discord
+    /// documents a limit of 150 characters; the request schema allows 300.
     pub fn custom_message(
         mut self,
         custom_message: impl Into<rda_model::str::Str>,
@@ -6088,7 +6093,8 @@ impl DefaultKeywordListTriggerMetadata {
             presets: None,
         }
     }
-    /// The `allow_list` field.
+    /// Words or phrases that never trigger the rule, at most 1000 of up to 60
+    /// characters each; `*` works as in keyword filters.
     pub fn allow_list(
         mut self,
         allow_list: impl IntoIterator<Item = rda_model::str::Str>,
@@ -6096,7 +6102,8 @@ impl DefaultKeywordListTriggerMetadata {
         self.allow_list = Some(allow_list.into_iter().collect());
         self
     }
-    /// The `presets` field.
+    /// Discord's predefined word lists to check: profanity, sexual content
+    /// and slurs.
     pub fn presets(
         mut self,
         presets: impl IntoIterator<Item = rda_model::automod::AutomodKeywordPresetType>,
@@ -6143,6 +6150,16 @@ pub struct DefaultKeywordListUpsertRequest {
 }
 impl DefaultKeywordListUpsertRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
+    ///   when a member edits their profile.
+    /// - `name`: The rule's name, up to 100 characters.
+    /// - `trigger_metadata`: The preset word lists to use and the words to allow anyway.
+    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
+    ///   type. A guild may have up to 6 keyword rules and one rule of each other
+    ///   trigger type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
@@ -6161,7 +6178,7 @@ impl DefaultKeywordListUpsertRequest {
             trigger_type,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -6171,12 +6188,12 @@ impl DefaultKeywordListUpsertRequest {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -6186,7 +6203,7 @@ impl DefaultKeywordListUpsertRequest {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -6253,7 +6270,7 @@ impl DefaultKeywordListUpsertRequestPartial {
             trigger_type: None,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -6263,12 +6280,13 @@ impl DefaultKeywordListUpsertRequestPartial {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or
+    /// when a member edits their profile.
     pub fn event_type(
         mut self,
         event_type: rda_model::automod::AutomodEventType,
@@ -6276,7 +6294,7 @@ impl DefaultKeywordListUpsertRequestPartial {
         self.event_type = Some(event_type);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -6286,7 +6304,7 @@ impl DefaultKeywordListUpsertRequestPartial {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -6296,12 +6314,12 @@ impl DefaultKeywordListUpsertRequestPartial {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `name` field.
+    /// The rule's new name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `trigger_metadata` field.
+    /// The preset word lists to use and the words to allow anyway.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: crate::api::DefaultKeywordListTriggerMetadata,
@@ -6309,7 +6327,8 @@ impl DefaultKeywordListUpsertRequestPartial {
         self.trigger_metadata = Some(trigger_metadata);
         self
     }
-    /// The `trigger_type` field.
+    /// The rule's trigger type. Discord's documentation of rule edits does not
+    /// list this field; the request schema does.
     pub fn trigger_type(
         mut self,
         trigger_type: rda_model::automod::AutomodTriggerType,
@@ -7003,6 +7022,11 @@ pub struct FlagToChannelAction {
 }
 impl FlagToChannelAction {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `metadata`: The channel to log to.
+    /// - `kind`: Always the alert action: the flagged content is logged to a channel.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         metadata: crate::api::FlagToChannelActionMetadata,
@@ -7031,6 +7055,10 @@ pub struct FlagToChannelActionMetadata {
 }
 impl FlagToChannelActionMetadata {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `channel_id`: The existing channel flagged content is logged to.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -9500,7 +9528,8 @@ impl KeywordTriggerMetadata {
             regex_patterns: None,
         }
     }
-    /// The `allow_list` field.
+    /// Words or phrases that never trigger the rule, at most 100 of up to 60
+    /// characters each; `*` works as in the keyword filter.
     pub fn allow_list(
         mut self,
         allow_list: impl IntoIterator<Item = rda_model::str::Str>,
@@ -9508,7 +9537,11 @@ impl KeywordTriggerMetadata {
         self.allow_list = Some(allow_list.into_iter().collect());
         self
     }
-    /// The `keyword_filter` field.
+    /// Words or phrases to look for, at most 1000 of up to 60 characters each,
+    /// matched case-insensitively. A `*` at the start or end of a keyword makes
+    /// it match the end or the start of a word (`*cat`, `cat*`), `*` on both
+    /// sides matches anywhere (`*cat*`), and a keyword without `*` only matches
+    /// whole words or phrases.
     pub fn keyword_filter(
         mut self,
         keyword_filter: impl IntoIterator<Item = rda_model::str::Str>,
@@ -9516,7 +9549,8 @@ impl KeywordTriggerMetadata {
         self.keyword_filter = Some(keyword_filter.into_iter().collect());
         self
     }
-    /// The `regex_patterns` field.
+    /// Regular expressions to match, at most 10 of up to 260 characters each.
+    /// Discord evaluates them with Rust regex syntax.
     pub fn regex_patterns(
         mut self,
         regex_patterns: impl IntoIterator<Item = rda_model::str::Str>,
@@ -9566,6 +9600,15 @@ pub struct KeywordUpsertRequest {
 }
 impl KeywordUpsertRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
+    ///   when a member edits their profile.
+    /// - `name`: The rule's name, up to 100 characters.
+    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
+    ///   type. A guild may have up to 6 keyword rules and one rule of each other
+    ///   trigger type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
@@ -9583,7 +9626,7 @@ impl KeywordUpsertRequest {
             trigger_type,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -9593,12 +9636,12 @@ impl KeywordUpsertRequest {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -9608,7 +9651,7 @@ impl KeywordUpsertRequest {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -9618,7 +9661,7 @@ impl KeywordUpsertRequest {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `trigger_metadata` field.
+    /// The keywords, patterns and allowed words the rule matches against.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: crate::api::KeywordTriggerMetadata,
@@ -9685,7 +9728,7 @@ impl KeywordUpsertRequestPartial {
             trigger_type: None,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -9695,12 +9738,13 @@ impl KeywordUpsertRequestPartial {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or
+    /// when a member edits their profile.
     pub fn event_type(
         mut self,
         event_type: rda_model::automod::AutomodEventType,
@@ -9708,7 +9752,7 @@ impl KeywordUpsertRequestPartial {
         self.event_type = Some(event_type);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -9718,7 +9762,7 @@ impl KeywordUpsertRequestPartial {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -9728,12 +9772,12 @@ impl KeywordUpsertRequestPartial {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `name` field.
+    /// The rule's new name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `trigger_metadata` field.
+    /// The keywords, patterns and allowed words the rule matches against.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: crate::api::KeywordTriggerMetadata,
@@ -9741,7 +9785,8 @@ impl KeywordUpsertRequestPartial {
         self.trigger_metadata = Some(trigger_metadata);
         self
     }
-    /// The `trigger_type` field.
+    /// The rule's trigger type. Discord's documentation of rule edits does not
+    /// list this field; the request schema does.
     pub fn trigger_type(
         mut self,
         trigger_type: rda_model::automod::AutomodTriggerType,
@@ -10063,7 +10108,7 @@ impl MentionSpamTriggerMetadata {
             mention_total_limit: None,
         }
     }
-    /// The `mention_raid_protection_enabled` field.
+    /// Whether Discord also detects mention raids on its own.
     pub fn mention_raid_protection_enabled(
         mut self,
         mention_raid_protection_enabled: bool,
@@ -10071,7 +10116,7 @@ impl MentionSpamTriggerMetadata {
         self.mention_raid_protection_enabled = Some(mention_raid_protection_enabled);
         self
     }
-    /// The `mention_total_limit` field.
+    /// How many distinct user and role mentions a message may have, at most 50.
     pub fn mention_total_limit(mut self, mention_total_limit: i64) -> Self {
         self.mention_total_limit = Some(mention_total_limit);
         self
@@ -10115,6 +10160,15 @@ pub struct MentionSpamUpsertRequest {
 }
 impl MentionSpamUpsertRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
+    ///   when a member edits their profile.
+    /// - `name`: The rule's name, up to 100 characters.
+    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
+    ///   type. A guild may have up to 6 keyword rules and one rule of each other
+    ///   trigger type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
@@ -10132,7 +10186,7 @@ impl MentionSpamUpsertRequest {
             trigger_type,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -10142,12 +10196,12 @@ impl MentionSpamUpsertRequest {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -10157,7 +10211,7 @@ impl MentionSpamUpsertRequest {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -10167,7 +10221,7 @@ impl MentionSpamUpsertRequest {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `trigger_metadata` field.
+    /// The mention limit and whether mention raids are detected.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: crate::api::MentionSpamTriggerMetadata,
@@ -10234,7 +10288,7 @@ impl MentionSpamUpsertRequestPartial {
             trigger_type: None,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -10244,12 +10298,13 @@ impl MentionSpamUpsertRequestPartial {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or
+    /// when a member edits their profile.
     pub fn event_type(
         mut self,
         event_type: rda_model::automod::AutomodEventType,
@@ -10257,7 +10312,7 @@ impl MentionSpamUpsertRequestPartial {
         self.event_type = Some(event_type);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -10267,7 +10322,7 @@ impl MentionSpamUpsertRequestPartial {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -10277,12 +10332,12 @@ impl MentionSpamUpsertRequestPartial {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `name` field.
+    /// The rule's new name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `trigger_metadata` field.
+    /// The mention limit and whether mention raids are detected.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: crate::api::MentionSpamTriggerMetadata,
@@ -10290,7 +10345,8 @@ impl MentionSpamUpsertRequestPartial {
         self.trigger_metadata = Some(trigger_metadata);
         self
     }
-    /// The `trigger_type` field.
+    /// The rule's trigger type. Discord's documentation of rule edits does not
+    /// list this field; the request schema does.
     pub fn trigger_type(
         mut self,
         trigger_type: rda_model::automod::AutomodTriggerType,
@@ -11247,6 +11303,15 @@ pub struct MlSpamUpsertRequest {
 }
 impl MlSpamUpsertRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
+    ///   when a member edits their profile.
+    /// - `name`: The rule's name, up to 100 characters.
+    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
+    ///   type. A guild may have up to 6 keyword rules and one rule of each other
+    ///   trigger type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
@@ -11264,7 +11329,7 @@ impl MlSpamUpsertRequest {
             trigger_type,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -11274,12 +11339,12 @@ impl MlSpamUpsertRequest {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -11289,7 +11354,7 @@ impl MlSpamUpsertRequest {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -11299,7 +11364,8 @@ impl MlSpamUpsertRequest {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `trigger_metadata` field.
+    /// Metadata for the spam trigger, which Discord's documentation lists no
+    /// fields for; it is passed on as raw JSON.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: rda_model::raw::RawValue,
@@ -11366,7 +11432,7 @@ impl MlSpamUpsertRequestPartial {
             trigger_type: None,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -11376,12 +11442,13 @@ impl MlSpamUpsertRequestPartial {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or
+    /// when a member edits their profile.
     pub fn event_type(
         mut self,
         event_type: rda_model::automod::AutomodEventType,
@@ -11389,7 +11456,7 @@ impl MlSpamUpsertRequestPartial {
         self.event_type = Some(event_type);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -11399,7 +11466,7 @@ impl MlSpamUpsertRequestPartial {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -11409,12 +11476,13 @@ impl MlSpamUpsertRequestPartial {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `name` field.
+    /// The rule's new name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `trigger_metadata` field.
+    /// Metadata for the spam trigger, which Discord's documentation lists no
+    /// fields for; it is passed on as raw JSON.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: rda_model::raw::RawValue,
@@ -11422,7 +11490,8 @@ impl MlSpamUpsertRequestPartial {
         self.trigger_metadata = Some(trigger_metadata);
         self
     }
-    /// The `trigger_type` field.
+    /// The rule's trigger type. Discord's documentation of rule edits does not
+    /// list this field; the request schema does.
     pub fn trigger_type(
         mut self,
         trigger_type: rda_model::automod::AutomodTriggerType,
@@ -12185,11 +12254,17 @@ pub struct QuarantineUserAction {
 }
 impl QuarantineUserAction {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `kind`: Always the block member interaction action: the member can no longer use
+    ///   text, voice or other interactions.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(kind: rda_model::automod::AutomodActionType) -> Self {
         Self { metadata: None, kind }
     }
-    /// The `metadata` field.
+    /// Metadata for the action, which Discord's documentation lists no fields
+    /// for; it is passed on as raw JSON.
     pub fn metadata(mut self, metadata: rda_model::raw::RawValue) -> Self {
         self.metadata = Some(metadata);
         self
@@ -17464,6 +17539,12 @@ pub struct UserCommunicationDisabledAction {
 }
 impl UserCommunicationDisabledAction {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `metadata`: How long the timeout lasts.
+    /// - `kind`: Always the timeout action. Only keyword and mention spam rules can use it,
+    ///   and creating it needs the `MODERATE_MEMBERS` permission.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         metadata: crate::api::UserCommunicationDisabledActionMetadata,
@@ -17496,7 +17577,7 @@ impl UserCommunicationDisabledActionMetadata {
     pub fn new() -> Self {
         Self { duration_seconds: None }
     }
-    /// The `duration_seconds` field.
+    /// The timeout length in seconds, at most 2419200 (4 weeks).
     pub fn duration_seconds(mut self, duration_seconds: i64) -> Self {
         self.duration_seconds = Some(duration_seconds);
         self
@@ -17538,7 +17619,8 @@ impl UserProfileMetadata {
             regex_patterns: None,
         }
     }
-    /// The `allow_list` field.
+    /// Words or phrases that never trigger the rule, at most 100 of up to 60
+    /// characters each; `*` works as in the keyword filter.
     pub fn allow_list(
         mut self,
         allow_list: impl IntoIterator<Item = rda_model::str::Str>,
@@ -17546,7 +17628,11 @@ impl UserProfileMetadata {
         self.allow_list = Some(allow_list.into_iter().collect());
         self
     }
-    /// The `keyword_filter` field.
+    /// Words or phrases to look for, at most 1000 of up to 60 characters each,
+    /// matched case-insensitively. A `*` at the start or end of a keyword makes
+    /// it match the end or the start of a word (`*cat`, `cat*`), `*` on both
+    /// sides matches anywhere (`*cat*`), and a keyword without `*` only matches
+    /// whole words or phrases.
     pub fn keyword_filter(
         mut self,
         keyword_filter: impl IntoIterator<Item = rda_model::str::Str>,
@@ -17554,7 +17640,8 @@ impl UserProfileMetadata {
         self.keyword_filter = Some(keyword_filter.into_iter().collect());
         self
     }
-    /// The `regex_patterns` field.
+    /// Regular expressions to match, at most 10 of up to 260 characters each.
+    /// Discord evaluates them with Rust regex syntax.
     pub fn regex_patterns(
         mut self,
         regex_patterns: impl IntoIterator<Item = rda_model::str::Str>,
@@ -17604,6 +17691,17 @@ pub struct UserProfileUpsertRequest {
 }
 impl UserProfileUpsertRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
+    ///   when a member edits their profile.
+    /// - `name`: The rule's name, up to 100 characters.
+    /// - `trigger_metadata`: The keywords, patterns and allowed words the rule matches against member
+    ///   profiles.
+    /// - `trigger_type`: What the rule looks for. Each rule struct accepts only its own trigger
+    ///   type. A guild may have up to 6 keyword rules and one rule of each other
+    ///   trigger type.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
@@ -17622,7 +17720,7 @@ impl UserProfileUpsertRequest {
             trigger_type,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -17632,12 +17730,12 @@ impl UserProfileUpsertRequest {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -17647,7 +17745,7 @@ impl UserProfileUpsertRequest {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -17714,7 +17812,7 @@ impl UserProfileUpsertRequestPartial {
             trigger_type: None,
         }
     }
-    /// The `actions` field.
+    /// What happens when the rule triggers, 1 to 5 actions.
     pub fn actions(
         mut self,
         actions: impl IntoIterator<
@@ -17724,12 +17822,13 @@ impl UserProfileUpsertRequestPartial {
         self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
-    /// The `enabled` field.
+    /// Whether the rule is active.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
-    /// The `event_type` field.
+    /// When the rule is checked: when a member sends or edits a message, or
+    /// when a member edits their profile.
     pub fn event_type(
         mut self,
         event_type: rda_model::automod::AutomodEventType,
@@ -17737,7 +17836,7 @@ impl UserProfileUpsertRequestPartial {
         self.event_type = Some(event_type);
         self
     }
-    /// The `exempt_channels` field.
+    /// Channels the rule ignores, at most 50.
     pub fn exempt_channels(
         mut self,
         exempt_channels: impl IntoIterator<
@@ -17747,7 +17846,7 @@ impl UserProfileUpsertRequestPartial {
         self.exempt_channels = Some(exempt_channels.into_iter().collect());
         self
     }
-    /// The `exempt_roles` field.
+    /// Roles whose members the rule ignores, at most 20.
     pub fn exempt_roles(
         mut self,
         exempt_roles: impl IntoIterator<
@@ -17757,12 +17856,13 @@ impl UserProfileUpsertRequestPartial {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The `name` field.
+    /// The rule's new name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `trigger_metadata` field.
+    /// The keywords, patterns and allowed words the rule matches against member
+    /// profiles.
     pub fn trigger_metadata(
         mut self,
         trigger_metadata: crate::api::UserProfileMetadata,
@@ -17770,7 +17870,8 @@ impl UserProfileUpsertRequestPartial {
         self.trigger_metadata = Some(trigger_metadata);
         self
     }
-    /// The `trigger_type` field.
+    /// The rule's trigger type. Discord's documentation of rule edits does not
+    /// list this field; the request schema does.
     pub fn trigger_type(
         mut self,
         trigger_type: rda_model::automod::AutomodTriggerType,
