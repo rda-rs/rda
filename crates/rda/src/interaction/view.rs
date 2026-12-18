@@ -20,10 +20,8 @@
 //! [`Ctx::reply_view`](super::ctx::Ctx::reply_view):
 //!
 //! ```no_run
-//! use rda::interaction::IncomingInteraction;
 //! use rda::interaction::view::{Ui, View};
 //! use rda::prelude::*;
-//! use rda_base::rt::BoxFuture;
 //!
 //! struct Counter {
 //!     count: i64,
@@ -35,18 +33,14 @@
 //!         ui.buttons([("+1", "inc"), ("-1", "dec")]);
 //!     }
 //!
-//!     fn on_action<'a>(
-//!         &'a mut self,
-//!         action: &'a str,
-//!         _interaction: &'a IncomingInteraction,
-//!     ) -> BoxFuture<'a, ()> {
+//!     async fn on_action(&mut self, _ctx: ComponentCtx, action: &str) -> Result {
 //!         match action {
 //!             "inc" => self.count += 1,
 //!             "dec" => self.count -= 1,
 //!             _ => {}
 //!         }
 //!         // Nothing sent: the message is updated to the new render.
-//!         Box::pin(async {})
+//!         Ok(())
 //!     }
 //! }
 //!
@@ -58,11 +52,20 @@
 //! }
 //! ```
 //!
+//! # Errors in actions
+//!
+//! An action returns [`Result`]: an error goes to the router's error
+//! handlers ([`Router::on_error`](super::router::Router::on_error)) as a
+//! command's would, or is shown with the default presentation, and the
+//! message keeps its old render. The View stays open with the state the
+//! action left, so the next click renders that.
+//!
 #![cfg_attr(feature = "gateway", doc = "[`Client`]: crate::client::Client")]
 #![cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
 
 use std::collections::HashMap;
 use std::fmt;
+use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -75,7 +78,9 @@ use rda_http::builders::component::{Button, Component, Select};
 use rda_model::id::UserId;
 
 use super::IncomingInteraction;
-use super::ctx::States;
+use super::component::ComponentCtx;
+use super::ctx::{Ctx, States};
+use crate::error::Result;
 use crate::sync::SharedFn;
 
 /// The prefix of the custom IDs of View components.
@@ -89,20 +94,53 @@ const EXPIRED: &str = "This menu expired.";
 
 /// A message whose components drive a state: implement it on the state
 /// struct.
-pub trait View: MaybeSend + 'static {
+///
+/// Write [`on_action`](Self::on_action) as an `async fn`. The same trait
+/// drives in-memory Views (opened with
+/// [`Ctx::reply_view`](super::ctx::Ctx::reply_view)) and, together with
+/// `PersistentView` (feature `persistent-views`), Views whose state is
+/// kept in the message.
+pub trait View: MaybeSend + Sized + 'static {
     /// Builds the message for the current state. Name each interactive
     /// component's action through `ui`.
     fn render(&self, ui: &mut Ui);
 
     /// Handles a click on the component with `action`. Answer through
-    /// `interaction.responder` only to send something besides the new
-    /// render (such as an ephemeral note): if the action sends nothing, the
-    /// View's message is updated to the new render.
-    fn on_action<'a>(
-        &'a mut self,
-        action: &'a str,
-        interaction: &'a IncomingInteraction,
-    ) -> BoxFuture<'a, ()>;
+    /// `ctx` only to send something besides the new render (such as an
+    /// ephemeral note with `ctx.reply(..).ephemeral()`): if the action
+    /// sends nothing, the View's message is updated to the new render;
+    /// if it did answer, the message is edited to the new render by its
+    /// ID instead.
+    ///
+    /// Clicks on one View run one at a time, so `&mut self` needs no
+    /// lock.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`](crate::Error): it goes to the router's error handlers
+    /// as a command's error would, and the message keeps its old render.
+    fn on_action(
+        &mut self,
+        ctx: ComponentCtx,
+        action: &str,
+    ) -> impl Future<Output = Result> + MaybeSend;
+}
+
+/// [`View`] as a trait object, for the store of open Views.
+trait ErasedView: MaybeSend {
+    fn render(&self, ui: &mut Ui);
+
+    fn on_action<'a>(&'a mut self, ctx: ComponentCtx, action: &'a str) -> BoxFuture<'a, Result>;
+}
+
+impl<V: View> ErasedView for V {
+    fn render(&self, ui: &mut Ui) {
+        View::render(self, ui);
+    }
+
+    fn on_action<'a>(&'a mut self, ctx: ComponentCtx, action: &'a str) -> BoxFuture<'a, Result> {
+        Box::pin(View::on_action(self, ctx, action))
+    }
 }
 
 /// Collects a View's message while it renders.
@@ -191,7 +229,7 @@ impl Ui {
 
 /// An open View.
 struct Slot {
-    view: crate::sync::Mutex<Box<dyn View>>,
+    view: crate::sync::Mutex<Box<dyn ErasedView>>,
     owner: Option<UserId>,
     /// The shared values of the handler that opened the View, for its
     /// actions; `None` when opened outside a handler.
@@ -261,7 +299,7 @@ impl Views {
     /// away), and returns its first render: send it as a reply.
     ///
     /// Actions of a View opened here see no shared values
-    /// ([`IncomingInteraction::state`] fails); open it with
+    /// ([`ComponentCtx::state`] fails); open it with
     /// [`Ctx::open_view`](super::ctx::Ctx::open_view) for that.
     pub fn open(&self, view: impl View, owner: Option<UserId>) -> Reply {
         self.open_with_states(view, owner, None)
@@ -315,12 +353,22 @@ impl Views {
     }
 
     /// Handles a click on a View component: checks the owner, runs the
-    /// action, and updates the message to the new render if the action
-    /// sent nothing. A click on a closed View gets an ephemeral "expired"
-    /// answer, and so does one whose custom ID starts with
-    /// [`VIEW_PREFIX`] but is no View's (such as a stale or hand-made
-    /// one), so every click passed here is answered.
-    pub async fn dispatch(&self, mut interaction: IncomingInteraction) {
+    /// action, and updates the message to the new render. A click on a
+    /// closed View gets an ephemeral "expired" answer, and so does one
+    /// whose custom ID starts with [`VIEW_PREFIX`] but is no View's (such
+    /// as a stale or hand-made one), so every click passed here is
+    /// answered unless an error is returned.
+    ///
+    /// The interaction worker calls it through
+    /// [`InteractionHandler::handle_view`](super::InteractionHandler::handle_view),
+    /// which hands an error to the router's error handlers.
+    ///
+    /// # Errors
+    ///
+    /// The action's error, which leaves the message as it was; an error
+    /// when the interaction names no user (Discord sends one for every
+    /// click) or the new render cannot be sent.
+    pub async fn dispatch(&self, mut interaction: IncomingInteraction) -> Result {
         let parsed = interaction
             .core
             .custom_id
@@ -340,7 +388,7 @@ impl Views {
             {
                 tracing::warn!(%error, "could not answer a click on a closed View");
             }
-            return;
+            return Ok(());
         };
         if slot.owner.is_some() && slot.owner != interaction.core.user_id {
             let text = super::messages::Translator::new(&interaction.states, &interaction.payload)
@@ -351,7 +399,7 @@ impl Views {
             {
                 tracing::warn!(%error, "could not turn away a click on someone else's View");
             }
-            return;
+            return Ok(());
         }
         if let Some(states) = &slot.states {
             interaction.states = states.clone();
@@ -362,17 +410,17 @@ impl Views {
         if let Some(timer) = &*slot.timer.lock().unwrap_or_else(PoisonError::into_inner) {
             timer.reset(rda_rt::timer::Deadline::Mono(deadline));
         }
+        let ctx = ComponentCtx::new(Ctx::new(interaction)?)?;
         // One click at a time per View.
         let mut view = slot.view.lock().await;
-        view.on_action(&action, &interaction).await;
+        view.on_action(ctx, &action).await?;
         let reply = render(&**view, id);
         drop(view);
         // Pending: the update is the click's answer. If the action answered
         // already, the responder edits the View's message by its ID instead
         // (the action's answer is now the interaction's response).
-        if let Err(error) = responder.update(reply).await {
-            tracing::warn!(%error, "could not update a View's message after a click");
-        }
+        responder.update(reply).await?;
+        Ok(())
     }
 
     fn slots(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Arc<Slot>>> {
@@ -450,7 +498,7 @@ fn random_start(clock: &dyn Clock) -> u64 {
 }
 
 /// Renders `view` with the custom IDs of View `id`.
-fn render(view: &dyn View, id: u64) -> Reply {
+fn render(view: &dyn ErasedView, id: u64) -> Reply {
     let mut ui = Ui {
         ids: Ids::Prefix(format!("{VIEW_PREFIX}{id:x}:")),
         reply: Reply::new(),

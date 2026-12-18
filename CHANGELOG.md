@@ -3633,6 +3633,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `View` and `PersistentView` share one handler shape.
+  `View::on_action(&mut self, ctx: ComponentCtx, action)` returns
+  `rda::Result` and is written as an `async fn`; it gets the click's
+  `ComponentCtx` instead of the raw `IncomingInteraction`. An action's
+  error goes to the router's error handlers (`on_error`) as a command's
+  would, and the message keeps its old render. `PersistentView` is now
+  an extension of `View`: implement `View` for `render` and `on_action`,
+  and `PersistentView` only for `NAME`, `VERSION`, `STATE_IN_KV`,
+  `REMOVE_ON_EXPIRY` and `ttl`. `Views::dispatch` returns the action's
+  error, and the interaction worker runs View clicks through the new
+  `InteractionHandler::handle_view`, so `TestBot` waits for them like
+  any other handler.
 - **Breaking:** the `Section` and `File` variants of
   `rda_model::component::MessageComponent` and `ContainerChild` hold
   their component in a `Box` (`Section(Box<SectionComponent>)`). They

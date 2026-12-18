@@ -440,6 +440,27 @@ pub trait InteractionHandler: MaybeSend + MaybeSync + 'static {
         let _ = interaction;
         ResponseSettings::new()
     }
+
+    /// The work for a click on an in-memory View's component (a custom ID
+    /// starting with [`VIEW_PREFIX`](super::view::VIEW_PREFIX)), which
+    /// `views` runs instead of a route. Default: run it with
+    /// [`Views::dispatch`] and answer an error with
+    /// [`present_error`](super::router::present_error). A
+    /// [`Router`](super::router::Router) hands the error to its error
+    /// handlers first.
+    fn handle_view(
+        &self,
+        interaction: IncomingInteraction,
+        views: Views,
+    ) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            let responder = interaction.responder.clone();
+            if let Err(error) = views.dispatch(interaction).await {
+                super::router::log_handler_error(Some("view"), &error);
+                super::router::present_error(&responder, &error).await;
+            }
+        })
+    }
 }
 
 impl<F, Fut> InteractionHandler for F
@@ -459,6 +480,14 @@ impl<H: InteractionHandler> InteractionHandler for Arc<H> {
 
     fn settings(&self, interaction: &IncomingInteraction) -> ResponseSettings {
         (**self).settings(interaction)
+    }
+
+    fn handle_view(
+        &self,
+        interaction: IncomingInteraction,
+        views: Views,
+    ) -> BoxFuture<'static, ()> {
+        (**self).handle_view(interaction, views)
     }
 }
 
@@ -886,10 +915,7 @@ impl InteractionWorker {
                 .as_deref()
                 .is_some_and(Views::is_view_id);
             let work = match &inner.config.views {
-                Some(views) if to_view => {
-                    let views = views.clone();
-                    Box::pin(async move { views.dispatch(interaction).await })
-                }
+                Some(views) if to_view => inner.handler.handle_view(interaction, views.clone()),
                 _ => inner.handler.handle(interaction),
             };
             let handler = CatchUnwind(Box::pin(work.instrument(span)));

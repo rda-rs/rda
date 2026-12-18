@@ -7,13 +7,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda::client::Client;
-use rda::interaction::IncomingInteraction;
+use rda::interaction::component::ComponentCtx;
 use rda::interaction::ctx::Ctx;
 use rda::interaction::persistent::PersistentView;
 use rda::interaction::router::Router;
-use rda::interaction::view::Ui;
+use rda::interaction::view::{Ui, View};
 use rda::store::Store;
-use rda_base::rt::BoxFuture;
 use rda_base::time::{JumpKind, Wall};
 use rda_http::route::Method;
 use rda_model::id::{ChannelId, MessageId};
@@ -36,24 +35,22 @@ struct Counter {
     count: u32,
 }
 
-impl PersistentView for Counter {
-    const NAME: &'static str = "counter";
-
+impl View for Counter {
     fn render(&self, ui: &mut Ui) {
         ui.content(format!("Count: {}", self.count));
         ui.buttons([("+1", "inc")]);
     }
 
-    fn on_action<'a>(
-        &'a mut self,
-        action: &'a str,
-        _interaction: &'a IncomingInteraction,
-    ) -> BoxFuture<'a, rda::Result> {
+    async fn on_action(&mut self, _ctx: ComponentCtx, action: &str) -> rda::Result {
         if action == "inc" {
             self.count += 1;
         }
-        Box::pin(async { Ok(()) })
+        Ok(())
     }
+}
+
+impl PersistentView for Counter {
+    const NAME: &'static str = "counter";
 
     fn ttl(&self) -> Duration {
         Duration::from_secs(10 * 60)
@@ -66,23 +63,21 @@ struct Tally {
     count: u32,
 }
 
-impl PersistentView for Tally {
-    const NAME: &'static str = "tally";
-    const REMOVE_ON_EXPIRY: bool = true;
-
+impl View for Tally {
     fn render(&self, ui: &mut Ui) {
         ui.content(format!("Tally: {}", self.count));
         ui.buttons([("+1", "inc")]);
     }
 
-    fn on_action<'a>(
-        &'a mut self,
-        _action: &'a str,
-        _interaction: &'a IncomingInteraction,
-    ) -> BoxFuture<'a, rda::Result> {
+    async fn on_action(&mut self, _ctx: ComponentCtx, _action: &str) -> rda::Result {
         self.count += 1;
-        Box::pin(async { Ok(()) })
+        Ok(())
     }
+}
+
+impl PersistentView for Tally {
+    const NAME: &'static str = "tally";
+    const REMOVE_ON_EXPIRY: bool = true;
 
     fn ttl(&self) -> Duration {
         Duration::from_secs(10 * 60)
@@ -102,22 +97,20 @@ struct Notes {
     lines: Vec<String>,
 }
 
-impl PersistentView for Notes {
-    const NAME: &'static str = "notes";
-
+impl View for Notes {
     fn render(&self, ui: &mut Ui) {
         ui.content(self.lines.join("\n"));
         ui.buttons([("Add", "add")]);
     }
 
-    fn on_action<'a>(
-        &'a mut self,
-        _action: &'a str,
-        _interaction: &'a IncomingInteraction,
-    ) -> BoxFuture<'a, rda::Result> {
+    async fn on_action(&mut self, _ctx: ComponentCtx, _action: &str) -> rda::Result {
         self.lines.push(format!("line {}", self.lines.len() + 1));
-        Box::pin(async { Ok(()) })
+        Ok(())
     }
+}
+
+impl PersistentView for Notes {
+    const NAME: &'static str = "notes";
 }
 
 /// Opens a counter

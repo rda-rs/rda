@@ -1296,6 +1296,37 @@ impl InteractionHandler for Router {
             }
         })
     }
+
+    fn handle_view(
+        &self,
+        mut interaction: IncomingInteraction,
+        views: super::view::Views,
+    ) -> BoxFuture<'static, ()> {
+        interaction.states = self.states.clone();
+        // A View has no route, so only the global error handler applies.
+        let error_handlers = self.error_handlers(&[]);
+        let translator = Translator::new(&interaction.states, &interaction.payload);
+        Box::pin(async move {
+            let core = interaction.core.clone();
+            let responder = interaction.responder.clone();
+            let states = interaction.states.clone();
+            let Err(error) = views.dispatch(interaction).await else {
+                return;
+            };
+            crate::observe::handler_error(responder.http(), "view", &error);
+            log_handler_error(Some("view"), &error);
+            let source = ErrorSource::Interaction {
+                core,
+                responder: responder.clone(),
+                states,
+            };
+            if let Some(error) =
+                run_error_handlers(&error_handlers, error, &source, &translator).await
+            {
+                present(&responder, &error, &translator).await;
+            }
+        })
+    }
 }
 
 /// Discord's number for the kind of command `core` invokes.

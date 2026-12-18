@@ -119,6 +119,19 @@ impl InteractionHandler for Tracked {
     fn settings(&self, interaction: &IncomingInteraction) -> ResponseSettings {
         self.router.settings(interaction)
     }
+
+    fn handle_view(
+        &self,
+        interaction: IncomingInteraction,
+        views: rda::interaction::view::Views,
+    ) -> BoxFuture<'static, ()> {
+        let notify = Notify(self.done.clone());
+        let work = self.router.handle_view(interaction, views);
+        Box::pin(async move {
+            work.await;
+            drop(notify);
+        })
+    }
 }
 
 impl TestBot {
@@ -415,18 +428,8 @@ impl TestBot {
         let before = self.discord.calls().len();
         self.accept(&payload);
         // The worker drops malformed interactions without running anything.
-        let to_view = payload
-            .pointer("/data/custom_id")
-            .and_then(Value::as_str)
-            .is_some_and(rda::interaction::view::Views::is_view_id);
-        if to_view {
-            // View clicks skip the handler, so no `done` comes; a View
-            // always answers the click, so wait for that request.
-            self.discord.wait_for_calls(before + 1).await;
-        } else {
-            let mut done = self.done.lock().await;
-            let _ = done.recv().await;
-        }
+        let mut done = self.done.lock().await;
+        let _ = done.recv().await;
         let calls = self.discord.calls().split_off(before);
         TestOutcome {
             responses: calls.into_iter().filter_map(Response::from_call).collect(),

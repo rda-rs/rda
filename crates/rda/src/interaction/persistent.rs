@@ -1,8 +1,8 @@
 //! Persistent Views: Views whose components keep working after a restart.
 //!
-//! An in-memory [`View`](super::view::View) lives in the process that
-//! opened it. A [`PersistentView`] keeps its whole state in the message
-//! instead: every component's custom ID carries the View's type, the
+//! An in-memory [`View`] lives in the process that opened it. A
+//! [`PersistentView`] is a [`View`] that keeps its whole state in the
+//! message instead: every component's custom ID carries the View's type, the
 //! action and the serialized state, signed by the bot with an expiry. A
 //! click after a restart (or on another process of the same bot) finds the
 //! View's type by its tag, checks the signature, rebuilds the state from
@@ -25,11 +25,9 @@
 //!
 //! ```no_run
 //! use std::sync::Arc;
-//! use rda::interaction::IncomingInteraction;
 //! use rda::interaction::persistent::PersistentView;
-//! use rda::interaction::view::Ui;
+//! use rda::interaction::view::{Ui, View};
 //! use rda::prelude::*;
-//! use rda_base::rt::BoxFuture;
 //! use rda_rt::crypto::{CustomIdSigner, SigningKey};
 //!
 //! #[derive(serde::Serialize, serde::Deserialize)]
@@ -37,26 +35,24 @@
 //!     count: i64,
 //! }
 //!
-//! impl PersistentView for Counter {
-//!     const NAME: &'static str = "counter";
-//!
+//! impl View for Counter {
 //!     fn render(&self, ui: &mut Ui) {
 //!         ui.content(format!("Count: **{}**", self.count));
 //!         ui.buttons([("+1", "inc"), ("-1", "dec")]);
 //!     }
 //!
-//!     fn on_action<'a>(
-//!         &'a mut self,
-//!         action: &'a str,
-//!         _interaction: &'a IncomingInteraction,
-//!     ) -> BoxFuture<'a, rda::Result> {
+//!     async fn on_action(&mut self, _ctx: ComponentCtx, action: &str) -> Result {
 //!         match action {
 //!             "inc" => self.count += 1,
 //!             "dec" => self.count -= 1,
 //!             _ => {}
 //!         }
-//!         Box::pin(async { Ok(()) })
+//!         Ok(())
 //!     }
+//! }
+//!
+//! impl PersistentView for Counter {
+//!     const NAME: &'static str = "counter";
 //! }
 //!
 //! /// A counter that survives restarts
@@ -122,10 +118,11 @@ use rda_rt::crypto::{CustomIdSigner, SignError, SignedIdError};
 use rda_store::Expect;
 
 use super::IncomingInteraction;
+use super::component::ComponentCtx;
 use super::ctx::{Ctx, States};
 use super::reply::ReplyHandle;
 use super::router::Router;
-use super::view::Ui;
+use super::view::{Ui, View};
 use crate::base64url::{decode, encode};
 use crate::error::{Error, Result};
 use crate::jobs::{JobCtx, JobHandler, JobOptions, Jobs};
@@ -154,11 +151,17 @@ const EXPIRED: &str = "This menu expired.";
 const INVALID: &str = "This button is no longer valid.";
 const NOT_YOURS: &str = "This menu isn't yours.";
 
-/// A View whose state lives in its message, so that it keeps working
+/// A [`View`] whose state lives in its message, so that it keeps working
 /// after a restart. See the [module docs](self).
 ///
+/// The View's [`render`](View::render) and [`on_action`](View::on_action)
+/// are the same as for an in-memory View; this trait adds what the
+/// custom IDs need. An error from `on_action` goes to the router's error
+/// handlers as a handler's would, and the message keeps its old render.
+///
 /// The state is the type itself, serialized with serde; keep it small.
-pub trait PersistentView: Serialize + DeserializeOwned + Send + Sync + 'static {
+/// Action names must not contain `:`.
+pub trait PersistentView: View + Serialize + DeserializeOwned + Send + Sync {
     /// The type's name in custom IDs, unique among the bot's persistent
     /// Views (for example `"ticket"`). Changing it ends every open View of
     /// the type.
@@ -173,31 +176,6 @@ pub trait PersistentView: Serialize + DeserializeOwned + Send + Sync + 'static {
     /// not lose a change of (see [Concurrency](self#concurrency)).
     const STATE_IN_KV: bool = false;
 
-    /// Builds the message for the current state. Name each interactive
-    /// component's action through `ui`; action names must not contain
-    /// `:`.
-    fn render(&self, ui: &mut Ui);
-
-    /// Handles a click on the component with `action`, then the message
-    /// is updated to the new render. Answer through
-    /// `interaction.responder` only to send something besides it.
-    ///
-    /// # Errors
-    ///
-    /// An error goes to the router's error handlers as a handler's would,
-    /// and the message keeps its old render.
-    fn on_action<'a>(
-        &'a mut self,
-        action: &'a str,
-        interaction: &'a IncomingInteraction,
-    ) -> BoxFuture<'a, Result>;
-
-    /// How long the components of a render stay valid. Default
-    /// [`DEFAULT_PERSISTENT_VIEW_TTL`].
-    fn ttl(&self) -> Duration {
-        DEFAULT_PERSISTENT_VIEW_TTL
-    }
-
     /// Whether the components are removed from the View's message when it
     /// expires, so nobody clicks a dead button. Needs the
     /// [`PersistentViewExpiry`] job registered with the bot's
@@ -205,6 +183,12 @@ pub trait PersistentView: Serialize + DeserializeOwned + Send + Sync + 'static {
     /// until it expires. Default `false`: an expired View keeps its
     /// components, and a click on them gets the expired note.
     const REMOVE_ON_EXPIRY: bool = false;
+
+    /// How long the components of a render stay valid. Default
+    /// [`DEFAULT_PERSISTENT_VIEW_TTL`].
+    fn ttl(&self) -> Duration {
+        DEFAULT_PERSISTENT_VIEW_TTL
+    }
 }
 
 /// The type tag of `T` in custom IDs: four characters derived from its
@@ -698,14 +682,15 @@ async fn click<T: PersistentView>(
         note(&interaction, messages::NOT_YOURS, NOT_YOURS).await;
         return Ok(());
     }
-    view.on_action(action, &interaction).await?;
+    let responder = interaction.responder.clone();
+    let (channel, message) = (interaction.core.channel_id, interaction.core.message_id);
+    let ctx = ComponentCtx::new(Ctx::new(interaction)?)?;
+    view.on_action(ctx, action).await?;
     let reply = views.render_with(&view, owner, record).await?;
     // If the action answered already, the responder edits the View's
     // message by its ID instead.
-    interaction.responder.update(reply).await?;
-    if let (Some(channel), Some(message)) =
-        (interaction.core.channel_id, interaction.core.message_id)
-    {
+    responder.update(reply).await?;
+    if let (Some(channel), Some(message)) = (channel, message) {
         views.expire_later(&view, channel, message).await;
     }
     Ok(())
@@ -957,21 +942,19 @@ mod tests {
         count: u32,
     }
 
-    impl PersistentView for LongAction {
-        const NAME: &'static str = "long";
-
+    impl View for LongAction {
         fn render(&self, ui: &mut Ui) {
             ui.content(format!("Count: {}", self.count));
             ui.buttons([("+1", "x".repeat(120).as_str())]);
         }
 
-        fn on_action<'a>(
-            &'a mut self,
-            _action: &'a str,
-            _interaction: &'a IncomingInteraction,
-        ) -> BoxFuture<'a, Result> {
-            Box::pin(async { Ok(()) })
+        async fn on_action(&mut self, _ctx: ComponentCtx, _action: &str) -> Result {
+            Ok(())
         }
+    }
+
+    impl PersistentView for LongAction {
+        const NAME: &'static str = "long";
 
         fn ttl(&self) -> Duration {
             Duration::from_secs(60)

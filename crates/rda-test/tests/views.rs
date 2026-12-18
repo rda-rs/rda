@@ -6,10 +6,9 @@
 mod support;
 
 use rda::client::Client;
-use rda::interaction::IncomingInteraction;
+use rda::interaction::component::ComponentCtx;
 use rda::interaction::ctx::{Ctx, State};
 use rda::interaction::view::{Ui, View};
-use rda_base::rt::BoxFuture;
 use rda_model::id::GuildId;
 use rda_model::secret::Token;
 use support::{LIMIT, click, connected, slash};
@@ -26,25 +25,20 @@ struct Counter {
 impl View for Counter {
     fn render(&self, ui: &mut Ui) {
         ui.content(format!("Count: {}", self.count));
-        ui.buttons([("+1", "inc")]);
+        ui.buttons([("+1", "inc"), ("Fail", "fail")]);
     }
 
-    fn on_action<'a>(
-        &'a mut self,
-        action: &'a str,
-        interaction: &'a IncomingInteraction,
-    ) -> BoxFuture<'a, ()> {
-        Box::pin(async move {
-            if action == "inc" {
-                self.count += 1;
-            }
-            // The action sees the shared values of the handler that opened
-            // the View.
-            if let Ok(report) = interaction.state::<Report>() {
-                let Report(sender) = &*report;
-                let _ = sender.send(format!("{action} -> {}", self.count));
-            }
-        })
+    async fn on_action(&mut self, ctx: ComponentCtx, action: &str) -> rda::Result {
+        match action {
+            "inc" => self.count += 1,
+            _ => rda::bail!("The counter refused."),
+        }
+        // The action sees the shared values of the handler that opened
+        // the View.
+        let State(report) = ctx.state::<Report>()?;
+        let Report(sender) = &*report;
+        let _ = sender.send(format!("{action} -> {}", self.count));
+        Ok(())
     }
 }
 
@@ -55,13 +49,18 @@ async fn counter(ctx: Ctx, State(_report): State<Report>) -> rda::Result {
     Ok(())
 }
 
+/// The custom ID of button `index` in the first row of a callback body.
+fn custom_id_at(body: &str, index: usize) -> String {
+    let body: serde_json::Value = serde_json::from_str(body).unwrap();
+    body.pointer(&format!("/data/components/0/components/{index}/custom_id"))
+        .and_then(serde_json::Value::as_str)
+        .expect("the reply has the button")
+        .to_owned()
+}
+
 /// The custom ID of the first button in a callback body.
 fn first_custom_id(body: &str) -> String {
-    let body: serde_json::Value = serde_json::from_str(body).unwrap();
-    body.pointer("/data/components/0/components/0/custom_id")
-        .and_then(serde_json::Value::as_str)
-        .expect("the reply has a button")
-        .to_owned()
+    custom_id_at(body, 0)
 }
 
 #[tokio::test]
@@ -95,6 +94,47 @@ async fn a_command_opens_a_view_whose_clicks_update_it() {
     let updated = bot.callbacks(3).await;
     assert!(updated[2].contains("Count: 1"), "{}", updated[2]);
     assert!(updated[2].contains(r#""type":7"#), "{}", updated[2]);
+
+    bot.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn an_action_error_reaches_the_error_handler() {
+    let (sender, mut received) = mpsc::unbounded_channel();
+    let (errors, mut handled) = mpsc::unbounded_channel();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .commands(counter)
+        .state(Report(sender))
+        .on_error(move |ctx: rda::interaction::router::ErrorCtx| {
+            let errors = errors.clone();
+            async move {
+                let _ = errors.send(ctx.error().user_message().map(str::to_owned));
+                ctx.reply("Handled.").ephemeral().await?;
+                Ok(())
+            }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let mut bot = connected(&client).await;
+    bot.interaction(&slash(50, 7, "counter")).await;
+    let opened = bot.callbacks(1).await;
+    let fail = custom_id_at(&opened[0], 1);
+
+    bot.interaction(&click(51, 7, 900, &fail)).await;
+    let message = timeout(LIMIT, handled.recv()).await.unwrap().unwrap();
+    assert_eq!(message.as_deref(), Some("The counter refused."));
+    let answered = bot.callbacks(2).await;
+    assert!(answered[1].contains("Handled."), "{}", answered[1]);
+    assert!(
+        !answered[1].contains("Count:"),
+        "the message keeps its old render: {}",
+        answered[1]
+    );
+    assert!(
+        received.try_recv().is_err(),
+        "the action stopped at the error"
+    );
 
     bot.stop_within(LIMIT).await;
 }

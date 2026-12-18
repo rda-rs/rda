@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use rda::interaction::component::ComponentCtx;
 use rda::interaction::view::{Ui, View, Views};
 use rda::interaction::{IncomingInteraction, InteractionWorker, WorkerConfig};
 use rda_base::rt::BoxFuture;
@@ -28,15 +29,11 @@ impl View for Counter {
         ui.buttons([("+1", "inc")]);
     }
 
-    fn on_action<'a>(
-        &'a mut self,
-        action: &'a str,
-        _: &'a IncomingInteraction,
-    ) -> BoxFuture<'a, ()> {
+    async fn on_action(&mut self, _: ComponentCtx, action: &str) -> rda::Result {
         if action == "inc" {
             self.0 += 1;
         }
-        Box::pin(async {})
+        Ok(())
     }
 }
 
