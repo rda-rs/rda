@@ -254,7 +254,9 @@ For a message, the answers become channel messages:
 | `ctx.defer()` | The typing indicator (up to 10 seconds, or until the bot sends a message) |
 | `handle.edit(..)` / `handle.delete()` on the `ReplyHandle` an answer returns | Edits or deletes the channel message, with the same code as for a slash command |
 | `.ephemeral()` / `#[command(ephemeral)]` | Follows `PrefixConfig::ephemeral`: `EphemeralFallback::Error` (the default) refuses with "This only works with the slash command.", `Dm` sends it as a DM, `Public` posts it normally |
-| `ctx.show_modal(..)`, `ctx.modal::<M>()`, Views, persistent Views, `wait_for_component`, Activities | Fail with `ErrorKind::NeedsInteraction` |
+| Views (`ctx.reply_view`, `ctx.open_view`), persistent Views, `ctx.wait_for_component`, `ctx.collect_components`, `handle.wait_for_click()` | Work as for a slash command: a click on the bot's message is an interaction, answered by the View, the wait or the `#[component]` handler. Owner and `only_invoker` checks use the message's author |
+| `ctx.paginate(..)`, `ctx.confirm(..)` | Work as for a slash command (see the note on time limits below); `confirm(..).in_place()` fails with `ErrorKind::NeedsInteraction`, there is no click to update |
+| `ctx.show_modal(..)`, `ctx.modal::<M>()`, Activities | Fail with `ErrorKind::NeedsInteraction`: Discord opens a modal or an Activity only as the answer to an interaction. Put a button on the reply and open the modal from its click (`click.modal::<M>()`), which is one |
 
 A prefix use passes the same middleware and error handlers as a slash
 use of the command: the global ones, its plugin's (including the
@@ -272,6 +274,29 @@ reference for internal ones.
 A prefix command runs like an event handler: in its channel's turn and
 with the event handler time limit (60 seconds by default). Spawn work that
 takes longer.
+
+This matters for answers with components. A wait for a click, a View's
+own clicks aside, runs inside the handler: while it waits, later
+messages in the same channel wait too, and `paginate` and `confirm` stop
+taking clicks a few seconds before the 60 seconds are up (they then
+remove or disable their buttons). A View opened with `ctx.reply_view`
+does not wait in the handler, so it is not limited this way: its clicks
+are handled for five minutes after the last one. For a long wait, run it
+in a task:
+
+```rust
+/// Asks before wiping
+#[command(prefix)]
+async fn wipe(ctx: Ctx) -> Result {
+    let task = ctx.clone();
+    let _ = ctx.spawn(async move {
+        if let Ok(true) = task.confirm("Wipe every note?").await {
+            let _ = task.followup("Wiped.").await;
+        }
+    });
+    Ok(())
+}
+```
 
 ## Permissions and checks
 

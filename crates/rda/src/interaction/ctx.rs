@@ -203,9 +203,12 @@ impl<'a> Origin<'a> {
 /// [`followup`](Self::followup) posts in its channel,
 /// [`defer`](Self::defer) shows the typing indicator, ephemeral answers
 /// follow [`PrefixConfig::ephemeral`](super::prefix::PrefixConfig::ephemeral),
-/// and what needs an interaction (modals, Views, waiting for a component,
-/// Activities) fails with
+/// and what must answer the invocation itself with an interaction
+/// (modals, Activities) fails with
 /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction).
+/// Components on the messages it sends work as for a slash command: a
+/// click is an interaction, so Views, waits for a component, paginators
+/// and confirmations answer it, and a click can open a modal.
 #[derive(Clone)]
 pub struct Ctx {
     source: Source,
@@ -1119,18 +1122,21 @@ impl Ctx {
     /// # Errors
     ///
     /// An internal [`Error`] when the interaction did not come through an
-    /// interaction worker (every [`Client`] has
-    /// one); [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
-    /// for a prefix command, since View clicks answer the View's own
-    /// interaction.
+    /// interaction worker (every [`Client`] has one), or for a prefix
+    /// command when no client is running. A prefix command's View works
+    /// like a slash command's: each click is an interaction of its own,
+    /// which the View's action answers.
     ///
     #[cfg_attr(feature = "gateway", doc = "[`Client`]: crate::client::Client")]
     #[cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
     pub fn views(&self) -> Result<super::view::Views> {
-        let Source::Interaction(interaction) = &self.source else {
-            return Err(Error::needs_interaction());
+        let views = match &self.source {
+            Source::Interaction(interaction) => interaction.views.clone(),
+            Source::Message(source) => {
+                super::background::components_of(&source.states).map(|found| found.views)
+            }
         };
-        interaction.views.clone().ok_or_else(|| {
+        views.ok_or_else(|| {
             Error::internal(
                 "Views need the interaction worker's View store; run the bot with `Client`",
             )

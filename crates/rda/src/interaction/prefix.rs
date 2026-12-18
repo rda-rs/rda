@@ -45,9 +45,14 @@
 //!
 //! - Answers are channel messages: see [`Ctx::reply`],
 //!   [`Ctx::defer`] and [`PrefixConfig::ephemeral`].
-//! - Modals, Views, waits for components and Activities need an
-//!   interaction and fail with
+//! - A modal or an Activity must answer an interaction, so opening one
+//!   from the invocation fails with
 //!   [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction).
+//!   Components on the bot's answers work as for slash commands: a click
+//!   is an interaction, so Views, persistent Views, waits for a
+//!   component, [`Ctx::paginate`] and [`Ctx::confirm`] answer it (and a
+//!   click may open a modal). "Only the invoker" means the message's
+//!   author. Their waits end before the event handler time limit below.
 //! - Permissions come from the cache, since a message carries none: see
 //!   [`RequiredPermissions`](super::command::RequiredPermissions).
 //! - A server's command permission overwrites (Server Settings >
@@ -574,6 +579,12 @@ pub(crate) struct MessageSource {
     pub(crate) tracked: Option<Arc<edits::Tracked>>,
     /// Whether this run posted its first message.
     pub(crate) answered: std::sync::atomic::AtomicBool,
+    /// When the event handler time limit ends the run, with the clock
+    /// that tells, so waits for clicks end before it.
+    pub(crate) deadline: Option<(rda_base::time::Mono, Arc<dyn rda_base::time::Clock>)>,
+    /// The bot's application, learned from `READY`, for persistent
+    /// Views; `None` before it.
+    pub(crate) application: Option<rda_model::id::ApplicationId>,
 }
 
 impl MessageSource {

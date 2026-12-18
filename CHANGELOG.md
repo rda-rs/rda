@@ -3732,6 +3732,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Components on the answers of prefix commands now work: `ctx.reply_view`,
+  `ctx.open_view`, `ctx.views()`, persistent Views,
+  `ctx.wait_for_component`, `ctx.collect_components`,
+  `handle.wait_for_click()`, `ctx.paginate` and `ctx.confirm` no longer
+  fail with `ErrorKind::NeedsInteraction` for a use from a message. The
+  clicks on the bot's message are interactions and are answered as for a
+  slash command; View owners and `only_invoker` are the message's author.
+  Waits end shortly before the event handler time limit, and the custom
+  IDs of `paginate` and `confirm` carry the invoking message's ID.
+  `confirm(..).in_place()`, modals and Activities still need an
+  interaction.
 - The permission preflight (`check_member` with `MemberAction::Timeout`,
   and so `guild_id.timeout(&ctx, user, duration)`) now applies the role
   hierarchy to timeouts as it does to kicks and bans: a member whose

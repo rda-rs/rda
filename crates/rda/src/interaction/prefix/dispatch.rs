@@ -205,6 +205,8 @@ pub(crate) struct PrefixDispatch {
     routes: HashMap<String, Arc<Resolved>>,
     /// The bot's user ID, learned from `READY`; 0 until then.
     bot_id: Arc<AtomicU64>,
+    /// The bot's application ID, learned from `READY`; 0 until then.
+    application: AtomicU64,
     /// The servers' command permission overwrites; `None` when
     /// [`PrefixConfig::command_permissions`] is off.
     overwrites: Option<Arc<Overwrites>>,
@@ -262,6 +264,7 @@ impl PrefixDispatch {
             config,
             routes: table,
             bot_id: Arc::default(),
+            application: AtomicU64::new(0),
         }
     }
 
@@ -274,6 +277,8 @@ impl PrefixDispatch {
     /// Learns the bot's user and application IDs from `READY`.
     pub(crate) fn ready(&self, ready: &rda_model::gateway::Ready) {
         self.bot_id.store(ready.user.id.get(), Ordering::Relaxed);
+        self.application
+            .store(ready.application.id.get(), Ordering::Relaxed);
         if let Some(overwrites) = &self.overwrites {
             overwrites.set_application(ready.application.id);
         }
@@ -405,6 +410,17 @@ impl PrefixDispatch {
             ephemeral_by_default: used.ephemeral,
             tracked,
             answered: std::sync::atomic::AtomicBool::new(false),
+            // The executor's limit, counted from about when it starts the
+            // handler.
+            deadline: Some((
+                self.clock
+                    .mono()
+                    .saturating_add(crate::executor::DEFAULT_HANDLER_TIMEOUT),
+                Arc::clone(&self.clock),
+            )),
+            application: rda_model::id::ApplicationId::new(
+                self.application.load(Ordering::Relaxed),
+            ),
         };
         let ctx = Ctx::from_message(source);
         let overwrites = self.overwrites.clone();
