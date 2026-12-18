@@ -60,13 +60,15 @@ pub enum GuildCacheState {
     /// **Present and current** (gateway events keep it so, as for a
     /// `Ready` guild): the guild's metadata, roles, emojis, stickers and
     /// channels (including the obfuscated ones the cache already had),
-    /// its active threads and the threads the bot is in, and the bot's
-    /// own member. Permission checks
+    /// its active threads and the threads the bot is in, the bot's own
+    /// member and, when the refresh fetched it (as
+    /// `rda::helpers::refresh_guild` does), the bot's own voice state.
+    /// Permission checks
     /// ([`Cache::permissions_in`](crate::Cache::permissions_in), the
     /// preflight checks) answer for a `Partial` guild as for a `Ready`
     /// one.
     ///
-    /// **Unknown:** other members, voice states, presences, stage
+    /// **Unknown:** other members, other users' voice states, presences, stage
     /// instances and scheduled events. REST has no bulk endpoint for
     /// voice states or presences, and listing members needs the
     /// privileged `GUILD_MEMBERS` intent and a request per thousand

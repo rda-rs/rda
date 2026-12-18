@@ -382,7 +382,7 @@ Every cached guild has a state, `cache.guild(id)?.state()`:
 | `Stale` | from an earlier session; the new session's `GUILD_CREATE` replaces it |
 | `Suspect` | applying an event to it failed, or an event for it did not parse, so its data may be torn or behind |
 | `Unavailable` | Discord cannot send it right now (an outage) |
-| `Partial` | restored over REST: structure, active threads and the bot's member are current; other members, voice states, presences, stage instances and scheduled events are unknown |
+| `Partial` | restored over REST: structure, active threads and the bot's own member and voice state are current; other members, other users' voice states, presences, stage instances and scheduled events are unknown |
 
 Only `Ready` data is complete. A `Partial` guild has everything a
 permission check needs (roles, channels, the bot's member), so permission
@@ -399,8 +399,11 @@ read from the payload's `guild_id` (or `id` for `GUILD_CREATE`,
 `EventParseError` event reports it as `guild_id()`. When the lost event
 is a guild's `GUILD_CREATE`, the guild is marked `Suspect` even if the
 cache did not know it yet, so a guild the bot just joined is fetched as
-well; REST has no voice states, presences or member list, so those stay
-empty until the next `GUILD_CREATE` or member chunks fill them. The
+well. REST has no list of voice states, no presences and no member list
+for this, so those stay empty until the next `GUILD_CREATE` or member
+chunks fill them; only the bot's own member and its own voice state
+(whether and where the bot is connected to voice) are fetched with the
+guild. The
 same happens to a `GUILD_CREATE` larger than the shard's message limit:
 the guild ID is read from the dropped message before it is discarded.
 A compressed message is never kept whole; its event name and guild are

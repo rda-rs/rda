@@ -1038,6 +1038,7 @@ impl Cache {
             threads,
             thread_members,
             current_member,
+            current_voice_state,
             ..
         } = refresh;
         let owner = Some(guild.owner_id);
@@ -1111,6 +1112,23 @@ impl Cache {
                         }
                         entry.insert(Arc::new(thread));
                     }
+                }
+            }
+        }
+        // Before the member: whether the bot is in voice counts when the
+        // member policy judges it.
+        // Only a current copy: the bot's voice state updates move the
+        // version, so otherwise an event may have changed it since, and
+        // an absent entry cannot tell "left voice" from "never known".
+        if current && let (Some(state), Some(user)) = (current_voice_state, self.current_user_id())
+        {
+            let mut states = cache.voice_states.write();
+            match state {
+                Some(state) if state.user_id == user && state.channel_id.is_some() => {
+                    states.insert(user, Arc::new(state));
+                }
+                _ => {
+                    states.remove(&user);
                 }
             }
         }
@@ -1196,8 +1214,9 @@ impl Cache {
 ///
 /// The guild whose [`GuildCache::version`] `event` moves: events that
 /// change data a [`CacheCommand::Refresh`](crate::CacheCommand::Refresh)
-/// replaces (metadata, roles, emojis, stickers, channels, threads and the
-/// bot's own membership). `None` for every other event.
+/// replaces (metadata, roles, emojis, stickers, channels, threads, the
+/// bot's own membership and its own voice state). `None` for every other
+/// event.
 fn refreshed_guild(event: &DispatchEvent, current_user: Option<UserId>) -> Option<GuildId> {
     let own = |user: UserId| Some(user) == current_user;
     match event {
@@ -1219,6 +1238,7 @@ fn refreshed_guild(event: &DispatchEvent, current_user: Option<UserId>) -> Optio
         | DispatchEvent::ThreadMembersUpdate(_) => event.guild_id(),
         DispatchEvent::GuildMemberAdd(member) if own(member.user.id) => Some(member.guild_id),
         DispatchEvent::GuildMemberUpdate(member) if own(member.user.id) => Some(member.guild_id),
+        DispatchEvent::VoiceStateUpdate(state) if own(state.user_id) => state.guild_id,
         _ => None,
     }
 }

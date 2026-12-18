@@ -8,6 +8,7 @@ use parking_lot::Mutex;
 use rda_model::channel::{Channel, Thread, ThreadMember, Threads};
 use rda_model::guild::{Guild, GuildChannel, GuildMember, GuildRole};
 use rda_model::id::{ChannelId, GuildId, Id, RoleId};
+use rda_model::voice::VoiceState;
 
 use rda_base::time::Wall;
 
@@ -190,8 +191,10 @@ pub enum CommandOutcome {
 }
 
 /// A guild's data fetched over REST: `GET /guilds/{id}`,
-/// `GET /guilds/{id}/channels`, `GET /guilds/{id}/threads/active` and the
-/// bot's own member (`GET /guilds/{id}/members/{bot id}`). See
+/// `GET /guilds/{id}/channels`, `GET /guilds/{id}/threads/active`, the
+/// bot's own member (`GET /guilds/{id}/members/{bot id}`) and, when set
+/// with [`with_current_voice_state`](Self::with_current_voice_state), the
+/// bot's own voice state (`GET /guilds/{id}/voice-states/@me`). See
 /// [`CacheCommand::Refresh`].
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -211,10 +214,14 @@ pub struct GuildRefresh {
     /// as "events may have changed the guild since". Set it with
     /// [`with_base_version`](Self::with_base_version).
     pub base_version: Option<u64>,
+    /// The bot's own voice state: `None` if it was not fetched,
+    /// `Some(None)` if the bot is in no voice channel of the guild.
+    pub(crate) current_voice_state: Option<Option<VoiceState>>,
 }
 
 impl GuildRefresh {
-    /// A refresh from the responses of the four requests.
+    /// A refresh from the responses of the guild, channel, thread and
+    /// member requests.
     pub fn new(
         guild: Guild,
         channels: Vec<Channel>,
@@ -228,7 +235,37 @@ impl GuildRefresh {
             thread_members: threads.members,
             current_member,
             base_version: None,
+            current_voice_state: None,
         }
+    }
+
+    /// Records the bot's own voice state in the guild, fetched with
+    /// `GET /guilds/{id}/voice-states/@me`: `Some(state)` when Discord
+    /// returned one, `None` when it answered `Unknown Voice State`
+    /// (code 10065) because the bot is in no voice channel there.
+    ///
+    /// The refresh then restores the bot's voice state with the rest of
+    /// the guild: it is stored if the bot is in a voice channel and
+    /// removed if not. Only a refresh that replaces the guild's data uses
+    /// it: when events changed the guild while the requests were in flight
+    /// (see [`with_base_version`](Self::with_base_version)), including the
+    /// bot's own `VOICE_STATE_UPDATE`, the cache's copy is newer and the
+    /// fetched state is ignored. Without this call the bot's voice state
+    /// is left as the cache has it.
+    // discord: developers/resources/voice.mdx, "Get Current User Voice
+    // State"; developers/topics/opcodes-and-status-codes.mdx, 10065
+    // "Unknown voice state".
+    #[must_use]
+    pub fn with_current_voice_state(mut self, state: Option<VoiceState>) -> Self {
+        self.current_voice_state = Some(state);
+        self
+    }
+
+    /// The bot's own voice state, if it was fetched (see
+    /// [`with_current_voice_state`](Self::with_current_voice_state)):
+    /// `Some(None)` when the bot is in no voice channel of the guild.
+    pub fn current_voice_state(&self) -> Option<Option<&VoiceState>> {
+        self.current_voice_state.as_ref().map(Option::as_ref)
     }
 
     /// Records `version`, the guild's

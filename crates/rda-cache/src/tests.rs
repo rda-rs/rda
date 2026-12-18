@@ -1338,6 +1338,67 @@ fn fixture_refresh(channels: &[u64], base: Option<u64>) -> CacheCommand {
 }
 
 #[test]
+fn a_current_refresh_restores_the_bots_own_voice_state() {
+    use rda_model::json::FromJson;
+
+    let state_json = |channel: &str| {
+        format!(
+            r#"{{"guild_id":"{GUILD}","channel_id":{channel},"user_id":"{BOT}","session_id":"s","deaf":false,"mute":false,"self_deaf":false,"self_mute":false,"self_video":false,"suppress":false,"request_to_speak_timestamp":null}}"#
+        )
+    };
+    let in_voice = || {
+        rda_model::voice::VoiceState::from_json(
+            &mut state_json(&format!(r#""{VOICE}""#)).into_bytes(),
+        )
+        .unwrap()
+    };
+    let bot = UserId::new(BOT).unwrap();
+    let cache = bot_cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    let refresh = |state: Option<rda_model::voice::VoiceState>, base: u64| {
+        let CacheCommand::Refresh(refresh) = fixture_refresh(&[TEXT], Some(base)) else {
+            unreachable!()
+        };
+        CacheCommand::Refresh(Box::new(refresh.with_current_voice_state(state)))
+    };
+
+    // In voice per events; REST says it is no longer: the state goes.
+    cache.apply(&event(
+        EventKind::VoiceStateUpdate,
+        &state_json(&format!(r#""{VOICE}""#)),
+    ));
+    assert!(guild.voice_state(bot).is_some());
+    cache.mark_suspect(guild_id());
+    cache.submit(refresh(None, guild.version())).unwrap();
+    cache.run_commands(0);
+    assert_eq!(guild.state(), GuildCacheState::Partial);
+    assert!(guild.voice_state(bot).is_none());
+
+    // A current copy that has the bot in voice restores its state.
+    cache.mark_suspect(guild_id());
+    cache
+        .submit(refresh(Some(in_voice()), guild.version()))
+        .unwrap();
+    cache.run_commands(0);
+    let restored = guild.voice_state(bot).expect("restored");
+    assert_eq!(restored.channel_id, ChannelId::new(VOICE));
+
+    // The bot left voice while the requests were in flight: that event is
+    // newer than the fetched state, which is ignored.
+    cache.mark_suspect(guild_id());
+    let base = guild.version();
+    cache.apply(&event(EventKind::VoiceStateUpdate, &state_json("null")));
+    assert_ne!(
+        guild.version(),
+        base,
+        "the bot's voice state moves the version"
+    );
+    cache.submit(refresh(Some(in_voice()), base)).unwrap();
+    cache.run_commands(0);
+    assert!(guild.voice_state(bot).is_none());
+}
+
+#[test]
 fn only_a_refresh_that_makes_the_guild_partial_is_reported() {
     let cache = bot_cache();
     let guild = cache.guild(guild_id()).unwrap();

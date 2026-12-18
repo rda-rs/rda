@@ -86,25 +86,34 @@ mod refresh {
     /// ran and call this again, about a second later, while it is still
     /// `Suspect`.
     ///
-    /// It sends four requests, one after another: the guild, its channels, its
-    /// active threads, and the bot's own member (skipped if the cache has not
-    /// seen a `READY`, since the bot's user ID is not known then). Call it at
-    /// most about once a second per guild; it competes with the bot's other
-    /// requests for rate limits.
+    /// It sends five requests, one after another: the guild, its channels,
+    /// its active threads, the bot's own member and the bot's own voice
+    /// state (the last two skipped if the cache has not seen a `READY`,
+    /// since the bot's user ID is not known then). Call it at most about
+    /// once a second per guild; it competes with the bot's other requests
+    /// for rate limits.
+    ///
+    /// The bot's own voice state matters to voice: whether and where the
+    /// bot is connected. Discord answers `Unknown Voice State` when the bot
+    /// is in no voice channel of the guild, which the refresh records as
+    /// such. If that request fails otherwise, the rest of the refresh still
+    /// goes ahead and the bot's voice state stays as the cache has it.
     ///
     /// # What a refresh does not restore
     ///
     /// Only the guild's structure (metadata, roles, emojis, stickers,
-    /// channels), its active threads and the bot's own member come back,
-    /// which is why the guild is `Partial` afterwards rather than `Ready`.
+    /// channels), its active threads and the bot's own member and voice
+    /// state come back, which is why the guild is `Partial` afterwards
+    /// rather than `Ready`.
     /// The rest of what a `GUILD_CREATE` carries stays as the cache had it,
     /// which for a guild the cache never filled (its `GUILD_CREATE` was
     /// lost) means empty, until the guild's next `GUILD_CREATE` (a new
     /// session):
     ///
-    /// - **Voice states:** REST has no list of a guild's voice states, only
-    ///   one user's at a time (`GET /guilds/{id}/voice-states/{user id}`),
-    ///   so who is in a voice channel cannot be read back in bulk.
+    /// - **Other users' voice states:** REST has no list of a guild's voice
+    ///   states, only one user's at a time
+    ///   (`GET /guilds/{id}/voice-states/{user id}`), so who is in a voice
+    ///   channel cannot be read back in bulk.
     /// - **Presences:** REST has no endpoint for presences at all.
     /// - **Other members:** listing them over REST (`GET
     ///   /guilds/{id}/members`, 1000 per page) needs the privileged
@@ -138,8 +147,10 @@ mod refresh {
     /// removal is queued), and [`RefreshError::Submit`] if a command cannot
     /// be queued.
     // discord: developers/resources/voice.mdx, "Get User Voice State" (one
-    // user per request, no list); developers/resources/guild.mdx, "List
-    // Guild Members" (GUILD_MEMBERS intent, at most 1000 per request).
+    // user per request, no list) and "Get Current User Voice State";
+    // developers/topics/opcodes-and-status-codes.mdx, 10065 "Unknown voice
+    // state"; developers/resources/guild.mdx, "List Guild Members"
+    // (GUILD_MEMBERS intent, at most 1000 per request).
     pub async fn refresh_guild(
         http: &Http,
         cache: &Cache,
@@ -176,9 +187,13 @@ mod refresh {
                 ),
                 None => None,
             };
-            Ok((metadata, channels, threads, current_member))
+            let voice_state = match cache.current_user_id() {
+                Some(_) => own_voice_state(http, guild).await?,
+                None => None,
+            };
+            Ok((metadata, channels, threads, current_member, voice_state))
         };
-        let (metadata, channels, threads, current_member) = match fetched.await {
+        let (metadata, channels, threads, current_member, voice_state) = match fetched.await {
             Ok(fetched) => fetched,
             Err(gone @ RefreshError::Gone(_)) => {
                 if let Some(base_version) = base_version {
@@ -197,9 +212,40 @@ mod refresh {
         if let Some(version) = base_version {
             refresh = refresh.with_base_version(version);
         }
+        if let Some(state) = voice_state {
+            refresh = refresh.with_current_voice_state(state);
+        }
         cache
             .submit(CacheCommand::Refresh(Box::new(refresh)))
             .map_err(RefreshError::Submit)
+    }
+
+    /// The bot's own voice state in `guild`: `Some(None)` when it is in no
+    /// voice channel there, `None` when the request failed (the cache's
+    /// copy is kept then).
+    ///
+    /// # Errors
+    ///
+    /// [`RefreshError::Gone`] if Discord says the bot is no longer in the
+    /// guild.
+    async fn own_voice_state(
+        http: &Http,
+        guild: GuildId,
+    ) -> Result<Option<Option<rda_model::voice::VoiceState>>, RefreshError> {
+        use rda_http::error::codes::UNKNOWN_VOICE_STATE;
+        match http.api().get_self_voice_state(guild).await {
+            Ok(state) => Ok(Some(Some(state))),
+            Err(error) if error.code() == Some(UNKNOWN_VOICE_STATE) => Ok(Some(None)),
+            Err(error) if is_not_a_member(&error, false) => Err(RefreshError::Gone(error)),
+            Err(error) => {
+                tracing::debug!(
+                    guild = guild.get(),
+                    %error,
+                    "fetching the bot's own voice state failed; the cache keeps its copy"
+                );
+                Ok(None)
+            }
+        }
     }
 
     /// Whether `error` says the bot is no longer in the guild.

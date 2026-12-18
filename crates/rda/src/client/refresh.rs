@@ -9,7 +9,7 @@
 //! `GUILD_CREATE` is on its way, and fetching them as well would cost a
 //! burst of requests on every start.
 //!
-//! Pacing: one refresh of a guild is up to four `GET` requests sent back to
+//! Pacing: one refresh of a guild is up to five `GET` requests sent back to
 //! back ([`refresh_guild`]), which together form one copy of the guild.
 //! Refreshes of one guild start at least [`INTERVAL`] apart (counted from
 //! the end of the previous one), at most [`CONCURRENCY`] guilds are fetched
@@ -242,6 +242,11 @@ mod tests {
             "/guilds/{guild_id}/members/{user_id}",
             ok(MEMBER),
         );
+        discord.respond_always(
+            Method::Get,
+            "/guilds/{guild_id}/voice-states/@me",
+            MockResponse::error(404, 10065, "Unknown Voice State"),
+        );
         let cache = Arc::new(Cache::new());
         apply(&cache, EventKind::Ready, READY);
         apply(&cache, EventKind::GuildCreate, GUILD);
@@ -294,7 +299,7 @@ mod tests {
         let (clock, registry, _stop) = start(&discord, &cache);
         cache.mark_suspect(guild());
         settle().await;
-        assert_eq!(discord.calls().len(), 4);
+        assert_eq!(discord.calls().len(), 5);
         // The guild's writer runs the refresh between events.
         cache.run_commands(0);
         assert_eq!(state(&cache), GuildCacheState::Partial);
@@ -303,7 +308,7 @@ mod tests {
         settle().await;
         assert_eq!(
             discord.calls().len(),
-            4,
+            5,
             "a partial guild is not fetched again"
         );
         // A later GUILD_CREATE completes it.
@@ -317,7 +322,7 @@ mod tests {
         let (clock, _registry, _stop) = start(&discord, &cache);
         cache.mark_suspect(guild());
         settle().await;
-        assert_eq!(discord.calls().len(), 4);
+        assert_eq!(discord.calls().len(), 5);
         // An event changes the guild before the refresh runs: the REST copy
         // may be older, so it only fills gaps and the guild stays suspect.
         apply(
@@ -329,10 +334,10 @@ mod tests {
         assert_eq!(state(&cache), GuildCacheState::Suspect);
         clock.advance(Duration::from_millis(900)).await;
         settle().await;
-        assert_eq!(discord.calls().len(), 4, "refreshes are a second apart");
+        assert_eq!(discord.calls().len(), 5, "refreshes are a second apart");
         clock.advance(Duration::from_millis(200)).await;
         settle().await;
-        assert_eq!(discord.calls().len(), 8);
+        assert_eq!(discord.calls().len(), 10);
         cache.run_commands(0);
         assert_eq!(state(&cache), GuildCacheState::Partial);
     }
@@ -374,7 +379,7 @@ mod tests {
         );
         clock.advance(Duration::from_millis(200)).await;
         settle().await;
-        assert_eq!(discord.calls().len(), 8);
+        assert_eq!(discord.calls().len(), 9);
         assert_eq!(counted(&registry, "failed"), 2.0);
         assert_eq!(counted(&registry, "fetched"), 1.0);
         assert_eq!(counted(&registry, "gone"), 0.0);
@@ -387,7 +392,7 @@ mod tests {
         cache.run_commands(0);
         clock.advance(Duration::from_secs(10)).await;
         settle().await;
-        assert_eq!(discord.calls().len(), 8);
+        assert_eq!(discord.calls().len(), 9);
     }
 
     #[tokio::test(start_paused = true)]
@@ -584,7 +589,7 @@ mod tests {
         );
         clock.advance(INTERVAL).await;
         settle().await;
-        assert_eq!(discord.calls().len(), 4);
+        assert_eq!(discord.calls().len(), 5);
         // The processing task runs the refresh on its next tick.
         clock.advance(Duration::from_millis(250)).await;
         settle().await;
@@ -620,7 +625,7 @@ mod tests {
         );
         assert_eq!(state(&cache), GuildCacheState::Suspect);
         settle().await;
-        assert_eq!(discord.calls().len(), 4);
+        assert_eq!(discord.calls().len(), 5);
         cache.run_commands(0);
         assert_eq!(state(&cache), GuildCacheState::Partial);
         assert_eq!(counted(&registry, "fetched"), 1.0);
@@ -644,7 +649,7 @@ mod tests {
         // The refresher looks for new marks once a second.
         clock.advance(INTERVAL).await;
         settle().await;
-        assert_eq!(discord.calls().len(), 4);
+        assert_eq!(discord.calls().len(), 5);
         cache.run_commands(0);
         assert_eq!(state(&cache), GuildCacheState::Partial);
         let cached = cache.guild(guild()).unwrap();
@@ -665,7 +670,7 @@ mod tests {
             r#"{"id":"197038439483310086","roles":1}"#,
         );
         settle().await;
-        assert_eq!(discord.calls().len(), 4);
+        assert_eq!(discord.calls().len(), 5);
         cache.run_commands(0);
         assert_eq!(state(&cache), GuildCacheState::Partial);
     }

@@ -4347,6 +4347,17 @@ All crates in the workspace share one version and one changelog.
   `Stages::lost_guild_creates(counts)` shares the counts between the
   stages of several shards; `rda_gateway::pipeline::lost_guilds` is now
   public for processes that count outside the stages.
+- A guild restored over REST (`Partial`) knows the bot's own voice
+  state again: `helpers::refresh_guild`, and with it the client's
+  refetch of suspect guilds and of lost `GUILD_CREATE`s, also sends
+  `GET /guilds/{id}/voice-states/@me`. The bot's state is stored when
+  it is in a voice channel and removed when Discord answers
+  `Unknown Voice State`; any other failure of that request leaves the
+  cached state alone and the rest of the refresh goes ahead. The new
+  `GuildRefresh::with_current_voice_state(state)` carries it to the
+  cache, which applies it only when nothing changed the guild during
+  the fetch; the bot's own `VOICE_STATE_UPDATE` now counts as such a
+  change.
 - `rda-proxy gateway` counts lost `GUILD_CREATE`s too: an oversized
   or unparsable `GUILD_CREATE` marks the guild for a refetch as before
   and now also counts towards the third-loss `error` and
