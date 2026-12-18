@@ -842,6 +842,7 @@ with the typed text first, then names that contain it.
 //! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_autocomplete
 //! ```
 
+use rda::interaction::autocomplete::filter_by;
 use rda::prelude::*;
 
 /// The list to suggest from: (what the user sees, the value sent back).
@@ -866,16 +867,9 @@ const ZONES: &[(&str, &str)] = &[
 /// Names that start with what was typed first, then names that contain
 /// it; at most 25, Discord's limit.
 async fn complete_zone(_ctx: AutocompleteCtx, typed: String) -> Vec<(&'static str, String)> {
-    let typed = typed.to_lowercase();
-    let (mut starts, contains): (Vec<_>, Vec<_>) = ZONES
-        .iter()
-        .filter(|(name, _)| name.to_lowercase().contains(&typed))
-        .partition(|(name, _)| name.to_lowercase().starts_with(&typed));
-    starts.extend(contains);
-    starts
+    filter_by(ZONES.iter().copied(), &typed, |(name, _)| name)
         .into_iter()
-        .take(25)
-        .map(|&(name, value)| (name, value.to_owned()))
+        .map(|(name, value)| (name, value.to_owned()))
         .collect()
 }
 

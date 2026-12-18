@@ -1298,3 +1298,74 @@ async fn defaults_fill_options_that_are_left_out() {
         .await;
     assert_eq!(out.reply().unwrap().content(), Some("de x3 in eu (2)"));
 }
+
+#[derive(rda::Choice, Debug, PartialEq, Clone, Copy)]
+enum Produce {
+    Fruit,
+    Vegetable,
+}
+
+async fn produce_names(
+    ctx: rda::interaction::autocomplete::AutocompleteCtx,
+    typed: String,
+) -> Vec<&'static str> {
+    let list: &[&'static str] = match ctx.option::<Produce>("kind") {
+        Some(Produce::Vegetable) => &["Carrot", "Leek", "Pepper"],
+        _ => &["Apple", "Pineapple", "Apricot"],
+    };
+    let limit = ctx
+        .option::<i64>("limit")
+        .map_or(25, |limit| limit as usize);
+    let mut found = rda::interaction::autocomplete::filter(list.iter().copied(), &typed);
+    found.truncate(limit);
+    found
+}
+
+/// Picks produce
+#[rda::command]
+async fn produce(
+    interaction: IncomingInteraction,
+    #[option(desc = "Kind")] kind: Produce,
+    #[option(desc = "Name", autocomplete = produce_names)] name: String,
+    #[option(desc = "Limit")] limit: Option<i64>,
+) -> rda::Result {
+    let _ = (kind, limit);
+    interaction
+        .responder
+        .reply(Reply::new().content(name))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn completers_read_sibling_options_typed() {
+    let bot = TestBot::new(|router| router.register(produce));
+    let names = |out: &rda_test::bot::TestOutcome| -> Vec<String> {
+        out.suggestions()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    };
+    let out = bot
+        .autocomplete("produce")
+        .focused("name", "ap")
+        .send()
+        .await;
+    assert_eq!(names(&out), ["Apple", "Apricot", "Pineapple"]);
+    let out = bot
+        .autocomplete("produce")
+        .option("kind", "vegetable")
+        .option("limit", 1)
+        .focused("name", "e")
+        .send()
+        .await;
+    assert_eq!(names(&out), ["Leek"]);
+    // A value the choice does not know reads as not filled in.
+    let out = bot
+        .autocomplete("produce")
+        .option("kind", "mineral")
+        .focused("name", "")
+        .send()
+        .await;
+    assert_eq!(names(&out), ["Apple", "Pineapple", "Apricot"]);
+}

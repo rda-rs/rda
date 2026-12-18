@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::interaction::autocomplete::filter` and `filter_by`: pick
+  autocomplete suggestions from a list, case-insensitively, those
+  starting with the typed text first, then those containing it, at most
+  25. The autocomplete examples read sibling options typed
+  (`ctx.option::<Kind>("kind")`) instead of as strings.
 - `Timestamp` arithmetic with `std::time::Duration`: `+`, `-`, `+=` and
   `-=` (panicking outside the years 0000 to 9999, like `Instant`),
   `checked_add`, `checked_sub`, `saturating_add`, `saturating_sub`,

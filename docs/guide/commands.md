@@ -812,12 +812,10 @@ far and returns up to 25 suggestions (`Vec<&str>`, `Vec<String>`, or
 `Vec<(name, value)>` pairs):
 
 ```rust
+use rda::interaction::autocomplete::filter;
+
 async fn complete_fruit(_ctx: AutocompleteCtx, typed: String) -> Vec<&'static str> {
-    let typed = typed.to_lowercase();
-    ["Apple", "Banana", "Cherry", "Grape"]
-        .into_iter()
-        .filter(|name| name.to_lowercase().contains(&typed))
-        .collect()
+    filter(["Apple", "Banana", "Cherry", "Grape"], &typed)
 }
 
 /// Finds a fruit
@@ -831,8 +829,26 @@ async fn fruit(
 }
 ```
 
+- `filter(candidates, &typed)` picks the suggestions from a list: those
+  starting with what was typed first, then those containing it, ignoring
+  case, at most 25 (Discord's limit). `filter_by(candidates, &typed,
+  |item| name)` does the same for pairs or structs, matching the text
+  the closure returns.
 - The completer can read the other options the user filled in so far with
-  `ctx.option::<T>("name")`; they arrive as partial values.
+  `ctx.option::<T>("name")`, typed like the command's parameters: a
+  `#[derive(Choice)]` enum, a number, a user, ... They arrive as partial
+  values, so an option that is not filled in yet or does not parse yet is
+  `None`:
+
+  ```rust
+  async fn complete_name(ctx: AutocompleteCtx, typed: String) -> Vec<&'static str> {
+      let list = match ctx.option::<Kind>("kind") {
+          Some(Kind::Vegetable) => VEGETABLES,
+          _ => FRUITS,
+      };
+      filter(list.iter().copied(), &typed)
+  }
+  ```
 - It must answer within about 2.5 seconds and cannot be deferred, so keep
   it fast (no slow requests).
 - Discord does not force the user to pick a suggestion. Validate the final
