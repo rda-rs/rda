@@ -19,7 +19,7 @@
 //! interactions are answered with "temporarily unavailable" meanwhile, so a
 //! crashing handler cannot turn every use into a silent failure.
 
-use super::messages::{self, Text, Translator, Value};
+use crate::texts::{self, Text, Translator, Value};
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::future::Future;
@@ -336,7 +336,7 @@ where
 /// The texts are the built-in English ones. Inside a client with
 /// translations, the default presentation (and [`ErrorCtx::reply_default`])
 /// uses the user's language instead; see
-/// [`messages`].
+/// [`texts`].
 pub async fn present_error(responder: &Responder, error: &Error) {
     present(responder, error, &Translator::default()).await;
 }
@@ -356,7 +356,7 @@ async fn present(responder: &Responder, error: &Error, translator: &Translator) 
         None => {
             let reference = error.reference();
             let text = Text {
-                key: messages::SOMETHING_WENT_WRONG,
+                key: texts::SOMETHING_WENT_WRONG,
                 args: vec![("reference", Value::Text(reference.clone()))],
             };
             translator.show(&text, || {
@@ -1249,7 +1249,7 @@ impl InteractionHandler for Router {
             let http = responder.http().clone();
             let Some(route) = route else {
                 let unknown = Reply::new()
-                    .content(translator.show_key(messages::NOT_AVAILABLE, UNKNOWN))
+                    .content(translator.show_key(texts::NOT_AVAILABLE, UNKNOWN))
                     .ephemeral();
                 if interaction.core.kind != InteractionType::ApplicationCommandAutocomplete {
                     let _ = responder.reply(unknown).await;
@@ -1271,7 +1271,7 @@ impl InteractionHandler for Router {
                     .reply(
                         Reply::new()
                             .content(
-                                translator.show_key(messages::TEMPORARILY_UNAVAILABLE, UNAVAILABLE),
+                                translator.show_key(texts::TEMPORARILY_UNAVAILABLE, UNAVAILABLE),
                             )
                             .ephemeral(),
                     )

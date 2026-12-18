@@ -399,7 +399,7 @@ impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
                     // Nobody else answers a submission a wait took: tell
                     // the user instead of leaving them on "thinking…".
                     let translator =
-                        super::messages::Translator::new(&submitted.states, &submitted.payload);
+                        crate::texts::Translator::new(&submitted.states, &submitted.payload);
                     submitted.responder.answer_failure(&translator).await;
                     return Err(error);
                 }

@@ -18,7 +18,7 @@ use crate::interaction::mention::CommandIds;
 use crate::interaction::prefix::{PrefixSpec, prefix_arguments};
 use crate::interaction::router::Catalog;
 use crate::interaction::scope::Scope;
-use crate::messages::{Text, Translator, Value};
+use crate::texts::{Text, Translator, Value};
 
 /// The key of the summary of a global sync.
 pub(crate) const REGISTER_GLOBAL: &str = "rda-register-global";

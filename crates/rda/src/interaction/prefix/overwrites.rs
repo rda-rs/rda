@@ -31,7 +31,7 @@ use rda_model::interaction::{ApplicationCommandPermissionType, CommandPermission
 use crate::error::{Error, Result};
 use crate::interaction::ctx::Ctx;
 use crate::interaction::mention::CommandIds;
-use crate::messages;
+use crate::texts;
 
 /// How long a server's overwrites are trusted without a change event.
 /// `APPLICATION_COMMAND_PERMISSIONS_UPDATE` clears a server's entry at
@@ -141,7 +141,7 @@ impl Overwrites {
         {
             return Ok(Arc::clone(overwrites));
         }
-        let unchecked = || Error::user_text(messages::TEMPORARILY_UNAVAILABLE, UNCHECKED);
+        let unchecked = || Error::user_text(texts::TEMPORARILY_UNAVAILABLE, UNCHECKED);
         let application =
             ApplicationId::new(self.application.load(Ordering::Relaxed)).ok_or_else(unchecked)?;
         // discord: developers/interactions/application-commands.mdx, "Get

@@ -738,7 +738,7 @@ start-up instead, use `Locales::from_dir("locales", "en-US")?` with
 
 RDA answers some interactions itself: a cooldown, a missing permission,
 "Something went wrong". Each of these texts has a key starting with
-`rda-` (the full list is in the `rda::interaction::messages` docs). Put
+`rda-` (the full list is in the `rda::texts` docs). Put
 the key in a locale's `.ftl` file and users with that language see your
 text. RDA picks the first text it finds in this order:
 

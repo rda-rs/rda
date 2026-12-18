@@ -2432,7 +2432,7 @@ All crates in the workspace share one version and one changelog.
 - RDA's own texts (cooldown, missing permissions, the generic error, an
   unknown or switched-off command) can be translated: with
   `ClientBuilder::locales`, a locale that defines the text's `rda-` key
-  (listed in `rda::interaction::messages`) is used for users of that
+  (listed in `rda::texts`) is used for users of that
   language; otherwise the built-in English is shown. `i18n!` makes no
   structs for `rda-` keys and `rda i18n check` does not report them as
   unknown.
@@ -3680,6 +3680,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `rda::messages`, the texts RDA itself shows users and
+  their `rda-` translation keys, is now `rda::texts`; the
+  `rda::interaction::messages` re-export is gone. The old name read
+  like Discord messages or i18n messages.
 - The prelude now has every attribute macro the enabled features offer:
   `#[task]` (feature `gateway`), `#[job]` and `#[flow]` (feature
   `flows`) join `#[command]`, `#[group]`, `#[component]`, `#[modal]`,

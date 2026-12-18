@@ -15,8 +15,8 @@ use crate::interaction::IncomingInteraction;
 use crate::interaction::command::{Defer, ResponseSettings};
 use crate::interaction::component::Component;
 use crate::interaction::router::Router;
-use crate::messages::{self, Translator};
 use crate::store::Store;
+use crate::texts::{self, Translator};
 
 const EXPIRED: &str = "This menu expired.";
 const INVALID: &str = "This button is no longer valid.";
@@ -112,14 +112,14 @@ async fn expired(interaction: &IncomingInteraction) {
             .is_ok()
     {
         let text = Translator::new(&interaction.states, &interaction.payload)
-            .show_key(messages::VIEW_EXPIRED, EXPIRED);
+            .show_key(texts::VIEW_EXPIRED, EXPIRED);
         let _ = interaction
             .responder
             .followup(Reply::new().content(text).ephemeral())
             .await;
         return;
     }
-    note(interaction, messages::VIEW_EXPIRED, EXPIRED).await;
+    note(interaction, texts::VIEW_EXPIRED, EXPIRED).await;
 }
 
 /// Acknowledges a click on an older prompt without doing anything.
@@ -127,7 +127,7 @@ pub(super) async fn stale(interaction: &IncomingInteraction) {
     if interaction.core.message_id.is_some() {
         let _ = interaction.responder.defer_update().await;
     } else {
-        note(interaction, messages::VIEW_EXPIRED, EXPIRED).await;
+        note(interaction, texts::VIEW_EXPIRED, EXPIRED).await;
     }
 }
 
@@ -154,12 +154,12 @@ async fn answer(interaction: IncomingInteraction) -> Result {
         }
         Err(error) => {
             tracing::warn!(%error, "refused a flow component with an invalid custom ID");
-            note(&interaction, messages::COMPONENT_INVALID, INVALID).await;
+            note(&interaction, texts::COMPONENT_INVALID, INVALID).await;
             return Ok(());
         }
     };
     let Some((id, turn, action)) = parse_body(body) else {
-        note(&interaction, messages::COMPONENT_INVALID, INVALID).await;
+        note(&interaction, texts::COMPONENT_INVALID, INVALID).await;
         return Ok(());
     };
     let (id, action) = (id.to_owned(), action.to_owned());
@@ -179,7 +179,7 @@ async fn answer(interaction: IncomingInteraction) -> Result {
         return Ok(());
     }
     if record.owner.is_some() && record.owner != interaction.core.user_id {
-        note(&interaction, messages::NOT_YOURS, NOT_YOURS).await;
+        note(&interaction, texts::NOT_YOURS, NOT_YOURS).await;
         return Ok(());
     }
     let def = registry.0.flows.get(record.name.as_str()).cloned();

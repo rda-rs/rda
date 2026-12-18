@@ -550,7 +550,7 @@ macro_rules! translations {
             /// translations, so a gap shows up in the text.
             pub fn t<M: crate::i18n::Message>(&self, message: M) -> String {
                 let $ctx = self;
-                $translator.show_app(&crate::messages::Text::from_message(&message))
+                $translator.show_app(&crate::texts::Text::from_message(&message))
             }
         }
     };
@@ -579,7 +579,7 @@ ctx_translations!(ModalCtx);
 translations!(
     AutocompleteCtx,
     "in the language of the user who is typing.",
-    |ctx| crate::messages::Translator::new(&ctx.interaction().states, &ctx.interaction().payload)
+    |ctx| crate::texts::Translator::new(&ctx.interaction().states, &ctx.interaction().payload)
 );
 #[cfg(feature = "i18n")]
 translations!(
@@ -592,25 +592,25 @@ translations!(
 translations!(
     crate::event::EventCtx,
     "in the default locale: an event has no user language.",
-    |ctx| crate::messages::Translator::without_locale(ctx.states())
+    |ctx| crate::texts::Translator::without_locale(ctx.states())
 );
 #[cfg(all(feature = "i18n", feature = "gateway", not(target_arch = "wasm32")))]
 translations!(
     crate::tasks::TaskCtx,
     "in the default locale: a task has no user language.",
-    |ctx| crate::messages::Translator::without_locale(ctx.states())
+    |ctx| crate::texts::Translator::without_locale(ctx.states())
 );
 #[cfg(all(feature = "i18n", feature = "gateway", not(target_arch = "wasm32")))]
 translations!(
     crate::jobs::JobCtx,
     "in the default locale: a job has no user language.",
-    |ctx| crate::messages::Translator::without_locale(ctx.states())
+    |ctx| crate::texts::Translator::without_locale(ctx.states())
 );
 #[cfg(all(feature = "i18n", feature = "flows", not(target_arch = "wasm32")))]
 translations!(
     crate::flow::Flow,
     "in the language of the user of the current interaction.",
-    |ctx| crate::messages::Translator::new(&ctx.interaction().states, &ctx.interaction().payload)
+    |ctx| crate::texts::Translator::new(&ctx.interaction().states, &ctx.interaction().payload)
 );
 
 /// The current time of `clock` as a [`Timestamp`]. A clock outside the

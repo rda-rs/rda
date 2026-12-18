@@ -50,7 +50,7 @@
 //! removed, so nobody clicks a button that no longer does anything.
 //!
 //! The button labels are framework texts with `rda-confirm-` and
-//! `rda-page-` keys (see [`messages`]), shown in English or German, or in
+//! `rda-page-` keys (see [`texts`]), shown in English or German, or in
 //! the user's language when the client's translations define them.
 //!
 //! # Limits
@@ -82,8 +82,8 @@ use super::ctx::Ctx;
 use super::reply::{ReplyBuilder, ReplyHandle, ReplyKind};
 use super::{IncomingInteraction, ResponseError};
 use crate::error::{Error, Result};
-use crate::messages::{self, Text, Translator, Value};
 use crate::sync::SharedFn;
+use crate::texts::{self, Text, Translator, Value};
 
 /// How long [`Ctx::confirm`] waits for an answer unless set with
 /// [`Confirm::timeout`]: one minute.
@@ -318,11 +318,11 @@ impl<'a> Confirm<'a> {
         let looks = ConfirmLooks {
             yes: self
                 .yes
-                .unwrap_or_else(|| translator.show_key(messages::CONFIRM_YES, "Yes")),
+                .unwrap_or_else(|| translator.show_key(texts::CONFIRM_YES, "Yes")),
             no: self
                 .no
-                .unwrap_or_else(|| translator.show_key(messages::CONFIRM_NO, "No")),
-            timed_out: translator.show_key(messages::CONFIRM_TIMEOUT, "No answer in time."),
+                .unwrap_or_else(|| translator.show_key(texts::CONFIRM_NO, "No")),
+            timed_out: translator.show_key(texts::CONFIRM_TIMEOUT, "No answer in time."),
             yes_id: yes_id.clone(),
             no_id: format!("{prefix}no"),
             question: self.question,
@@ -687,7 +687,7 @@ impl Navigation {
         let (page, pages) = (index + 1, count);
         let indicator = self.translator.show(
             &Text {
-                key: messages::PAGE_INDICATOR,
+                key: texts::PAGE_INDICATOR,
                 args: vec![
                     (
                         "page",
@@ -747,10 +747,10 @@ async fn paginate(ctx: &Ctx, paginator: Paginator) -> Result {
     let translator = translator(ctx);
     let navigation = Navigation {
         prefix: format!("rda:page:{}:", interaction.core.id),
-        first: translator.show_key(messages::PAGE_FIRST, "First"),
-        previous: translator.show_key(messages::PAGE_PREVIOUS, "Back"),
-        next: translator.show_key(messages::PAGE_NEXT, "Next"),
-        last: translator.show_key(messages::PAGE_LAST, "Last"),
+        first: translator.show_key(texts::PAGE_FIRST, "First"),
+        previous: translator.show_key(texts::PAGE_PREVIOUS, "Back"),
+        next: translator.show_key(texts::PAGE_NEXT, "Next"),
+        last: translator.show_key(texts::PAGE_LAST, "Last"),
         translator,
     };
     let handle = ctx
@@ -991,7 +991,7 @@ fn limit(ctx: &Ctx, wanted: Duration) -> Duration {
 async fn not_yours(click: &ComponentCtx) {
     let interaction = click.interaction();
     let text = Translator::new(&interaction.states, &interaction.payload)
-        .show_key(messages::NOT_YOURS, NOT_YOURS);
+        .show_key(texts::NOT_YOURS, NOT_YOURS);
     if let Err(error) = click.reply(text).ephemeral().await {
         log_failure(
             &error,

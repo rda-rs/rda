@@ -908,7 +908,7 @@ impl InteractionWorker {
             };
             let responder = interaction.responder.clone();
             let translator =
-                super::messages::Translator::new(&interaction.states, &interaction.payload);
+                crate::texts::Translator::new(&interaction.states, &interaction.payload);
             let handler_deadline = interaction.deadline.clone();
             // The command name, never the custom ID: custom IDs can carry
             // data the bot put there.

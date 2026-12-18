@@ -83,7 +83,7 @@ use crate::interaction::command::Owners;
 use crate::interaction::ctx::Ctx;
 use crate::interaction::mention::CommandIds;
 use crate::interaction::router::{Catalog, Listed};
-use crate::messages::{Text, Translator, Value};
+use crate::texts::{Text, Translator, Value};
 
 mod owner;
 mod prefix_help;

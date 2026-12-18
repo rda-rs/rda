@@ -82,7 +82,7 @@
 //! runs nothing and gets an ephemeral "This menu expired." (key
 //! `rda-view-expired`); a custom ID that does not verify, because it was
 //! altered or its key was retired, gets "This button is no longer valid."
-//! (`rda-component-invalid`). See [`messages`] to translate both.
+//! (`rda-component-invalid`). See [`texts`] to translate both.
 //!
 //! # Concurrency
 //!
@@ -129,8 +129,8 @@ use super::view::{Ui, View, ViewAction};
 use crate::base64url::{decode, encode};
 use crate::error::{Error, Result};
 use crate::jobs::{JobCtx, JobHandler, JobOptions, Jobs};
-use crate::messages::{self, Translator};
 use crate::store::Store;
+use crate::texts::{self, Translator};
 
 /// The prefix of the custom IDs of persistent View components.
 pub const PERSISTENT_VIEW_PREFIX: &str = "P:";
@@ -597,7 +597,7 @@ impl Router {
             router = router.component(
                 PERSISTENT_VIEW_PREFIX,
                 |interaction: IncomingInteraction| async move {
-                    note(&interaction, messages::VIEW_EXPIRED, EXPIRED).await;
+                    note(&interaction, texts::VIEW_EXPIRED, EXPIRED).await;
                     Ok(())
                 },
             );
@@ -659,17 +659,17 @@ async fn click<T: PersistentView>(
     let body = match views.signer.verify(&custom_id, &views.context()) {
         Ok(verified) => verified.body,
         Err(SignedIdError::Expired { .. }) => {
-            note(&interaction, messages::VIEW_EXPIRED, EXPIRED).await;
+            note(&interaction, texts::VIEW_EXPIRED, EXPIRED).await;
             return Ok(());
         }
         Err(error) => {
             tracing::warn!(view = T::NAME, %error, "refused a persistent View click");
-            note(&interaction, messages::COMPONENT_INVALID, INVALID).await;
+            note(&interaction, texts::COMPONENT_INVALID, INVALID).await;
             return Ok(());
         }
     };
     let Some((action, payload)) = parse_body(body, &type_tag::<T>()) else {
-        note(&interaction, messages::COMPONENT_INVALID, INVALID).await;
+        note(&interaction, texts::COMPONENT_INVALID, INVALID).await;
         return Ok(());
     };
     let _guard = locks.lock(interaction.core.message_id).await;
@@ -681,18 +681,18 @@ async fn click<T: PersistentView>(
     };
     let Some((mut view, owner, record)) = loaded else {
         // A record past its time, or a state of an older form.
-        note(&interaction, messages::VIEW_EXPIRED, EXPIRED).await;
+        note(&interaction, texts::VIEW_EXPIRED, EXPIRED).await;
         return Ok(());
     };
     if owner.is_some() && owner != interaction.core.user_id {
-        note(&interaction, messages::NOT_YOURS, NOT_YOURS).await;
+        note(&interaction, texts::NOT_YOURS, NOT_YOURS).await;
         return Ok(());
     }
     let responder = interaction.responder.clone();
     let (channel, message) = (interaction.core.channel_id, interaction.core.message_id);
     let Some(action) = T::Action::parse(action) else {
         // An action this version of the type no longer has.
-        note(&interaction, messages::COMPONENT_INVALID, INVALID).await;
+        note(&interaction, texts::COMPONENT_INVALID, INVALID).await;
         return Ok(());
     };
     let ctx = ComponentCtx::new(Ctx::new(interaction)?)?;

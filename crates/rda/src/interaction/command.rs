@@ -992,16 +992,14 @@ impl OptionError {
     /// otherwise.
     fn into_error(self) -> Error {
         match self.kind {
-            OptionErrorKind::OutsideGuild => {
-                Error::user_text(super::messages::GUILD_ONLY, GUILD_ONLY)
-            }
+            OptionErrorKind::OutsideGuild => Error::user_text(crate::texts::GUILD_ONLY, GUILD_ONLY),
             OptionErrorKind::Invalid if self.text.is_some() => {
                 let english = self.to_string();
                 let key = self.text.unwrap_or_default();
                 Error::user_text_with(
                     key,
                     &english,
-                    vec![("option", crate::messages::Value::Text(self.name))],
+                    vec![("option", crate::texts::Value::Text(self.name))],
                 )
             }
             OptionErrorKind::Unavailable | OptionErrorKind::Invalid => {
@@ -1192,7 +1190,7 @@ impl SlashOption for std::time::Duration {
             .ok_or_else(|| wrong("is not text"))?;
         Self::from_arg(text).map_err(|_| {
             OptionError::invalid_text(
-                crate::messages::INVALID_DURATION,
+                crate::texts::INVALID_DURATION,
                 "is not a duration such as `10m`, `2h` or `1h30m`.",
             )
         })

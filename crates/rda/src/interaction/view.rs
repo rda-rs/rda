@@ -703,8 +703,8 @@ impl Views {
             .and_then(|(id, _)| self.slots().get(id).cloned());
         let responder = interaction.responder.clone();
         let (Some((id, action)), Some(slot)) = (parsed, slot) else {
-            let text = super::messages::Translator::new(&interaction.states, &interaction.payload)
-                .show_key(super::messages::VIEW_EXPIRED, EXPIRED);
+            let text = crate::texts::Translator::new(&interaction.states, &interaction.payload)
+                .show_key(crate::texts::VIEW_EXPIRED, EXPIRED);
             if let Err(error) = responder
                 .reply(Reply::new().content(text).ephemeral())
                 .await
@@ -714,8 +714,8 @@ impl Views {
             return Ok(());
         };
         if slot.owner.is_some() && slot.owner != interaction.core.user_id {
-            let text = super::messages::Translator::new(&interaction.states, &interaction.payload)
-                .show_key(super::messages::NOT_YOURS, NOT_YOURS);
+            let text = crate::texts::Translator::new(&interaction.states, &interaction.payload)
+                .show_key(crate::texts::NOT_YOURS, NOT_YOURS);
             if let Err(error) = responder
                 .reply(Reply::new().content(text).ephemeral())
                 .await
@@ -733,14 +733,13 @@ impl Views {
         if let Some(timer) = &*slot.timer.lock().unwrap_or_else(PoisonError::into_inner) {
             timer.reset(rda_rt::timer::Deadline::Mono(deadline));
         }
-        let translator =
-            super::messages::Translator::new(&interaction.states, &interaction.payload);
+        let translator = crate::texts::Translator::new(&interaction.states, &interaction.payload);
         let ctx = ComponentCtx::new(Ctx::new(interaction)?)?;
         // One click at a time per View.
         let mut view = slot.view.lock().await;
         let Some(work) = view.on_action(ctx, &action) else {
             drop(view);
-            let text = translator.show_key(super::messages::COMPONENT_INVALID, INVALID);
+            let text = translator.show_key(crate::texts::COMPONENT_INVALID, INVALID);
             responder
                 .reply(Reply::new().content(text).ephemeral())
                 .await?;

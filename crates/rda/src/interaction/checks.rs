@@ -67,8 +67,8 @@ use rda_model::id::RoleId;
 
 use super::ctx::Ctx;
 use crate::error::{Error, Result};
-use crate::messages::{self, Value};
 use crate::middleware::{Middleware, Next, point};
+use crate::texts::{self, Value};
 
 /// A check that lets members with one of its roles through. Made by
 /// [`requires_role`] and [`any_role`]; see the [module docs](self).
@@ -172,7 +172,7 @@ fn missing_role(count: usize) -> Error {
     };
     let count = u64::try_from(count).unwrap_or(u64::MAX);
     Error::user_text_with(
-        messages::MISSING_ROLE,
+        texts::MISSING_ROLE,
         english,
         vec![("count", Value::Number(count))],
     )

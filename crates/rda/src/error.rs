@@ -42,7 +42,7 @@
 /// [`Error::retry_class`] and [`Error::culprit`].
 pub use rda_base::error::{Culprit, RetryClass};
 
-use crate::messages::Value;
+use crate::texts::Value;
 use std::error::Error as StdError;
 use std::fmt;
 use std::time::Duration;
@@ -192,7 +192,7 @@ struct Inner {
     context: Vec<String>,
     /// For a framework text, its translation key and variables; the
     /// message is then the built-in English.
-    text: Option<crate::messages::Text>,
+    text: Option<crate::texts::Text>,
 }
 
 impl Error {
@@ -219,7 +219,7 @@ impl Error {
     /// ```
     #[cfg(feature = "i18n")]
     pub fn user_t<M: crate::i18n::Message>(message: M) -> Self {
-        let text = crate::messages::Text::from_message(&message);
+        let text = crate::texts::Text::from_message(&message);
         let mut error = Self::new(ErrorKind::User, Some(text.key.to_owned()), None);
         error.inner.text = Some(text);
         error
@@ -241,7 +241,7 @@ impl Error {
             )
         };
         Self::new(ErrorKind::Cooldown { remaining }, Some(message), None).with_text(
-            crate::messages::COOLDOWN,
+            crate::texts::COOLDOWN,
             vec![
                 ("seconds", Value::Number(seconds)),
                 ("minutes", Value::Number(seconds.div_ceil(60))),
@@ -290,7 +290,7 @@ impl Error {
             None,
         )
         .with_text(
-            crate::messages::MISSING_USER_PERMISSIONS,
+            crate::texts::MISSING_USER_PERMISSIONS,
             permission_args(missing),
         )
     }
@@ -317,7 +317,7 @@ impl Error {
             None,
         )
         .with_text(
-            crate::messages::MISSING_BOT_PERMISSIONS,
+            crate::texts::MISSING_BOT_PERMISSIONS,
             permission_args(missing),
         )
     }
@@ -371,7 +371,7 @@ impl Error {
     /// does not own the application.
     pub fn owners_only() -> Self {
         Self::user_text(
-            crate::messages::OWNERS_ONLY,
+            crate::texts::OWNERS_ONLY,
             "Only the bot's owners can use this.",
         )
     }
@@ -385,7 +385,7 @@ impl Error {
             Some("This is a premium feature.".to_owned()),
             None,
         )
-        .with_text(crate::messages::PREMIUM_REQUIRED, Vec::new())
+        .with_text(crate::texts::PREMIUM_REQUIRED, Vec::new())
     }
 
     /// The user error for something only an interaction can do, asked of
@@ -396,7 +396,7 @@ impl Error {
             Some("This only works with the slash command.".to_owned()),
             None,
         )
-        .with_text(crate::messages::NEEDS_INTERACTION, Vec::new())
+        .with_text(crate::texts::NEEDS_INTERACTION, Vec::new())
     }
 
     /// The user error for a command or click of a plugin that is turned
@@ -412,7 +412,7 @@ impl Error {
     )]
     pub fn plugin_disabled() -> Self {
         Self::user_text(
-            crate::messages::PLUGIN_DISABLED,
+            crate::texts::PLUGIN_DISABLED,
             "This feature is turned off in this server.",
         )
     }
@@ -435,17 +435,14 @@ impl Error {
     }
 
     fn with_text(mut self, key: &'static str, args: Vec<(&'static str, Value)>) -> Self {
-        self.inner.text = Some(crate::messages::Text { key, args });
+        self.inner.text = Some(crate::texts::Text { key, args });
         self
     }
 
     /// The user message as `translator` shows it: translated for a
     /// framework text the client's translations have.
     #[cfg_attr(not(feature = "framework"), allow(dead_code))]
-    pub(crate) fn user_message_in(
-        &self,
-        translator: &crate::messages::Translator,
-    ) -> Option<String> {
+    pub(crate) fn user_message_in(&self, translator: &crate::texts::Translator) -> Option<String> {
         let message = self.user_message()?;
         Some(match &self.inner.text {
             // The app's own messages have no built-in English text.

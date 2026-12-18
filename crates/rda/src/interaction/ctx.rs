@@ -498,7 +498,7 @@ impl Ctx {
         self.invoker
             .member
             .as_ref()
-            .ok_or_else(|| Error::user_text(super::messages::GUILD_ONLY, GUILD_ONLY))
+            .ok_or_else(|| Error::user_text(crate::texts::GUILD_ONLY, GUILD_ONLY))
     }
 
     /// The snowflake ID of this use: the interaction's ID, or the ID of
@@ -548,7 +548,7 @@ impl Ctx {
     /// `#[command(guild_only)]` to hide it from DMs instead.
     pub fn guild_id(&self) -> Result<GuildId> {
         self.maybe_guild_id()
-            .ok_or_else(|| Error::user_text(super::messages::GUILD_ONLY, GUILD_ONLY))
+            .ok_or_else(|| Error::user_text(crate::texts::GUILD_ONLY, GUILD_ONLY))
     }
 
     /// The cached custom model `M` of the user who used the command, in
@@ -736,7 +736,7 @@ impl Ctx {
         let state = self.resolve().voice_state(guild, self.user_id()).await?;
         state
             .and_then(|state| state.channel_id)
-            .ok_or_else(|| Error::user_text(super::messages::NOT_IN_VOICE, NOT_IN_VOICE))
+            .ok_or_else(|| Error::user_text(crate::texts::NOT_IN_VOICE, NOT_IN_VOICE))
     }
 
     // discord: developers/interactions/receiving-and-responding.mdx,
@@ -1241,7 +1241,7 @@ impl Ctx {
         );
         limit.acquire(key).await.ok_or_else(|| {
             Error::user_text(
-                super::messages::ALREADY_RUNNING,
+                crate::texts::ALREADY_RUNNING,
                 super::concurrency::ALREADY_RUNNING,
             )
         })

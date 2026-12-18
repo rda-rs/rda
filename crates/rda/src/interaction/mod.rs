@@ -19,7 +19,6 @@ pub mod cooldown;
 pub mod ctx;
 pub(crate) mod guild_state;
 pub mod mention;
-pub use crate::messages;
 pub mod modal;
 #[cfg(feature = "gateway")]
 pub mod persistent;

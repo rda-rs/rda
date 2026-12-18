@@ -188,13 +188,13 @@ fn help_embed(ctx: &Ctx) -> Embed {
     embed
 }
 
-fn unknown(translator: &crate::messages::Translator) -> Embed {
+fn unknown(translator: &crate::texts::Translator) -> Embed {
     Embed::new().description(translator.show_key(HELP_UNKNOWN, "There is no such command."))
 }
 
 /// One command in detail: description, usage, aliases and options.
 fn detail(
-    translator: &crate::messages::Translator,
+    translator: &crate::texts::Translator,
     trigger: &str,
     entry: &Entry,
     aliases: &[String],

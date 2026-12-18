@@ -5,7 +5,7 @@
 
 use rda::i18n::Locales;
 use rda::interaction::ctx::Ctx;
-use rda::interaction::messages;
+use rda::texts;
 use rda_model::permissions::Permissions;
 use rda_test::bot::TestBot;
 
@@ -133,7 +133,7 @@ async fn without_a_translation_the_english_text_is_shown() {
             .unwrap()
             .starts_with("❌ I need")
     );
-    assert_eq!(messages::COOLDOWN, "rda-cooldown");
+    assert_eq!(texts::COOLDOWN, "rda-cooldown");
 }
 
 /// Answers nothing

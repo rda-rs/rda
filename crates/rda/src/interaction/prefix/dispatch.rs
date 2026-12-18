@@ -23,9 +23,9 @@ use crate::interaction::command::{Command, Owners, RequiredPermissions};
 use crate::interaction::ctx::{Ctx, GUILD_ONLY};
 use crate::interaction::router::{ErrorHandler, ErrorSource, Router, run_error_handlers};
 use crate::interaction::scope::Scope;
-use crate::messages::{self, Text, Translator, Value};
 use crate::middleware::{Chain, point};
 use crate::sync::SharedFn;
+use crate::texts::{self, Text, Translator, Value};
 use crate::unwind::CatchUnwind;
 
 type Call = Box<dyn SharedFn<Ctx, BoxFuture<'static, Result>>>;
@@ -551,10 +551,10 @@ fn check(spec: &PrefixSpec, required: &RequiredPermissions, ctx: &Ctx) -> Result
         return Err(Error::needs_interaction());
     }
     if spec.guild_only && !in_guild {
-        return Err(Error::user_text(messages::GUILD_ONLY, GUILD_ONLY));
+        return Err(Error::user_text(texts::GUILD_ONLY, GUILD_ONLY));
     }
     if spec.dm_only && in_guild {
-        return Err(Error::user_text(messages::DM_ONLY, DM_ONLY));
+        return Err(Error::user_text(texts::DM_ONLY, DM_ONLY));
     }
     if spec.nsfw || required.skus().next().is_some() {
         return Err(Error::needs_interaction());
@@ -612,7 +612,7 @@ fn missing(required: Permissions, granted: Permissions) -> Permissions {
 pub(super) fn member_permissions(ctx: &Ctx, message: &MessageCreate) -> Result<Permissions> {
     use rda_model::permissions::MemberView;
 
-    let unchecked = || Error::user_text(messages::TEMPORARILY_UNAVAILABLE, UNCHECKED);
+    let unchecked = || Error::user_text(texts::TEMPORARILY_UNAVAILABLE, UNCHECKED);
     let (Some(guild), Some(member)) = (message.guild_id, &message.member) else {
         return Err(unchecked());
     };
@@ -666,7 +666,7 @@ pub(crate) async fn present(ctx: &Ctx, error: &Error) {
         None => {
             let reference = error.reference();
             let text = Text {
-                key: messages::SOMETHING_WENT_WRONG,
+                key: texts::SOMETHING_WENT_WRONG,
                 args: vec![("reference", Value::Text(reference.clone()))],
             };
             translator.show(&text, || {

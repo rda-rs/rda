@@ -161,7 +161,6 @@ pub mod jobs;
 mod main_entry;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod members;
-pub mod messages;
 #[cfg(feature = "framework")]
 pub mod middleware;
 #[cfg(feature = "framework")]
@@ -194,6 +193,7 @@ pub mod tasks;
 pub mod telemetry;
 #[cfg(all(test, feature = "redis", not(target_arch = "wasm32")))]
 mod test_redis;
+pub mod texts;
 #[cfg(any(
     feature = "framework",
     all(feature = "webhook-events", not(target_arch = "wasm32"))
@@ -1010,7 +1010,7 @@ pub use rda_macros::flow;
 /// The fields of a message are the variables any locale uses for it.
 /// Keys starting with `cmd-`, `user-cmd-`, `msg-cmd-` or `entry-cmd-`
 /// (command translations) or `rda-` (RDA's own texts, see
-/// [`interaction::messages`]) get no struct.
+/// [`texts`]) get no struct.
 ///
 /// Compile errors: a folder not named after a Discord locale, no folder
 /// for the default locale, a key translated in some locale but missing
