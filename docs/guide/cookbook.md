@@ -552,10 +552,6 @@ async fn timeout(
 #[rda::main]
 async fn main() -> Result {
     Client::from_env()?
-        // The bot cannot act on members whose highest role is at or above
-        // its own; the preflight catches that from the cache and answers
-        // with a clear message instead of sending a request that fails.
-        .preflight()
         .commands((ban, kick, timeout))
         .run()
         .await
@@ -572,9 +568,9 @@ Notes:
   See [Required permissions](commands.md#required-permissions).
 - Discord enforces the role hierarchy for the **bot** only: it cannot ban,
   kick or time out members whose highest role is at or above its own.
-  With `.preflight()` the helpers check that from the cache first and
-  answer with a message that names the roles instead of sending a request
-  that fails. For the **moderator**, Discord checks nothing (the bot does
+  The permission preflight (on by default) checks that from the cache
+  first, and the helpers answer with a message that names the roles
+  instead of sending a request that fails. For the **moderator**, Discord checks nothing (the bot does
   the work), so `check_target` compares the moderator's highest role with
   the target's with `GuildStructure::member_outranks`, which orders roles
   as Discord does (by position, then the lower ID first among equal

@@ -3703,6 +3703,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** the permission preflight is on by default for a client
+  with a cache. `ClientBuilder::preflight` takes a `bool` like the other
+  on-by-default switches (`.preflight(false)` turns it off), and
+  `preflight_if` is removed.
 - **Breaking:** `View` and `PersistentView` share one handler shape.
   `View::on_action(&mut self, ctx: ComponentCtx, action)` returns
   `rda::Result` and is written as an `async fn`; it gets the click's

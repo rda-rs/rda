@@ -140,10 +140,6 @@ async fn timeout(
 #[rda::main]
 async fn main() -> Result {
     Client::from_env()?
-        // The bot cannot act on members whose highest role is at or above
-        // its own; the preflight catches that from the cache and answers
-        // with a clear message instead of sending a request that fails.
-        .preflight()
         .commands((ban, kick, timeout))
         .run()
         .await

@@ -502,14 +502,15 @@ async fn can_read(ctx: Ctx, member: UserId, channel: ChannelId) -> Result {
 let permissions = ctx.resolve().permissions_in(guild, user, channel).await?;
 ```
 
-**The permission preflight.** With `.preflight()` on the client builder,
-the helpers of this chapter (sending, deleting, pinning, reacting,
-creating threads and posts, moderation, ...) check against the cache
-before each request when they are called through a handler context:
+**The permission preflight.** The helpers of this chapter (sending,
+deleting, pinning, reacting, creating threads and posts, moderation, ...)
+check against the cache before each request when they are called through
+a handler context. It is on by default; turn it off on the client
+builder to send every request and let Discord decide:
 
 ```rust
 Client::from_env()?
-    .preflight()
+    .preflight(false)
 ```
 
 - When the bot is known to lack a permission, nothing is sent and the

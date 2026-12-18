@@ -1103,9 +1103,9 @@ The same trait has `guild.leave(&ctx)`, `guild.fetch_owner(&ctx)` and
 
 A timeout of zero or longer than 28 days, and a nickname of more than
 32 characters, is a user error, so a value the user typed can be passed
-straight through. With
-`ClientBuilder::preflight()`, a bot known to lack the permission, or
-to sit below the target in the role hierarchy, gets a
+straight through. With the permission preflight (on unless
+`ClientBuilder::preflight(false)`), a bot known to lack the permission,
+or to sit below the target in the role hierarchy, gets a
 `MissingPermissions` user error and nothing is sent.
 
 A bulk ban or a prune that would remove more than 3 members and more
@@ -1182,9 +1182,9 @@ nothing is sent. A poll cannot be edited or added to a sent message, and
 it cannot share a message with Components V2. The voter list fetches up
 to 100 users per request as you read it; `.limit(n)` stops early and
 `.collect()` gathers them all. When a poll ends, the `PollEnded` event
-arrives with the final tally. With `ClientBuilder::preflight()`, a
-bot known to lack the Send Polls permission gets a `MissingPermissions`
-user error.
+arrives with the final tally. With the permission preflight (on unless
+`ClientBuilder::preflight(false)`), a bot known to lack the Send Polls
+permission gets a `MissingPermissions` user error.
 
 ## Plugins
 

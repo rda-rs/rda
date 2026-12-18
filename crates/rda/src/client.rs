@@ -354,7 +354,8 @@ impl ClientBuilder {
         self
     }
 
-    /// Turns the permission preflight on (it is off by default).
+    /// Turns the permission preflight on or off (it is on by default when
+    /// the client has a cache).
     ///
     /// With it on, the mutating helpers of [`ext`](crate::ext) called
     /// through a handler context (`channel.send(&ctx, ..)`,
@@ -371,17 +372,13 @@ impl ClientBuilder {
     /// [`without_cache`](Self::without_cache) it does nothing. Helpers
     /// called with the bare [`Http`] client never
     /// check.
+    ///
+    /// Turn it off with `.preflight(false)` to send every request and let
+    /// Discord decide, for example when a test checks how a handler copes
+    /// with Discord's own 403 answers.
     #[cfg(feature = "cache")]
-    pub fn preflight(self) -> Self {
-        self.preflight_if(true)
-    }
-
-    /// Turns the [permission preflight](Self::preflight) on if `condition`
-    /// is true and leaves it off if it is false. Use it when a setting of
-    /// the deployment decides.
-    #[cfg(feature = "cache")]
-    pub fn preflight_if(mut self, condition: bool) -> Self {
-        self.preflight = condition;
+    pub fn preflight(mut self, enabled: bool) -> Self {
+        self.preflight = enabled;
         self
     }
 
@@ -1966,7 +1963,7 @@ impl Client {
             #[cfg(feature = "cache")]
             cache: Some(rda_cache::CachePolicy::default()),
             #[cfg(feature = "cache")]
-            preflight: false,
+            preflight: true,
             #[cfg(feature = "cache")]
             cache_refresh: true,
             #[cfg(feature = "i18n")]
@@ -3830,8 +3827,9 @@ mod tests {
         assert!(!off.metrics_public && !off.allow_mass_identify);
         #[cfg(feature = "cache")]
         {
-            assert!(builder().preflight_if(true).preflight);
-            assert!(!builder().preflight().preflight_if(false).preflight);
+            assert!(builder().preflight, "on by default");
+            assert!(!builder().preflight(false).preflight);
+            assert!(builder().preflight(false).preflight(true).preflight);
             assert!(builder().cache_refresh);
             assert!(!builder().cache_refresh(false).cache_refresh);
         }
