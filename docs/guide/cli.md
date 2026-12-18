@@ -3,8 +3,8 @@
 The `rda-cli` crate builds a binary named `rda` with tools for working on
 a bot: creating a project, a fast edit-and-restart loop, syncing and
 checking commands, permission values and invite links, linked role
-metadata, test entitlements, the SKU lock file, translation checks and
-managing the bot's background jobs.
+metadata, test entitlements, the SKU lock file, webhook events,
+translation checks and managing the bot's background jobs.
 
 > `rda-cli` is not on crates.io yet. Until it is, install it from a
 > checkout of the repository:
@@ -236,6 +236,30 @@ overwritten: fix or delete it first.
 `--check` writes nothing. It exits with `1` when the file is missing or
 names a SKU that no longer exists or changed its kind, and lists SKUs
 the file does not name as notes, which do not fail the check.
+
+## `rda webhooks`: webhook events
+
+```sh
+rda webhooks enable --url https://bot.example.com/events \
+    --events ENTITLEMENT_CREATE,ENTITLEMENT_UPDATE,APPLICATION_DEAUTHORIZED
+rda webhooks status
+rda webhooks disable
+```
+
+Sets up the application's [webhook events](http-interactions.md#webhook-events),
+which Discord otherwise configures on the app's **Webhooks** page.
+`enable` saves the endpoint URL, the event types and turns the events on
+in one request. The URL must be an `https://` URL with a host (no user
+name, spaces or `#` fragment); `--events` is a comma-separated list of
+Discord's webhook event types, in any case (`entitlement-create` works
+too), and without it the types already subscribed are kept. Discord
+checks the URL before saving it by sending a signed `PING`, so start the
+endpoint first; when Discord refuses, the command exits with `1`.
+
+`disable` turns the events off and keeps the URL and the types. `status`
+prints the URL, the types and whether events are enabled, disabled, or
+disabled by Discord (which happens when the endpoint keeps failing); in
+the last case it exits with `1`, and `enable` turns them on again.
 
 ## `rda perms`: permission values
 

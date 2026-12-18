@@ -29,6 +29,8 @@
 //!   [`entitlements`]).
 //! - `rda skus pull`: writes the application's SKUs into `skus.lock`,
 //!   or checks the file with `--check` (see [`skus`]).
+//! - `rda webhooks enable|disable|status`: the application's webhook
+//!   events (see [`webhooks`]).
 //! - `rda jobs`: lists, inspects, retries, cancels and purges the bot's
 //!   durable jobs through the bot's own binary (see [`jobs`]).
 
@@ -45,6 +47,7 @@ mod new;
 mod perms;
 mod rest;
 mod skus;
+mod webhooks;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -81,6 +84,7 @@ Commands:
   linked-roles sync  Register the linked role metadata records from a file
   entitlements test  Create or delete a test entitlement
   skus pull          Write the application's SKUs into skus.lock
+  webhooks enable    Turn on webhook events (also disable, status)
   jobs <COMMAND>     List, inspect, retry, cancel and purge the bot's jobs
   help               Show this help
 
@@ -127,6 +131,7 @@ fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         Some("linked-roles") => linked_roles::run(&args[1..], streams),
         Some("entitlements") => entitlements::run(&args[1..], streams),
         Some("skus") => skus::run(&args[1..], streams),
+        Some("webhooks") => webhooks::run(&args[1..], streams),
         Some("jobs") => jobs::run(&args[1..], streams),
         Some("help" | "-h" | "--help") => {
             let _ = writeln!(streams.out, "{USAGE}");
@@ -234,6 +239,9 @@ mod tests {
             &["skus"],
             &["skus", "push"],
             &["skus", "pull", "--apply"],
+            &["webhooks"],
+            &["webhooks", "enable"],
+            &["webhooks", "enable", "--url", "http://bot.example.com"],
             &["commands", "check", "--apply"],
         ] {
             let (code, out, err) = run_with(args);

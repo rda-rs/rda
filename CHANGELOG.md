@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda webhooks enable --url <URL> [--events <TYPES>]` sets the
+  application's webhook events URL and event types and turns the events
+  on; `rda webhooks disable` turns them off and `rda webhooks status`
+  shows the settings, exiting with 1 when Discord disabled the events.
+  The URL (`https://` with a host) and the event types are checked
+  before anything is sent.
 - `rda skus pull` writes the application's SKUs into `skus.lock` for
   `include_skus!`, keeping the names already in the file, adding new SKUs
   and removing deleted ones (subscription groups are left out).
