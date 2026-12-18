@@ -12,7 +12,7 @@
 //! A handler that runs past its time limit (see
 //! [`WorkerConfig::timeout`](super::WorkerConfig::timeout)) is cancelled
 //! and treated like one that returned an
-//! [`ErrorKind::Timeout`] error.
+//! [`ErrorKind::HandlerTimeout`] error.
 //!
 //! A handler that panics 20 times within a minute is switched off for a
 //! while (30 seconds, doubling on each trip, at most 15 minutes); its
@@ -344,7 +344,7 @@ pub async fn present_error(responder: &Responder, error: &Error) {
 async fn present(responder: &Responder, error: &Error, translator: &Translator) {
     if matches!(
         error.kind(),
-        ErrorKind::InteractionExpired | ErrorKind::TimedOut
+        ErrorKind::InteractionExpired | ErrorKind::WaitTimedOut
     ) || matches!(
         responder.state().await,
         ResponseState::Expired | ResponseState::Autocomplete

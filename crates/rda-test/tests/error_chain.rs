@@ -39,7 +39,7 @@ async fn a_timed_out_handler_reaches_the_error_handler() {
             .on_error(move |ctx: ErrorCtx| {
                 let seen = Arc::clone(&seen);
                 async move {
-                    if let ErrorKind::Timeout { limit } = ctx.error().kind() {
+                    if let ErrorKind::HandlerTimeout { limit } = ctx.error().kind() {
                         seen.lock()
                             .unwrap()
                             .push(format!("timeout after {limit:?}"));

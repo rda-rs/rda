@@ -120,7 +120,7 @@ impl Middleware<point::Command> for LogCommands {
 }
 
 /// Stops a command that runs longer than its limit, and sends it to the
-/// error handlers as [`ErrorKind::Timeout`](crate::error::ErrorKind::Timeout).
+/// error handlers as [`ErrorKind::HandlerTimeout`](crate::error::ErrorKind::HandlerTimeout).
 ///
 /// The client already stops every handler at the interaction's deadline;
 /// this sets a shorter limit, for all commands it covers (register it on a

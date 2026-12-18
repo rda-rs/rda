@@ -343,7 +343,7 @@ impl<'a, M: Modal + MaybeSend + 'a> IntoFuture for ModalRequest<'a, M> {
 
     /// # Errors
     ///
-    /// [`ErrorKind::TimedOut`](crate::error::ErrorKind::TimedOut) when the
+    /// [`ErrorKind::WaitTimedOut`](crate::error::ErrorKind::WaitTimedOut) when the
     /// user does not send the modal in time (nothing is shown to them);
     /// [`ErrorKind::ModalTooLate`](crate::error::ErrorKind::ModalTooLate)
     /// when the interaction was already answered;

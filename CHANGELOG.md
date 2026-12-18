@@ -3680,6 +3680,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** the two timeout kinds of `rda::ErrorKind` have distinct
+  names: `Timeout { limit }` (a handler ran past its time limit and was
+  cancelled) is now `HandlerTimeout { limit }`, and `TimedOut` (waiting
+  for the user ran out, such as a modal closed without sending) is now
+  `WaitTimedOut`. The metric labels stay `timeout` and `timed_out`.
 - **Breaking:** permission overwrite and position helpers live in one
   place each: the request builders `EditOverwrite`, `SetRolePosition`
   and `SetChannelPosition` moved from `rda::ext` to

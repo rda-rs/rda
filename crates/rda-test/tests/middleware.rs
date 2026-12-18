@@ -275,7 +275,7 @@ async fn the_timeout_middleware_stops_slow_commands() {
     assert!(content.contains("Something went wrong"), "{content}");
     let kinds = kinds.lock().unwrap();
     assert_eq!(kinds.len(), 1);
-    assert!(kinds[0].starts_with("Timeout"), "{kinds:?}");
+    assert!(kinds[0].starts_with("HandlerTimeout"), "{kinds:?}");
 }
 
 #[tokio::test(start_paused = true)]

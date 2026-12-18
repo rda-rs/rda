@@ -110,8 +110,10 @@ pub enum ErrorKind {
     InteractionExpired,
     /// An interaction handler ran longer than its time limit and was
     /// cancelled. An internal error: the user sees the generic message
-    /// unless an error handler answers differently.
-    Timeout {
+    /// unless an error handler answers differently. Not to be confused
+    /// with [`WaitTimedOut`](Self::WaitTimedOut), where the user did not
+    /// answer in time.
+    HandlerTimeout {
         /// The time limit it ran past.
         limit: Duration,
     },
@@ -125,8 +127,10 @@ pub enum ErrorKind {
     /// Too many collectors, menus or modals are open.
     CapacityExceeded,
     /// Waiting for the user timed out, for example for a modal they closed
-    /// without sending. Nothing is shown to them.
-    TimedOut,
+    /// without sending. Nothing is shown to them. Not to be confused with
+    /// [`HandlerTimeout`](Self::HandlerTimeout), where the bot's own
+    /// handler ran too long.
+    WaitTimedOut,
     /// A command was used again before its cooldown ran out. A user
     /// error: the user is told how long to wait.
     Cooldown {
@@ -322,22 +326,22 @@ impl Error {
         )
     }
 
-    /// A [`TimedOut`](ErrorKind::TimedOut) error described by `message`
+    /// A [`WaitTimedOut`](ErrorKind::WaitTimedOut) error described by `message`
     /// (for the log only).
     #[cfg_attr(
         not(all(feature = "gateway", not(target_arch = "wasm32"))),
         allow(dead_code)
     )]
     pub(crate) fn timed_out(message: impl Into<String>) -> Self {
-        Self::new(ErrorKind::TimedOut, Some(message.into()), None)
+        Self::new(ErrorKind::WaitTimedOut, Some(message.into()), None)
     }
 
-    /// The [`Timeout`](ErrorKind::Timeout) error for a handler cancelled
+    /// The [`HandlerTimeout`](ErrorKind::HandlerTimeout) error for a handler cancelled
     /// after `limit`.
     #[cfg_attr(not(feature = "framework"), allow(dead_code))]
     pub(crate) fn timeout(limit: Duration) -> Self {
         let message = format!("the handler ran longer than {limit:?} and was cancelled");
-        Self::new(ErrorKind::Timeout { limit }, Some(message), None)
+        Self::new(ErrorKind::HandlerTimeout { limit }, Some(message), None)
     }
 
     /// A [`CapacityExceeded`](ErrorKind::CapacityExceeded) error described
@@ -564,7 +568,7 @@ impl Error {
         match self.inner.kind {
             ErrorKind::MissingPermissions { .. } | ErrorKind::MissingAccess => Culprit::Permissions,
             ErrorKind::CapacityExceeded => Culprit::Infra,
-            ErrorKind::TimedOut => Culprit::User,
+            ErrorKind::WaitTimedOut => Culprit::User,
             _ if self.is_user() => Culprit::User,
             _ => Culprit::Developer,
         }

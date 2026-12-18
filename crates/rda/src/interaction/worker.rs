@@ -513,7 +513,7 @@ pub struct WorkerConfig {
     ///
     /// A [`Router`](super::router::Router) cancels a handler that runs
     /// longer and passes an
-    /// [`ErrorKind::Timeout`](crate::error::ErrorKind::Timeout) error to
+    /// [`ErrorKind::HandlerTimeout`](crate::error::ErrorKind::HandlerTimeout) error to
     /// its error handlers, which get ten more seconds to answer. Other
     /// handlers, and error handlers that are still running then, are
     /// cancelled after those ten seconds and the user gets a short

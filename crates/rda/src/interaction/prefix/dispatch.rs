@@ -657,7 +657,7 @@ pub(crate) async fn present(ctx: &Ctx, error: &Error) {
     let Some(source) = ctx.message_source() else {
         return;
     };
-    if matches!(error.kind(), ErrorKind::TimedOut) {
+    if matches!(error.kind(), ErrorKind::WaitTimedOut) {
         return;
     }
     let translator = Translator::without_locale(ctx.states());
