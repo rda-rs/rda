@@ -1,0 +1,36 @@
+//! Tests of the plugin, without Discord: `rda-test` answers the requests.
+
+use rda::client::Client;
+use rda::model::secret::Token;
+use rda_test::bot::TestBot;
+
+use {{crate_name}}::{Greetings, greet};
+
+fn bot_with(plugin: Greetings) -> Result<Client, rda::client::BuildError> {
+    Client::builder(Token::new("test.token").unwrap())
+        .plugin(plugin)
+        .build()
+}
+
+#[test]
+fn the_plugin_registers_its_command() {
+    let client = bot_with(Greetings::new("Hello")).unwrap();
+    let names: Vec<_> = client.commands().iter().map(|spec| spec.name()).collect();
+    assert_eq!(names, ["greet"]);
+}
+
+#[test]
+fn an_empty_greeting_is_a_setup_error() {
+    let error = bot_with(Greetings::new(" ")).unwrap_err();
+    assert!(
+        error.problems()[0].contains("the greeting is empty"),
+        "{error}"
+    );
+}
+
+#[rda::test]
+async fn greet_replies_with_the_greeting() -> rda::Result {
+    let bot = TestBot::new(|router| router.state(Greetings::new("Hello")).register(greet));
+    bot.slash("greet").send().await.assert_replied_with("Hello");
+    Ok(())
+}

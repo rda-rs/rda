@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda new --template plugin` creates a plugin as a library crate: a
+  `Plugin` that registers a command and its settings as state, refusing
+  invalid settings at `build()`, with tests that set it up on a client
+  and answer the command through `rda-test`'s `TestBot`. The name
+  `rda-test` is now reserved for new projects.
 - `rda new --template production` creates a bot set up to run sharded
   on Kubernetes: a Redis store, the shard range of each pod from
   `BOT_POD_ORDINAL`, `BOT_SHARDS_PER_POD` and `BOT_SHARD_TOTAL`, saved

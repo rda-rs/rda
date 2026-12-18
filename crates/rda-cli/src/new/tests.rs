@@ -290,3 +290,61 @@ fn the_production_template_deploys_sharded_on_redis() {
     assert!(file(&files, ".dockerignore").contains(".env\n"));
     assert!(file(&files, ".env.example").contains("\nBOT_REDIS_URL="));
 }
+
+#[test]
+fn the_plugin_template_is_a_tested_library() {
+    let files = render(Template::Plugin, "greeter-plugin", &Source::Registry).unwrap();
+    let paths: Vec<_> = files.iter().map(|(path, _)| *path).collect();
+    assert_eq!(
+        paths,
+        [
+            "Cargo.toml",
+            ".gitignore",
+            ".github/workflows/ci.yml",
+            "README.md",
+            "src/lib.rs",
+            "tests/plugin.rs",
+        ]
+    );
+    for (path, content) in &files {
+        assert!(!content.contains("{{"), "{path} has a placeholder left");
+        assert!(content.ends_with('\n'), "{path}");
+    }
+    let manifest = file(&files, "Cargo.toml");
+    assert!(
+        manifest.contains("[dependencies]\nrda = \"0."),
+        "{manifest}"
+    );
+    assert!(
+        manifest.contains("[dev-dependencies]\nrda-test = \"0."),
+        "{manifest}"
+    );
+    assert!(!manifest.contains("[[bin]]"), "{manifest}");
+    let library = file(&files, "src/lib.rs");
+    assert!(library.contains("impl Plugin for Greetings"), "{library}");
+    assert!(
+        library.contains("use greeter_plugin::Greetings;"),
+        "{library}"
+    );
+    let tests = file(&files, "tests/plugin.rs");
+    assert!(
+        tests.contains("use greeter_plugin::{Greetings, greet};"),
+        "{tests}"
+    );
+    assert!(tests.contains("TestBot::new("), "{tests}");
+    assert!(tests.contains("#[rda::test]"), "{tests}");
+
+    let root = std::path::absolute("checkout").unwrap();
+    let files = render(Template::Plugin, "bot", &Source::Path(root.clone())).unwrap();
+    let test_kit = root.join("crates").join("rda-test");
+    assert!(
+        file(&files, "Cargo.toml").contains(&format!(
+            "rda-test = {{ path = '{}' }}\n",
+            test_kit.display()
+        )),
+        "{}",
+        file(&files, "Cargo.toml")
+    );
+    let error = check_name("rda-test").unwrap_err();
+    assert!(error.contains("reserved"), "{error}");
+}

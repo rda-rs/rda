@@ -1,0 +1,51 @@
+//! A plugin for RDA bots: its commands, state and handlers in one value
+//! that a bot adds with `.plugin(..)`.
+//!
+//! ```no_run
+//! use {{crate_name}}::Greetings;
+//! use rda::prelude::*;
+//!
+//! #[rda::main]
+//! async fn main() -> Result {
+//!     Client::from_env()?
+//!         .plugin(Greetings::new("Hello"))
+//!         .run()
+//!         .await
+//! }
+//! ```
+
+use rda::prelude::*;
+
+/// Greets members with a text the bot chooses.
+pub struct Greetings {
+    greeting: String,
+}
+
+impl Greetings {
+    /// The plugin, greeting with `greeting`.
+    pub fn new(greeting: impl Into<String>) -> Self {
+        Self {
+            greeting: greeting.into(),
+        }
+    }
+}
+
+impl Plugin for Greetings {
+    fn build(self, app: &mut App<'_>) -> Result {
+        // An error here is reported by the bot's `build()`, together with
+        // every other setup problem.
+        if self.greeting.trim().is_empty() {
+            return Err(Error::internal("the greeting is empty"));
+        }
+        // The settings become state that the plugin's commands read.
+        app.state(self).commands(greet);
+        Ok(())
+    }
+}
+
+/// Greets you
+#[command]
+pub async fn greet(ctx: Ctx, State(greetings): State<Greetings>) -> Result {
+    ctx.reply(greetings.greeting.clone()).await?;
+    Ok(())
+}

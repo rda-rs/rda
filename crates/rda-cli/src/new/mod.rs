@@ -32,10 +32,12 @@ Templates:
   production   A sharded bot for Kubernetes: Redis store, a shard range
                per pod, saved sessions, JSON logs, health and metrics,
                a Dockerfile and a StatefulSet
+  plugin       A plugin as a library crate, with tests on rda-test's
+               TestBot
 
 Options:
-  --template <NAME>   standard, minimal, moderation, http-worker or
-                      production
+  --template <NAME>   standard, minimal, moderation, http-worker,
+                      production or plugin
                       [default: standard]
   --path <DIR>        Create the project in DIR instead of ./NAME
   --rda-path <DIR>    Depend on a local RDA checkout (its root folder)
@@ -55,6 +57,8 @@ pub(crate) enum Template {
     HttpWorker,
     /// A sharded bot on Redis with a Dockerfile and a StatefulSet.
     Production,
+    /// A plugin library crate with `TestBot` tests.
+    Plugin,
 }
 
 /// The files every template has: (path in the project, template text).
@@ -147,6 +151,35 @@ const PRODUCTION: &[(&str, &str)] = &[
     ),
 ];
 
+/// Every file of the plugin template: a library crate, so it has its own
+/// manifest (with `rda-test` for the tests) and no `.env`.
+const PLUGIN: &[(&str, &str)] = &[
+    (
+        "Cargo.toml",
+        include_str!("../../templates/plugin/Cargo.toml.tmpl"),
+    ),
+    (
+        ".gitignore",
+        include_str!("../../templates/plugin/gitignore.tmpl"),
+    ),
+    (
+        ".github/workflows/ci.yml",
+        include_str!("../../templates/ci.yml.tmpl"),
+    ),
+    (
+        "README.md",
+        include_str!("../../templates/plugin/README.md.tmpl"),
+    ),
+    (
+        "src/lib.rs",
+        include_str!("../../templates/plugin/lib.rs.tmpl"),
+    ),
+    (
+        "tests/plugin.rs",
+        include_str!("../../templates/plugin/tests.rs.tmpl"),
+    ),
+];
+
 /// How the README of a gateway template ends: what to try first.
 fn try_it(template: Template) -> &'static str {
     match template {
@@ -157,9 +190,11 @@ fn try_it(template: Template) -> &'static str {
              members with the Ban Members, Kick Members or Moderate Members permission; \
              server admins can change that in Server Settings › Integrations."
         }
-        Template::Minimal | Template::Standard | Template::HttpWorker | Template::Production => {
-            "Then type `/ping` in your server."
-        }
+        Template::Minimal
+        | Template::Standard
+        | Template::HttpWorker
+        | Template::Production
+        | Template::Plugin => "Then type `/ping` in your server.",
     }
 }
 
@@ -265,6 +300,7 @@ const RESERVED: &[&str] = &[
     "rda_store",
     "tokio",
     "worker",
+    "rda_test",
 ];
 
 /// Where the generated project gets RDA from.
@@ -302,13 +338,14 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         "moderation" => Template::Moderation,
         "http-worker" => Template::HttpWorker,
         "production" => Template::Production,
+        "plugin" => Template::Plugin,
         other => {
             return usage_error(
                 streams,
                 USAGE,
                 &format!(
                     "unknown template `{other}`; \
-                     use `standard`, `minimal`, `moderation`, `http-worker` or `production`"
+                     use `standard`, `minimal`, `moderation`, `http-worker`, `production` or `plugin`"
                 ),
             );
         }
@@ -337,6 +374,10 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
              npx wrangler secret put DISCORD_TOKEN\n  \
              npx wrangler deploy  (then see README.md)"
         }
+        Template::Plugin => {
+            "cargo test\n  \
+             (add it to a bot with `.plugin(..)`; see README.md)"
+        }
         Template::Production => {
             "start Redis, copy .env.example to .env and set DISCORD_TOKEN\n  \
              rda dev  (see README.md for Docker and Kubernetes)"
@@ -348,7 +389,12 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
     };
     let _ = writeln!(
         streams.out,
-        "Created the bot `{name}` in {}.\n\nNext steps:\n  cd {}\n  {next}",
+        "Created the {} `{name}` in {}.\n\nNext steps:\n  cd {}\n  {next}",
+        if template == Template::Plugin {
+            "plugin"
+        } else {
+            "bot"
+        },
         dir.display(),
         dir.display()
     );
@@ -404,6 +450,11 @@ pub(crate) fn render(
     source: &Source,
 ) -> Result<Vec<(&'static str, String)>, String> {
     let dependencies = dependencies(template, source)?;
+    let dev_dependencies = match template {
+        // The tests run the plugin's commands through `rda-test`.
+        Template::Plugin => dependency(source, "rda-test", true, &[])?,
+        _ => String::new(),
+    };
     let crate_name = name.replace('-', "_");
     let (common, specific) = match template {
         Template::Minimal => (COMMON, MINIMAL),
@@ -411,6 +462,7 @@ pub(crate) fn render(
         Template::Moderation => (COMMON, MODERATION),
         Template::HttpWorker => (&[][..], HTTP_WORKER),
         Template::Production => (&[][..], PRODUCTION),
+        Template::Plugin => (&[][..], PLUGIN),
     };
     Ok(common
         .iter()
@@ -420,6 +472,7 @@ pub(crate) fn render(
                 .replace("{{name}}", name)
                 .replace("{{crate_name}}", &crate_name)
                 .replace("{{dependencies}}", &dependencies)
+                .replace("{{dev_dependencies}}", &dev_dependencies)
                 .replace("{{try_it}}", try_it(template));
             (*path, content)
         })
@@ -428,6 +481,38 @@ pub(crate) fn render(
 
 /// The `[dependencies]` lines of a template.
 fn dependencies(template: Template, source: &Source) -> Result<String, String> {
+    // `#[rda::main]` starts the runtime, so the bot needs no `tokio`
+    // dependency of its own.
+    Ok(match template {
+        Template::Minimal | Template::Moderation | Template::Plugin => {
+            dependency(source, "rda", true, &[])?
+        }
+        Template::Standard => dependency(source, "rda", true, &["persist", "local-store"])?,
+        Template::Production => {
+            dependency(source, "rda", true, &["persist", "redis", "telemetry"])?
+        }
+        // No gateway, no runtime: the Worker runs on the JavaScript event
+        // loop.
+        Template::HttpWorker => {
+            dependency(source, "rda", false, &["worker-09"])?
+                + &dependency(source, "rda-rt", true, &["crypto"])?
+                + &format!("worker = \"{WORKER_REQUIREMENT}\"\n")
+        }
+    })
+}
+
+/// The dependency line for the RDA crate `name`, from `source`: with or
+/// without its default features, and with `features`.
+///
+/// # Errors
+///
+/// A message when the checkout's path cannot be written into TOML.
+fn dependency(
+    source: &Source,
+    name: &str,
+    defaults: bool,
+    features: &[&str],
+) -> Result<String, String> {
     let version = env!("CARGO_PKG_VERSION");
     // `0.1.0` becomes `0.1`: any compatible release.
     let requirement = match version.split('.').collect::<Vec<_>>().as_slice() {
@@ -435,56 +520,40 @@ fn dependencies(template: Template, source: &Source) -> Result<String, String> {
         [major, ..] => (*major).to_owned(),
         [] => version.to_owned(),
     };
-    let dependency = |name: &str, defaults: bool, features: &[&str]| -> Result<String, String> {
-        let location = match source {
-            Source::Registry => format!("version = \"{requirement}\""),
-            Source::Path(root) => {
-                let path = root.join("crates").join(name);
-                let path = path.to_string_lossy();
-                // A TOML literal string keeps Windows backslashes as they are.
-                if path.contains(['\'', '\n', '\r']) {
-                    return Err(format!(
-                        "the path `{path}` cannot be written into Cargo.toml; \
-                         move the RDA checkout to a path without quotes"
-                    ));
-                }
-                format!("path = '{path}'")
+    let location = match source {
+        Source::Registry => format!("version = \"{requirement}\""),
+        Source::Path(root) => {
+            let path = root.join("crates").join(name);
+            let path = path.to_string_lossy();
+            // A TOML literal string keeps Windows backslashes as they are.
+            if path.contains(['\'', '\n', '\r']) {
+                return Err(format!(
+                    "the path `{path}` cannot be written into Cargo.toml; \
+                     move the RDA checkout to a path without quotes"
+                ));
             }
-        };
-        let location = if defaults {
-            location
-        } else {
-            format!("{location}, default-features = false")
-        };
-        Ok(
-            if features.is_empty() && defaults && matches!(source, Source::Registry) {
-                format!("{name} = \"{requirement}\"\n")
-            } else if features.is_empty() {
-                format!("{name} = {{ {location} }}\n")
-            } else {
-                let features = features
-                    .iter()
-                    .map(|feature| format!("\"{feature}\""))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!("{name} = {{ {location}, features = [{features}] }}\n")
-            },
-        )
-    };
-    // `#[rda::main]` starts the runtime, so the bot needs no `tokio`
-    // dependency of its own.
-    Ok(match template {
-        Template::Minimal | Template::Moderation => dependency("rda", true, &[])?,
-        Template::Standard => dependency("rda", true, &["persist", "local-store"])?,
-        Template::Production => dependency("rda", true, &["persist", "redis", "telemetry"])?,
-        // No gateway, no runtime: the Worker runs on the JavaScript event
-        // loop.
-        Template::HttpWorker => {
-            dependency("rda", false, &["worker-09"])?
-                + &dependency("rda-rt", true, &["crypto"])?
-                + &format!("worker = \"{WORKER_REQUIREMENT}\"\n")
+            format!("path = '{path}'")
         }
-    })
+    };
+    let location = if defaults {
+        location
+    } else {
+        format!("{location}, default-features = false")
+    };
+    Ok(
+        if features.is_empty() && defaults && matches!(source, Source::Registry) {
+            format!("{name} = \"{requirement}\"\n")
+        } else if features.is_empty() {
+            format!("{name} = {{ {location} }}\n")
+        } else {
+            let features = features
+                .iter()
+                .map(|feature| format!("\"{feature}\""))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{name} = {{ {location}, features = [{features}] }}\n")
+        },
+    )
 }
 
 /// Creates `dir` (if needed) and writes `files` into it.

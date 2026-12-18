@@ -1,0 +1,16 @@
+[package]
+name = "{{name}}"
+version = "0.1.0"
+edition = "2024"
+description = "A plugin for RDA Discord bots"
+# Remove this line (and add a license) to publish the plugin on crates.io.
+publish = false
+
+[dependencies]
+{{dependencies}}
+[dev-dependencies]
+{{dev_dependencies}}
+[lints.rust]
+# A request whose result is ignored is usually a bug, such as a reply that
+# was never awaited.
+unused_must_use = "deny"
