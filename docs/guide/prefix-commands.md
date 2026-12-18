@@ -124,6 +124,27 @@ let config = PrefixConfig::new()
 - The re-run passes the same checks, cooldowns and middleware as any
   use; a cooldown can therefore refuse it.
 
+## A help command for messages
+
+`rda::builtins::prefix_help()` adds `!help`, which lists the prefix
+commands and subcommands with their descriptions (20 per page, `!help 2`
+for the next) and explains one in detail with `!help config set`:
+description, usage (`!config set <key> <value>`), aliases and options.
+
+```rust
+use rda::builtins::{help, prefix_help};
+
+Client::builder(token)
+    .prefix(PrefixConfig::new().prefix("!"))
+    .commands((help(), prefix_help().aliases(["commands"])))
+```
+
+It is prefix-only, so it sits next to the slash `/help` without a name
+clash. Commands are shown with the prefix the user typed. Hidden
+commands are left out, owner-only commands are shown to the owners
+only, as in `/help`. Its texts are English, or your default locale's
+translations of the `rda-help-*` keys (German is built in).
+
 ## Triggers
 
 `PrefixConfig` decides what starts a command:

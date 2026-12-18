@@ -365,7 +365,7 @@ impl PrefixDispatch {
         tracked: Option<Arc<Tracked>>,
     ) -> BoxFuture<'static, Result> {
         let bot = UserId::new(self.bot_id.load(Ordering::Relaxed));
-        let Some((name, arguments)) = self.trigger(&message, bot) else {
+        let Some((trigger, name, arguments)) = self.trigger(&message, bot) else {
             return Box::pin(async { Ok(()) });
         };
         let tracked = match (&self.tracker, tracked) {
@@ -398,6 +398,7 @@ impl PrefixDispatch {
             states: event.states().clone(),
             outgoing: used.outgoing.clone(),
             command: route.spec.name.clone(),
+            trigger,
             path,
             arguments,
             ephemeral: self.config.ephemeral,
@@ -458,9 +459,13 @@ impl PrefixDispatch {
         })
     }
 
-    /// The route `message` invokes and the text after the command name.
+    /// The trigger as typed, the command name and the text after it.
     #[cfg(feature = "gateway")]
-    fn trigger(&self, message: &MessageCreate, bot: Option<UserId>) -> Option<(String, String)> {
+    fn trigger(
+        &self,
+        message: &MessageCreate,
+        bot: Option<UserId>,
+    ) -> Option<(String, String, String)> {
         // Only what a user typed: not bots (the bot itself included), not
         // webhooks, not system messages such as pins or joins.
         // discord: developers/resources/message.mdx, "Message Types": only
@@ -479,7 +484,12 @@ impl PrefixDispatch {
         let mention = if self.config.mention { bot } else { None };
         let trigger = find_trigger(&message.content, &prefixes, mention)?;
         let (name, arguments) = trigger.split_command()?;
-        Some((name.to_owned(), arguments.to_owned()))
+        let typed = if trigger.is_mention() {
+            format!("{} ", trigger.prefix())
+        } else {
+            trigger.prefix().to_owned()
+        };
+        Some((typed, name.to_owned(), arguments.to_owned()))
     }
 }
 

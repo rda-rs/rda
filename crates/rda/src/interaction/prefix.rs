@@ -559,6 +559,8 @@ pub(crate) struct MessageSource {
     pub(crate) outgoing: Option<Chain<point::Outgoing>>,
     /// The command's registered name.
     pub(crate) command: String,
+    /// The trigger as typed (`!`), with a space after a mention.
+    pub(crate) trigger: String,
     /// The subcommand names after a group's name, as registered.
     pub(crate) path: Vec<String>,
     /// The text after the command name (and the subcommand names).

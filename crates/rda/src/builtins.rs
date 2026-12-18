@@ -1,5 +1,6 @@
 //! Ready-made commands most bots want: [`help`] and [`ping`] for
-//! everyone, and [`register`] and [`servers`] for the bot's owners.
+//! everyone, [`prefix_help`] for bots with prefix commands, and
+//! [`register`] and [`servers`] for the bot's owners.
 //!
 //! They are ordinary commands ([`help`] and [`ping`] are built with
 //! [`CommandBuilder`], the owners' commands are [`BuiltinCommand`]s);
@@ -38,6 +39,9 @@
 //! | `rda-help-unknown` | | There is no such command. |
 //! | `rda-help-options` | | Options |
 //! | `rda-help-required` | | required |
+//! | `rda-help-usage` | | Usage |
+//! | `rda-help-aliases` | | Aliases |
+//! | `rda-help-empty-prefix` | | This bot has no prefix commands. |
 //! | `rda-ping-gateway` | `$milliseconds` | Gateway heartbeat: 42 ms |
 //! | `rda-ping-gateway-unknown` | | Gateway heartbeat: not measured yet |
 //! | `rda-ping-rest` | `$milliseconds` | REST round trip: 120 ms |
@@ -82,6 +86,7 @@ use crate::interaction::router::{Catalog, Listed};
 use crate::messages::{Text, Translator, Value};
 
 mod owner;
+mod prefix_help;
 
 pub use self::owner::{BuiltinCommand, register, servers};
 pub(crate) use self::owner::{
@@ -89,6 +94,7 @@ pub(crate) use self::owner::{
     REGISTER_GUILD, REGISTER_UNCHANGED, REGISTER_USAGE, SERVERS_ABOUT, SERVERS_COUNT,
     SERVERS_FIRST, SERVERS_MEMBERS, SERVERS_MORE,
 };
+pub use self::prefix_help::{PrefixHelp, prefix_help};
 
 /// The most lines on one page of the command list.
 const PAGE_LINES: usize = 20;
@@ -212,6 +218,12 @@ pub(crate) const HELP_UNKNOWN: &str = "rda-help-unknown";
 pub(crate) const HELP_OPTIONS: &str = "rda-help-options";
 /// The key of the marker of a required option.
 pub(crate) const HELP_REQUIRED: &str = "rda-help-required";
+/// The key of the usage heading of a prefix command.
+pub(crate) const HELP_USAGE: &str = "rda-help-usage";
+/// The key of the aliases heading of a prefix command.
+pub(crate) const HELP_ALIASES: &str = "rda-help-aliases";
+/// The key of the text for a bot without prefix commands.
+pub(crate) const HELP_EMPTY_PREFIX: &str = "rda-help-empty-prefix";
 /// The key of the heartbeat latency line.
 pub(crate) const GATEWAY: &str = "rda-ping-gateway";
 /// The key of the heartbeat line before the first measurement.

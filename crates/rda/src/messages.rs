@@ -436,6 +436,12 @@ fn german(text: &Text) -> Option<String> {
         #[cfg(feature = "framework")]
         crate::builtins::HELP_REQUIRED => "erforderlich".to_owned(),
         #[cfg(feature = "framework")]
+        crate::builtins::HELP_USAGE => "Verwendung".to_owned(),
+        #[cfg(feature = "framework")]
+        crate::builtins::HELP_ALIASES => "Andere Namen".to_owned(),
+        #[cfg(feature = "framework")]
+        crate::builtins::HELP_EMPTY_PREFIX => "Dieser Bot hat keine Präfix-Befehle.".to_owned(),
+        #[cfg(feature = "framework")]
         crate::builtins::GATEWAY => {
             format!("Gateway-Heartbeat: {} ms", number(text, "milliseconds"))
         }

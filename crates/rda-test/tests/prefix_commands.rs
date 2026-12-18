@@ -1252,3 +1252,47 @@ async fn edited_invocations_run_again_and_edit_the_answer() {
     assert_eq!(running.discord.calls_to(Method::Delete, MESSAGE).len(), 1);
     running.stop_within(LIMIT).await;
 }
+
+#[tokio::test]
+async fn prefix_help_lists_and_explains_prefix_commands() {
+    let client = builder(PrefixConfig::new().prefix("?"))
+        .commands((
+            settings,
+            rda::builtins::prefix_help().aliases(["commands"]),
+            rda::builtins::help(),
+        ))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "?help", "").await;
+    send(&mut running, 101, 40, "?help cfg PUT", "").await;
+    send(&mut running, 102, 40, "?commands config", "").await;
+    send(&mut running, 103, 40, "?help nothing", "").await;
+    let bodies = posted(&running, 4).await;
+    let embed = |id: &str| {
+        bodies
+            .iter()
+            .find(|body| body["message_reference"]["message_id"] == id)
+            .map(|body| body["embeds"][0].clone())
+            .unwrap()
+    };
+    let list = embed("100")["description"].as_str().unwrap().to_owned();
+    assert!(list.contains("`?roll`: Rolls a die"), "{list}");
+    assert!(list.contains("`?config set`: Sets a setting"), "{list}");
+    assert!(list.contains("`?config advanced reset`"), "{list}");
+    assert!(list.contains("`?help`"), "{list}");
+    assert!(!list.contains("`?shutdown`"), "owner-only: {list}");
+    let set = embed("101");
+    assert_eq!(set["title"], "?config set");
+    let about = set["description"].as_str().unwrap();
+    assert!(about.contains("`?config set <key> <value>`"), "{about}");
+    assert!(about.contains("**Aliases**: `put`"), "{about}");
+    assert!(about.contains("`key`: Setting (required)"), "{about}");
+    let group = embed("102");
+    assert_eq!(group["title"], "?config");
+    let lines = group["description"].as_str().unwrap();
+    assert!(lines.contains("`?config get`"), "{lines}");
+    assert!(!lines.contains("`?roll`"), "{lines}");
+    assert_eq!(embed("103")["description"], "There is no such command.");
+    running.stop_within(LIMIT).await;
+}

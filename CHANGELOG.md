@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `builtins::prefix_help()`: a prefix-only `help` command listing the
+  prefix commands and group subcommands with the prefix the user typed,
+  and showing one with its usage, aliases and options. New texts
+  `rda-help-usage`, `rda-help-aliases` and `rda-help-empty-prefix`
+  (English and German built in).
 - Edit tracking for prefix commands: `PrefixConfig::edit_tracking` with
   `EditTracking` runs a command again when its message text is edited
   within a window, editing the earlier answer instead of posting a new
