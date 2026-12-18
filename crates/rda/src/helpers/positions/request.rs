@@ -2,9 +2,9 @@
 //! [`ChannelIdExt::set_position`]: read the current order, plan the
 //! smallest bulk update with [`helpers::positions`] and send it.
 //!
-//! [`GuildIdExt::set_role_position`]: super::GuildIdExt::set_role_position
-//! [`ChannelIdExt::set_position`]: super::ChannelIdExt::set_position
-//! [`helpers::positions`]: crate::helpers::positions
+//! [`GuildIdExt::set_role_position`]: crate::ext::GuildIdExt::set_role_position
+//! [`ChannelIdExt::set_position`]: crate::ext::ChannelIdExt::set_position
+//! [`helpers::positions`]: super
 
 use std::fmt;
 use std::future::IntoFuture;
@@ -17,11 +17,11 @@ use rda_model::id::marker::{ChannelMarker, RoleMarker};
 use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
 use rda_model::permissions::Permissions;
 
-use super::Gate;
-use crate::error::{Error, Result};
-use crate::helpers::positions::{
+use super::{
     ChannelSlot, Placement, PositionError, RoleCeiling, plan_channel_move, plan_role_move,
 };
+use crate::error::{Error, Result};
+use crate::ext::Gate;
 
 /// A planning failure as an RDA error: a hierarchy refusal is a user
 /// error (it explains what to change in the guild); the others are
@@ -48,7 +48,7 @@ struct RoleSnapshot {
 /// Await it for the entries that were sent (empty when the role already
 /// was in place and nothing was sent).
 ///
-/// [`GuildIdExt::set_role_position`]: super::GuildIdExt::set_role_position
+/// [`GuildIdExt::set_role_position`]: crate::ext::GuildIdExt::set_role_position
 #[must_use = "nothing moves until it is awaited"]
 pub struct SetRolePosition {
     http: Http,
@@ -61,7 +61,7 @@ pub struct SetRolePosition {
 }
 
 impl SetRolePosition {
-    pub(super) fn new(
+    pub(crate) fn new(
         http: Http,
         gate: Gate,
         guild: GuildId,
@@ -203,7 +203,7 @@ impl IntoFuture for SetRolePosition {
 /// Await it for the entries that were sent (empty when the channel
 /// already was in place and nothing was sent).
 ///
-/// [`ChannelIdExt::set_position`]: super::ChannelIdExt::set_position
+/// [`ChannelIdExt::set_position`]: crate::ext::ChannelIdExt::set_position
 #[must_use = "nothing moves until it is awaited"]
 pub struct SetChannelPosition {
     http: Http,
@@ -214,7 +214,7 @@ pub struct SetChannelPosition {
 }
 
 impl SetChannelPosition {
-    pub(super) fn new(http: Http, channel: ChannelId, placement: Placement<ChannelMarker>) -> Self {
+    pub(crate) fn new(http: Http, channel: ChannelId, placement: Placement<ChannelMarker>) -> Self {
         Self {
             http,
             channel,

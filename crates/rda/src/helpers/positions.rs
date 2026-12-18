@@ -14,7 +14,8 @@
 //! Both planners are pure functions: they send nothing and read no cache.
 //! The helpers [`GuildIdExt::set_role_position`] and
 //! [`ChannelIdExt::set_position`] fetch the list, plan and send in one
-//! call.
+//! call; they return the request builders `SetRolePosition` and
+//! `SetChannelPosition` from this module (feature `framework`).
 //!
 //! [`Api::bulk_update_guild_roles`]: rda_http::client::Api::bulk_update_guild_roles
 //! [`Api::bulk_update_guild_channels`]: rda_http::client::Api::bulk_update_guild_channels
@@ -75,6 +76,13 @@ use rda_model::channel::ChannelType;
 use rda_model::guild::GuildChannel;
 use rda_model::id::marker::{ChannelMarker, RoleMarker};
 use rda_model::id::{ChannelId, GuildId, Id, RoleId};
+
+// The request builders the extension traits return; they need the
+// framework (the permission preflight and outgoing middleware).
+#[cfg(feature = "framework")]
+mod request;
+#[cfg(feature = "framework")]
+pub use self::request::{SetChannelPosition, SetRolePosition};
 
 /// Where to move a role or channel, in the order the Discord client shows
 /// the list (top first; see the [module docs](self#order)).

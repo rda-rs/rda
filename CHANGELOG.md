@@ -3680,6 +3680,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** permission overwrite and position helpers live in one
+  place each: the request builders `EditOverwrite`, `SetRolePosition`
+  and `SetChannelPosition` moved from `rda::ext` to
+  `rda::helpers::overwrites` and `rda::helpers::positions`, next to the
+  `OverwriteEdit` and the move planners they use.
 - **Breaking:** `rda::messages`, the texts RDA itself shows users and
   their `rda-` translation keys, is now `rda::texts`; the
   `rda::interaction::messages` re-export is gone. The old name read

@@ -10,7 +10,8 @@
 //! allow and deny sets.
 //!
 //! The helper [`ChannelIdExt::edit_overwrite`] reads the overwrite,
-//! merges and sends it in one call.
+//! merges and sends it in one call; it returns the request builder
+//! `EditOverwrite` from this module (feature `framework`).
 //!
 #![cfg_attr(
     feature = "framework",
@@ -44,6 +45,13 @@ use rda_model::channel::PermissionOverwriteType;
 use rda_model::id::marker::GenericMarker;
 use rda_model::id::{Id, RoleId, UserId};
 use rda_model::permissions::Permissions;
+
+// The request builders the extension traits return; they need the
+// framework (the permission preflight and outgoing middleware).
+#[cfg(feature = "framework")]
+mod request;
+#[cfg(feature = "framework")]
+pub use self::request::EditOverwrite;
 
 /// Whose overwrite to edit: a role's or a member's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

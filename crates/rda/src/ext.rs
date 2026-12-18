@@ -77,6 +77,8 @@ use rda_model::webhook::Webhook;
 use crate::error::{Error, Result};
 #[cfg(feature = "gateway")]
 use crate::event::EventCtx;
+use crate::helpers::overwrites::EditOverwrite;
+use crate::helpers::positions::{SetChannelPosition, SetRolePosition};
 use crate::interaction::autocomplete::AutocompleteCtx;
 use crate::interaction::component::ComponentCtx;
 use crate::interaction::ctx::Ctx;
@@ -93,8 +95,6 @@ mod invites;
 mod members;
 mod message_ref;
 mod onboarding;
-mod overwrites;
-mod positions;
 mod roles;
 mod scheduled_events;
 mod soundboard;
@@ -115,8 +115,6 @@ pub use message_ref::{AsMessage, MessageRef, PollState};
 pub use onboarding::{
     EditOnboarding, EditWelcomeScreen, PromptDraft, PromptOptionDraft, WelcomeChannel,
 };
-pub use overwrites::EditOverwrite;
-pub use positions::{SetChannelPosition, SetRolePosition};
 pub use roles::{CreateRole, DeleteRole, EditRole};
 pub use scheduled_events::{
     CreateScheduledEvent, EditScheduledEvent, EventLocation, FetchScheduledEvent,

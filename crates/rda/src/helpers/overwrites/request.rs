@@ -2,8 +2,8 @@
 //! [`ChannelIdExt::edit_overwrite`]: read the current overwrite, merge the
 //! edit with [`helpers::overwrites`] and send the result.
 //!
-//! [`ChannelIdExt::edit_overwrite`]: super::ChannelIdExt::edit_overwrite
-//! [`helpers::overwrites`]: crate::helpers::overwrites
+//! [`ChannelIdExt::edit_overwrite`]: crate::ext::ChannelIdExt::edit_overwrite
+//! [`helpers::overwrites`]: super
 
 use std::fmt;
 use std::future::IntoFuture;
@@ -16,9 +16,9 @@ use rda_model::id::ChannelId;
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 
-use super::Gate;
+use super::{MergedOverwrite, OverwriteEdit, OverwriteTarget};
 use crate::error::{Error, Result};
-use crate::helpers::overwrites::{MergedOverwrite, OverwriteEdit, OverwriteTarget};
+use crate::ext::Gate;
 
 /// An overwrite edit from [`ChannelIdExt::edit_overwrite`]; await it to
 /// send.
@@ -26,7 +26,7 @@ use crate::helpers::overwrites::{MergedOverwrite, OverwriteEdit, OverwriteTarget
 /// Await it for the overwrite as it is afterwards, or `None` when it
 /// allows and denies nothing and was removed (or never existed).
 ///
-/// [`ChannelIdExt::edit_overwrite`]: super::ChannelIdExt::edit_overwrite
+/// [`ChannelIdExt::edit_overwrite`]: crate::ext::ChannelIdExt::edit_overwrite
 #[must_use = "nothing changes until it is awaited"]
 pub struct EditOverwrite {
     http: Http,
@@ -41,7 +41,7 @@ pub struct EditOverwrite {
 }
 
 impl EditOverwrite {
-    pub(super) fn new(
+    pub(crate) fn new(
         http: Http,
         gate: Gate,
         channel: ChannelId,
