@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Reply::sticker` and `Reply::stickers` add up to 3 stickers to a
+  message (`MAX_STICKERS`), sent with new channel messages, replies to
+  received messages and forum posts. A sticker-only reply is not
+  empty. `validate` refuses more than 3 stickers and stickers in a
+  Components V2 message; `validate_edit` refuses stickers, since an
+  edit cannot add them.
 - `Cache::member(guild, user)`: a cached member looked up from the whole
   cache, short for `cache.guild(guild)?.member(user)`.
 - The guide's "Messages" page explains what a message sent through

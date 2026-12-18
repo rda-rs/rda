@@ -24,6 +24,7 @@ pub use self::embed::Embed;
 
 use self::component::Component;
 use rda_model::format::Mention;
+use rda_model::id::StickerId;
 use rda_model::message::MessageFlags;
 use rda_model::str::Str;
 
@@ -40,6 +41,11 @@ use crate::api::{
 pub const MAX_CONTENT_CHARS: usize = 2000;
 /// The most embeds in one message.
 pub const MAX_EMBEDS: usize = 10;
+
+// discord: developers/resources/message.mdx, "Create Message": `sticker_ids`
+// holds up to 3 stickers.
+/// The most stickers in one message.
+pub const MAX_STICKERS: usize = 3;
 
 /// A message or component broke one of Discord's limits; found before
 /// sending, so no invalid request reaches Discord.
@@ -175,6 +181,7 @@ pub struct Reply {
     tts: bool,
     files: Vec<upload::Upload>,
     poll: Option<poll::Poll>,
+    stickers: Vec<StickerId>,
 }
 
 impl Reply {
@@ -240,8 +247,50 @@ impl Reply {
         self.poll.is_some()
     }
 
+    /// Adds a sticker to the message: a guild sticker the bot can use (one
+    /// of the guild's own, in that guild) or a standard sticker. A message
+    /// holds up to [`MAX_STICKERS`], and may consist of stickers alone.
+    ///
+    /// Only new channel messages carry stickers: messages sent to a
+    /// channel or a user, replies to a received message, and the first
+    /// message of a forum post. Interaction responses, followups and
+    /// webhook messages have no place for them, so those bodies leave the
+    /// stickers out; an edit cannot add any, so
+    /// [`validate_edit`](Self::validate_edit) rejects them. A Components
+    /// V2 message cannot carry stickers either.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    /// use rda_model::id::StickerId;
+    ///
+    /// let wave = StickerId::new(749054660769218631).unwrap();
+    /// let reply = Reply::new().content("Welcome aboard!").sticker(wave);
+    /// assert_eq!(reply.sticker_ids(), [wave]);
+    /// reply.validate().unwrap();
+    /// ```
+    pub fn sticker(mut self, sticker: StickerId) -> Self {
+        self.stickers.push(sticker);
+        self
+    }
+
+    /// Adds every sticker of `stickers`, in order; see
+    /// [`sticker`](Self::sticker).
+    pub fn stickers(mut self, stickers: impl IntoIterator<Item = StickerId>) -> Self {
+        self.stickers.extend(stickers);
+        self
+    }
+
+    /// The stickers added with [`sticker`](Self::sticker) and
+    /// [`stickers`](Self::stickers).
+    pub fn sticker_ids(&self) -> &[StickerId] {
+        &self.stickers
+    }
+
     /// Whether the message has nothing to show: no text (or only empty
-    /// text), no embeds, no components, no files and no poll. Discord
+    /// text), no embeds, no components, no files, no poll and no
+    /// stickers. Discord
     /// refuses to send such a message, so builders that need a message,
     /// such as a forum post's first message, check this before sending.
     ///
@@ -262,6 +311,7 @@ impl Reply {
             && self.components.is_empty()
             && self.files.is_empty()
             && self.poll.is_none()
+            && self.stickers.is_empty()
     }
 
     /// Adds an embed: an [`Embed`] built part by part, or a
@@ -404,8 +454,9 @@ impl Reply {
     ///
     /// The first rule broken: content over 2000 characters, more than 10
     /// embeds, an embed text over its limit or more than 6000 embed
-    /// characters in all (see [`embed`]), content, embeds or a poll in a Components V2 message, a poll
-    /// rule (see [`Poll::validate`](poll::Poll::validate)), or a component
+    /// characters in all (see [`embed`]), more than [`MAX_STICKERS`]
+    /// stickers, content, embeds, a poll or stickers in a Components V2
+    /// message, a poll rule (see [`Poll::validate`](poll::Poll::validate)), or a component
     /// rule (see [`component::validate_message`]).
     pub fn validate(&self) -> Result<(), ValidationError> {
         if let Some(content) = &self.content {
@@ -455,7 +506,26 @@ impl Reply {
             ));
         }
         embed::validate_all(&self.embeds)?;
+        if self.stickers.len() > MAX_STICKERS {
+            return Err(ValidationError::new(
+                "sticker_ids",
+                "stickers",
+                MAX_STICKERS,
+                self.stickers.len(),
+            ));
+        }
         if self.is_v2() {
+            if !self.stickers.is_empty() {
+                // discord: developers/resources/message.mdx, "Create
+                // Message": with IS_COMPONENTS_V2, `sticker_ids` fails
+                // with 400.
+                return Err(ValidationError::new(
+                    "sticker_ids",
+                    "stickers in a Components V2 message",
+                    0,
+                    self.stickers.len(),
+                ));
+            }
             if self.content.is_some() {
                 return Err(ValidationError::new(
                     "content",
@@ -498,6 +568,7 @@ impl Reply {
     /// What [`validate`](Self::validate) finds, and a poll: Discord does
     /// not allow adding a poll to, or changing the poll of, a sent message.
     /// Send the poll as a new message instead.
+    /// Stickers too: an edit cannot add them.
     pub fn validate_edit(&self) -> Result<(), ValidationError> {
         // discord: developers/resources/poll.mdx, "Poll Endpoints": a poll
         // message cannot be edited; resources/webhook.mdx, "Edit Webhook
@@ -508,6 +579,16 @@ impl Reply {
                 "poll in an edit of a sent message (send it as a new message)",
                 0,
                 1,
+            ));
+        }
+        // discord: developers/resources/message.mdx, "Edit Message": the
+        // edit body has no `sticker_ids`.
+        if !self.stickers.is_empty() {
+            return Err(ValidationError::new(
+                "sticker_ids",
+                "stickers in an edit of a sent message (send them as a new message)",
+                0,
+                self.stickers.len(),
             ));
         }
         self.validate()
@@ -894,9 +975,13 @@ impl Reply {
         let tts = self.tts;
         let mentions = self.allowed_mentions();
         let poll = self.poll.take();
+        let stickers = std::mem::take(&mut self.stickers);
         let mut body = fill!(crate::api::MessageCreateRequest::new(), self);
         if let Some(poll) = poll {
             body = body.poll(poll.into());
+        }
+        if !stickers.is_empty() {
+            body = body.sticker_ids(stickers);
         }
         if ping_reply {
             body = body.allowed_mentions(mentions.replied_user(true));
@@ -918,15 +1003,19 @@ impl From<Reply> for crate::api::BaseCreateMessageCreateRequest {
     /// The first message of a post in a forum or media channel. Only the
     /// flags Discord accepts there are kept (suppress embeds, suppress
     /// notifications, Components V2); text-to-speech and a poll are not
-    /// part of this body and are left out.
+    /// part of this body and are left out. Stickers are sent.
     // discord: developers/resources/channel.mdx, "Start Thread in Forum or
     // Media Channel", "Forum and Media Thread Message Params Object".
-    fn from(reply: Reply) -> Self {
+    fn from(mut reply: Reply) -> Self {
         let allowed = MessageFlags::SUPPRESS_EMBEDS
             | MessageFlags::SUPPRESS_NOTIFICATIONS
             | MessageFlags::IS_COMPONENTS_V2;
         let flags = reply.effective_flags().intersection(allowed);
+        let stickers = std::mem::take(&mut reply.stickers);
         let mut body = fill!(Self::new(), reply);
+        if !stickers.is_empty() {
+            body = body.sticker_ids(stickers);
+        }
         if !flags.is_empty() {
             body = body.flags(flags);
         }
@@ -1012,6 +1101,43 @@ mod tests {
         assert_eq!(json["content"], "First post");
         assert_eq!(json["flags"], expected);
         assert!(json.get("tts").is_none());
+    }
+
+    #[test]
+    fn stickers_reach_new_channel_messages_and_forum_posts_only() {
+        let sticker = StickerId::new(7).unwrap();
+        let reply = Reply::new().content("Hi").sticker(sticker);
+        let message = serde_json::to_value(reply.clone().into_message(None, false)).unwrap();
+        assert_eq!(message["sticker_ids"], serde_json::json!(["7"]));
+        let post = crate::api::BaseCreateMessageCreateRequest::from(reply.clone());
+        let post = serde_json::to_value(&post).unwrap();
+        assert_eq!(post["sticker_ids"], serde_json::json!(["7"]));
+        // An interaction response has no field for them.
+        let response = IncomingWebhookInteractionRequest::from(reply);
+        let response = serde_json::to_value(&response).unwrap();
+        assert!(response.get("sticker_ids").is_none());
+        // Without stickers the field is left out.
+        let plain = serde_json::to_value(Reply::new().content("Hi").into_message(None, false));
+        assert!(plain.unwrap().get("sticker_ids").is_none());
+    }
+
+    #[test]
+    fn stickers_are_checked_against_the_limits() {
+        let sticker = |id| StickerId::new(id).unwrap();
+        let three = Reply::new().stickers((1..=3).map(sticker));
+        three.validate().unwrap();
+        let error = three.clone().sticker(sticker(4)).validate().unwrap_err();
+        assert_eq!(
+            (error.path.as_str(), error.limit, error.actual),
+            ("sticker_ids", 3, 4)
+        );
+        let error = three.validate_edit().unwrap_err();
+        assert_eq!(error.path, "sticker_ids");
+        let v2 = Reply::new()
+            .sticker(sticker(1))
+            .flags(MessageFlags::IS_COMPONENTS_V2);
+        let error = v2.validate().unwrap_err();
+        assert_eq!(error.what, "stickers in a Components V2 message");
     }
 
     #[test]

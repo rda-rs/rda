@@ -33,6 +33,7 @@ everywhere a `Reply` is taken.
 | `.file(..)` | Attaches an `Upload`. |
 | `.component(..)` | Adds buttons and menus; see [Components and modals](components-and-modals.md). |
 | `.poll(..)` | Attaches a `Poll` to a new message; see [Polls](commands.md#polls). |
+| `.sticker(..)`, `.stickers(..)` | Adds up to 3 stickers (`StickerId`s) to a new channel message or forum post; interaction and webhook messages leave them out. |
 | `.ephemeral()`, `.ephemeral_if(..)` | Only the user of an interaction sees it. Ignored for channel messages. |
 | `.flags(..)` | Message flags such as `MessageFlags::SUPPRESS_EMBEDS` or `SUPPRESS_NOTIFICATIONS`. |
 | `.ping(..)`, `.mentions(..)` | Who may be pinged; see [Mentions and pings](#mentions-and-pings). |

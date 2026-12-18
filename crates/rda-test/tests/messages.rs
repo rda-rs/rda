@@ -161,3 +161,44 @@ async fn message_helpers_work_on_received_cached_and_bare_messages() {
     let deleted = discord.calls_to(Method::Delete, ONE);
     assert_eq!(deleted[0].path_and_query, "/api/v10/channels/10/messages/7");
 }
+
+#[tokio::test(start_paused = true)]
+async fn stickers_go_with_new_channel_messages_only() {
+    use rda::ext::ChannelIdExt as _;
+    use rda_http::builders::Reply;
+    use rda_model::id::StickerId;
+
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Post,
+        MESSAGES,
+        MockResponse::json(200, message_json(30, 20, "")),
+    );
+    let http = client(&discord);
+    let channel = ChannelId::new(20).unwrap();
+    let sticker = |id| StickerId::new(id).unwrap();
+
+    // A message of stickers alone is a message.
+    let only_stickers = Reply::new().stickers([sticker(7), sticker(8)]);
+    assert!(!only_stickers.is_empty());
+    channel.send(&http, only_stickers).await.unwrap();
+    let calls = discord.calls_to(Method::Post, MESSAGES);
+    let body: serde_json::Value = serde_json::from_slice(&calls[0].body).unwrap();
+    assert_eq!(body["sticker_ids"], serde_json::json!(["7", "8"]));
+    assert!(body.get("content").is_none());
+
+    // Four stickers are one too many; nothing is sent.
+    let four = Reply::new().stickers((1..=4).map(sticker));
+    let error = channel.send(&http, four).await.unwrap_err();
+    assert!(error.to_string().contains("sticker_ids"), "{error}");
+    assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 1);
+
+    // An edit cannot add stickers.
+    let sent = message(30, 20, "");
+    let error = sent
+        .edit(&http, Reply::new().sticker(sticker(7)))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("sticker"), "{error}");
+    assert!(discord.calls_to(Method::Patch, ONE).is_empty());
+}
