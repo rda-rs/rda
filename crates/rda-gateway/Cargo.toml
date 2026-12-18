@@ -12,7 +12,11 @@ keywords = ["discord", "discord-api", "bot", "gateway", "websocket"]
 categories = ["api-bindings", "asynchronous", "web-programming::websocket"]
 
 [features]
-default = ["compress-zlib"]
+default = ["compress-zlib", "tls-aws-lc"]
+# The TLS backend (see `rda_rt::tls`): aws-lc-rs, which needs a C
+# compiler, or ring. aws-lc-rs wins when both are on. One is required.
+tls-aws-lc = ["rda-rt/tls-aws-lc", "tokio-websockets/aws_lc_rs", "rda-http?/tls-aws-lc"]
+tls-ring = ["rda-rt/tls-ring", "tokio-websockets/ring", "rda-http?/tls-ring"]
 cache = ["dep:rda-cache"]
 # zlib-stream transport compression (pure Rust).
 compress-zlib = ["dep:flate2"]
@@ -39,12 +43,10 @@ rda-base = { workspace = true }
 rda-cache = { workspace = true, optional = true }
 rda-http = { workspace = true, optional = true }
 rda-model = { workspace = true }
-# `crypto`: the token fingerprint of persisted sessions (HMAC-SHA-256).
-rda-rt = { workspace = true, features = ["crypto"] }
+# `crypto`: the token fingerprint of persisted sessions (HMAC-SHA-256);
+# `tls`: the connector of `wss://` connections.
+rda-rt = { workspace = true, features = ["crypto", "tls"] }
 rda-store = { workspace = true }
-# Only for its `aws_lc_rs` feature: the crypto provider tokio-websockets'
-# TLS uses (and aws-lc's prebuilt assembly, so no NASM is needed).
-rustls = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["net", "sync", "macros"] }

@@ -11,6 +11,14 @@ documentation = "https://docs.rs/rda-nats"
 keywords = ["discord", "bot", "discord-api", "nats"]
 categories = ["api-bindings", "asynchronous"]
 
+[features]
+default = ["tls-aws-lc"]
+# The TLS backend (see `rda_rt::tls`), also the library async-nats hashes
+# with: aws-lc-rs, which needs a C compiler, or ring. aws-lc-rs wins when
+# both are on. One is required.
+tls-aws-lc = ["async-nats/aws-lc-rs", "rda-rt/tls-aws-lc", "rda-gateway/tls-aws-lc"]
+tls-ring = ["async-nats/ring", "rda-rt/tls-ring", "rda-gateway/tls-ring"]
+
 [dependencies]
 async-nats = { workspace = true }
 bytes = { workspace = true }
@@ -18,12 +26,14 @@ bytes = { workspace = true }
 futures-core = { workspace = true }
 rda-base = { workspace = true }
 rda-gateway = { workspace = true, features = ["unstable-event-source"] }
+# The rustls configuration of `tls://` and `wss://` servers.
+rda-rt = { workspace = true, features = ["tls"] }
 rda-store = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
 rda-gateway = { path = "../rda-gateway", default-features = false, features = ["unstable-conformance"] }
-rda-rt = { path = "../rda-rt" }
+rda-rt = { path = "../rda-rt", features = ["tls"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time"] }
 
 [lints]

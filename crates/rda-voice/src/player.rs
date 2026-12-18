@@ -179,7 +179,10 @@ impl Player {
             Command::Connect(session) => {
                 let mut seed = [0; 6];
                 // A failure leaves zeros: any start value is valid.
-                let _ = aws_lc_rs::rand::fill(&mut seed);
+                let _ = rda_rt::tls::library::rand::SecureRandom::fill(
+                    &rda_rt::tls::library::rand::SystemRandom::new(),
+                    &mut seed,
+                );
                 let rtp = RtpState::new(session.ssrc, seed);
                 self.transport = Some(Transport {
                     session: *session,

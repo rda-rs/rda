@@ -24,7 +24,7 @@ use rda_store::identify::IdentifyQueue;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio_websockets::{
-    ClientBuilder, CloseCode, Limits, MaybeTlsStream, Message, WebSocketStream,
+    ClientBuilder, CloseCode, Connector, Limits, MaybeTlsStream, Message, WebSocketStream,
 };
 
 use super::close::{CloseAction, FatalReason};
@@ -1311,12 +1311,32 @@ fn socket_limit(max_message: usize) -> usize {
     max_message.saturating_mul(2)
 }
 
+/// The TLS connector for `url`: RDA's own rustls configuration
+/// (`rda_rt::tls`, never rustls's process-wide default) for `wss://`,
+/// none for `ws://`.
+fn tls_connector(url: &str) -> Result<Option<Connector>, rda_rt::tls::TlsError> {
+    let secure = url
+        .get(..6)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("wss://"));
+    if !secure {
+        return Ok(None);
+    }
+    Ok(Some(Connector::Rustls(rda_rt::tls::connector()?)))
+}
+
 /// Connects to `url`, classifying failures for the governor.
 async fn connect(url: &str, max_message: usize) -> Result<Socket, Failure> {
-    let builder = ClientBuilder::new()
+    let connector = tls_connector(url).map_err(|error| {
+        tracing::warn!(%error, "cannot set up TLS for the gateway connection");
+        Failure::Tls
+    })?;
+    let mut builder = ClientBuilder::new()
         .uri(url)
         .map_err(|_| Failure::Connect)?
         .limits(Limits::default().max_payload_len(Some(socket_limit(max_message))));
+    if let Some(connector) = &connector {
+        builder = builder.connector(connector);
+    }
     match builder.connect().await {
         Ok((socket, _response)) => Ok(socket),
         Err(tokio_websockets::Error::Upgrade(

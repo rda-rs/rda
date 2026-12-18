@@ -12,7 +12,11 @@ keywords = ["discord", "discord-api", "bot", "testing", "mock"]
 categories = ["api-bindings", "development-tools::testing"]
 
 [features]
-default = ["gateway", "cache"]
+default = ["gateway", "cache", "tls-aws-lc"]
+# The TLS backend of the crates under test (see `rda_rt::tls`): aws-lc-rs,
+# which needs a C compiler, or ring. The fake gateway needs one.
+tls-aws-lc = ["rda/tls-aws-lc", "rda-gateway?/tls-aws-lc"]
+tls-ring = ["rda/tls-ring", "rda-gateway?/tls-ring"]
 cache = ["dep:rda-cache", "rda/cache"]
 gateway = [
     "dep:rda-gateway",
@@ -56,9 +60,9 @@ tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
 rda = { path = "../rda", features = ["test-util", "i18n", "persistent-views", "flows", "config-file", "persist", "redis"] }
-rda-rt = { path = "../rda-rt", features = ["test-util", "crypto"] }
+rda-rt = { path = "../rda-rt", features = ["test-util", "crypto", "tls-aws-lc"] }
 tokio = { workspace = true, features = ["rt", "time", "macros", "test-util", "sync", "net"] }
-rda-gateway = { path = "../rda-gateway", default-features = false, features = ["compress-zlib"] }
+rda-gateway = { path = "../rda-gateway", default-features = false, features = ["compress-zlib", "tls-aws-lc"] }
 rda-store = { path = "../rda-store", features = ["local"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

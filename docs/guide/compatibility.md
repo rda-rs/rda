@@ -25,7 +25,14 @@ changelog.
 
 Building needs a C toolchain for the default TLS backend (aws-lc-rs): `cc`
 or `clang` on Linux and macOS, the Visual Studio build tools on Windows.
-Certificates are checked with the operating system's verifier.
+The `tls-ring` feature uses ring instead, which builds faster and needs
+only a basic C compiler for its small C and assembly parts; turn off the
+default features to leave aws-lc-rs out (see [the feature
+table](#feature-flags-of-rda)). A native build needs one of the two. If
+both are enabled, aws-lc-rs is used: every connection names its crypto
+provider, so RDA never depends on rustls's process-wide default (which is
+ambiguous with both). Certificates are checked with the operating
+system's verifier.
 
 ## Discord
 
@@ -46,6 +53,8 @@ Fields Discord adds later do not break parsing.
 | `framework` | yes | Commands, components, modals, middleware and the prelude: the part gateway bots and HTTP-mode bots share. |
 | `cache` | yes | The in-memory cache (`rda::cache`, `Arc<Cache>` parameters, old values on update events). |
 | `memstats` | no | Estimated cache memory per resource: `cache.stats().bytes_by_resource()` and the `rda_cache_bytes_estimate` metric. Implies `cache`. |
+| `tls-aws-lc` | yes | TLS (REST, gateway, voice, Lavalink, `rediss://`, Postgres) and signature checks through aws-lc-rs; needs a C toolchain. Takes precedence over `tls-ring` when both are on. Native builds need it or `tls-ring`. |
+| `tls-ring` | no | The same through ring: faster to build and fewer requirements, but no post-quantum key exchange. Use with `default-features = false` to leave aws-lc-rs out. With both backends on, a `rediss://` store needs a crypto provider installed at the start of `main`, because the Redis client takes rustls's process-wide one. |
 | `compress-zlib` | yes | zlib-stream compression of gateway traffic (pure Rust). |
 | `compress-zstd` | no | zstd-stream compression of gateway traffic; compiles the C zstd library. |
 | `i18n` | no | Translations from Fluent files: command names, descriptions and choices for every Discord locale, and `Ctx::t` for replies in the user's language. |

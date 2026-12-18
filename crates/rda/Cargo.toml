@@ -12,7 +12,33 @@ keywords = ["discord", "discord-api", "bot", "slash-commands", "async"]
 categories = ["api-bindings", "asynchronous"]
 
 [features]
-default = ["gateway", "framework", "cache", "compress-zlib"]
+default = ["gateway", "framework", "cache", "compress-zlib", "tls-aws-lc"]
+# The TLS backend of every connection (REST, gateway, voice, Lavalink, the
+# stores) and of signature checks on native targets: aws-lc-rs, the
+# default, needs a C compiler; ring builds faster with fewer
+# requirements but has no post-quantum key exchange. A native build needs
+# one; with both, aws-lc-rs is used (`rda::tls::TlsBackend::selected`).
+# Neither matters on wasm32.
+tls-aws-lc = [
+    "rda-rt/tls-aws-lc",
+    "rda-http/tls-aws-lc",
+    "rda-gateway?/tls-aws-lc",
+    "rda-lavalink?/tls-aws-lc",
+    "rda-redis?/tls-aws-lc",
+    "rda-postgres?/tls-aws-lc",
+    "rda-nats?/tls-aws-lc",
+    "rda-kafka?/tls-aws-lc",
+]
+tls-ring = [
+    "rda-rt/tls-ring",
+    "rda-http/tls-ring",
+    "rda-gateway?/tls-ring",
+    "rda-lavalink?/tls-ring",
+    "rda-redis?/tls-ring",
+    "rda-postgres?/tls-ring",
+    "rda-nats?/tls-ring",
+    "rda-kafka?/tls-ring",
+]
 cache = ["dep:rda-cache", "rda-gateway?/cache"]
 # Estimated cache memory per resource (`CacheStats::bytes_by_resource`).
 memstats = ["cache", "rda-cache/memstats"]
@@ -143,6 +169,8 @@ tracing-subscriber = { workspace = true, optional = true, features = ["std", "fm
 worker = { workspace = true, optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# `rda::tls`: the TLS backend this build selected.
+rda-rt = { workspace = true, features = ["tls"] }
 tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync"] }
 
 [dev-dependencies]

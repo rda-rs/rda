@@ -64,8 +64,21 @@ rda = { git = "https://github.com/rda-rs/rda", features = ["telemetry"] }
 The `telemetry` feature adds `rda::telemetry::init()`, which sets up
 logging in one call (see [Seeing what went wrong](#seeing-what-went-wrong)).
 
-The default TLS backend compiles a small C library, so you need a C
-toolchain (on Windows, the Visual Studio build tools).
+The default TLS backend (aws-lc-rs) compiles a C library, so you need a
+C toolchain: `cc` or `clang` on Linux and macOS, the Visual Studio build
+tools on Windows. If that is a problem, or you want faster clean builds,
+use ring instead: turn off the default features and list them with
+`tls-ring` in place of `tls-aws-lc`:
+
+```toml
+[dependencies]
+rda = { git = "https://github.com/rda-rs/rda", default-features = false, features = [
+    "gateway", "framework", "cache", "compress-zlib", "tls-ring", "telemetry",
+] }
+```
+
+ring still compiles a little C and assembly, but needs nothing beyond a
+basic C compiler. It has no post-quantum key exchange; aws-lc-rs does.
 
 ## 4. Write the bot
 

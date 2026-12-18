@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The `tls-ring` feature of `rda`: TLS and signature checks through ring
+  instead of aws-lc-rs, for builds without aws-lc's C library (faster
+  clean builds; no post-quantum key exchange). With `default-features =
+  false` and `tls-ring`, aws-lc-rs is not in the dependency tree.
+  `rda::tls::TlsBackend::selected()` tells which backend a build uses.
+  The lower-level crates (`rda-http`, `rda-gateway`, `rda-voice`,
+  `rda-lavalink`, `rda-redis`, `rda-postgres`, `rda-nats`, `rda-kafka`,
+  `rda-test`) have the same `tls-aws-lc` and `tls-ring` features.
 - `rda_rt::tls`: the rustls client configuration of RDA's connections,
   with the crypto provider named explicitly instead of taken from
   rustls's process-wide default. The features `tls-aws-lc` and
@@ -3651,6 +3659,23 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- TLS backend selection is a feature: `tls-aws-lc` is a new default
+  feature of `rda` (and of `rda-http`, `rda-gateway`, `rda-voice`,
+  `rda-lavalink`, `rda-nats`, `rda-kafka` and `rda-test`). A native
+  build with `default-features = false` must enable `tls-aws-lc` or
+  `tls-ring`: `rda_rt::crypto` and the gateway do not build without one,
+  and `ReqwestTransport::new` fails. When both are enabled, aws-lc-rs is
+  used.
+- Every TLS connection (REST, gateway, voice, Lavalink, Postgres, NATS)
+  uses a rustls configuration with its crypto provider named explicitly,
+  never rustls's process-wide default, so enabling both backends (or a
+  dependency that enables rustls's other provider) no longer makes the
+  first connection panic. The Redis client cannot be given a
+  configuration: with both backends and no provider installed by the
+  application, a `rediss://` store now fails to connect with an error
+  that says what to do, instead of panicking.
+- `rda-redis` and `rda-postgres` gain `tls-aws-lc` and `tls-ring`
+  (each implies `tls`); `tls` alone no longer selects aws-lc-rs.
 - `rda::Error` converts from anything that converts into
   `Box<dyn std::error::Error + Send + Sync>` (on wasm32,
   `Box<dyn std::error::Error>`), not only from `std::error::Error`

@@ -360,6 +360,23 @@ pub use rda_postgres as postgres;
 /// ```
 pub use rda_http as http;
 
+/// The TLS backend of the bot's connections (native targets): which
+/// crypto library the features `tls-aws-lc` (the default) and `tls-ring`
+/// selected. Every connection names its provider explicitly, so enabling
+/// both never makes rustls's process-wide default ambiguous for RDA;
+/// aws-lc-rs is used then.
+///
+/// ```
+/// match rda::tls::TlsBackend::selected() {
+///     Some(backend) => println!("TLS through {backend} (feature `{}`)", backend.feature()),
+///     None => println!("no TLS backend: REST and the gateway cannot connect"),
+/// }
+/// ```
+#[cfg(not(target_arch = "wasm32"))]
+pub mod tls {
+    pub use rda_rt::tls::{TlsBackend, TlsError};
+}
+
 /// Message, component, embed and modal builders (from `rda-http`).
 pub use rda_http::builders;
 

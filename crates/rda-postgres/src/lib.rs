@@ -113,12 +113,13 @@
 //!
 //! # TLS
 //!
-//! With the feature `tls`, a URL with `sslmode=require` connects with TLS
-//! (rustls with the aws-lc-rs provider) and checks the server's
+//! With the feature `tls-aws-lc` or `tls-ring` (which include `tls`), a URL
+//! with `sslmode=require` connects with TLS (rustls with that backend's
+//! provider, named explicitly, see `rda_rt::tls`) and checks the server's
 //! certificate with the operating system's verifier, like `verify-full`
 //! in libpq. Without `sslmode=require` the connection is not encrypted.
-//! Without the feature such a URL fails to connect with an error that
-//! says so.
+//! Without a backend such a URL fails to connect with an error that says
+//! so.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod identify;
@@ -540,17 +541,10 @@ fn tls(config: &mut tokio_postgres::Config) -> Result<Tls, StoreError> {
     }
     #[cfg(feature = "tls")]
     {
-        use rustls_platform_verifier::BuilderVerifierExt;
-
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let client = rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .and_then(|builder| builder.with_platform_verifier())
-            .map_err(|source| {
-                StoreError::unavailable(format!("postgres: cannot set up TLS: {source}"))
-                    .with_source(source)
-            })?
-            .with_no_client_auth();
+        let client = rda_rt::tls::client_config(&[]).map_err(|source| {
+            StoreError::unavailable(format!("postgres: cannot set up TLS: {source}"))
+                .with_source(source)
+        })?;
         Ok(Tls::Rustls(tokio_postgres_rustls::MakeRustlsConnect::new(
             client,
         )))

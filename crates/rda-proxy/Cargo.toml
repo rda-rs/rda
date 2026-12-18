@@ -18,13 +18,13 @@ path = "src/main.rs"
 [dependencies]
 rda-base = { workspace = true }
 rda-cache = { workspace = true, features = ["snapshot"] }
-rda-gateway = { workspace = true, features = ["cache", "unstable-event-source"] }
-rda-http = { workspace = true }
+rda-gateway = { workspace = true, features = ["cache", "unstable-event-source", "tls-aws-lc"] }
+rda-http = { workspace = true, features = ["tls-aws-lc"] }
 rda-model = { workspace = true }
-rda-kafka = { workspace = true }
-rda-nats = { workspace = true }
+rda-kafka = { workspace = true, features = ["tls-aws-lc"] }
+rda-nats = { workspace = true, features = ["tls-aws-lc"] }
 rda-redis = { workspace = true, features = ["ratelimit", "unstable-broker", "projection"] }
-rda-rt = { workspace = true, features = ["crypto"] }
+rda-rt = { workspace = true, features = ["crypto", "tls-aws-lc"] }
 rda-store = { workspace = true }
 bytes = { workspace = true }
 http = { workspace = true }
@@ -38,7 +38,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["std", "fmt", "ansi", "env-filter", "registry"] }
 
 [dev-dependencies]
-rda = { path = "../rda", features = ["unstable-broker", "test-util"] }
+rda = { path = "../rda", features = ["unstable-broker", "test-util", "tls-aws-lc"] }
 redis = { workspace = true }
 rda-rt = { path = "../rda-rt", features = ["crypto", "test-util"] }
 rda-test = { path = "../rda-test" }

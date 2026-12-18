@@ -149,7 +149,8 @@ mod native {
     use super::{Transport, TransportConfig, TransportError, TransportErrorKind};
 
     /// The default transport: HTTP/2 over TLS (rustls with the operating
-    /// system's certificate verifier), with connection pooling.
+    /// system's certificate verifier and the crypto provider of the
+    /// feature `tls-aws-lc` or `tls-ring`), with connection pooling.
     ///
     /// Redirects are not followed and bodies are not decompressed.
     /// Certificate verification cannot be turned off. Needs a tokio runtime.
@@ -164,10 +165,19 @@ mod native {
         ///
         /// # Errors
         ///
-        /// Fails when the TLS backend cannot be initialized (for example
-        /// when the platform's certificate store is unavailable).
+        /// Fails when no TLS backend is compiled in (neither the feature
+        /// `tls-aws-lc` nor `tls-ring`) or the TLS backend cannot be
+        /// initialized (for example when the platform's certificate store
+        /// is unavailable).
         pub fn new(config: &TransportConfig) -> Result<Self, TransportError> {
+            // The provider is named here, never taken from rustls's
+            // process-wide default, which is ambiguous when both
+            // backends are compiled in.
+            let tls = rda_rt::tls::client_config(&[b"h2", b"http/1.1"]).map_err(|error| {
+                TransportError::new(TransportErrorKind::Other, Some(Box::new(error)))
+            })?;
             let client = reqwest::Client::builder()
+                .tls_backend_preconfigured(tls)
                 .connect_timeout(config.connect_timeout)
                 .timeout(config.timeout)
                 .pool_idle_timeout(config.pool_idle_timeout)

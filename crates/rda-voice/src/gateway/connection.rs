@@ -30,7 +30,9 @@ use rda_base::time::{Clock, Mono};
 use rda_rt::tokio::Cancellation;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
-use tokio_websockets::{ClientBuilder, CloseCode, MaybeTlsStream, Message, WebSocketStream};
+use tokio_websockets::{
+    ClientBuilder, CloseCode, Connector, MaybeTlsStream, Message, WebSocketStream,
+};
 
 use super::close::{CloseAction, classify};
 use super::payload::{self, Credentials, Incoming, Reply};
@@ -242,12 +244,26 @@ struct Task {
 impl Task {
     async fn run(mut self) {
         loop {
-            let Ok(builder) = ClientBuilder::new().uri(&self.target.url()) else {
+            let url = self.target.url();
+            let connector = match tls_connector(&url) {
+                Ok(connector) => connector,
+                Err(error) => {
+                    tracing::warn!(%error, "cannot set up TLS for the voice connection");
+                    let _ = self.events.send(Event::Closed(CloseAction::End(
+                        DisconnectReason::Unreachable,
+                    )));
+                    return;
+                }
+            };
+            let Ok(mut builder) = ClientBuilder::new().uri(&url) else {
                 let _ = self.events.send(Event::Closed(CloseAction::End(
                     DisconnectReason::Unreachable,
                 )));
                 return;
             };
+            if let Some(connector) = &connector {
+                builder = builder.connector(connector);
+            }
             let connected = tokio::select! {
                 () = self.cancel.cancelled() => return,
                 () = self.clock.sleep(HANDSHAKE_TIMEOUT) => None,
@@ -654,6 +670,19 @@ async fn close(socket: &mut Socket) {
         let _ = Pin::new(&mut *socket).start_send(Message::close(Some(code), ""));
     }
     let _ = poll_fn(|cx| Pin::new(&mut *socket).poll_flush(cx)).await;
+}
+
+/// The TLS connector for `url`: RDA's own rustls configuration
+/// (`rda_rt::tls`, never rustls's process-wide default) for `wss://`,
+/// none for `ws://`.
+fn tls_connector(url: &str) -> Result<Option<Connector>, rda_rt::tls::TlsError> {
+    let secure = url
+        .get(..6)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("wss://"));
+    if !secure {
+        return Ok(None);
+    }
+    Ok(Some(Connector::Rustls(rda_rt::tls::connector()?)))
 }
 
 #[cfg(test)]

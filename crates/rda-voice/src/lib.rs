@@ -47,9 +47,6 @@
 //!   resampling: inputs must be Opus or 48 kHz PCM.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
-// Linked for its features only: the TLS crypto provider of the websocket.
-use rustls as _;
-
 mod call;
 #[cfg(any(feature = "mixer", feature = "receive"))]
 mod codec;

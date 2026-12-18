@@ -72,7 +72,7 @@ and the defaults all enable, so existing feature sets keep compiling. A bot
 that only receives interactions over HTTP can now drop the gateway client:
 
 ```toml
-rda = { version = "1", default-features = false, features = ["http-mode"] }
+rda = { version = "1", default-features = false, features = ["http-mode", "tls-aws-lc"] }
 ```
 
 Without `gateway`, event handlers, prefix commands, tasks, jobs,

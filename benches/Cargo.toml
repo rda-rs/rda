@@ -13,7 +13,7 @@ publish = false
 allocation-counter = { workspace = true }
 fastrand = { workspace = true }
 rda-base = { workspace = true }
-rda-gateway = { workspace = true }
+rda-gateway = { workspace = true, features = ["tls-aws-lc"] }
 rda-model = { workspace = true }
 rda-postgres = { workspace = true }
 rda-redis = { workspace = true }

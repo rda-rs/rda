@@ -12,9 +12,13 @@ keywords = ["discord", "bot", "discord-api", "postgres"]
 categories = ["api-bindings", "database"]
 
 [features]
-# `sslmode=require` URLs: TLS through rustls with the aws-lc-rs provider,
+# `sslmode=require` URLs: TLS through rustls with rda-rt's configuration,
 # checking the server's certificate with the operating system's verifier.
-tls = ["dep:tokio-postgres-rustls", "dep:rustls", "dep:rustls-platform-verifier"]
+# Needs a backend to connect: `tls-aws-lc` or `tls-ring`.
+tls = ["dep:tokio-postgres-rustls", "rda-rt/tls"]
+# `tls` with the aws-lc-rs or the ring backend (see `rda_rt::tls`).
+tls-aws-lc = ["tls", "rda-rt/tls-aws-lc"]
+tls-ring = ["tls", "rda-rt/tls-ring"]
 # `TransactionalJob::execute`: adds a job in a `tokio_postgres` 0.7
 # transaction (or on a client) of the caller's own. The only part of the
 # public API that names a tokio-postgres type.
@@ -24,8 +28,6 @@ tokio-postgres-07 = []
 rda-base = { workspace = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
-rustls = { workspace = true, optional = true }
-rustls-platform-verifier = { workspace = true, optional = true }
 # Drives each connection as a task of its own.
 tokio = { workspace = true, features = ["rt", "sync"] }
 tokio-postgres = { workspace = true }

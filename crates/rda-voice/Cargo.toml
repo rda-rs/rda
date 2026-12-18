@@ -12,8 +12,6 @@ keywords = ["discord", "bot", "discord-api"]
 categories = ["api-bindings"]
 
 [dependencies]
-# AES-256-GCM and ChaCha20-Poly1305 for transport encryption.
-aws-lc-rs = { workspace = true, features = ["aws-lc-sys", "prebuilt-nasm"] }
 # DAVE end-to-end encryption (MLS group, frame cryptor), behind `dave`.
 davey = { workspace = true, optional = true }
 futures-core = { workspace = true }
@@ -22,18 +20,21 @@ opus2 = { workspace = true, optional = true }
 futures-sink = { workspace = true }
 rda-base = { workspace = true }
 rda-model = { workspace = true }
-rda-rt = { workspace = true }
+# `tls`: the `wss://` connector and, from the TLS backend's library,
+# AES-256-GCM and ChaCha20-Poly1305 for transport encryption.
+rda-rt = { workspace = true, features = ["tls"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt", "sync"] }
 tokio-websockets = { workspace = true }
-# Only for its `aws_lc_rs` feature: the crypto provider tokio-websockets'
-# TLS uses.
-rustls = { workspace = true }
 tracing = { workspace = true }
 
 [features]
-default = ["dave", "mixer"]
+default = ["dave", "mixer", "tls-aws-lc"]
+# The TLS backend (see `rda_rt::tls`): aws-lc-rs, which needs a C
+# compiler, or ring. aws-lc-rs wins when both are on. One is required.
+tls-aws-lc = ["rda-rt/tls-aws-lc", "tokio-websockets/aws_lc_rs"]
+tls-ring = ["rda-rt/tls-ring", "tokio-websockets/ring"]
 # DAVE end-to-end encryption, which Discord requires in voice channels.
 # Without it the bot announces no DAVE support and can only join calls
 # that do not use end-to-end encryption.

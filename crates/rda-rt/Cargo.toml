@@ -16,9 +16,9 @@ categories = ["api-bindings", "asynchronous", "wasm"]
 # it in production builds.
 test-util = ["tokio/test-util"]
 # Ed25519 request verification and HMAC signing (`rda_rt::crypto`), backed
-# by aws-lc-rs on native targets (ring with only `tls-ring`) and by
-# pure-Rust crates on wasm32.
-crypto = ["dep:aws-lc-rs", "dep:ed25519-dalek", "dep:hmac", "dep:sha2", "dep:subtle"]
+# by the TLS backend's library on native targets (so they need `tls-aws-lc`
+# or `tls-ring`) and by pure-Rust crates on wasm32.
+crypto = ["dep:ed25519-dalek", "dep:hmac", "dep:sha2", "dep:subtle"]
 # The rustls client configuration of every connection (`rda_rt::tls`), on
 # native targets. Needs a backend to connect: `tls-aws-lc` or `tls-ring`.
 tls = ["dep:rustls", "dep:rustls-platform-verifier", "dep:tokio-rustls"]
