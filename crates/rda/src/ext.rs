@@ -1356,14 +1356,39 @@ pub trait MessageExt {
         emoji: impl Into<ReactionEmoji>,
     ) -> BoxFuture<'static, Result>;
 
-    /// Removes every reaction from the message, or with `Some(emoji)` only
-    /// that emoji's. Needs the Manage Messages permission.
+    /// Removes every reaction from the message, everyone's and every
+    /// emoji's. Needs the Manage Messages permission. To remove only one
+    /// emoji's reactions, use [`clear_reaction`](Self::clear_reaction).
     ///
     /// # Errors
     ///
     /// When Discord rejects it, for example without that permission.
-    fn clear_reactions(&self, via: &impl AsHttp, emoji: Option<&str>)
-    -> BoxFuture<'static, Result>;
+    fn clear_reactions(&self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
+
+    /// Removes everyone's `emoji` reactions from the message (any emoji
+    /// [`react`](Self::react) takes); the other emoji's stay. Needs the
+    /// Manage Messages permission.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, message: rda::model::message::Message) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// message.clear_reaction(&ctx, "👍").await?; // only the thumbs up
+    /// message.clear_reactions(&ctx).await?;     // all that is left
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it: an unknown emoji, or missing that
+    /// permission.
+    fn clear_reaction(
+        &self,
+        via: &impl AsHttp,
+        emoji: impl Into<ReactionEmoji>,
+    ) -> BoxFuture<'static, Result>;
 
     /// Pins the message in its channel. Needs the Pin Messages permission.
     ///
@@ -1515,6 +1540,10 @@ pub trait MessageExt {
 // Message".
 const PIN: ChannelAction = ChannelAction::Require(Permissions::PIN_MESSAGES);
 
+// discord: developers/resources/message.mdx, "Delete All Reactions",
+// "Delete All Reactions for Emoji".
+const CLEAR_REACTIONS: ChannelAction = ChannelAction::Require(Permissions::MANAGE_MESSAGES);
+
 // discord: developers/resources/message.mdx, "Edit Message": only these
 // flags can be set on an edit.
 const EDITABLE_FLAGS: MessageFlags = MessageFlags::SUPPRESS_EMBEDS
@@ -1586,33 +1615,30 @@ impl<T: AsMessage + ?Sized> MessageExt for T {
         })
     }
 
-    fn clear_reactions(
+    fn clear_reactions(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
+        let (http, gate, message) = (via.as_http().clone(), Gate::of(via), self.message_ref());
+        Box::pin(async move {
+            gate.channel(message.channel_id, CLEAR_REACTIONS)?;
+            Ok(http
+                .api()
+                .delete_all_message_reactions(message.channel_id, message.id)
+                .await?)
+        })
+    }
+
+    fn clear_reaction(
         &self,
         via: &impl AsHttp,
-        emoji: Option<&str>,
+        emoji: impl Into<ReactionEmoji>,
     ) -> BoxFuture<'static, Result> {
-        let (http, message) = (via.as_http().clone(), self.message_ref());
-        let (channel, message) = (message.channel_id, message.id);
-        let (gate, emoji) = (
-            Gate::of(via),
-            emoji.map(|emoji| ReactionEmoji::parse(emoji).to_string()),
-        );
+        let (http, gate, message) = (via.as_http().clone(), Gate::of(via), self.message_ref());
+        let emoji = emoji.into().to_string();
         Box::pin(async move {
-            let required = ChannelAction::Require(Permissions::MANAGE_MESSAGES);
-            gate.channel(channel, required)?;
-            match emoji {
-                Some(emoji) => {
-                    http.api()
-                        .delete_all_message_reactions_by_emoji(channel, message, &emoji)
-                        .await?
-                }
-                None => {
-                    http.api()
-                        .delete_all_message_reactions(channel, message)
-                        .await?
-                }
-            }
-            Ok(())
+            gate.channel(message.channel_id, CLEAR_REACTIONS)?;
+            Ok(http
+                .api()
+                .delete_all_message_reactions_by_emoji(message.channel_id, message.id, &emoji)
+                .await?)
         })
     }
 

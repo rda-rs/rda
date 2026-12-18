@@ -245,8 +245,8 @@ channel.send(&ctx, Reply::new().content("The log:").file(log)).await?;
 message.react(&ctx, "👍").await?;                 // a Unicode emoji
 message.react(&ctx, "party:123456789012345678").await?; // a custom emoji
 message.unreact(&ctx, "👍").await?;               // the bot's own reaction
-message.clear_reactions(&ctx, Some("👍")).await?; // everyone's 👍
-message.clear_reactions(&ctx, None).await?;       // every reaction
+message.clear_reaction(&ctx, "👍").await?;        // everyone's 👍
+message.clear_reactions(&ctx).await?;             // every reaction
 
 let mut voters = message.reaction_users(&ctx, "👍");
 while let Some(user) = voters.next().await {
@@ -255,7 +255,7 @@ while let Some(user) = voters.next().await {
 }
 ```
 
-`react` takes a Unicode emoji, a custom one as `"name:id"` or
+`react`, `unreact`, `clear_reaction` and `reaction_users` take a Unicode emoji, a custom one as `"name:id"` or
 `"<:name:id>"`, a guild `Emoji`, an `EmojiId` with its name as
 `(id, "name")`, or the emoji of a received reaction. Reacting needs Add
 Reactions and Read Message History; clearing others' reactions needs

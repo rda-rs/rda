@@ -1074,7 +1074,8 @@ async fn message_helpers_pin_crosspost_clear_and_bulk_delete() {
                 notice.unpin(&ctx).await?;
                 notice.crosspost(&ctx).await?;
                 notice.unreact(&ctx, "👍").await?;
-                notice.clear_reactions(&ctx, None).await?;
+                notice.clear_reaction(&ctx, "party:42").await?;
+                notice.clear_reactions(&ctx).await?;
                 notice.start_thread(&ctx, "Discussion").await?;
                 notice.suppress_embeds(&ctx, true).await?;
                 let ids = (1..=102).chain([5]).map(|id| MessageId::new(id).unwrap());
@@ -1090,6 +1091,7 @@ async fn message_helpers_pin_crosspost_clear_and_bulk_delete() {
     let pin = "/channels/{channel_id}/messages/pins/{message_id}";
     let own = "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me";
     let all = "/channels/{channel_id}/messages/{message_id}/reactions";
+    let by_emoji = "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}";
     let crosspost = "/channels/{channel_id}/messages/{message_id}/crosspost";
     let bulk = "/channels/{channel_id}/messages/bulk-delete";
     let one = "/channels/{channel_id}/messages/{message_id}";
@@ -1107,6 +1109,7 @@ async fn message_helpers_pin_crosspost_clear_and_bulk_delete() {
     );
     discord.respond_always(Method::Delete, own, MockResponse::no_content());
     discord.respond_always(Method::Delete, all, MockResponse::no_content());
+    discord.respond_always(Method::Delete, by_emoji, MockResponse::no_content());
     discord.respond_always(Method::Post, bulk, MockResponse::no_content());
     let thread = "/channels/{channel_id}/messages/{message_id}/threads";
     discord.respond_always(
@@ -1142,6 +1145,7 @@ async fn message_helpers_pin_crosspost_clear_and_bulk_delete() {
         (Method::Post, crosspost),
         (Method::Delete, own),
         (Method::Delete, all),
+        (Method::Delete, by_emoji),
     ] {
         assert_eq!(discord.calls_to(method, template).len(), 1, "{template}");
     }
@@ -1152,6 +1156,12 @@ async fn message_helpers_pin_crosspost_clear_and_bulk_delete() {
     let second: serde_json::Value = serde_json::from_slice(&batches[1].body).unwrap();
     assert_eq!(second["messages"], serde_json::json!(["101", "102"]));
     assert!(discord.calls_to(Method::Delete, one).is_empty());
+    let cleared = &discord.calls_to(Method::Delete, by_emoji)[0];
+    assert!(
+        cleared.path_and_query.ends_with("/reactions/party%3A42"),
+        "{}",
+        cleared.path_and_query
+    );
     let started: serde_json::Value =
         serde_json::from_slice(&discord.calls_to(Method::Post, thread)[0].body).unwrap();
     assert_eq!(started["name"], "Discussion");

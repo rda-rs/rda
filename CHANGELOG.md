@@ -3438,6 +3438,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `MessageExt::clear_reactions(via, Option<&str>)` is split
+  in two: `clear_reactions(via)` removes every reaction, and the new
+  `clear_reaction(via, emoji)` removes one emoji's, taking any
+  `impl Into<ReactionEmoji>` like `react` and `unreact` do (a guild
+  `Emoji`, an `EmojiId` with its name, a received reaction's emoji).
 - **Breaking:** the `MessageCreate` event no longer has inherent
   `react(emoji)` and `delete()` methods. They shadowed the `MessageExt`
   methods of the same name, so `message.react(&ctx, ..)` did not compile
