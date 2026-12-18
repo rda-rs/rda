@@ -54,7 +54,7 @@ use rda_base::rt::BoxFuture;
 use rda_http::api::{
     BanUserFromGuildRequest, BulkBanUsersRequest, BulkDeleteMessagesRequest,
     CreatePrivateChannelRequest, CreateTextThreadWithMessageRequest, MessageCreateRequest,
-    MessageEditRequestPartial, MessageReferenceRequest, UpdateGuildMemberRequest,
+    MessageEditRequestPartial, MessageReferenceRequest,
 };
 use rda_http::builders::Reply;
 use rda_http::client::Http;
@@ -92,6 +92,7 @@ mod channels;
 pub(crate) mod emojis;
 mod image;
 mod invites;
+mod member_edit;
 mod members;
 mod message_ref;
 mod onboarding;
@@ -110,6 +111,7 @@ pub use channels::{
 };
 pub use emojis::{CreateEmoji, DeleteEmoji, EditEmoji};
 pub use invites::{CreateInvite, DeleteInvite};
+pub use member_edit::EditMember;
 pub use members::{Prune, PruneDryRun, SearchMembers};
 pub use message_ref::{AsMessage, MessageRef, PollState};
 pub use onboarding::{
@@ -402,6 +404,40 @@ impl Gate {
         }
         let _ = user;
         false
+    }
+
+    /// The roles of member `user` of `guild` as the cache has them, when
+    /// it keeps that member and the guild's data is current; `None`
+    /// otherwise.
+    pub(crate) fn member_roles(&self, guild: GuildId, user: UserId) -> Option<Vec<RoleId>> {
+        #[cfg(feature = "cache")]
+        if let Some(preflighter) = &self.preflighter {
+            return preflighter
+                .cache()
+                .guild(guild)
+                .filter(|cached| cached.state().has_structure())
+                .and_then(|cached| cached.member(user))
+                .map(|member| member.roles.to_vec());
+        }
+        let _ = (guild, user);
+        None
+    }
+
+    /// The voice channel member `user` of `guild` is in, when the cache
+    /// has their voice state and the guild's data is current; `None`
+    /// otherwise (including when the cache does not keep voice states).
+    pub(crate) fn voice_channel(&self, guild: GuildId, user: UserId) -> Option<ChannelId> {
+        #[cfg(feature = "cache")]
+        if let Some(preflighter) = &self.preflighter {
+            return preflighter
+                .cache()
+                .guild(guild)
+                .filter(|cached| cached.state().has_structure())
+                .and_then(|cached| cached.voice_state(user))
+                .and_then(|state| state.channel_id);
+        }
+        let _ = (guild, user);
+        None
     }
 
     /// Fails with a `MissingPermissions` user error when the bot is known
@@ -2145,6 +2181,37 @@ pub trait GuildIdExt {
     // (nick: CHANGE_NICKNAME, X-Audit-Log-Reason).
     fn set_my_nickname(self, via: &impl AsHttp, nick: Option<&str>) -> Moderation;
 
+    /// Changes member `user` in one request: chain the nickname, roles,
+    /// voice mute, deafen and channel, and timeout to change on the
+    /// returned [`EditMember`], add an audit log reason, then await it
+    /// for the updated member. Its docs list the permission each change
+    /// needs; with the client's permission preflight on, a change the bot
+    /// is known to be unable to make fails with a `MissingPermissions`
+    /// user error and nothing is sent.
+    ///
+    /// For a single change, the shortcuts read better:
+    /// [`set_nickname`](Self::set_nickname), [`timeout`](Self::timeout),
+    /// [`add_role`](Self::add_role).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, user: rda::model::id::UserId, member: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let updated = ctx
+    ///     .guild_id()?
+    ///     .edit_member(&ctx, user)
+    ///     .roles([member])
+    ///     .clear_nick()
+    ///     .clear_timeout()
+    ///     .reason("Appeal accepted")
+    ///     .await?;
+    /// ctx.reply(format!("They have {} roles now.", updated.roles.len())).await?;
+    /// # Ok(()) }
+    /// ```
+    fn edit_member(self, via: &impl AsHttp, user: UserId) -> EditMember;
+
     /// Makes the bot leave the guild. It needs a new invite to come back,
     /// and its guild commands there stay registered until removed.
     ///
@@ -3076,6 +3143,10 @@ impl GuildIdExt for GuildId {
         Moderation::new(via, self, Act::MyNickname(nick.map(str::to_owned)))
     }
 
+    fn edit_member(self, via: &impl AsHttp, user: UserId) -> EditMember {
+        EditMember::new(via.as_http().clone(), Gate::of(via), self, user)
+    }
+
     // discord: developers/resources/user.mdx, "Leave Guild"
     fn leave(self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
         let http = via.as_http().clone();
@@ -3558,53 +3629,22 @@ impl IntoFuture for Moderation {
                     }
                     request.await?;
                 }
+                // A nickname or timeout is a member edit of one field.
                 Act::Nickname(user, nick) => {
-                    let nick = checked_nickname(nick.as_deref())?;
-                    gate.member(guild, user, MemberAction::EditNickname)?;
-                    let body = UpdateGuildMemberRequest::new();
-                    let body = match nick {
-                        Some(nick) => body.nick(nick),
-                        None => body.clear_nick(),
+                    let edit = EditMember::new(http, gate, guild, user);
+                    let edit = match nick {
+                        Some(nick) => edit.nick(nick),
+                        None => edit.clear_nick(),
                     };
-                    let mut request = http.api().update_guild_member(guild, user, body);
-                    if let Some(reason) = reason {
-                        request = request.reason(reason);
-                    }
-                    request.await?;
+                    with_reason(edit, reason).send().await?;
                 }
                 Act::Timeout(user, duration) => {
-                    let mut body = UpdateGuildMemberRequest::new();
-                    match duration {
-                        Some(duration) => {
-                            if duration.is_zero() || duration > TIMEOUT_MAX {
-                                return Err(Error::user(
-                                    "A timeout lasts more than zero seconds and at most 28 days.",
-                                ));
-                            }
-                            gate.member(guild, user, MemberAction::Timeout)?;
-                            // At most 28 days, so the milliseconds fit an i64.
-                            let millis = i64::try_from(duration.as_millis()).unwrap_or(i64::MAX);
-                            let until = http
-                                .clock()
-                                .wall()
-                                .as_unix_millis()
-                                .checked_add(millis)
-                                .and_then(Timestamp::from_unix_millis)
-                                .ok_or_else(|| {
-                                    Error::internal("the timeout end is out of range")
-                                })?;
-                            body = body.communication_disabled_until(until);
-                        }
-                        None => {
-                            gate.guild(guild, Permissions::MODERATE_MEMBERS)?;
-                            body = body.clear_communication_disabled_until();
-                        }
-                    }
-                    let mut request = http.api().update_guild_member(guild, user, body);
-                    if let Some(reason) = reason {
-                        request = request.reason(reason);
-                    }
-                    request.await?;
+                    let edit = EditMember::new(http, gate, guild, user);
+                    let edit = match duration {
+                        Some(duration) => edit.timeout(duration),
+                        None => edit.clear_timeout(),
+                    };
+                    with_reason(edit, reason).send().await?;
                 }
                 Act::MyNickname(nick) => {
                     let nick = checked_nickname(nick.as_deref())?;
@@ -3638,6 +3678,14 @@ fn checked_nickname(nick: Option<&str>) -> Result<Option<&str>> {
             "A nickname has at most 32 characters; choose a shorter one.",
         )),
         nick => Ok(nick),
+    }
+}
+
+/// `edit` with the audit log reason `reason`, if any.
+fn with_reason(edit: EditMember, reason: Option<&str>) -> EditMember {
+    match reason {
+        Some(reason) => edit.reason(reason),
+        None => edit,
     }
 }
 

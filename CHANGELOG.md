@@ -10,6 +10,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `guild.edit_member(&ctx, user)` returns an `EditMember` builder that
+  changes a member's nickname (`nick`, `clear_nick`), roles (`roles`,
+  replacing all), voice state (`mute`, `deafen`, `move_to`,
+  `disconnect`) and timeout (`timeout`, `timeout_until`,
+  `clear_timeout`) in one Modify Guild Member request, with an audit log
+  reason, and resolves to the updated member. The permission preflight
+  checks every change: Manage Nicknames and the role hierarchy for the
+  nickname, Manage Roles and the rank of each role added or removed,
+  Mute, Deafen or Move Members in the member's cached voice channel,
+  Connect and Move Members in the destination, Moderate Members and the
+  hierarchy for a timeout. `set_nickname` and `timeout` now run through
+  the same code.
 - Moderation predicates for every member type (`ModerationExt`, in the
   prelude with `ModerationAction` and `ModerationBlock`):
   `member.bannable(&ctx, &cache)`, `kickable`, `moderatable` (timeouts)
