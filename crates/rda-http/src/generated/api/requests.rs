@@ -235,7 +235,9 @@ impl AddLobbyMemberRequest {
             metadata: None,
         }
     }
-    /// The `additional_name` field.
+    /// A second display name for the member, such as a character name, 1 to 80
+    /// characters. Only the HTTP API can set it. Leaving it unset keeps an
+    /// existing member's current value.
     pub fn additional_name(
         mut self,
         additional_name: impl Into<rda_model::str::Str>,
@@ -243,12 +245,14 @@ impl AddLobbyMemberRequest {
         self.additional_name = Some(additional_name.into());
         self
     }
-    /// The `flags` field.
+    /// Lobby member flags as a raw bit field; bit 0 lets the member link a text
+    /// channel to the lobby.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `metadata` field.
+    /// String key/value pairs stored on the membership, at most 1000 characters
+    /// in total.
     pub fn metadata(
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
@@ -3366,6 +3370,12 @@ pub struct BotPartnerSdkTokenRequest {
 }
 impl BotPartnerSdkTokenRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `external_user_id`: The user's unique ID in the game's own account system, 1 to 1024
+    ///   characters. Discord creates a provisional account for it if none exists
+    ///   yet. Call this only from a backend: the request uses the bot token.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(external_user_id: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -3374,7 +3384,7 @@ impl BotPartnerSdkTokenRequest {
             provisional_user_id: None,
         }
     }
-    /// The `preferred_global_name` field.
+    /// The display name to give the provisional account, 1 to 32 characters.
     pub fn preferred_global_name(
         mut self,
         preferred_global_name: impl Into<rda_model::str::Str>,
@@ -3382,7 +3392,8 @@ impl BotPartnerSdkTokenRequest {
         self.preferred_global_name = Some(preferred_global_name.into());
         self
     }
-    /// The `provisional_user_id` field.
+    /// The Discord ID of an existing provisional account to issue the token
+    /// for.
     pub fn provisional_user_id(
         mut self,
         provisional_user_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -3416,6 +3427,11 @@ pub struct BotPartnerSdkUnmergeProvisionalAccountRequest {
 }
 impl BotPartnerSdkUnmergeProvisionalAccountRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `external_user_id`: The user's ID in the game's own account system, 1 to 1024 characters,
+    ///   whose Discord account is split off into a provisional account again.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(external_user_id: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -3566,6 +3582,10 @@ pub struct BulkLobbyMemberRequest {
 }
 impl BulkLobbyMemberRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The Discord user ID of the member.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
         Self {
@@ -3576,7 +3596,9 @@ impl BulkLobbyMemberRequest {
             remove_member: None,
         }
     }
-    /// The `additional_name` field.
+    /// A second display name for the member, such as a character name, 1 to 80
+    /// characters. Only the HTTP API can set it. Leaving it unset keeps an
+    /// existing member's current value.
     pub fn additional_name(
         mut self,
         additional_name: impl Into<rda_model::str::Str>,
@@ -3584,12 +3606,14 @@ impl BulkLobbyMemberRequest {
         self.additional_name = Some(additional_name.into());
         self
     }
-    /// The `flags` field.
+    /// Lobby member flags as a raw bit field; bit 0 lets the member link a text
+    /// channel to the lobby.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `metadata` field.
+    /// String key/value pairs stored on the membership, at most 1000 characters
+    /// in total.
     pub fn metadata(
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
@@ -3597,7 +3621,8 @@ impl BulkLobbyMemberRequest {
         self.metadata = Some(metadata);
         self
     }
-    /// The `remove_member` field.
+    /// Whether the user is removed from the lobby instead of added or updated.
+    /// Off by default.
     pub fn remove_member(mut self, remove_member: bool) -> Self {
         self.remove_member = Some(remove_member);
         self
@@ -5332,17 +5357,20 @@ impl CreateLobbyRequest {
             override_event_webhooks_url: None,
         }
     }
-    /// The `flags` field.
+    /// Lobby flags as a raw bit field.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `idle_timeout_seconds` field.
+    /// How long an idle lobby is kept before Discord shuts it down, 5 to 604800
+    /// seconds (7 days).
     pub fn idle_timeout_seconds(mut self, idle_timeout_seconds: i64) -> Self {
         self.idle_timeout_seconds = Some(idle_timeout_seconds);
         self
     }
-    /// The `members` field.
+    /// Users to add right away, at most 25 per request; Discord rejects longer
+    /// lists. A lobby holds up to 1000 members; add the rest one by one or in
+    /// bulk batches of 25.
     pub fn members(
         mut self,
         members: impl IntoIterator<Item = crate::api::LobbyMemberRequest>,
@@ -5350,7 +5378,8 @@ impl CreateLobbyRequest {
         self.members = Some(members.into_iter().collect());
         self
     }
-    /// The `metadata` field.
+    /// String key/value pairs stored on the lobby, at most 1000 characters in
+    /// total. On an edit the map replaces the existing metadata.
     pub fn metadata(
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
@@ -5358,12 +5387,13 @@ impl CreateLobbyRequest {
         self.metadata = Some(metadata);
         self
     }
-    /// The `name` field.
+    /// A name for the lobby.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `override_event_webhooks_url` field.
+    /// A URL that receives this lobby's webhook events instead of the
+    /// application's event webhook URL.
     pub fn override_event_webhooks_url(
         mut self,
         override_event_webhooks_url: impl Into<rda_model::str::Str>,
@@ -5461,6 +5491,12 @@ pub struct CreateOrJoinLobbyRequest {
 }
 impl CreateOrJoinLobbyRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `secret`: The secret that identifies the lobby, up to 250 characters. If the
+    ///   application already has a lobby with this secret the user joins it;
+    ///   otherwise a new lobby is created.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(secret: impl Into<rda_model::str::Str>) -> Self {
         Self {
@@ -5472,17 +5508,19 @@ impl CreateOrJoinLobbyRequest {
             secret: secret.into(),
         }
     }
-    /// The `flags` field.
+    /// Lobby flags as a raw bit field.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `idle_timeout_seconds` field.
+    /// How long an idle lobby is kept before Discord shuts it down, 5 to 604800
+    /// seconds (7 days).
     pub fn idle_timeout_seconds(mut self, idle_timeout_seconds: i64) -> Self {
         self.idle_timeout_seconds = Some(idle_timeout_seconds);
         self
     }
-    /// The `lobby_metadata` field.
+    /// String key/value pairs stored on the lobby, at most 1000 characters in
+    /// total; they replace any metadata the lobby already has.
     pub fn lobby_metadata(
         mut self,
         lobby_metadata: std::collections::BTreeMap<
@@ -5493,7 +5531,8 @@ impl CreateOrJoinLobbyRequest {
         self.lobby_metadata = Some(lobby_metadata);
         self
     }
-    /// The `member_metadata` field.
+    /// String key/value pairs stored on the calling user's membership, at most
+    /// 1000 characters in total.
     pub fn member_metadata(
         mut self,
         member_metadata: std::collections::BTreeMap<
@@ -5504,7 +5543,7 @@ impl CreateOrJoinLobbyRequest {
         self.member_metadata = Some(member_metadata);
         self
     }
-    /// The `name` field.
+    /// A name for the lobby.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -6430,7 +6469,8 @@ impl EditLobbyChannelLinkRequest {
             channel_id: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `channel_id` field.
+    /// The guild channel to link to the lobby. Leaving it unset removes the
+    /// current link.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -6489,7 +6529,7 @@ impl EditLobbyRequest {
             override_event_webhooks_url: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `flags` field.
+    /// Lobby flags as a raw bit field.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
@@ -6500,7 +6540,8 @@ impl EditLobbyRequest {
         self.flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `idle_timeout_seconds` field.
+    /// How long an idle lobby is kept before Discord shuts it down, 5 to 604800
+    /// seconds (7 days).
     pub fn idle_timeout_seconds(mut self, idle_timeout_seconds: i64) -> Self {
         self.idle_timeout_seconds = rda_model::patch::Patch::Set(idle_timeout_seconds);
         self
@@ -6511,7 +6552,8 @@ impl EditLobbyRequest {
         self.idle_timeout_seconds = rda_model::patch::Patch::Null;
         self
     }
-    /// The `members` field.
+    /// The complete new member list, at most 25 users: members missing from the
+    /// list are removed from the lobby.
     pub fn members(
         mut self,
         members: impl IntoIterator<Item = crate::api::LobbyMemberRequest>,
@@ -6525,7 +6567,8 @@ impl EditLobbyRequest {
         self.members = rda_model::patch::Patch::Null;
         self
     }
-    /// The `metadata` field.
+    /// String key/value pairs stored on the lobby, at most 1000 characters in
+    /// total. On an edit the map replaces the existing metadata.
     pub fn metadata(
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
@@ -6539,7 +6582,7 @@ impl EditLobbyRequest {
         self.metadata = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// A name for the lobby.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = rda_model::patch::Patch::Set(name.into());
         self
@@ -6550,7 +6593,8 @@ impl EditLobbyRequest {
         self.name = rda_model::patch::Patch::Null;
         self
     }
-    /// The `override_event_webhooks_url` field.
+    /// A URL that receives this lobby's webhook events instead of the
+    /// application's event webhook URL.
     pub fn override_event_webhooks_url(
         mut self,
         override_event_webhooks_url: impl Into<rda_model::str::Str>,
@@ -10007,6 +10051,10 @@ pub struct LobbyMemberRequest {
 }
 impl LobbyMemberRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: The Discord user ID of the member.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
         Self {
@@ -10016,7 +10064,9 @@ impl LobbyMemberRequest {
             metadata: None,
         }
     }
-    /// The `additional_name` field.
+    /// A second display name for the member, such as a character name, 1 to 80
+    /// characters. Only the HTTP API can set it. Leaving it unset keeps an
+    /// existing member's current value.
     pub fn additional_name(
         mut self,
         additional_name: impl Into<rda_model::str::Str>,
@@ -10024,12 +10074,14 @@ impl LobbyMemberRequest {
         self.additional_name = Some(additional_name.into());
         self
     }
-    /// The `flags` field.
+    /// Lobby member flags as a raw bit field; bit 0 lets the member link a text
+    /// channel to the lobby.
     pub fn flags(mut self, flags: i64) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `metadata` field.
+    /// String key/value pairs stored on the membership, at most 1000 characters
+    /// in total.
     pub fn metadata(
         mut self,
         metadata: std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
@@ -11816,6 +11868,15 @@ pub struct PartnerSdkTokenRequest {
 }
 impl PartnerSdkTokenRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `client_id`: The application's client ID.
+    /// - `external_auth_token`: The token issued by the external identity provider, 1 to 10240
+    ///   characters.
+    /// - `external_auth_type`: The kind of external token: OIDC, Steam, Epic Online Services, Unity,
+    ///   Apple, PlayStation Network or a bot issued token. The identity provider
+    ///   must be configured for the application first.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         client_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -11829,7 +11890,8 @@ impl PartnerSdkTokenRequest {
             external_auth_type,
         }
     }
-    /// The `client_secret` field.
+    /// The application's client secret, up to 1024 characters. Keep it on a
+    /// server; public clients leave it unset.
     pub fn client_secret(
         mut self,
         client_secret: impl Into<rda_model::str::Str>,
@@ -11865,6 +11927,15 @@ pub struct PartnerSdkUnmergeProvisionalAccountRequest {
 }
 impl PartnerSdkUnmergeProvisionalAccountRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `client_id`: The application's client ID.
+    /// - `external_auth_token`: The token issued by the external identity provider, 1 to 10240
+    ///   characters.
+    /// - `external_auth_type`: The kind of external token: OIDC, Steam, Epic Online Services, Unity,
+    ///   Apple, PlayStation Network or a bot issued token. The identity provider
+    ///   must be configured for the application first.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         client_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -11878,7 +11949,8 @@ impl PartnerSdkUnmergeProvisionalAccountRequest {
             external_auth_type,
         }
     }
-    /// The `client_secret` field.
+    /// The application's client secret, up to 1024 characters. Keep it on a
+    /// server; public clients leave it unset.
     pub fn client_secret(
         mut self,
         client_secret: impl Into<rda_model::str::Str>,

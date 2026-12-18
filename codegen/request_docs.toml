@@ -1970,3 +1970,86 @@ The SKU the test entitlement grants."""
 The guild or user that receives the entitlement."""
 "CreateEntitlementRequestData.owner_type" = """
 Whether the owner ID names a guild or a user."""
+
+# ---------------------------------------------------------------------------
+# Lobbies and provisional accounts
+# discord: discord-api-docs developers/resources/lobby.mdx, "Lobby Member
+# Object" (Lobby Member Flags), "Create Lobby" (Member Limits), "Create
+# or Join Lobby", "Modify Lobby", "Add a Member to a Lobby", "Bulk Update
+# Lobby Members", "Link Channel to Lobby";
+# developers/discord-social-sdk/development-guides/provisional-accounts/
+# bot-token-endpoint.mdx, external-credentials-exchange.mdx,
+# unmerging-accounts.mdx. The lobby `name`, `flags` and
+# `override_event_webhooks_url` fields are only described by the spec.
+"{create_lobby,edit_lobby}.metadata" = """
+String key/value pairs stored on the lobby, at most 1000 characters in
+total. On an edit the map replaces the existing metadata."""
+"create_or_join_lobby.lobby_metadata" = """
+String key/value pairs stored on the lobby, at most 1000 characters in
+total; they replace any metadata the lobby already has."""
+"create_or_join_lobby.member_metadata" = """
+String key/value pairs stored on the calling user's membership, at most
+1000 characters in total."""
+"create_lobby.members" = """
+Users to add right away, at most 25 per request; Discord rejects longer
+lists. A lobby holds up to 1000 members; add the rest one by one or in
+bulk batches of 25."""
+"edit_lobby.members" = """
+The complete new member list, at most 25 users: members missing from the
+list are removed from the lobby."""
+"{create_lobby,edit_lobby,create_or_join_lobby}.idle_timeout_seconds" = """
+How long an idle lobby is kept before Discord shuts it down, 5 to 604800
+seconds (7 days)."""
+"{create_lobby,edit_lobby,create_or_join_lobby}.name" = """
+A name for the lobby."""
+"{create_lobby,edit_lobby,create_or_join_lobby}.flags" = """
+Lobby flags as a raw bit field."""
+"{create_lobby,edit_lobby}.override_event_webhooks_url" = """
+A URL that receives this lobby's webhook events instead of the
+application's event webhook URL."""
+"create_or_join_lobby.secret" = """
+The secret that identifies the lobby, up to 250 characters. If the
+application already has a lobby with this secret the user joins it;
+otherwise a new lobby is created."""
+"{LobbyMemberRequest,BulkLobbyMemberRequest}.id" = """
+The Discord user ID of the member."""
+"{LobbyMemberRequest,BulkLobbyMemberRequest,add_lobby_member}.metadata" = """
+String key/value pairs stored on the membership, at most 1000 characters
+in total."""
+"{LobbyMemberRequest,BulkLobbyMemberRequest,add_lobby_member}.flags" = """
+Lobby member flags as a raw bit field; bit 0 lets the member link a text
+channel to the lobby."""
+"{LobbyMemberRequest,BulkLobbyMemberRequest,add_lobby_member}.additional_name" = """
+A second display name for the member, such as a character name, 1 to 80
+characters. Only the HTTP API can set it. Leaving it unset keeps an
+existing member's current value."""
+"BulkLobbyMemberRequest.remove_member" = """
+Whether the user is removed from the lobby instead of added or updated.
+Off by default."""
+"edit_lobby_channel_link.channel_id" = """
+The guild channel to link to the lobby. Leaving it unset removes the
+current link."""
+"bot_partner_sdk_token.external_user_id" = """
+The user's unique ID in the game's own account system, 1 to 1024
+characters. Discord creates a provisional account for it if none exists
+yet. Call this only from a backend: the request uses the bot token."""
+"bot_partner_sdk_token.preferred_global_name" = """
+The display name to give the provisional account, 1 to 32 characters."""
+"bot_partner_sdk_token.provisional_user_id" = """
+The Discord ID of an existing provisional account to issue the token
+for."""
+"bot_partner_sdk_unmerge_provisional_account.external_user_id" = """
+The user's ID in the game's own account system, 1 to 1024 characters,
+whose Discord account is split off into a provisional account again."""
+"{partner_sdk_token,partner_sdk_unmerge_provisional_account}.client_id" = """
+The application's client ID."""
+"{partner_sdk_token,partner_sdk_unmerge_provisional_account}.client_secret" = """
+The application's client secret, up to 1024 characters. Keep it on a
+server; public clients leave it unset."""
+"{partner_sdk_token,partner_sdk_unmerge_provisional_account}.external_auth_type" = """
+The kind of external token: OIDC, Steam, Epic Online Services, Unity,
+Apple, PlayStation Network or a bot issued token. The identity provider
+must be configured for the application first."""
+"{partner_sdk_token,partner_sdk_unmerge_provisional_account}.external_auth_token" = """
+The token issued by the external identity provider, 1 to 10240
+characters."""
