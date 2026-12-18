@@ -74,3 +74,18 @@ async fn every_handler_runs_and_the_first_error_is_returned() {
     assert!(error.to_string().contains("first"), "{error}");
     assert_eq!(*ran.lock().unwrap(), 1);
 }
+
+#[tokio::test]
+async fn scheduled_handlers_send_at_background_priority_by_default() {
+    let seen = Arc::new(Mutex::new(None));
+    let noted = Arc::clone(&seen);
+    let triggers = CronTriggers::new().on("0 * * * *", move |_| {
+        let noted = Arc::clone(&noted);
+        async move {
+            *noted.lock().unwrap() = Some(Priority::current());
+            Ok(())
+        }
+    });
+    triggers.run(ctx("0 * * * *")).await.unwrap();
+    assert_eq!(*seen.lock().unwrap(), Some(Some(Priority::Background)));
+}

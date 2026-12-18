@@ -298,6 +298,7 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
+use rda_http::client::Priority;
 use rda_model::id::GuildId;
 use rda_model::json::{DeserializeOwned, Serialize};
 use rda_store::queue::NewJob;
@@ -873,7 +874,9 @@ impl<J: JobHandler> Erased for J {
         } else {
             self.migrate(version, payload.to_vec())?
         };
-        Ok(self.run(ctx, payload))
+        // Nobody waits on a job: its requests yield to event handlers
+        // under contention unless they set a priority themselves.
+        Ok(Box::pin(Priority::Background.scope(self.run(ctx, payload))))
     }
 }
 

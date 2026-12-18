@@ -12,6 +12,7 @@ use std::future::Future;
 use std::sync::{Mutex, PoisonError};
 
 use rda_base::rt::{MaybeSend, TaskHandle};
+use rda_http::client::Priority;
 
 use super::ctx::States;
 use crate::sync::TaskTracker;
@@ -55,12 +56,17 @@ pub(crate) fn tracker_or_new(states: &States) -> TaskTracker {
     tracker_of(states).unwrap_or_default()
 }
 
-/// Starts `task` in `tracker`.
+/// Starts `task` in `tracker`. The task keeps the default request
+/// priority of the code that spawns it (a job's `Background`), so work
+/// moved into a task is not promoted to `Realtime`.
 pub(crate) fn spawn<F>(tracker: &TaskTracker, task: F) -> TaskHandle
 where
     F: Future<Output = ()> + MaybeSend + 'static,
 {
-    tracker.spawn(task)
+    match Priority::current() {
+        Some(priority) => tracker.spawn(priority.scope(task)),
+        None => tracker.spawn(task),
+    }
 }
 
 /// Completes once `tracker`'s tasks are asked to stop.
@@ -99,5 +105,25 @@ mod tests {
             .await
             .expect("the task stops when cancelled");
         assert!(stopped.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn a_spawned_task_keeps_the_spawners_priority() {
+        let tracker = TaskTracker::new();
+        let (tell, told) = tokio::sync::oneshot::channel();
+        Priority::Background
+            .scope(async {
+                let _ = spawn(&tracker, async move {
+                    let _ = tell.send(Priority::current());
+                });
+            })
+            .await;
+        assert_eq!(told.await.unwrap(), Some(Priority::Background));
+
+        let (tell, told) = tokio::sync::oneshot::channel();
+        let _ = spawn(&tracker, async move {
+            let _ = tell.send(Priority::current());
+        });
+        assert_eq!(told.await.unwrap(), None, "no scope, no default");
     }
 }

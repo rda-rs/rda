@@ -199,6 +199,14 @@ impl JobCtx {
     /// called with it skip the permission preflight; pass the context
     /// itself to the helpers (`channel.send(&ctx, ..)`) to keep both.
     ///
+    /// A job runs at [`Priority::Background`]: its requests yield to event
+    /// handlers when they compete for the global rate limit, unless a
+    /// request sets its own
+    /// [`priority`](rda_http::request::Request::priority) (the pacer
+    /// sends at `Bulk`). Tasks it spawns with `spawn` keep that default.
+    ///
+    /// [`Priority::Background`]: rda_http::client::Priority::Background
+    ///
     /// # Errors
     ///
     /// An internal [`Error`] when the worker was started without one

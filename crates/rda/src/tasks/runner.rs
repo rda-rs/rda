@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use rda_base::metrics;
 use rda_base::time::{Clock, Mono, Wall};
-use rda_http::client::Http;
+use rda_http::client::{Http, Priority};
 use rda_rt::tokio::Cancellation;
 use tokio::task::{JoinError, JoinSet};
 
@@ -245,7 +245,9 @@ pub(super) async fn schedule(
                     () = ctx.stopping() => return,
                 }
             }
-            let outcome = match handler.run(ctx).await {
+            // A task is background work: its requests yield to event
+            // handlers under contention unless they set a priority.
+            let outcome = match Priority::Background.scope(handler.run(ctx)).await {
                 Ok(()) => "ok",
                 Err(error) => {
                     tracing::error!(task = %name, %error, "task run failed");

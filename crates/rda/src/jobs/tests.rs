@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, JumpKind, Wall, hours, mins, secs};
+use rda_http::client::Priority;
 use rda_rt::test::TestClock;
 use tokio::sync::oneshot;
 
@@ -353,6 +354,34 @@ async fn enqueued_jobs_run_and_complete() {
     assert_eq!(s.log.lock().unwrap()[0].0, "hi");
     assert_eq!(s.runs(), [(1, 0)]);
     assert!(s.queued().await.is_empty());
+}
+
+/// Notes the default request priority its runs see.
+struct PriorityProbe(Arc<Mutex<Vec<Option<Priority>>>>);
+
+impl JobHandler for PriorityProbe {
+    type Payload = ();
+    const NAME: &'static str = "priority-probe";
+
+    fn run(&self, _ctx: JobCtx, (): ()) -> BoxFuture<'static, Result> {
+        let seen = Arc::clone(&self.0);
+        Box::pin(async move {
+            seen.lock().unwrap().push(Priority::current());
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn jobs_send_at_background_priority_by_default() {
+    let clock = TestClock::new(Wall::from_unix_millis(START));
+    let seen = Arc::default();
+    let jobs = Jobs::new(Store::memory(Arc::new(clock.clone())))
+        .register(PriorityProbe(Arc::clone(&seen)));
+    let (_stop, _worker) = spawn(jobs.worker());
+    jobs.enqueue_as::<PriorityProbe>(()).await.unwrap();
+    clock.sleep(secs(1)).await;
+    assert_eq!(*seen.lock().unwrap(), [Some(Priority::Background)]);
 }
 
 #[tokio::test(start_paused = true)]

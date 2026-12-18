@@ -140,6 +140,25 @@ async fn failing_and_panicking_runs_do_not_stop_the_task() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn tasks_send_at_background_priority_by_default() {
+    use rda_http::client::Priority;
+
+    let clock = clock();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let noted = Arc::clone(&seen);
+    let tasks = Tasks::new().add("note", TaskOptions::every(secs(60)), move |_ctx| {
+        let noted = Arc::clone(&noted);
+        async move {
+            noted.lock().unwrap().push(Priority::current());
+            Ok(())
+        }
+    });
+    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone())));
+    clock.sleep(secs(1)).await;
+    assert_eq!(*seen.lock().unwrap(), [Some(Priority::Background)]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn shutdown_signals_runs_and_drops_those_past_the_grace() {
     let clock = clock();
     let log = Log::default();

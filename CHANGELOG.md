@@ -3616,6 +3616,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Jobs, tasks (`#[task]`) and HTTP-mode cron handlers run inside a
+  `Priority::Background` scope, so their REST requests yield to event
+  handlers when both compete for the global rate limit; a request that
+  sets its own `.priority(..)` keeps it. Tasks started with a context's
+  `spawn` keep the default priority of the code that spawned them.
 - **Breaking:** `MessageExt::clear_reactions(via, Option<&str>)` is split
   in two: `clear_reactions(via)` removes every reaction, and the new
   `clear_reaction(via, emoji)` removes one emoji's, taking any
