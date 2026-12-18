@@ -306,6 +306,70 @@ async fn webhook_events_share_the_port() {
     server.await.unwrap().unwrap();
 }
 
+/// An entitlement stream fed by the bot's webhook events gets the bot's
+/// REST client without `EntitlementEvents::http`.
+#[cfg(feature = "webhook-events")]
+#[tokio::test]
+async fn webhook_entitlement_streams_get_the_bot_rest_client() {
+    use rda::monetization::{EntitlementChange, EntitlementEvents, EntitlementSource};
+    use rda::store::Store;
+    use rda::webhook_events::WebhookEvents;
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let stream = EntitlementEvents::new(Store::memory(Arc::new(RealClock::new())))
+        .no_reconciliation()
+        .on(move |event| {
+            let seen = seen.clone();
+            async move {
+                seen.send((event.change, event.source, event.entitlement.id.get()))
+                    .unwrap();
+                Ok(())
+            }
+        });
+    let signer = Signer::new();
+    let events = WebhookEvents::new(signer.public_key())
+        .path("/events")
+        .entitlement_events(stream);
+    let bot = HttpBot::builder(signer.public_key())
+        .commands(ping)
+        .webhook_events(events)
+        .build()
+        .unwrap();
+    let discord = MockDiscord::new();
+    let (listener, address) = listener();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let server = tokio::spawn(bot.serve_listener(http(&discord), listener, async {
+        let _ = stopped.await;
+    }));
+
+    // discord: developers/events/webhook-events.mdx, "Entitlement Create
+    // Example".
+    let body = r#"{"version":1,"application_id":"3","type":1,"event":{
+        "type":"ENTITLEMENT_CREATE","timestamp":"2024-10-18T18:41:21.109604",
+        "data":{"application_id":"3","consumed":false,"deleted":false,"gift_code_flags":0,
+        "id":"1234505980407808808","promotion_id":null,"sku_id":"123489045643835123",
+        "type":4,"user_id":"9"}}}"#;
+    let reply = send(
+        address,
+        post_request("/events", &signer.headers(body), body),
+    )
+    .await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    // Without a REST client the stream would wait minutes for one.
+    let delivered = tokio::time::timeout(Duration::from_secs(5), received.recv()).await;
+    assert_eq!(
+        delivered.expect("the change is delivered at once"),
+        Some((
+            EntitlementChange::Created,
+            EntitlementSource::Webhook,
+            1_234_505_980_407_808_808
+        ))
+    );
+
+    stop.send(()).unwrap();
+    server.await.unwrap().unwrap();
+}
+
 /// A request for the handler, signed `age` seconds before now.
 fn handler_request(signer: &Signer, body: &str, age: i64) -> InteractionRequest {
     let clock = RealClock::new();

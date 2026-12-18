@@ -3324,6 +3324,15 @@ impl Client {
         // Like the executor, it holds the REST client, whose task shutdown
         // waits for.
         drop(signals);
+        // So does an entitlement stream, which outlives the client in the
+        // router's state and in the clones handed out.
+        if let Ok(events) = inner
+            .router
+            .states()
+            .get::<crate::monetization::EntitlementEvents>()
+        {
+            events.detach();
+        }
         cancel.cancel();
         inner
             .shards

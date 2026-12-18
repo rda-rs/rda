@@ -375,6 +375,10 @@ pub struct WebhookEvents {
     window: Option<Duration>,
     handlers: Vec<Handler>,
     on_error: ErrorHandler,
+    /// The entitlement streams fed by these events, which an `HttpBot`
+    /// gives its REST client.
+    #[cfg(feature = "framework")]
+    entitlement_streams: Vec<crate::monetization::EntitlementEvents>,
 }
 
 impl fmt::Debug for WebhookEvents {
@@ -398,6 +402,8 @@ impl WebhookEvents {
             on_error: Arc::new(|error, kind| {
                 tracing::error!(event = kind, %error, "a webhook event handler failed");
             }),
+            #[cfg(feature = "framework")]
+            entitlement_streams: Vec::new(),
         }
     }
 
@@ -443,15 +449,19 @@ impl WebhookEvents {
 
     /// Feeds `events` with the `ENTITLEMENT_CREATE`, `_UPDATE` and
     /// `_DELETE` webhook events. Give the same stream (a clone) to the
-    /// gateway client with
-    /// [`ClientBuilder::entitlement_events`](crate::client::ClientBuilder::entitlement_events)
-    /// so a change reported both ways reaches its handlers once; without
-    /// a client, give it a REST client with
+    /// gateway client with `ClientBuilder::entitlement_events` so a change
+    /// reported both ways reaches its handlers once.
+    ///
+    /// The stream needs a REST client for the events it delivers. Served
+    /// by an `HttpBot` (`HttpBotBuilder::webhook_events`), or next to a
+    /// gateway client sharing the stream, it gets the bot's client by
+    /// itself; served alone, give it one with
     /// [`EntitlementEvents::http`](crate::monetization::EntitlementEvents::http).
     /// Errors of the stream's handlers go to the [error handler](Self::on_error).
-    #[cfg(feature = "gateway")]
-    pub fn entitlement_events(self, events: crate::monetization::EntitlementEvents) -> Self {
+    #[cfg(feature = "framework")]
+    pub fn entitlement_events(mut self, events: crate::monetization::EntitlementEvents) -> Self {
         use crate::monetization::{EntitlementChange, EntitlementSource};
+        self.entitlement_streams.push(events.clone());
         let deliver = move |change: EntitlementChange, entitlement: Entitlement| {
             let events = events.clone();
             async move {
@@ -550,6 +560,17 @@ impl WebhookEvents {
         self.clock
             .clone()
             .unwrap_or_else(|| Arc::new(RealClock::new()))
+    }
+
+    /// Gives `http` to the entitlement streams these events feed that have
+    /// no REST client yet; one given with
+    /// [`EntitlementEvents::http`](crate::monetization::EntitlementEvents::http)
+    /// is kept.
+    #[cfg(feature = "http-mode")]
+    pub(crate) fn provide_http(&self, http: &rda_http::client::Http) {
+        for stream in &self.entitlement_streams {
+            stream.attach_if_absent(http);
+        }
     }
 
     /// The path set with [`path`](Self::path).

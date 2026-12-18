@@ -34,6 +34,17 @@ All crates in the workspace share one version and one changelog.
   `--check` writes nothing and exits with 1 while the file is missing or
   names a SKU that no longer exists or changed its kind, for CI;
   `--file` picks another path.
+- `TestBot::grant_entitlement(sku, user)` (`rda-test`) grants a test
+  user a purchase and returns the entitlement Discord would report.
+  The user's later interactions carry it, and the test bot's mock
+  Discord lists it, returns it by ID and marks it consumed, so ledgers,
+  entitlement streams and reconciliation can be tested end to end.
+- An `HttpBot` serving webhook events gives the entitlement streams they
+  feed (`WebhookEvents::entitlement_events`) its own REST client when it
+  starts serving, so such a stream no longer needs
+  `EntitlementEvents::http`; a client set there is kept.
+  `WebhookEvents::entitlement_events` is now available without the
+  `gateway` feature, for HTTP-only bots.
 - Voice messages: `Reply::voice_message(VoiceMessage)` attaches a
   recording with its duration and waveform (`rda::builders::voice`) and
   sets the voice message flag. The recording is uploaded with an
@@ -4328,6 +4339,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A gateway client with an entitlement stream
+  (`ClientBuilder::entitlement_events`) no longer waits ten seconds at
+  shutdown and then reports handlers still running: the stream kept the
+  client's REST client alive, whose background task shutdown waits for.
+  The stream now lets go of the client's REST client and cache when the
+  client stops.
 - The guide's compatibility page lists every feature flag of `rda`
   (`memstats`, `persistent-views`, `flows`, `config-file`, `persist`,
   `cron`, `local-store`, `redis`, `postgres` and `tokio-postgres-07`

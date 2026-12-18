@@ -226,3 +226,12 @@ can safely run twice.
 
 `APPLICATION_DEAUTHORIZED` is the place to delete a user's data when they
 remove your app.
+
+To merge entitlement webhook events with other sources and redeem
+purchases once, feed an `EntitlementEvents` stream with
+`events.entitlement_events(stream)` (see the monetization chapter). An
+`HttpBot` serving these events gives the stream its own REST client when
+it starts serving; a stream behind a standalone `WebhookEvents` server
+needs one from `EntitlementEvents::http`. An HTTP bot has no client to
+run reconciliation for it: run `stream.run_reconciliation(..)` in a task
+of your own.

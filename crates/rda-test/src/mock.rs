@@ -61,9 +61,14 @@ pub struct MockDiscord {
     called: Arc<tokio::sync::Notify>,
 }
 
+/// Computes the response to a request from the request; used by the
+/// test bot to answer from its own state.
+pub(crate) type Responder = Arc<dyn Fn(&MockCall) -> MockResponse + Send + Sync>;
+
 #[derive(Default)]
 struct State {
     queued: BTreeMap<(Method, &'static str), VecDeque<MockResponse>>,
+    computed: BTreeMap<(Method, &'static str), Responder>,
     always: BTreeMap<(Method, &'static str), MockResponse>,
     calls: Vec<MockCall>,
 }
@@ -95,6 +100,19 @@ impl MockDiscord {
     /// queue is empty. Replaces an earlier `respond_always` for the operation.
     pub fn respond_always(&self, method: Method, template: &'static str, response: MockResponse) {
         self.lock().always.insert((method, template), response);
+    }
+
+    /// Answers every request to `method template` that finds neither a
+    /// queued response nor a [`respond_always`](Self::respond_always) one
+    /// with what `responder` computes from it.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    pub(crate) fn respond_with(
+        &self,
+        method: Method,
+        template: &'static str,
+        responder: Responder,
+    ) {
+        self.lock().computed.insert((method, template), responder);
     }
 
     /// Every request received so far, in order.
@@ -194,8 +212,7 @@ impl MockDiscord {
         let path = api_path(request.uri().path());
         let route = method.and_then(|method| Route::recognize(method, &path));
         let template = route.as_ref().map(Route::template);
-        let mut state = self.lock();
-        state.calls.push(MockCall {
+        let call = MockCall {
             method: method.unwrap_or(Method::Get),
             template,
             path_and_query: request
@@ -204,18 +221,25 @@ impl MockDiscord {
                 .map_or_else(String::new, ToString::to_string),
             headers: request.headers().clone(),
             body: request.body().clone(),
-        });
-        let response = match (method, template) {
+        };
+        let mut state = self.lock();
+        state.calls.push(call.clone());
+        let (response, responder) = match (method, template) {
             (Some(method), Some(template)) => {
                 let key = (method, template);
                 match state.queued.get_mut(&key).and_then(VecDeque::pop_front) {
-                    Some(response) => Some(response),
-                    None => state.always.get(&key).cloned(),
+                    Some(response) => (Some(response), None),
+                    None => match state.always.get(&key) {
+                        Some(response) => (Some(response.clone()), None),
+                        None => (None, state.computed.get(&key).map(Arc::clone)),
+                    },
                 }
             }
-            _ => None,
+            _ => (None, None),
         };
         drop(state);
+        // Outside the lock: a responder may look at the mock.
+        let response = response.or_else(|| responder.map(|responder| responder(&call)));
         self.called.notify_waiters();
         let response = response.unwrap_or_else(|| {
             MockResponse::error(404, 0, "404: Not Found (no MockDiscord response)")
@@ -243,7 +267,7 @@ impl fmt::Debug for MockDiscord {
 }
 
 /// The path below the API root: a leading `/api` and `/v<N>` are removed.
-fn api_path(path: &str) -> String {
+pub(crate) fn api_path(path: &str) -> String {
     let mut rest = path;
     if let Some(stripped) = rest.strip_prefix("/api") {
         rest = stripped;

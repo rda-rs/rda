@@ -227,6 +227,34 @@ let out = bot.slash("export").entitlement(PRO.get()).send().await;
 assert_eq!(out.reply().unwrap().content(), Some("Exported"));
 ```
 
+To test a purchase from end to end, grant it with
+`bot.grant_entitlement(sku, user)`. From then on that user's
+interactions carry the entitlement, and the test bot's mock Discord
+lists it (`GET /applications/{id}/entitlements`), returns it by ID and
+marks it consumed when your code consumes it. The returned entitlement
+is what an `ENTITLEMENT_CREATE` event would carry; the test bot runs no
+gateway, so pass it to the code under test yourself:
+
+```rust
+use rda::monetization::{ConsumableLedger, Redemption};
+
+let bought = bot.grant_entitlement(COINS.get(), rda_test::bot::DEFAULT_USER_ID);
+let ledger = ConsumableLedger::new(store);
+let outcome = ledger.redeem(bot.http(), &bought, async |_| Ok(())).await?;
+assert_eq!(outcome, Redemption::Credited);
+// Consumed: a second redeem does not credit again.
+assert_eq!(
+    ledger.redeem(bot.http(), &bought, async |_| Ok(())).await?,
+    Redemption::AlreadyCredited
+);
+```
+
+An `EntitlementEvents` stream given `bot.http().clone()` takes it with
+`stream.deliver(EntitlementChange::Created, bought, EntitlementSource::Gateway)`,
+and its reconciliation finds the granted entitlements in the listing.
+Responses you set for these routes with `respond` or `respond_always`
+take precedence, to simulate Discord's errors.
+
 ## Entitlement events
 
 Discord reports entitlement changes as events:
@@ -303,7 +331,9 @@ reconciliation pass, which runs hourly by default (see below). With it,
 handlers run at least once per change still visible in Discord's
 listing and, barring failures, exactly once. A webhook event that
 arrives while the client is still starting waits up to two minutes for
-its REST client. An event passes as `via` to REST helpers, so a consumable
+its REST client. An `HttpBot` serving the webhook events gives the
+stream its REST client by itself; a stream behind a standalone
+`WebhookEvents` server needs one from `EntitlementEvents::http`. An event passes as `via` to REST helpers, so a consumable
 can be redeemed right in the handler with
 `ledger.redeem_event(&event, ..)`.
 
@@ -352,8 +382,9 @@ The cache keeps the entitlements it has seen in these events (and,
 with an `EntitlementEvents` stream, in webhook events and
 reconciliation):
 `cache.entitlement(id)`, `cache.user_entitlements(user)` and
-`cache.guild_entitlements(guild)`. It starts empty and only learns from
-events, so it does not know about purchases made before the bot
-connected; list them from Discord when you need a complete answer. A
+`cache.guild_entitlements(guild)`. It starts empty. Without a stream it
+only learns from gateway events, so it does not know about purchases
+made before the bot connected; a stream's reconciliation fills it in,
+and otherwise list them from Discord when you need a complete answer. A
 default sweeper removes ended entitlements; turn the resource off with
 `CachePolicy::default().entitlements(false)`.

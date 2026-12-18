@@ -202,7 +202,8 @@ type Handler = Arc<dyn SharedFn<EntitlementEvent, BoxFuture<'static, Result>>>;
 /// Feed it with
 /// [`ClientBuilder::entitlement_events`]
 /// (gateway; also gives it the client's REST client) and
-/// `WebhookEvents::entitlement_events` (webhook events), or call
+/// `WebhookEvents::entitlement_events` (webhook events; served by an
+/// `HttpBot`, which also gives it its REST client), or call
 /// [`deliver`](Self::deliver) from your own receiver.
 ///
 /// # Examples
@@ -304,9 +305,12 @@ impl EntitlementEvents {
         self
     }
 
-    /// Gives the stream the REST client its events carry. The client sets
-    /// it when it runs; a bot that receives only webhook events sets it
-    /// here. It applies to every clone.
+    /// Gives the stream the REST client its events carry. The gateway
+    /// client sets it when it runs, and an `HttpBot` serving the stream's
+    /// webhook events when it starts serving (keeping one set here); a
+    /// stream fed only by a standalone `WebhookEvents` server, or by
+    /// [`deliver`](Self::deliver) calls of your own, needs it set here. It
+    /// applies to every clone.
     #[must_use]
     pub fn http(self, http: Http) -> Self {
         self.attach(http);
@@ -321,6 +325,48 @@ impl EntitlementEvents {
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(http);
         self.shared.attached.notify(usize::MAX);
+    }
+
+    /// Drops the REST client and the cache the client attached, when the
+    /// client shuts down: the REST client's background task ends only once
+    /// every clone of it is gone, and shutdown waits for it. A delivery
+    /// after this waits for a REST client again.
+    #[cfg(feature = "gateway")]
+    pub(crate) fn detach(&self) {
+        *self
+            .shared
+            .http
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        #[cfg(feature = "cache")]
+        {
+            *self
+                .shared
+                .cache
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = None;
+        }
+    }
+
+    /// Sets the REST client unless one is set already: an `HttpBot`
+    /// serving the stream's webhook events gives it its own client this
+    /// way without replacing one given with [`http`](Self::http).
+    #[cfg(all(
+        feature = "http-mode",
+        feature = "webhook-events",
+        not(target_arch = "wasm32")
+    ))]
+    pub(crate) fn attach_if_absent(&self, http: &Http) {
+        let mut slot = self
+            .shared
+            .http
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if slot.is_none() {
+            *slot = Some(http.clone());
+            drop(slot);
+            self.shared.attached.notify(usize::MAX);
+        }
     }
 
     /// The store the stream keeps its state in.
