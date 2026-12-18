@@ -2770,7 +2770,9 @@ impl BaseCreateMessageCreateRequest {
             sticker_ids: None,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Which mentions in the content notify anyone. Unset means every mention in
+    /// the text notifies (users, roles, `@everyone` and `@here`). Set it when the
+    /// content contains user input.
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -2778,7 +2780,9 @@ impl BaseCreateMessageCreateRequest {
         self.allowed_mentions = Some(allowed_mentions);
         self
     }
-    /// The `attachments` field.
+    /// Metadata for the files uploaded with the message, at most 10: each entry's
+    /// `id` matches the index of its file part. Files themselves are sent as
+    /// `multipart/form-data`.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -2786,7 +2790,9 @@ impl BaseCreateMessageCreateRequest {
         self.attachments = Some(attachments.into_iter().collect());
         self
     }
-    /// The `components` field.
+    /// Interactive or layout components, up to 40 in total. With the
+    /// `IS_COMPONENTS_V2` flag, components are the only content the message may
+    /// have.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -2796,12 +2802,15 @@ impl BaseCreateMessageCreateRequest {
         self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
-    /// The `content` field.
+    /// The text of the post's first message. Discord documents a limit of 2000
+    /// characters; the request schema allows 4000. The message needs at least one
+    /// of content, embeds, stickers, components or files.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = Some(content.into());
         self
     }
-    /// The `embeds` field.
+    /// Rich embeds to show, at most 10. All embeds of a message together may have
+    /// at most 6000 characters of text.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -2809,17 +2818,18 @@ impl BaseCreateMessageCreateRequest {
         self.embeds = Some(embeds.into_iter().collect());
         self
     }
-    /// The `flags` field.
+    /// Message flags. Only `SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS` and
+    /// `IS_COMPONENTS_V2` can be set.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `poll` field.
+    /// A poll to attach to the message.
     pub fn poll(mut self, poll: crate::api::PollCreateRequest) -> Self {
         self.poll = Some(poll);
         self
     }
-    /// The `shared_client_theme` field.
+    /// A custom client color theme to share in the message.
     pub fn shared_client_theme(
         mut self,
         shared_client_theme: crate::api::CustomClientThemeShareRequest,
@@ -2827,7 +2837,7 @@ impl BaseCreateMessageCreateRequest {
         self.shared_client_theme = Some(shared_client_theme);
         self
     }
-    /// The `sticker_ids` field.
+    /// Up to 3 stickers of the guild to send with the message.
     pub fn sticker_ids(
         mut self,
         sticker_ids: impl IntoIterator<
@@ -3272,6 +3282,12 @@ pub struct BulkDeleteMessagesRequest {
 }
 impl BulkDeleteMessagesRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `messages`: The messages to delete, 2 to 100 IDs. IDs that do not exist still count
+    ///   toward the limits. Discord rejects the whole request when an ID is
+    ///   repeated or a message is older than two weeks.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         messages: impl IntoIterator<
@@ -5700,6 +5716,13 @@ pub struct CustomClientThemeShareRequest {
 }
 impl CustomClientThemeShareRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `base_mix`: How strongly the colors are mixed into the base theme, 0 to 100.
+    /// - `colors`: The theme's colors as six-digit hex strings without `#` (such as
+    ///   `5865F2`), 1 to 5 of them.
+    /// - `gradient_angle`: The direction of the color gradient in degrees, 0 to 360.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         base_mix: i64,
@@ -5713,7 +5736,8 @@ impl CustomClientThemeShareRequest {
             gradient_angle,
         }
     }
-    /// The `base_theme` field.
+    /// The base mode the colors are applied to: dark, light, darker or midnight.
+    /// Unset means dark.
     pub fn base_theme(
         mut self,
         base_theme: rda_model::message::MessageShareCustomUserThemeBaseTheme,
@@ -10078,7 +10102,11 @@ impl MessageAllowedMentionsRequest {
             users: None,
         }
     }
-    /// The `parse` field.
+    /// The kinds of mention Discord finds in the content by itself: users, roles
+    /// and `@everyone`/`@here`. An empty list (with no ID lists) suppresses every
+    /// mention. A kind in this list and the ID list of the same kind
+    /// ([`users`](Self::users), [`roles`](Self::roles)) exclude each other:
+    /// Discord rejects a body that has both.
     pub fn parse(
         mut self,
         parse: impl IntoIterator<Item = Option<rda_model::message::AllowedMentionType>>,
@@ -10086,12 +10114,14 @@ impl MessageAllowedMentionsRequest {
         self.parse = Some(parse.into_iter().collect());
         self
     }
-    /// The `replied_user` field.
+    /// For a reply, whether the author of the replied message is notified. Off
+    /// by default.
     pub fn replied_user(mut self, replied_user: bool) -> Self {
         self.replied_user = Some(replied_user);
         self
     }
-    /// The `roles` field.
+    /// The roles that may be mentioned, at most 100. IDs that the content does not
+    /// mention are ignored.
     pub fn roles(
         mut self,
         roles: impl IntoIterator<
@@ -10101,7 +10131,8 @@ impl MessageAllowedMentionsRequest {
         self.roles = Some(roles.into_iter().collect());
         self
     }
-    /// The `users` field.
+    /// The users that may be mentioned, at most 100. IDs that the content does not
+    /// mention are ignored.
     pub fn users(
         mut self,
         users: impl IntoIterator<
@@ -10153,6 +10184,11 @@ pub struct MessageAttachmentRequest {
 }
 impl MessageAttachmentRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `id`: For a new file, the index `n` of its `files[n]` part in the upload; when
+    ///   editing, the ID of an existing attachment to keep.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
         Self {
@@ -10165,32 +10201,36 @@ impl MessageAttachmentRequest {
             waveform: None,
         }
     }
-    /// The `description` field.
+    /// Alt text for the file, up to 1024 characters. Can be changed on existing
+    /// attachments when editing.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `duration_secs` field.
+    /// The length of an audio or video file in seconds. Required for voice
+    /// messages.
     pub fn duration_secs(mut self, duration_secs: f64) -> Self {
         self.duration_secs = Some(duration_secs);
         self
     }
-    /// The `filename` field.
+    /// The file name to show, 1 to 1024 characters.
     pub fn filename(mut self, filename: impl Into<rda_model::str::Str>) -> Self {
         self.filename = Some(filename.into());
         self
     }
-    /// The `is_spoiler` field.
+    /// Whether the file is blurred until clicked (the `IS_SPOILER` attachment
+    /// flag). Can be changed on existing attachments when editing.
     pub fn is_spoiler(mut self, is_spoiler: bool) -> Self {
         self.is_spoiler = Some(is_spoiler);
         self
     }
-    /// The `title` field.
+    /// A title for the file.
     pub fn title(mut self, title: impl Into<rda_model::str::Str>) -> Self {
         self.title = Some(title.into());
         self
     }
-    /// The `waveform` field.
+    /// A sampled waveform of a voice message as base64-encoded bytes, up to 400
+    /// characters. Required for voice messages.
     pub fn waveform(mut self, waveform: impl Into<rda_model::str::Str>) -> Self {
         self.waveform = Some(waveform.into());
         self
@@ -10263,7 +10303,9 @@ impl MessageCreateRequest {
             tts: None,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Which mentions in the content notify anyone. Unset means every mention in
+    /// the text notifies (users, roles, `@everyone` and `@here`). Set it when the
+    /// content contains user input.
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -10271,7 +10313,9 @@ impl MessageCreateRequest {
         self.allowed_mentions = Some(allowed_mentions);
         self
     }
-    /// The `attachments` field.
+    /// Metadata for the files uploaded with the message, at most 10: each entry's
+    /// `id` matches the index of its file part. Files themselves are sent as
+    /// `multipart/form-data`.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -10279,7 +10323,9 @@ impl MessageCreateRequest {
         self.attachments = Some(attachments.into_iter().collect());
         self
     }
-    /// The `components` field.
+    /// Interactive or layout components, up to 40 in total. With the
+    /// `IS_COMPONENTS_V2` flag, components are the only content the message may
+    /// have.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -10289,12 +10335,18 @@ impl MessageCreateRequest {
         self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
-    /// The `content` field.
+    /// The message text. Discord documents a limit of 2000 characters; the
+    /// request schema allows 4000. A message needs at least one of content,
+    /// embeds, stickers, components, files, a poll or a shared client theme (a
+    /// forward only needs [`message_reference`](Self::message_reference)), and
+    /// may not have content when the `IS_COMPONENTS_V2` flag is set. Discord may
+    /// strip characters it considers invalid or disruptive.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = Some(content.into());
         self
     }
-    /// The `embeds` field.
+    /// Rich embeds to show, at most 10. All embeds of a message together may have
+    /// at most 6000 characters of text.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -10302,17 +10354,22 @@ impl MessageCreateRequest {
         self.embeds = Some(embeds.into_iter().collect());
         self
     }
-    /// The `enforce_nonce` field.
+    /// When `true` and a [`nonce`](Self::nonce) is set, Discord checks the nonce
+    /// against the author's messages of the last few minutes and returns the
+    /// earlier message instead of sending a duplicate.
     pub fn enforce_nonce(mut self, enforce_nonce: bool) -> Self {
         self.enforce_nonce = Some(enforce_nonce);
         self
     }
-    /// The `flags` field.
+    /// Message flags. Only `SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS`,
+    /// `IS_VOICE_MESSAGE` and `IS_COMPONENTS_V2` can be set; with
+    /// `IS_COMPONENTS_V2` the message may only contain components.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `message_reference` field.
+    /// Makes the message a reply to, or a forward of, another message. Replying
+    /// needs `READ_MESSAGE_HISTORY`, and the target cannot be a system message.
     pub fn message_reference(
         mut self,
         message_reference: crate::api::MessageReferenceRequest,
@@ -10320,17 +10377,19 @@ impl MessageCreateRequest {
         self.message_reference = Some(message_reference);
         self
     }
-    /// The `nonce` field.
+    /// A value of up to 25 characters (or an integer) that comes back in the
+    /// `MESSAGE_CREATE` event, so the bot can recognize its own message. See
+    /// [`enforce_nonce`](Self::enforce_nonce) to also prevent duplicates.
     pub fn nonce(mut self, nonce: rda_model::message::Nonce) -> Self {
         self.nonce = Some(nonce);
         self
     }
-    /// The `poll` field.
+    /// A poll to attach to the message.
     pub fn poll(mut self, poll: crate::api::PollCreateRequest) -> Self {
         self.poll = Some(poll);
         self
     }
-    /// The `shared_client_theme` field.
+    /// A custom client color theme to share in the message.
     pub fn shared_client_theme(
         mut self,
         shared_client_theme: crate::api::CustomClientThemeShareRequest,
@@ -10338,7 +10397,7 @@ impl MessageCreateRequest {
         self.shared_client_theme = Some(shared_client_theme);
         self
     }
-    /// The `sticker_ids` field.
+    /// Up to 3 stickers of the guild to send with the message.
     pub fn sticker_ids(
         mut self,
         sticker_ids: impl IntoIterator<
@@ -10348,7 +10407,8 @@ impl MessageCreateRequest {
         self.sticker_ids = Some(sticker_ids.into_iter().collect());
         self
     }
-    /// The `tts` field.
+    /// Whether the message is read out by text-to-speech. Needs the
+    /// `SEND_TTS_MESSAGES` permission.
     pub fn tts(mut self, tts: bool) -> Self {
         self.tts = Some(tts);
         self
@@ -10436,7 +10496,9 @@ impl MessageEditRequestPartial {
             sticker_ids: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Which mentions in the new content notify anyone. When unset, the edited
+    /// content is parsed with the default rules, whatever the original message
+    /// allowed.
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -10450,7 +10512,9 @@ impl MessageEditRequestPartial {
         self.allowed_mentions = rda_model::patch::Patch::Null;
         self
     }
-    /// The `attachments` field.
+    /// Every attachment the message keeps after the edit, existing (by ID) and
+    /// newly uploaded; attachments left out are removed. Newly uploaded files
+    /// are added even when the list is unset.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -10466,7 +10530,8 @@ impl MessageEditRequestPartial {
         self.attachments = rda_model::patch::Patch::Null;
         self
     }
-    /// The `components` field.
+    /// The message's components after the edit; the list replaces the current
+    /// ones and clearing it removes them. Only the author can change them.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -10484,7 +10549,11 @@ impl MessageEditRequestPartial {
         self.components = rda_model::patch::Patch::Null;
         self
     }
-    /// The `content` field.
+    /// The new message text, up to 2000 characters per Discord's documentation
+    /// (the request schema allows 4000); clearing it removes the text. New
+    /// content rebuilds the message's mentions, following this request's
+    /// [`allowed_mentions`](Self::allowed_mentions), or the default rules when that
+    /// is unset. Only the author can change it.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = rda_model::patch::Patch::Set(content.into());
         self
@@ -10495,7 +10564,9 @@ impl MessageEditRequestPartial {
         self.content = rda_model::patch::Patch::Null;
         self
     }
-    /// The `embeds` field.
+    /// The message's embeds after the edit, at most 10; the list replaces the
+    /// current embeds and clearing it removes them. Only the author can change
+    /// them.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -10509,7 +10580,10 @@ impl MessageEditRequestPartial {
         self.embeds = rda_model::patch::Patch::Null;
         self
     }
-    /// The `flags` field.
+    /// The message's flags after the edit; include the flags already set, since
+    /// the value replaces them. Only `SUPPRESS_EMBEDS` and `IS_COMPONENTS_V2` can
+    /// be changed, and other users than the author need `MANAGE_MESSAGES` to
+    /// change them. Changes to other flags are ignored.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = rda_model::patch::Patch::Set(flags);
         self
@@ -10520,7 +10594,8 @@ impl MessageEditRequestPartial {
         self.flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The `sticker_ids` field.
+    /// Stickers on the message. The request schema lists this field for edits;
+    /// Discord's edit documentation does not.
     pub fn sticker_ids(
         mut self,
         sticker_ids: impl IntoIterator<
@@ -10587,6 +10662,10 @@ pub struct MessageReferenceRequest {
 }
 impl MessageReferenceRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `message_id`: The message being replied to or forwarded.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
@@ -10599,7 +10678,8 @@ impl MessageReferenceRequest {
             kind: None,
         }
     }
-    /// The `channel_id` field.
+    /// The channel of the referenced message. Optional for a reply, required for
+    /// a forward.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -10607,12 +10687,14 @@ impl MessageReferenceRequest {
         self.channel_id = Some(channel_id);
         self
     }
-    /// The `fail_if_not_exists` field.
+    /// Whether sending fails when the referenced message does not exist. With
+    /// `false`, the message is sent as a normal message instead of a reply.
+    /// Discord treats it as `true` when unset.
     pub fn fail_if_not_exists(mut self, fail_if_not_exists: bool) -> Self {
         self.fail_if_not_exists = Some(fail_if_not_exists);
         self
     }
-    /// The `guild_id` field.
+    /// The guild of the referenced message.
     pub fn guild_id(
         mut self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -10620,7 +10702,11 @@ impl MessageReferenceRequest {
         self.guild_id = Some(guild_id);
         self
     }
-    /// The `type` field.
+    /// Whether the message replies to the referenced message or forwards it.
+    /// Unset means a reply, as before reference types existed; a future API
+    /// version will require it. Forwarding needs the bot to be able to read the
+    /// original's content, and only plain user and command messages without a
+    /// poll, call or activity can be forwarded.
     pub fn kind(mut self, kind: rda_model::message::MessageReferenceType) -> Self {
         self.kind = Some(kind);
         self
@@ -11182,6 +11268,10 @@ pub struct PollAnswerCreateRequest {
 }
 impl PollAnswerCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `poll_media`: The answer's text and optional emoji.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(poll_media: crate::api::PollMediaCreateRequest) -> Self {
         Self { poll_media }
@@ -11210,6 +11300,12 @@ pub struct PollCreateRequest {
 }
 impl PollCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `answers`: The answers to vote on, 1 to 10.
+    /// - `question`: The question. Only its text is used (up to 300 characters); an emoji is
+    ///   not supported.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         answers: impl IntoIterator<Item = crate::api::PollAnswerCreateRequest>,
@@ -11223,17 +11319,19 @@ impl PollCreateRequest {
             question,
         }
     }
-    /// The `allow_multiselect` field.
+    /// Whether a user may vote for more than one answer. Off by default.
     pub fn allow_multiselect(mut self, allow_multiselect: bool) -> Self {
         self.allow_multiselect = Some(allow_multiselect);
         self
     }
-    /// The `duration` field.
+    /// How many hours the poll stays open, 1 to 768 (32 days). Discord uses 24
+    /// when it is unset.
     pub fn duration(mut self, duration: i64) -> Self {
         self.duration = Some(duration);
         self
     }
-    /// The `layout_type` field.
+    /// How the poll is laid out. There is only the default layout so far, which
+    /// is used when it is unset.
     pub fn layout_type(
         mut self,
         layout_type: rda_model::message::PollLayoutType,
@@ -11281,12 +11379,12 @@ impl PollEmoji {
             name: None,
         }
     }
-    /// The `animated` field.
+    /// Whether the custom emoji is animated.
     pub fn animated(mut self, animated: bool) -> Self {
         self.animated = Some(animated);
         self
     }
-    /// The `id` field.
+    /// The ID of a custom emoji. Set only this for a custom emoji.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -11294,7 +11392,8 @@ impl PollEmoji {
         self.id = Some(id);
         self
     }
-    /// The `name` field.
+    /// The Unicode character of a standard emoji. Set only this for a standard
+    /// emoji.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -11342,12 +11441,12 @@ impl PollEmojiCreateRequest {
             name: None,
         }
     }
-    /// The `animated` field.
+    /// Whether the custom emoji is animated.
     pub fn animated(mut self, animated: bool) -> Self {
         self.animated = Some(animated);
         self
     }
-    /// The `id` field.
+    /// The ID of a custom emoji. Set only this for a custom emoji.
     pub fn id(
         mut self,
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
@@ -11355,7 +11454,8 @@ impl PollEmojiCreateRequest {
         self.id = Some(id);
         self
     }
-    /// The `name` field.
+    /// The Unicode character of a standard emoji. Set only this for a standard
+    /// emoji.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
@@ -11398,12 +11498,12 @@ impl PollMedia {
     pub fn new() -> Self {
         Self { emoji: None, text: None }
     }
-    /// The `emoji` field.
+    /// An emoji shown with an answer; questions cannot have one.
     pub fn emoji(mut self, emoji: crate::api::PollEmoji) -> Self {
         self.emoji = Some(emoji);
         self
     }
-    /// The `text` field.
+    /// The text: up to 300 characters for a question, 55 for an answer.
     pub fn text(mut self, text: impl Into<rda_model::str::Str>) -> Self {
         self.text = Some(text.into());
         self
@@ -11443,12 +11543,12 @@ impl PollMediaCreateRequest {
     pub fn new() -> Self {
         Self { emoji: None, text: None }
     }
-    /// The `emoji` field.
+    /// An emoji shown with an answer; questions cannot have one.
     pub fn emoji(mut self, emoji: crate::api::PollEmojiCreateRequest) -> Self {
         self.emoji = Some(emoji);
         self
     }
-    /// The `text` field.
+    /// The text: up to 300 characters for a question, 55 for an answer.
     pub fn text(mut self, text: impl Into<rda_model::str::Str>) -> Self {
         self.text = Some(text.into());
         self
@@ -11869,27 +11969,28 @@ impl RichEmbed {
             video: None,
         }
     }
-    /// The `audio` field.
+    /// Audio information for the embed.
     pub fn audio(mut self, audio: crate::api::RichEmbedAudio) -> Self {
         self.audio = Some(audio);
         self
     }
-    /// The `author` field.
+    /// The author line at the top of the embed, with an optional link and
+    /// icon.
     pub fn author(mut self, author: crate::api::RichEmbedAuthor) -> Self {
         self.author = Some(author);
         self
     }
-    /// The `color` field.
+    /// The embed's accent color.
     pub fn color(mut self, color: impl Into<rda_model::color::Color>) -> Self {
         self.color = Some(color.into());
         self
     }
-    /// The `description` field.
+    /// The main text of the embed, up to 4096 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `fields` field.
+    /// Name and value pairs shown in the embed, at most 25.
     pub fn fields(
         mut self,
         fields: impl IntoIterator<Item = crate::api::RichEmbedField>,
@@ -11897,47 +11998,50 @@ impl RichEmbed {
         self.fields = Some(fields.into_iter().collect());
         self
     }
-    /// The `footer` field.
+    /// The small text (and icon) at the bottom of the embed.
     pub fn footer(mut self, footer: crate::api::RichEmbedFooter) -> Self {
         self.footer = Some(footer);
         self
     }
-    /// The `image` field.
+    /// The embed's main image.
     pub fn image(mut self, image: crate::api::RichEmbedImage) -> Self {
         self.image = Some(image);
         self
     }
-    /// The `provider` field.
+    /// The site that provided the embed. Discord ignores it on embeds that apps
+    /// send.
     pub fn provider(mut self, provider: crate::api::RichEmbedProvider) -> Self {
         self.provider = Some(provider);
         self
     }
-    /// The `thumbnail` field.
+    /// A small thumbnail image.
     pub fn thumbnail(mut self, thumbnail: crate::api::RichEmbedThumbnail) -> Self {
         self.thumbnail = Some(thumbnail);
         self
     }
-    /// The `timestamp` field.
+    /// A timestamp for the embed's content, shown with the embed.
     pub fn timestamp(mut self, timestamp: rda_model::timestamp::Timestamp) -> Self {
         self.timestamp = Some(timestamp);
         self
     }
-    /// The `title` field.
+    /// The embed title, up to 256 characters.
     pub fn title(mut self, title: impl Into<rda_model::str::Str>) -> Self {
         self.title = Some(title.into());
         self
     }
-    /// The `type` field.
+    /// The embed type. Embeds that apps send are always `rich`; Discord ignores
+    /// other values.
     pub fn kind(mut self, kind: impl Into<rda_model::str::Str>) -> Self {
         self.kind = Some(kind.into());
         self
     }
-    /// The `url` field.
+    /// The link the title points to. Embeds with the same URL in one message are
+    /// merged: only the first is shown.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
     }
-    /// The `video` field.
+    /// Video information. Discord ignores it on embeds that apps send.
     pub fn video(mut self, video: crate::api::RichEmbedVideo) -> Self {
         self.video = Some(video);
         self
@@ -12016,12 +12120,12 @@ impl RichEmbedAudio {
             url: None,
         }
     }
-    /// The `description` field.
+    /// A description (alt text) of the media, up to 4096 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `url` field.
+    /// The audio URL.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
@@ -12066,17 +12170,18 @@ impl RichEmbedAuthor {
             url: None,
         }
     }
-    /// The `icon_url` field.
+    /// The URL of a small icon; `http`, `https` and `attachment://filename` URLs
+    /// work.
     pub fn icon_url(mut self, icon_url: impl Into<rda_model::str::Str>) -> Self {
         self.icon_url = Some(icon_url.into());
         self
     }
-    /// The `name` field.
+    /// The author's name, up to 256 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `url` field.
+    /// A link on the author's name; only `http` and `https` URLs work.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
@@ -12116,6 +12221,11 @@ pub struct RichEmbedField {
 }
 impl RichEmbedField {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The field's title, up to 256 characters.
+    /// - `value`: The field's text, up to 1024 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         name: impl Into<rda_model::str::Str>,
@@ -12127,7 +12237,8 @@ impl RichEmbedField {
             value: value.into(),
         }
     }
-    /// The `inline` field.
+    /// Whether the field may sit next to other inline fields instead of on its
+    /// own line.
     pub fn inline(mut self, inline: bool) -> Self {
         self.inline = Some(inline);
         self
@@ -12161,12 +12272,13 @@ impl RichEmbedFooter {
     pub fn new() -> Self {
         Self { icon_url: None, text: None }
     }
-    /// The `icon_url` field.
+    /// The URL of a small icon; `http`, `https` and `attachment://filename` URLs
+    /// work.
     pub fn icon_url(mut self, icon_url: impl Into<rda_model::str::Str>) -> Self {
         self.icon_url = Some(icon_url.into());
         self
     }
-    /// The `text` field.
+    /// The footer text, up to 2048 characters.
     pub fn text(mut self, text: impl Into<rda_model::str::Str>) -> Self {
         self.text = Some(text.into());
         self
@@ -12219,37 +12331,39 @@ impl RichEmbedImage {
             width: None,
         }
     }
-    /// The `description` field.
+    /// A description (alt text) of the media, up to 4096 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `height` field.
+    /// The height in pixels. Discord ignores it on embeds that apps send.
     pub fn height(mut self, height: i64) -> Self {
         self.height = Some(height);
         self
     }
-    /// The `is_animated` field.
+    /// Whether the media is animated.
     pub fn is_animated(mut self, is_animated: bool) -> Self {
         self.is_animated = Some(is_animated);
         self
     }
-    /// The `placeholder` field.
+    /// A [thumbhash](https://evanw.github.io/thumbhash/) preview shown while the
+    /// media loads, up to 64 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `placeholder_version` field.
+    /// The version of the placeholder format.
     pub fn placeholder_version(mut self, placeholder_version: i64) -> Self {
         self.placeholder_version = Some(placeholder_version);
         self
     }
-    /// The `url` field.
+    /// The image URL; `http`, `https` and `attachment://filename` (a file
+    /// uploaded with the message) work.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
     }
-    /// The `width` field.
+    /// The width in pixels. Discord ignores it on embeds that apps send.
     pub fn width(mut self, width: i64) -> Self {
         self.width = Some(width);
         self
@@ -12304,12 +12418,12 @@ impl RichEmbedProvider {
     pub fn new() -> Self {
         Self { name: None, url: None }
     }
-    /// The `name` field.
+    /// The provider's name. Discord ignores providers on embeds that apps send.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `url` field.
+    /// The provider's URL. Discord ignores providers on embeds that apps send.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
@@ -12362,37 +12476,39 @@ impl RichEmbedThumbnail {
             width: None,
         }
     }
-    /// The `description` field.
+    /// A description (alt text) of the media, up to 4096 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `height` field.
+    /// The height in pixels. Discord ignores it on embeds that apps send.
     pub fn height(mut self, height: i64) -> Self {
         self.height = Some(height);
         self
     }
-    /// The `is_animated` field.
+    /// Whether the media is animated.
     pub fn is_animated(mut self, is_animated: bool) -> Self {
         self.is_animated = Some(is_animated);
         self
     }
-    /// The `placeholder` field.
+    /// A [thumbhash](https://evanw.github.io/thumbhash/) preview shown while the
+    /// media loads, up to 64 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `placeholder_version` field.
+    /// The version of the placeholder format.
     pub fn placeholder_version(mut self, placeholder_version: i64) -> Self {
         self.placeholder_version = Some(placeholder_version);
         self
     }
-    /// The `url` field.
+    /// The image URL; `http`, `https` and `attachment://filename` (a file
+    /// uploaded with the message) work.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
     }
-    /// The `width` field.
+    /// The width in pixels. Discord ignores it on embeds that apps send.
     pub fn width(mut self, width: i64) -> Self {
         self.width = Some(width);
         self
@@ -12460,37 +12576,38 @@ impl RichEmbedVideo {
             width: None,
         }
     }
-    /// The `description` field.
+    /// A description (alt text) of the media, up to 4096 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `height` field.
+    /// The height in pixels. Discord ignores it on embeds that apps send.
     pub fn height(mut self, height: i64) -> Self {
         self.height = Some(height);
         self
     }
-    /// The `is_animated` field.
+    /// Whether the media is animated.
     pub fn is_animated(mut self, is_animated: bool) -> Self {
         self.is_animated = Some(is_animated);
         self
     }
-    /// The `placeholder` field.
+    /// A [thumbhash](https://evanw.github.io/thumbhash/) preview shown while the
+    /// media loads, up to 64 characters.
     pub fn placeholder(mut self, placeholder: impl Into<rda_model::str::Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
-    /// The `placeholder_version` field.
+    /// The version of the placeholder format.
     pub fn placeholder_version(mut self, placeholder_version: i64) -> Self {
         self.placeholder_version = Some(placeholder_version);
         self
     }
-    /// The `url` field.
+    /// The video URL.
     pub fn url(mut self, url: impl Into<rda_model::str::Str>) -> Self {
         self.url = Some(url.into());
         self
     }
-    /// The `width` field.
+    /// The width in pixels. Discord ignores it on embeds that apps send.
     pub fn width(mut self, width: i64) -> Self {
         self.width = Some(width);
         self
@@ -12871,7 +12988,8 @@ impl SdkMessageRequest {
             tts: None,
         }
     }
-    /// The `allowed_mentions` field.
+    /// Allowed mentions. Listed in the request schema; Discord's lobby message
+    /// documentation does not describe it.
     pub fn allowed_mentions(
         mut self,
         allowed_mentions: crate::api::MessageAllowedMentionsRequest,
@@ -12879,7 +12997,8 @@ impl SdkMessageRequest {
         self.allowed_mentions = Some(allowed_mentions);
         self
     }
-    /// The `attachments` field.
+    /// Attachment metadata. Listed in the request schema; Discord's lobby
+    /// message documentation does not describe it.
     pub fn attachments(
         mut self,
         attachments: impl IntoIterator<Item = crate::api::MessageAttachmentRequest>,
@@ -12887,7 +13006,8 @@ impl SdkMessageRequest {
         self.attachments = Some(attachments.into_iter().collect());
         self
     }
-    /// The `components` field.
+    /// Message components. Listed in the request schema; Discord's lobby message
+    /// documentation does not describe it.
     pub fn components(
         mut self,
         components: impl IntoIterator<
@@ -12897,12 +13017,14 @@ impl SdkMessageRequest {
         self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
-    /// The `content` field.
+    /// The message text; it must not be empty. The message is also forwarded to
+    /// the lobby's linked channel, if it has one.
     pub fn content(mut self, content: impl Into<rda_model::str::Str>) -> Self {
         self.content = Some(content.into());
         self
     }
-    /// The `embeds` field.
+    /// Embeds. Listed in the request schema; Discord's lobby message
+    /// documentation does not describe it.
     pub fn embeds(
         mut self,
         embeds: impl IntoIterator<Item = crate::api::RichEmbed>,
@@ -12910,17 +13032,19 @@ impl SdkMessageRequest {
         self.embeds = Some(embeds.into_iter().collect());
         self
     }
-    /// The `enforce_nonce` field.
+    /// Nonce deduplication. Listed in the request schema; Discord's lobby
+    /// message documentation does not describe it.
     pub fn enforce_nonce(mut self, enforce_nonce: bool) -> Self {
         self.enforce_nonce = Some(enforce_nonce);
         self
     }
-    /// The `flags` field.
+    /// Message flags; only flags the Social SDK can create are accepted.
     pub fn flags(mut self, flags: rda_model::message::MessageFlags) -> Self {
         self.flags = Some(flags);
         self
     }
-    /// The `message_reference` field.
+    /// A reply or forward reference. Listed in the request schema; Discord's
+    /// lobby message documentation does not describe it.
     pub fn message_reference(
         mut self,
         message_reference: crate::api::MessageReferenceRequest,
@@ -12928,17 +13052,20 @@ impl SdkMessageRequest {
         self.message_reference = Some(message_reference);
         self
     }
-    /// The `nonce` field.
+    /// A nonce. Listed in the request schema; Discord's lobby message
+    /// documentation does not describe it.
     pub fn nonce(mut self, nonce: rda_model::message::Nonce) -> Self {
         self.nonce = Some(nonce);
         self
     }
-    /// The `poll` field.
+    /// A poll. Listed in the request schema; Discord's lobby message
+    /// documentation does not describe it.
     pub fn poll(mut self, poll: crate::api::PollCreateRequest) -> Self {
         self.poll = Some(poll);
         self
     }
-    /// The `shared_client_theme` field.
+    /// A shared client theme. Listed in the request schema; Discord's lobby
+    /// message documentation does not describe it.
     pub fn shared_client_theme(
         mut self,
         shared_client_theme: crate::api::CustomClientThemeShareRequest,
@@ -12946,7 +13073,8 @@ impl SdkMessageRequest {
         self.shared_client_theme = Some(shared_client_theme);
         self
     }
-    /// The `sticker_ids` field.
+    /// Stickers. Listed in the request schema; Discord's lobby message
+    /// documentation does not describe it.
     pub fn sticker_ids(
         mut self,
         sticker_ids: impl IntoIterator<
@@ -12956,7 +13084,8 @@ impl SdkMessageRequest {
         self.sticker_ids = Some(sticker_ids.into_iter().collect());
         self
     }
-    /// The `tts` field.
+    /// Text-to-speech. Listed in the request schema; Discord's lobby message
+    /// documentation does not describe it.
     pub fn tts(mut self, tts: bool) -> Self {
         self.tts = Some(tts);
         self

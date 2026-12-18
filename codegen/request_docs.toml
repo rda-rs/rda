@@ -670,3 +670,313 @@ already joined."""
 Whether the user is suppressed (an audience member) on the stage. Needs
 `MUTE_MEMBERS`. Unsuppressing a non-bot user sets their request to speak
 to now; suppressing removes it."""
+
+# ---------------------------------------------------------------------------
+# Messages
+# discord: discord-api-docs developers/resources/message.mdx, "Create
+# Message", "Edit Message", "Bulk Delete Messages", "Message Reference
+# Structure", "Message Reference Types", "Allowed Mentions Object",
+# "Attachment Request Structure", "Shared Client Theme Object";
+# channel.mdx, "Forum and Media Thread Message Params Object".
+"MessageCreateRequest.content" = """
+The message text. Discord documents a limit of 2000 characters; the
+request schema allows 4000. A message needs at least one of content,
+embeds, stickers, components, files, a poll or a shared client theme (a
+forward only needs [`message_reference`](Self::message_reference)), and
+may not have content when the `IS_COMPONENTS_V2` flag is set. Discord may
+strip characters it considers invalid or disruptive."""
+"BaseCreateMessageCreateRequest.content" = """
+The text of the post's first message. Discord documents a limit of 2000
+characters; the request schema allows 4000. The message needs at least one
+of content, embeds, stickers, components or files."""
+"MessageEditRequestPartial.content" = """
+The new message text, up to 2000 characters per Discord's documentation
+(the request schema allows 4000); clearing it removes the text. New
+content rebuilds the message's mentions, following this request's
+[`allowed_mentions`](Self::allowed_mentions), or the default rules when that
+is unset. Only the author can change it."""
+"MessageCreateRequest.nonce" = """
+A value of up to 25 characters (or an integer) that comes back in the
+`MESSAGE_CREATE` event, so the bot can recognize its own message. See
+[`enforce_nonce`](Self::enforce_nonce) to also prevent duplicates."""
+"MessageCreateRequest.enforce_nonce" = """
+When `true` and a [`nonce`](Self::nonce) is set, Discord checks the nonce
+against the author's messages of the last few minutes and returns the
+earlier message instead of sending a duplicate."""
+"MessageCreateRequest.tts" = """
+Whether the message is read out by text-to-speech. Needs the
+`SEND_TTS_MESSAGES` permission."""
+"{MessageCreateRequest,BaseCreateMessageCreateRequest}.embeds" = """
+Rich embeds to show, at most 10. All embeds of a message together may have
+at most 6000 characters of text."""
+"MessageEditRequestPartial.embeds" = """
+The message's embeds after the edit, at most 10; the list replaces the
+current embeds and clearing it removes them. Only the author can change
+them."""
+"{MessageCreateRequest,BaseCreateMessageCreateRequest}.allowed_mentions" = """
+Which mentions in the content notify anyone. Unset means every mention in
+the text notifies (users, roles, `@everyone` and `@here`). Set it when the
+content contains user input."""
+"MessageEditRequestPartial.allowed_mentions" = """
+Which mentions in the new content notify anyone. When unset, the edited
+content is parsed with the default rules, whatever the original message
+allowed."""
+"MessageCreateRequest.message_reference" = """
+Makes the message a reply to, or a forward of, another message. Replying
+needs `READ_MESSAGE_HISTORY`, and the target cannot be a system message."""
+"{MessageCreateRequest,BaseCreateMessageCreateRequest}.components" = """
+Interactive or layout components, up to 40 in total. With the
+`IS_COMPONENTS_V2` flag, components are the only content the message may
+have."""
+"MessageEditRequestPartial.components" = """
+The message's components after the edit; the list replaces the current
+ones and clearing it removes them. Only the author can change them."""
+"{MessageCreateRequest,BaseCreateMessageCreateRequest}.sticker_ids" = """
+Up to 3 stickers of the guild to send with the message."""
+"MessageEditRequestPartial.sticker_ids" = """
+Stickers on the message. The request schema lists this field for edits;
+Discord's edit documentation does not."""
+"{MessageCreateRequest,BaseCreateMessageCreateRequest}.attachments" = """
+Metadata for the files uploaded with the message, at most 10: each entry's
+`id` matches the index of its file part. Files themselves are sent as
+`multipart/form-data`."""
+"MessageEditRequestPartial.attachments" = """
+Every attachment the message keeps after the edit, existing (by ID) and
+newly uploaded; attachments left out are removed. Newly uploaded files
+are added even when the list is unset."""
+"MessageCreateRequest.flags" = """
+Message flags. Only `SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS`,
+`IS_VOICE_MESSAGE` and `IS_COMPONENTS_V2` can be set; with
+`IS_COMPONENTS_V2` the message may only contain components."""
+"BaseCreateMessageCreateRequest.flags" = """
+Message flags. Only `SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS` and
+`IS_COMPONENTS_V2` can be set."""
+"MessageEditRequestPartial.flags" = """
+The message's flags after the edit; include the flags already set, since
+the value replaces them. Only `SUPPRESS_EMBEDS` and `IS_COMPONENTS_V2` can
+be changed, and other users than the author need `MANAGE_MESSAGES` to
+change them. Changes to other flags are ignored."""
+"{MessageCreateRequest,BaseCreateMessageCreateRequest}.poll" = """
+A poll to attach to the message."""
+"{MessageCreateRequest,BaseCreateMessageCreateRequest}.shared_client_theme" = """
+A custom client color theme to share in the message."""
+"MessageReferenceRequest.type" = """
+Whether the message replies to the referenced message or forwards it.
+Unset means a reply, as before reference types existed; a future API
+version will require it. Forwarding needs the bot to be able to read the
+original's content, and only plain user and command messages without a
+poll, call or activity can be forwarded."""
+"MessageReferenceRequest.message_id" = """
+The message being replied to or forwarded."""
+"MessageReferenceRequest.channel_id" = """
+The channel of the referenced message. Optional for a reply, required for
+a forward."""
+"MessageReferenceRequest.guild_id" = """
+The guild of the referenced message."""
+"MessageReferenceRequest.fail_if_not_exists" = """
+Whether sending fails when the referenced message does not exist. With
+`false`, the message is sent as a normal message instead of a reply.
+Discord treats it as `true` when unset."""
+"MessageAllowedMentionsRequest.parse" = """
+The kinds of mention Discord finds in the content by itself: users, roles
+and `@everyone`/`@here`. An empty list (with no ID lists) suppresses every
+mention. A kind in this list and the ID list of the same kind
+([`users`](Self::users), [`roles`](Self::roles)) exclude each other:
+Discord rejects a body that has both."""
+"MessageAllowedMentionsRequest.roles" = """
+The roles that may be mentioned, at most 100. IDs that the content does not
+mention are ignored."""
+"MessageAllowedMentionsRequest.users" = """
+The users that may be mentioned, at most 100. IDs that the content does not
+mention are ignored."""
+"MessageAllowedMentionsRequest.replied_user" = """
+For a reply, whether the author of the replied message is notified. Off
+by default."""
+"MessageAttachmentRequest.id" = """
+For a new file, the index `n` of its `files[n]` part in the upload; when
+editing, the ID of an existing attachment to keep."""
+"MessageAttachmentRequest.filename" = """
+The file name to show, 1 to 1024 characters."""
+"MessageAttachmentRequest.title" = """
+A title for the file."""
+"MessageAttachmentRequest.description" = """
+Alt text for the file, up to 1024 characters. Can be changed on existing
+attachments when editing."""
+"MessageAttachmentRequest.duration_secs" = """
+The length of an audio or video file in seconds. Required for voice
+messages."""
+"MessageAttachmentRequest.waveform" = """
+A sampled waveform of a voice message as base64-encoded bytes, up to 400
+characters. Required for voice messages."""
+"MessageAttachmentRequest.is_spoiler" = """
+Whether the file is blurred until clicked (the `IS_SPOILER` attachment
+flag). Can be changed on existing attachments when editing."""
+"CustomClientThemeShareRequest.colors" = """
+The theme's colors as six-digit hex strings without `#` (such as
+`5865F2`), 1 to 5 of them."""
+"CustomClientThemeShareRequest.gradient_angle" = """
+The direction of the color gradient in degrees, 0 to 360."""
+"CustomClientThemeShareRequest.base_mix" = """
+How strongly the colors are mixed into the base theme, 0 to 100."""
+"CustomClientThemeShareRequest.base_theme" = """
+The base mode the colors are applied to: dark, light, darker or midnight.
+Unset means dark."""
+"bulk_delete_messages.messages" = """
+The messages to delete, 2 to 100 IDs. IDs that do not exist still count
+toward the limits. Discord rejects the whole request when an ID is
+repeated or a message is older than two weeks."""
+
+# ---------------------------------------------------------------------------
+# Lobby messages
+# discord: discord-api-docs developers/resources/lobby.mdx, "Send Lobby
+# Message"; spec schema SDKMessageRequest.
+"SDKMessageRequest.content" = """
+The message text; it must not be empty. The message is also forwarded to
+the lobby's linked channel, if it has one."""
+"SDKMessageRequest.flags" = """
+Message flags; only flags the Social SDK can create are accepted."""
+"SDKMessageRequest.allowed_mentions" = """
+Allowed mentions. Listed in the request schema; Discord's lobby message
+documentation does not describe it."""
+"SDKMessageRequest.attachments" = """
+Attachment metadata. Listed in the request schema; Discord's lobby
+message documentation does not describe it."""
+"SDKMessageRequest.components" = """
+Message components. Listed in the request schema; Discord's lobby message
+documentation does not describe it."""
+"SDKMessageRequest.embeds" = """
+Embeds. Listed in the request schema; Discord's lobby message
+documentation does not describe it."""
+"SDKMessageRequest.enforce_nonce" = """
+Nonce deduplication. Listed in the request schema; Discord's lobby
+message documentation does not describe it."""
+"SDKMessageRequest.message_reference" = """
+A reply or forward reference. Listed in the request schema; Discord's
+lobby message documentation does not describe it."""
+"SDKMessageRequest.nonce" = """
+A nonce. Listed in the request schema; Discord's lobby message
+documentation does not describe it."""
+"SDKMessageRequest.poll" = """
+A poll. Listed in the request schema; Discord's lobby message
+documentation does not describe it."""
+"SDKMessageRequest.shared_client_theme" = """
+A shared client theme. Listed in the request schema; Discord's lobby
+message documentation does not describe it."""
+"SDKMessageRequest.sticker_ids" = """
+Stickers. Listed in the request schema; Discord's lobby message
+documentation does not describe it."""
+"SDKMessageRequest.tts" = """
+Text-to-speech. Listed in the request schema; Discord's lobby message
+documentation does not describe it."""
+
+# ---------------------------------------------------------------------------
+# Embeds
+# discord: discord-api-docs developers/resources/message.mdx, "Embed
+# Object" (Embed Structure, Embed Thumbnail/Image/Video/Author/Footer/
+# Field/Provider Structure, Embed Limits), "Create Message" (Limitations).
+# Discord ignores `type`, `provider`, `video` and image sizes on embeds
+# that apps send.
+"RichEmbed.title" = """
+The embed title, up to 256 characters."""
+"RichEmbed.type" = """
+The embed type. Embeds that apps send are always `rich`; Discord ignores
+other values."""
+"RichEmbed.description" = """
+The main text of the embed, up to 4096 characters."""
+"RichEmbed.url" = """
+The link the title points to. Embeds with the same URL in one message are
+merged: only the first is shown."""
+"RichEmbed.timestamp" = """
+A timestamp for the embed's content, shown with the embed."""
+"RichEmbed.color" = """
+The embed's accent color."""
+"RichEmbed.footer" = """
+The small text (and icon) at the bottom of the embed."""
+"RichEmbed.image" = """
+The embed's main image."""
+"RichEmbed.thumbnail" = """
+A small thumbnail image."""
+"RichEmbed.video" = """
+Video information. Discord ignores it on embeds that apps send."""
+"RichEmbed.audio" = """
+Audio information for the embed."""
+"RichEmbed.provider" = """
+The site that provided the embed. Discord ignores it on embeds that apps
+send."""
+"RichEmbed.author" = """
+The author line at the top of the embed, with an optional link and
+icon."""
+"RichEmbed.fields" = """
+Name and value pairs shown in the embed, at most 25."""
+"RichEmbedAuthor.name" = """
+The author's name, up to 256 characters."""
+"RichEmbedAuthor.url" = """
+A link on the author's name; only `http` and `https` URLs work."""
+"{RichEmbedAuthor,RichEmbedFooter}.icon_url" = """
+The URL of a small icon; `http`, `https` and `attachment://filename` URLs
+work."""
+"RichEmbedFooter.text" = """
+The footer text, up to 2048 characters."""
+"RichEmbedField.name" = """
+The field's title, up to 256 characters."""
+"RichEmbedField.value" = """
+The field's text, up to 1024 characters."""
+"RichEmbedField.inline" = """
+Whether the field may sit next to other inline fields instead of on its
+own line."""
+"RichEmbedProvider.name" = """
+The provider's name. Discord ignores providers on embeds that apps send."""
+"RichEmbedProvider.url" = """
+The provider's URL. Discord ignores providers on embeds that apps send."""
+"{RichEmbedImage,RichEmbedThumbnail}.url" = """
+The image URL; `http`, `https` and `attachment://filename` (a file
+uploaded with the message) work."""
+"RichEmbedVideo.url" = """
+The video URL."""
+"RichEmbedAudio.url" = """
+The audio URL."""
+"{RichEmbedImage,RichEmbedThumbnail,RichEmbedVideo}.width" = """
+The width in pixels. Discord ignores it on embeds that apps send."""
+"{RichEmbedImage,RichEmbedThumbnail,RichEmbedVideo}.height" = """
+The height in pixels. Discord ignores it on embeds that apps send."""
+"{RichEmbedImage,RichEmbedThumbnail,RichEmbedVideo,RichEmbedAudio}.description" = """
+A description (alt text) of the media, up to 4096 characters."""
+"{RichEmbedImage,RichEmbedThumbnail,RichEmbedVideo}.placeholder" = """
+A [thumbhash](https://evanw.github.io/thumbhash/) preview shown while the
+media loads, up to 64 characters."""
+"{RichEmbedImage,RichEmbedThumbnail,RichEmbedVideo}.placeholder_version" = """
+The version of the placeholder format."""
+"{RichEmbedImage,RichEmbedThumbnail,RichEmbedVideo}.is_animated" = """
+Whether the media is animated."""
+
+# ---------------------------------------------------------------------------
+# Polls
+# discord: discord-api-docs developers/resources/poll.mdx, "Poll Create
+# Request Object", "Layout Type", "Poll Media Object", "Poll Answer
+# Object".
+"PollCreateRequest.question" = """
+The question. Only its text is used (up to 300 characters); an emoji is
+not supported."""
+"PollCreateRequest.answers" = """
+The answers to vote on, 1 to 10."""
+"PollCreateRequest.duration" = """
+How many hours the poll stays open, 1 to 768 (32 days). Discord uses 24
+when it is unset."""
+"PollCreateRequest.allow_multiselect" = """
+Whether a user may vote for more than one answer. Off by default."""
+"PollCreateRequest.layout_type" = """
+How the poll is laid out. There is only the default layout so far, which
+is used when it is unset."""
+"PollAnswerCreateRequest.poll_media" = """
+The answer's text and optional emoji."""
+"{PollMedia,PollMediaCreateRequest}.text" = """
+The text: up to 300 characters for a question, 55 for an answer."""
+"{PollMedia,PollMediaCreateRequest}.emoji" = """
+An emoji shown with an answer; questions cannot have one."""
+"{PollEmoji,PollEmojiCreateRequest}.id" = """
+The ID of a custom emoji. Set only this for a custom emoji."""
+"{PollEmoji,PollEmojiCreateRequest}.name" = """
+The Unicode character of a standard emoji. Set only this for a standard
+emoji."""
+"{PollEmoji,PollEmojiCreateRequest}.animated" = """
+Whether the custom emoji is animated."""
