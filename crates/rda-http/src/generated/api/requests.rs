@@ -3870,6 +3870,11 @@ pub struct ByNWeekday {
 }
 impl ByNWeekday {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `day`: The weekday within that week.
+    /// - `n`: The week of the month, 1 to 5.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(day: rda_model::scheduled_event::RecurrenceRuleWeekday, n: i64) -> Self {
         Self { day, n }
@@ -6574,6 +6579,11 @@ pub struct EntityMetadataExternal {
 }
 impl EntityMetadataExternal {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `location`: Where the event takes place, 1 to 100 characters: an address, a link or
+    ///   any other description.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(location: impl Into<rda_model::str::Str>) -> Self {
         Self { location: location.into() }
@@ -6607,6 +6617,15 @@ pub struct ExternalScheduledEventCreateRequest {
 }
 impl ExternalScheduledEventCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `entity_metadata`: Where the event takes place.
+    /// - `entity_type`: Always the external entity type: the event takes place somewhere other
+    ///   than a channel of the guild.
+    /// - `name`: The event's name, up to 100 characters.
+    /// - `privacy_level`: Who can see the event; currently only guild members.
+    /// - `scheduled_start_time`: When the event is planned to start.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         entity_metadata: crate::api::EntityMetadataExternal,
@@ -6628,7 +6647,8 @@ impl ExternalScheduledEventCreateRequest {
             scheduled_start_time,
         }
     }
-    /// The `channel_id` field.
+    /// External events have no channel; Discord expects this to stay unset or
+    /// `null`.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -6636,17 +6656,17 @@ impl ExternalScheduledEventCreateRequest {
         self.channel_id = Some(channel_id);
         self
     }
-    /// The `description` field.
+    /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `image` field.
+    /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
         self.image = Some(image.into());
         self
     }
-    /// The `recurrence_rule` field.
+    /// How often the event repeats. Unset means it happens once.
     pub fn recurrence_rule(
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
@@ -6654,7 +6674,8 @@ impl ExternalScheduledEventCreateRequest {
         self.recurrence_rule = Some(recurrence_rule);
         self
     }
-    /// The `scheduled_end_time` field.
+    /// When the event is planned to end. Discord requires it for external
+    /// events even though the request schema marks it optional.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -6727,7 +6748,8 @@ impl ExternalScheduledEventPatchRequestPartial {
             status: None,
         }
     }
-    /// The `channel_id` field.
+    /// The event's channel. When the event becomes external this must be sent
+    /// as `null`.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -6735,12 +6757,12 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.channel_id = Some(channel_id);
         self
     }
-    /// The `description` field.
+    /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `entity_metadata` field.
+    /// Where the event takes place.
     pub fn entity_metadata(
         mut self,
         entity_metadata: crate::api::EntityMetadataExternal,
@@ -6748,7 +6770,9 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.entity_metadata = Some(entity_metadata);
         self
     }
-    /// The `entity_type` field.
+    /// Set to the external entity type to turn the event into an external one.
+    /// That also needs [`channel_id`](Self::channel_id) cleared, a location in
+    /// the entity metadata and a [`scheduled_end_time`](Self::scheduled_end_time).
     pub fn entity_type(
         mut self,
         entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
@@ -6756,17 +6780,17 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.entity_type = Some(entity_type);
         self
     }
-    /// The `image` field.
+    /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
         self.image = Some(image.into());
         self
     }
-    /// The `name` field.
+    /// The event's name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `privacy_level` field.
+    /// Who can see the event; currently only guild members.
     pub fn privacy_level(
         mut self,
         privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
@@ -6774,7 +6798,7 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.privacy_level = Some(privacy_level);
         self
     }
-    /// The `recurrence_rule` field.
+    /// How often the event repeats. Unset means it happens once.
     pub fn recurrence_rule(
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
@@ -6782,7 +6806,8 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.recurrence_rule = Some(recurrence_rule);
         self
     }
-    /// The `scheduled_end_time` field.
+    /// When the event is planned to end. Required when the event is changed
+    /// into an external event.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -6790,7 +6815,7 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.scheduled_end_time = Some(scheduled_end_time);
         self
     }
-    /// The `scheduled_start_time` field.
+    /// When the event is planned to start.
     pub fn scheduled_start_time(
         mut self,
         scheduled_start_time: rda_model::timestamp::Timestamp,
@@ -6798,7 +6823,9 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.scheduled_start_time = Some(scheduled_start_time);
         self
     }
-    /// The `status` field.
+    /// Moves the event through its life cycle: a scheduled event can become
+    /// active or be canceled, an active event can be completed. Completed and
+    /// canceled events cannot change status again.
     pub fn status(
         mut self,
         status: rda_model::scheduled_event::GuildScheduledEventStatus,
@@ -8605,6 +8632,11 @@ pub struct GuildScheduledEventExceptionCreateRequest {
 }
 impl GuildScheduledEventExceptionCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `original_scheduled_start_time`: The start time the occurrence would have without the exception; it picks
+    ///   the occurrence of the recurring event to change.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(original_scheduled_start_time: rda_model::timestamp::Timestamp) -> Self {
         Self {
@@ -8614,12 +8646,12 @@ impl GuildScheduledEventExceptionCreateRequest {
             scheduled_start_time: None,
         }
     }
-    /// The `is_canceled` field.
+    /// Whether this occurrence is skipped.
     pub fn is_canceled(mut self, is_canceled: bool) -> Self {
         self.is_canceled = Some(is_canceled);
         self
     }
-    /// The `scheduled_end_time` field.
+    /// A different end time for this occurrence.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -8627,7 +8659,7 @@ impl GuildScheduledEventExceptionCreateRequest {
         self.scheduled_end_time = Some(scheduled_end_time);
         self
     }
-    /// The `scheduled_start_time` field.
+    /// A different start time for this occurrence.
     pub fn scheduled_start_time(
         mut self,
         scheduled_start_time: rda_model::timestamp::Timestamp,
@@ -8678,7 +8710,7 @@ impl GuildScheduledEventExceptionPatchRequestPartial {
             scheduled_start_time: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `is_canceled` field.
+    /// Whether this occurrence is skipped.
     pub fn is_canceled(mut self, is_canceled: bool) -> Self {
         self.is_canceled = rda_model::patch::Patch::Set(is_canceled);
         self
@@ -8689,7 +8721,7 @@ impl GuildScheduledEventExceptionPatchRequestPartial {
         self.is_canceled = rda_model::patch::Patch::Null;
         self
     }
-    /// The `scheduled_end_time` field.
+    /// A different end time for this occurrence.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -8703,7 +8735,7 @@ impl GuildScheduledEventExceptionPatchRequestPartial {
         self.scheduled_end_time = rda_model::patch::Patch::Null;
         self
     }
-    /// The `scheduled_start_time` field.
+    /// A different start time for this occurrence.
     pub fn scheduled_start_time(
         mut self,
         scheduled_start_time: rda_model::timestamp::Timestamp,
@@ -12424,6 +12456,11 @@ pub struct RecurrenceRule {
 }
 impl RecurrenceRule {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `frequency`: The basic unit of repetition: yearly, monthly, weekly or daily.
+    /// - `start`: When the recurrence begins.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         frequency: rda_model::scheduled_event::RecurrenceRuleFrequency,
@@ -12442,7 +12479,8 @@ impl RecurrenceRule {
             start,
         }
     }
-    /// The `by_month` field.
+    /// The month of a yearly event. Must be sent together with
+    /// [`by_month_day`](Self::by_month_day), each with exactly one entry.
     pub fn by_month(
         mut self,
         by_month: impl IntoIterator<
@@ -12452,12 +12490,15 @@ impl RecurrenceRule {
         self.by_month = Some(by_month.into_iter().collect());
         self
     }
-    /// The `by_month_day` field.
+    /// The day of the month of a yearly event. Must be sent together with
+    /// [`by_month`](Self::by_month), each with exactly one entry.
     pub fn by_month_day(mut self, by_month_day: impl IntoIterator<Item = i64>) -> Self {
         self.by_month_day = Some(by_month_day.into_iter().collect());
         self
     }
-    /// The `by_n_weekday` field.
+    /// A weekday in a given week of the month, such as the second Tuesday; only
+    /// for monthly events, and only one entry. Cannot be combined with the other
+    /// `by_*` fields.
     pub fn by_n_weekday(
         mut self,
         by_n_weekday: impl IntoIterator<Item = crate::api::ByNWeekday>,
@@ -12465,7 +12506,11 @@ impl RecurrenceRule {
         self.by_n_weekday = Some(by_n_weekday.into_iter().collect());
         self
     }
-    /// The `by_weekday` field.
+    /// The weekdays the event happens on; only for daily and weekly events. A
+    /// weekly event takes exactly one day. A daily event takes one of the fixed
+    /// sets Monday to Friday, Tuesday to Saturday, Sunday to Thursday, Friday
+    /// and Saturday, Saturday and Sunday, or Sunday and Monday. Cannot be
+    /// combined with [`by_n_weekday`](Self::by_n_weekday) or the month fields.
     pub fn by_weekday(
         mut self,
         by_weekday: impl IntoIterator<
@@ -12475,22 +12520,24 @@ impl RecurrenceRule {
         self.by_weekday = Some(by_weekday.into_iter().collect());
         self
     }
-    /// The `by_year_day` field.
+    /// Days of the year to repeat on. Discord does not let bots set it yet.
     pub fn by_year_day(mut self, by_year_day: impl IntoIterator<Item = i64>) -> Self {
         self.by_year_day = Some(by_year_day.into_iter().collect());
         self
     }
-    /// The `count` field.
+    /// How many times the event repeats before it stops. Discord does not let
+    /// bots set it yet.
     pub fn count(mut self, count: i64) -> Self {
         self.count = Some(count);
         self
     }
-    /// The `end` field.
+    /// When the recurrence ends. Discord does not let bots set it yet.
     pub fn end(mut self, end: rda_model::timestamp::Timestamp) -> Self {
         self.end = Some(end);
         self
     }
-    /// The `interval` field.
+    /// How many frequency units lie between occurrences. Only weekly events may
+    /// use a value other than 1, namely 2 for every other week.
     pub fn interval(mut self, interval: i64) -> Self {
         self.interval = Some(interval);
         self
@@ -14180,6 +14227,12 @@ pub struct SoundboardCreateRequest {
 }
 impl SoundboardCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `name`: The sound's name, 2 to 32 characters.
+    /// - `sound`: The MP3 or Ogg audio as a base64 data URI. Sounds may be at most 512 KB
+    ///   large and 5.2 seconds long.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         name: impl Into<rda_model::str::Str>,
@@ -14193,7 +14246,7 @@ impl SoundboardCreateRequest {
             volume: None,
         }
     }
-    /// The `emoji_id` field.
+    /// A custom emoji shown with the sound.
     pub fn emoji_id(
         mut self,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
@@ -14201,12 +14254,12 @@ impl SoundboardCreateRequest {
         self.emoji_id = Some(emoji_id);
         self
     }
-    /// The `emoji_name` field.
+    /// The Unicode character of a standard emoji shown with the sound.
     pub fn emoji_name(mut self, emoji_name: impl Into<rda_model::str::Str>) -> Self {
         self.emoji_name = Some(emoji_name.into());
         self
     }
-    /// The `volume` field.
+    /// The playback volume from 0 to 1; 1 when unset.
     pub fn volume(mut self, volume: f64) -> Self {
         self.volume = Some(volume);
         self
@@ -14255,7 +14308,7 @@ impl SoundboardPatchRequestPartial {
             volume: rda_model::patch::Patch::Absent,
         }
     }
-    /// The `emoji_id` field.
+    /// A custom emoji shown with the sound.
     pub fn emoji_id(
         mut self,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
@@ -14269,7 +14322,7 @@ impl SoundboardPatchRequestPartial {
         self.emoji_id = rda_model::patch::Patch::Null;
         self
     }
-    /// The `emoji_name` field.
+    /// The Unicode character of a standard emoji shown with the sound.
     pub fn emoji_name(mut self, emoji_name: impl Into<rda_model::str::Str>) -> Self {
         self.emoji_name = rda_model::patch::Patch::Set(emoji_name.into());
         self
@@ -14280,12 +14333,12 @@ impl SoundboardPatchRequestPartial {
         self.emoji_name = rda_model::patch::Patch::Null;
         self
     }
-    /// The `name` field.
+    /// The sound's name, 2 to 32 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `volume` field.
+    /// The playback volume from 0 to 1.
     pub fn volume(mut self, volume: f64) -> Self {
         self.volume = rda_model::patch::Patch::Set(volume);
         self
@@ -14333,6 +14386,10 @@ pub struct SoundboardSoundSendRequest {
 }
 impl SoundboardSoundSendRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `sound_id`: The sound to play in the voice channel the bot is connected to.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         sound_id: rda_model::id::Id<rda_model::id::marker::SoundboardSoundMarker>,
@@ -14342,7 +14399,8 @@ impl SoundboardSoundSendRequest {
             source_guild_id: None,
         }
     }
-    /// The `source_guild_id` field.
+    /// The guild the sound belongs to. Needed for sounds from another guild,
+    /// which also need the `USE_EXTERNAL_SOUNDS` permission.
     pub fn source_guild_id(
         mut self,
         source_guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
@@ -14382,6 +14440,13 @@ pub struct StageScheduledEventCreateRequest {
 }
 impl StageScheduledEventCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `entity_type`: Always the stage entity type: the event takes place in a stage channel.
+    /// - `name`: The event's name, up to 100 characters.
+    /// - `privacy_level`: Who can see the event; currently only guild members.
+    /// - `scheduled_start_time`: When the event is planned to start.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
@@ -14402,7 +14467,9 @@ impl StageScheduledEventCreateRequest {
             scheduled_start_time,
         }
     }
-    /// The `channel_id` field.
+    /// The stage or voice channel the event takes place in. Discord requires it
+    /// for these event types even though the request schema marks it
+    /// optional.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -14410,22 +14477,24 @@ impl StageScheduledEventCreateRequest {
         self.channel_id = Some(channel_id);
         self
     }
-    /// The `description` field.
+    /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `entity_metadata` field.
+    /// Entity metadata, passed on as raw JSON. Discord expects none for stage
+    /// and voice events and discards it on edits of events that are not
+    /// external.
     pub fn entity_metadata(mut self, entity_metadata: rda_model::raw::RawValue) -> Self {
         self.entity_metadata = Some(entity_metadata);
         self
     }
-    /// The `image` field.
+    /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
         self.image = Some(image.into());
         self
     }
-    /// The `recurrence_rule` field.
+    /// How often the event repeats. Unset means it happens once.
     pub fn recurrence_rule(
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
@@ -14433,7 +14502,7 @@ impl StageScheduledEventCreateRequest {
         self.recurrence_rule = Some(recurrence_rule);
         self
     }
-    /// The `scheduled_end_time` field.
+    /// When the event is planned to end. Optional for stage and voice events.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -14508,7 +14577,7 @@ impl StageScheduledEventPatchRequestPartial {
             status: None,
         }
     }
-    /// The `channel_id` field.
+    /// The stage or voice channel the event takes place in.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -14516,17 +14585,20 @@ impl StageScheduledEventPatchRequestPartial {
         self.channel_id = Some(channel_id);
         self
     }
-    /// The `description` field.
+    /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `entity_metadata` field.
+    /// Entity metadata, passed on as raw JSON. Discord expects none for stage
+    /// and voice events and discards it on edits of events that are not
+    /// external.
     pub fn entity_metadata(mut self, entity_metadata: rda_model::raw::RawValue) -> Self {
         self.entity_metadata = Some(entity_metadata);
         self
     }
-    /// The `entity_type` field.
+    /// Set to move the event into a channel of this kind; then
+    /// [`channel_id`](Self::channel_id) must name a matching channel.
     pub fn entity_type(
         mut self,
         entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
@@ -14534,17 +14606,17 @@ impl StageScheduledEventPatchRequestPartial {
         self.entity_type = Some(entity_type);
         self
     }
-    /// The `image` field.
+    /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
         self.image = Some(image.into());
         self
     }
-    /// The `name` field.
+    /// The event's name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `privacy_level` field.
+    /// Who can see the event; currently only guild members.
     pub fn privacy_level(
         mut self,
         privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
@@ -14552,7 +14624,7 @@ impl StageScheduledEventPatchRequestPartial {
         self.privacy_level = Some(privacy_level);
         self
     }
-    /// The `recurrence_rule` field.
+    /// How often the event repeats. Unset means it happens once.
     pub fn recurrence_rule(
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
@@ -14560,7 +14632,8 @@ impl StageScheduledEventPatchRequestPartial {
         self.recurrence_rule = Some(recurrence_rule);
         self
     }
-    /// The `scheduled_end_time` field.
+    /// When the event is planned to end. Required when the event is changed
+    /// into an external event.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -14568,7 +14641,7 @@ impl StageScheduledEventPatchRequestPartial {
         self.scheduled_end_time = Some(scheduled_end_time);
         self
     }
-    /// The `scheduled_start_time` field.
+    /// When the event is planned to start.
     pub fn scheduled_start_time(
         mut self,
         scheduled_start_time: rda_model::timestamp::Timestamp,
@@ -14576,7 +14649,9 @@ impl StageScheduledEventPatchRequestPartial {
         self.scheduled_start_time = Some(scheduled_start_time);
         self
     }
-    /// The `status` field.
+    /// Moves the event through its life cycle: a scheduled event can become
+    /// active or be canceled, an active event can be completed. Completed and
+    /// canceled events cannot change status again.
     pub fn status(
         mut self,
         status: rda_model::scheduled_event::GuildScheduledEventStatus,
@@ -18206,6 +18281,13 @@ pub struct VoiceScheduledEventCreateRequest {
 }
 impl VoiceScheduledEventCreateRequest {
     /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `entity_type`: Always the voice entity type: the event takes place in a voice channel.
+    /// - `name`: The event's name, up to 100 characters.
+    /// - `privacy_level`: Who can see the event; currently only guild members.
+    /// - `scheduled_start_time`: When the event is planned to start.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
@@ -18226,7 +18308,9 @@ impl VoiceScheduledEventCreateRequest {
             scheduled_start_time,
         }
     }
-    /// The `channel_id` field.
+    /// The stage or voice channel the event takes place in. Discord requires it
+    /// for these event types even though the request schema marks it
+    /// optional.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -18234,22 +18318,24 @@ impl VoiceScheduledEventCreateRequest {
         self.channel_id = Some(channel_id);
         self
     }
-    /// The `description` field.
+    /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `entity_metadata` field.
+    /// Entity metadata, passed on as raw JSON. Discord expects none for stage
+    /// and voice events and discards it on edits of events that are not
+    /// external.
     pub fn entity_metadata(mut self, entity_metadata: rda_model::raw::RawValue) -> Self {
         self.entity_metadata = Some(entity_metadata);
         self
     }
-    /// The `image` field.
+    /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
         self.image = Some(image.into());
         self
     }
-    /// The `recurrence_rule` field.
+    /// How often the event repeats. Unset means it happens once.
     pub fn recurrence_rule(
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
@@ -18257,7 +18343,7 @@ impl VoiceScheduledEventCreateRequest {
         self.recurrence_rule = Some(recurrence_rule);
         self
     }
-    /// The `scheduled_end_time` field.
+    /// When the event is planned to end. Optional for stage and voice events.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -18332,7 +18418,7 @@ impl VoiceScheduledEventPatchRequestPartial {
             status: None,
         }
     }
-    /// The `channel_id` field.
+    /// The stage or voice channel the event takes place in.
     pub fn channel_id(
         mut self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -18340,17 +18426,20 @@ impl VoiceScheduledEventPatchRequestPartial {
         self.channel_id = Some(channel_id);
         self
     }
-    /// The `description` field.
+    /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
         self.description = Some(description.into());
         self
     }
-    /// The `entity_metadata` field.
+    /// Entity metadata, passed on as raw JSON. Discord expects none for stage
+    /// and voice events and discards it on edits of events that are not
+    /// external.
     pub fn entity_metadata(mut self, entity_metadata: rda_model::raw::RawValue) -> Self {
         self.entity_metadata = Some(entity_metadata);
         self
     }
-    /// The `entity_type` field.
+    /// Set to move the event into a channel of this kind; then
+    /// [`channel_id`](Self::channel_id) must name a matching channel.
     pub fn entity_type(
         mut self,
         entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
@@ -18358,17 +18447,17 @@ impl VoiceScheduledEventPatchRequestPartial {
         self.entity_type = Some(entity_type);
         self
     }
-    /// The `image` field.
+    /// The cover image as a data URI.
     pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
         self.image = Some(image.into());
         self
     }
-    /// The `name` field.
+    /// The event's name, up to 100 characters.
     pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
         self.name = Some(name.into());
         self
     }
-    /// The `privacy_level` field.
+    /// Who can see the event; currently only guild members.
     pub fn privacy_level(
         mut self,
         privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
@@ -18376,7 +18465,7 @@ impl VoiceScheduledEventPatchRequestPartial {
         self.privacy_level = Some(privacy_level);
         self
     }
-    /// The `recurrence_rule` field.
+    /// How often the event repeats. Unset means it happens once.
     pub fn recurrence_rule(
         mut self,
         recurrence_rule: crate::api::RecurrenceRule,
@@ -18384,7 +18473,8 @@ impl VoiceScheduledEventPatchRequestPartial {
         self.recurrence_rule = Some(recurrence_rule);
         self
     }
-    /// The `scheduled_end_time` field.
+    /// When the event is planned to end. Required when the event is changed
+    /// into an external event.
     pub fn scheduled_end_time(
         mut self,
         scheduled_end_time: rda_model::timestamp::Timestamp,
@@ -18392,7 +18482,7 @@ impl VoiceScheduledEventPatchRequestPartial {
         self.scheduled_end_time = Some(scheduled_end_time);
         self
     }
-    /// The `scheduled_start_time` field.
+    /// When the event is planned to start.
     pub fn scheduled_start_time(
         mut self,
         scheduled_start_time: rda_model::timestamp::Timestamp,
@@ -18400,7 +18490,9 @@ impl VoiceScheduledEventPatchRequestPartial {
         self.scheduled_start_time = Some(scheduled_start_time);
         self
     }
-    /// The `status` field.
+    /// Moves the event through its life cycle: a scheduled event can become
+    /// active or be canceled, an active event can be completed. Completed and
+    /// canceled events cannot change status again.
     pub fn status(
         mut self,
         status: rda_model::scheduled_event::GuildScheduledEventStatus,

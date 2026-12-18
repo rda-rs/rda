@@ -1733,3 +1733,141 @@ text, voice or other interactions."""
 "QuarantineUserAction.metadata" = """
 Metadata for the action, which Discord's documentation lists no fields
 for; it is passed on as raw JSON."""
+
+# ---------------------------------------------------------------------------
+# Scheduled events
+# discord: discord-api-docs developers/resources/guild-scheduled-event.mdx,
+# "Guild Scheduled Event Object" (Privacy Level, Entity Types, Field
+# Requirements By Entity Type, Status, Valid Status Transitions, Entity
+# Metadata), "Guild Scheduled Event Recurrence Rule Object" (structure,
+# System limitations, Weekday, N_Weekday Structure), "Create Guild
+# Scheduled Event", "Modify Guild Scheduled Event". Recurrence exceptions
+# are only described by the spec.
+"{ExternalScheduledEventCreateRequest,StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.name" = """
+The event's name, up to 100 characters."""
+"{ExternalScheduledEventCreateRequest,StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.description" = """
+A description of the event, up to 1000 characters."""
+"{ExternalScheduledEventCreateRequest,StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.privacy_level" = """
+Who can see the event; currently only guild members."""
+"{ExternalScheduledEventCreateRequest,StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest}.scheduled_start_time" = """
+When the event is planned to start."""
+"{ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.scheduled_start_time" = """
+When the event is planned to start."""
+"ExternalScheduledEventCreateRequest.scheduled_end_time" = """
+When the event is planned to end. Discord requires it for external
+events even though the request schema marks it optional."""
+"{StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest}.scheduled_end_time" = """
+When the event is planned to end. Optional for stage and voice events."""
+"{ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.scheduled_end_time" = """
+When the event is planned to end. Required when the event is changed
+into an external event."""
+"ExternalScheduledEventCreateRequest.entity_type" = """
+Always the external entity type: the event takes place somewhere other
+than a channel of the guild."""
+"StageScheduledEventCreateRequest.entity_type" = """
+Always the stage entity type: the event takes place in a stage channel."""
+"VoiceScheduledEventCreateRequest.entity_type" = """
+Always the voice entity type: the event takes place in a voice channel."""
+"ExternalScheduledEventPatchRequestPartial.entity_type" = """
+Set to the external entity type to turn the event into an external one.
+That also needs [`channel_id`](Self::channel_id) cleared, a location in
+the entity metadata and a [`scheduled_end_time`](Self::scheduled_end_time)."""
+"{StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.entity_type" = """
+Set to move the event into a channel of this kind; then
+[`channel_id`](Self::channel_id) must name a matching channel."""
+"ExternalScheduledEventCreateRequest.channel_id" = """
+External events have no channel; Discord expects this to stay unset or
+`null`."""
+"{StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest}.channel_id" = """
+The stage or voice channel the event takes place in. Discord requires it
+for these event types even though the request schema marks it
+optional."""
+"ExternalScheduledEventPatchRequestPartial.channel_id" = """
+The event's channel. When the event becomes external this must be sent
+as `null`."""
+"{StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.channel_id" = """
+The stage or voice channel the event takes place in."""
+"{ExternalScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial}.entity_metadata" = """
+Where the event takes place."""
+"{StageScheduledEventCreateRequest,StageScheduledEventPatchRequestPartial,VoiceScheduledEventCreateRequest,VoiceScheduledEventPatchRequestPartial}.entity_metadata" = """
+Entity metadata, passed on as raw JSON. Discord expects none for stage
+and voice events and discards it on edits of events that are not
+external."""
+"EntityMetadataExternal.location" = """
+Where the event takes place, 1 to 100 characters: an address, a link or
+any other description."""
+"{ExternalScheduledEventCreateRequest,StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.image" = """
+The cover image as a data URI."""
+"{ExternalScheduledEventCreateRequest,StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.recurrence_rule" = """
+How often the event repeats. Unset means it happens once."""
+"{ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.status" = """
+Moves the event through its life cycle: a scheduled event can become
+active or be canceled, an active event can be completed. Completed and
+canceled events cannot change status again."""
+"RecurrenceRule.start" = """
+When the recurrence begins."""
+"RecurrenceRule.end" = """
+When the recurrence ends. Discord does not let bots set it yet."""
+"RecurrenceRule.frequency" = """
+The basic unit of repetition: yearly, monthly, weekly or daily."""
+"RecurrenceRule.interval" = """
+How many frequency units lie between occurrences. Only weekly events may
+use a value other than 1, namely 2 for every other week."""
+"RecurrenceRule.by_weekday" = """
+The weekdays the event happens on; only for daily and weekly events. A
+weekly event takes exactly one day. A daily event takes one of the fixed
+sets Monday to Friday, Tuesday to Saturday, Sunday to Thursday, Friday
+and Saturday, Saturday and Sunday, or Sunday and Monday. Cannot be
+combined with [`by_n_weekday`](Self::by_n_weekday) or the month fields."""
+"RecurrenceRule.by_n_weekday" = """
+A weekday in a given week of the month, such as the second Tuesday; only
+for monthly events, and only one entry. Cannot be combined with the other
+`by_*` fields."""
+"RecurrenceRule.by_month" = """
+The month of a yearly event. Must be sent together with
+[`by_month_day`](Self::by_month_day), each with exactly one entry."""
+"RecurrenceRule.by_month_day" = """
+The day of the month of a yearly event. Must be sent together with
+[`by_month`](Self::by_month), each with exactly one entry."""
+"RecurrenceRule.by_year_day" = """
+Days of the year to repeat on. Discord does not let bots set it yet."""
+"RecurrenceRule.count" = """
+How many times the event repeats before it stops. Discord does not let
+bots set it yet."""
+"ByNWeekday.n" = """
+The week of the month, 1 to 5."""
+"ByNWeekday.day" = """
+The weekday within that week."""
+"GuildScheduledEventExceptionCreateRequest.original_scheduled_start_time" = """
+The start time the occurrence would have without the exception; it picks
+the occurrence of the recurring event to change."""
+"{GuildScheduledEventExceptionCreateRequest,GuildScheduledEventExceptionPatchRequestPartial}.scheduled_start_time" = """
+A different start time for this occurrence."""
+"{GuildScheduledEventExceptionCreateRequest,GuildScheduledEventExceptionPatchRequestPartial}.scheduled_end_time" = """
+A different end time for this occurrence."""
+"{GuildScheduledEventExceptionCreateRequest,GuildScheduledEventExceptionPatchRequestPartial}.is_canceled" = """
+Whether this occurrence is skipped."""
+
+# ---------------------------------------------------------------------------
+# Soundboard
+# discord: discord-api-docs developers/resources/soundboard.mdx, "Send
+# Soundboard Sound", "Create Guild Soundboard Sound", "Modify Guild
+# Soundboard Sound".
+"SoundboardSoundSendRequest.sound_id" = """
+The sound to play in the voice channel the bot is connected to."""
+"SoundboardSoundSendRequest.source_guild_id" = """
+The guild the sound belongs to. Needed for sounds from another guild,
+which also need the `USE_EXTERNAL_SOUNDS` permission."""
+"{SoundboardCreateRequest,SoundboardPatchRequestPartial}.name" = """
+The sound's name, 2 to 32 characters."""
+"SoundboardCreateRequest.sound" = """
+The MP3 or Ogg audio as a base64 data URI. Sounds may be at most 512 KB
+large and 5.2 seconds long."""
+"SoundboardCreateRequest.volume" = """
+The playback volume from 0 to 1; 1 when unset."""
+"SoundboardPatchRequestPartial.volume" = """
+The playback volume from 0 to 1."""
+"{SoundboardCreateRequest,SoundboardPatchRequestPartial}.emoji_id" = """
+A custom emoji shown with the sound."""
+"{SoundboardCreateRequest,SoundboardPatchRequestPartial}.emoji_name" = """
+The Unicode character of a standard emoji shown with the sound."""
