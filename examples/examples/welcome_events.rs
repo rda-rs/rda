@@ -65,7 +65,7 @@ async fn main() -> Result {
         .on(async |message: MessageCreate, ctx: EventCtx| {
             match message.content.as_str() {
                 "!hello" => {
-                    message.react("👋").await?;
+                    message.react(&ctx, "👋").await?;
                 }
                 "!count" => {
                     let sent = message

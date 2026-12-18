@@ -259,9 +259,9 @@ while let Some(user) = voters.next().await {
 `"<:name:id>"`, a guild `Emoji`, an `EmojiId` with its name as
 `(id, "name")`, or the emoji of a received reaction. Reacting needs Add
 Reactions and Read Message History; clearing others' reactions needs
-Manage Messages. A received `MessageCreate` also has `message.react("👋")`
-and `message.delete()`, which need no context: they use the client that
-delivered the event.
+Manage Messages. The same calls work on a received `MessageCreate`:
+take an `EventCtx` in the handler and pass it, as in
+`message.react(&ctx, "👋")`.
 
 To react to reactions, handle `ReactionAdd` and `ReactionRemove` (see
 [Events](events.md)), wait for one with `handle.wait_for_reaction(..)` on

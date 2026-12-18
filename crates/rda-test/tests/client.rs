@@ -935,11 +935,11 @@ async fn messages_can_be_reacted_to_edited_and_deleted() {
         .on(move |message: MessageCreate, ctx: EventCtx| {
             let sent = sent.clone();
             async move {
-                message.react("👍").await?;
+                message.react(&ctx, "👍").await?;
                 let notice = message.channel_id.send(&ctx, "Working").await?;
                 notice.edit(&ctx, "Done").await?;
                 notice.delete(&ctx).await?;
-                message.delete().await?;
+                message.delete(&ctx).await?;
                 let _ = sent.send(());
                 Ok(())
             }

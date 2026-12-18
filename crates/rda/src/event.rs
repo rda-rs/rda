@@ -656,6 +656,18 @@ impl EventImpl for OversizedEvent {
 ///     message.reply("Pong!").await?;
 /// }
 /// ```
+///
+/// React to it, delete it, pin it and so on with
+/// [`MessageExt`](crate::ext::MessageExt), as on any other message: take
+/// an [`EventCtx`] next to the event and pass it, so the client's
+/// permission preflight and outgoing middleware apply:
+///
+/// ```ignore
+/// .on(async |message: MessageCreate, ctx: EventCtx| {
+///     message.react(&ctx, "👋").await?;
+///     Ok(())
+/// })
+/// ```
 #[derive(Clone, Debug)]
 pub struct MessageCreate {
     payload: Arc<rda_model::gateway::MessageCreate>,
@@ -675,55 +687,6 @@ impl MessageCreate {
     /// Discord's payload, shared.
     pub fn into_payload(self) -> Arc<rda_model::gateway::MessageCreate> {
         self.payload
-    }
-
-    /// Deletes the message. Deleting another user's message needs the
-    /// Manage Messages permission in the channel.
-    ///
-    /// # Errors
-    ///
-    /// When Discord rejects it, or when the event did not come from a
-    /// running client.
-    pub fn delete(&self) -> BoxFuture<'static, Result> {
-        match self.live_http() {
-            Ok(http) => crate::ext::delete_message(http, self.payload.channel_id, self.payload.id),
-            Err(error) => Box::pin(async move { Err(error) }),
-        }
-    }
-
-    /// Reacts to the message with `emoji`: a Unicode emoji such as `"👍"`,
-    /// a custom one as `"name:id"`, or anything else that converts into a
-    /// [`ReactionEmoji`](rda_model::message::ReactionEmoji).
-    ///
-    /// The other [`MessageExt`](crate::ext::MessageExt) methods (`edit`,
-    /// `pin`, `start_thread`, ...) work on the event too; they take the
-    /// context to send through, like on any message.
-    ///
-    /// # Errors
-    ///
-    /// When Discord rejects it (an unknown emoji, missing permissions), or
-    /// when the event did not come from a running client.
-    pub fn react(
-        &self,
-        emoji: impl Into<rda_model::message::ReactionEmoji>,
-    ) -> BoxFuture<'static, Result> {
-        match self.live_http() {
-            Ok(http) => crate::ext::react(
-                http,
-                self.payload.channel_id,
-                self.payload.id,
-                emoji.into().to_string(),
-            ),
-            Err(error) => Box::pin(async move { Err(error) }),
-        }
-    }
-
-    /// The client's REST client, while it runs.
-    fn live_http(&self) -> Result<Http> {
-        self.http
-            .as_ref()
-            .and_then(rda_http::client::WeakHttp::upgrade)
-            .ok_or_else(no_client)
     }
 
     /// Replies to the message in its channel. The reply does not ping the

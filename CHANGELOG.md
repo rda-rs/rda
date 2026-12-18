@@ -3436,6 +3436,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** the `MessageCreate` event no longer has inherent
+  `react(emoji)` and `delete()` methods. They shadowed the `MessageExt`
+  methods of the same name, so `message.react(&ctx, ..)` did not compile
+  on the event, and they skipped the permission preflight. Take an
+  `EventCtx` in the handler and call `message.react(&ctx, emoji)` and
+  `message.delete(&ctx)`, as on every other message type.
 - Every setter and constructor argument of the generated `rda-http`
   request bodies is documented with what the field does, its limits and
   units, and what happens when it is left unset, instead of a generic

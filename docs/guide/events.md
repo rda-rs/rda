@@ -50,8 +50,10 @@ Client::from_env()?
   `GuildDelete::is_unavailable()` tells an outage from the bot leaving.
 - A handler returns `rda::Result`. Errors are dropped by default; log them
   with `.on_event_error(|error, event| ...)`.
-- `MessageCreate` has helpers: `message.reply(..)`, `message.react("👋")`
-  and `message.delete()`.
+- `MessageCreate` answers with `message.reply(..)`, which needs no
+  context. Reacting, deleting and the other message helpers take the
+  context like on any message: add an `EventCtx` parameter and call
+  `message.react(&ctx, "👋")` or `message.delete(&ctx)`.
 
 After the event, a handler can take up to six more values filled from the
 context: `EventCtx`, `State<T>`, `Arc<Cache>` and `Http`.

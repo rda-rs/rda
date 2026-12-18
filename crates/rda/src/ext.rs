@@ -1266,10 +1266,9 @@ impl IntoFuture for SendMessage {
 /// [`MessageCreate`] event or its gateway payload), a cached message, or a
 /// [`MessageRef`] built from two IDs; every [`AsMessage`] type.
 ///
-/// The [`MessageCreate`] event has inherent `delete` and `react` methods
-/// that need no `via` (they use the client that delivered it), and they
-/// win over this trait's of the same name: call `message.react("👍")`, or
-/// `MessageExt::react(&message, &ctx, "👍")` for this trait's.
+/// Every one of them takes the same shape, `message.react(&ctx, "👍")`,
+/// whatever the message type; in an event handler, take an `EventCtx`
+/// next to the [`MessageCreate`] event and pass that.
 ///
 #[cfg_attr(
     feature = "gateway",
