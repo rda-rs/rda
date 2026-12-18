@@ -10,6 +10,20 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Soundboard helpers. On `GuildIdExt`: `fetch_soundboard_sounds`,
+  `fetch_soundboard_sound`, `create_soundboard_sound(name, sound)`
+  (`CreateSoundboardSound`, with `volume`, `emoji`, `custom_emoji` and
+  `reason`), `edit_soundboard_sound` (`EditSoundboardSound`, which can
+  also `clear_emoji`) and `delete_soundboard_sound`
+  (`DeleteSoundboardSound`). `ChannelIdExt::send_soundboard_sound`
+  (`SendSoundboardSound`, with `from_guild`) plays a sound in a voice
+  channel, and `rda::ext::default_soundboard_sounds` lists Discord's
+  default sounds. The sound is given as the bytes of an MP3 or Ogg file
+  (type read from its first bytes, sent as a data URI); names outside 2
+  to 32 characters, volumes outside 0 to 1, files over 512 KiB and other
+  file types fail with a user error before anything is sent. With the
+  permission preflight on, uploading checks Create Expressions and
+  playing checks Speak and Use Soundboard.
 - Stage instance helpers on `ChannelIdExt`:
   `create_stage_instance(topic)` (`CreateStageInstance`, with
   `notify_everyone`, `scheduled_event` and `reason`),

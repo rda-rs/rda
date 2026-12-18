@@ -10,7 +10,10 @@ use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_model::automod::AutomodKeywordPresetType;
-use rda_model::id::{AutoModerationRuleId, ChannelId, GuildId, RoleId, ScheduledEventId, UserId};
+use rda_model::id::{
+    AutoModerationRuleId, ChannelId, EmojiId, GuildId, RoleId, ScheduledEventId, SoundboardSoundId,
+    UserId,
+};
 use rda_model::secret::Token;
 use rda_model::timestamp::Timestamp;
 use rda_rt::test::TestClock;
@@ -25,6 +28,12 @@ const RULES: &str = "/guilds/{guild_id}/auto-moderation/rules";
 const RULE: &str = "/guilds/{guild_id}/auto-moderation/rules/{rule_id}";
 const STAGES: &str = "/stage-instances";
 const STAGE: &str = "/stage-instances/{channel_id}";
+const SOUNDS: &str = "/guilds/{guild_id}/soundboard-sounds";
+const SOUND: &str = "/guilds/{guild_id}/soundboard-sounds/{sound_id}";
+const DEFAULT_SOUNDS: &str = "/soundboard-default-sounds";
+const SEND_SOUND: &str = "/channels/{channel_id}/send-soundboard-sound";
+/// The first bytes of an MP3 file with an ID3 tag.
+const MP3: &[u8] = b"ID3\x04";
 /// The first bytes of a PNG file, enough for its type to be recognized.
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nab";
 
@@ -618,6 +627,169 @@ async fn bad_stage_topics_are_refused_before_sending() {
         stage
             .edit_stage_instance(&http)
             .topic("")
+            .await
+            .unwrap_err(),
+    ] {
+        assert!(error.is_user(), "{error}");
+    }
+    assert!(discord.calls().is_empty());
+}
+
+fn sound_json() -> String {
+    json!({
+        "name": "fanfare", "sound_id": "60", "volume": 0.8, "emoji_id": null,
+        "emoji_name": "🎺", "guild_id": "9", "available": true
+    })
+    .to_string()
+}
+
+#[tokio::test(start_paused = true)]
+async fn soundboard_sounds_are_listed_created_edited_and_deleted() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Get,
+        SOUNDS,
+        MockResponse::json(200, format!(r#"{{"items": [{}]}}"#, sound_json())),
+    );
+    discord.respond(
+        Method::Get,
+        DEFAULT_SOUNDS,
+        MockResponse::json(200, format!("[{}]", sound_json())),
+    );
+    discord.respond(Method::Get, SOUND, MockResponse::json(200, sound_json()));
+    discord.respond_always(Method::Post, SOUNDS, MockResponse::json(200, sound_json()));
+    discord.respond_always(Method::Patch, SOUND, MockResponse::json(200, sound_json()));
+    discord.respond(Method::Delete, SOUND, MockResponse::no_content());
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let sound = SoundboardSoundId::new(60).unwrap();
+
+    let listed = guild.fetch_soundboard_sounds(&http).await.unwrap();
+    let defaults = rda::ext::default_soundboard_sounds(&http).await.unwrap();
+    guild.fetch_soundboard_sound(&http, sound).await.unwrap();
+    guild
+        .create_soundboard_sound(&http, "fanfare", MP3)
+        .volume(0.8)
+        .emoji("🎺")
+        .reason("Celebrations")
+        .await
+        .unwrap();
+    guild
+        .create_soundboard_sound(&http, "horn", MP3)
+        .custom_emoji(EmojiId::new(7).unwrap())
+        .await
+        .unwrap();
+    guild
+        .edit_soundboard_sound(&http, sound)
+        .name("trumpet")
+        .volume(0.5)
+        .custom_emoji(EmojiId::new(7).unwrap())
+        .reason("Quieter")
+        .await
+        .unwrap();
+    guild
+        .edit_soundboard_sound(&http, sound)
+        .emoji("🎺")
+        .clear_emoji()
+        .await
+        .unwrap();
+    guild
+        .delete_soundboard_sound(&http, sound)
+        .reason("Unused")
+        .await
+        .unwrap();
+
+    assert_eq!(listed[0].sound_id, sound);
+    assert_eq!(defaults.len(), 1);
+    let posts = discord.calls_to(Method::Post, SOUNDS);
+    assert_eq!(
+        body(&posts[0]),
+        json!({
+            "name": "fanfare", "sound": "data:audio/mpeg;base64,SUQzBA==", "volume": 0.8,
+            "emoji_name": "🎺"
+        })
+    );
+    assert_eq!(posts[0].headers["x-audit-log-reason"], "Celebrations");
+    assert_eq!(body(&posts[1])["emoji_id"], "7");
+    let edits = discord.calls_to(Method::Patch, SOUND);
+    assert_eq!(
+        edits[0].path_and_query,
+        "/api/v10/guilds/9/soundboard-sounds/60"
+    );
+    assert_eq!(
+        body(&edits[0]),
+        json!({"name": "trumpet", "volume": 0.5, "emoji_id": "7", "emoji_name": null})
+    );
+    assert_eq!(edits[0].headers["x-audit-log-reason"], "Quieter");
+    assert_eq!(
+        body(&edits[1]),
+        json!({"emoji_id": null, "emoji_name": null})
+    );
+    let deletes = discord.calls_to(Method::Delete, SOUND);
+    assert_eq!(deletes[0].headers["x-audit-log-reason"], "Unused");
+}
+
+#[tokio::test(start_paused = true)]
+async fn soundboard_sounds_are_played_in_a_voice_channel() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, SEND_SOUND, MockResponse::no_content());
+    let http = client(&discord);
+    let voice = ChannelId::new(21).unwrap();
+    let sound = SoundboardSoundId::new(60).unwrap();
+
+    voice.send_soundboard_sound(&http, sound).await.unwrap();
+    voice
+        .send_soundboard_sound(&http, sound)
+        .from_guild(GuildId::new(10).unwrap())
+        .await
+        .unwrap();
+
+    let sends = discord.calls_to(Method::Post, SEND_SOUND);
+    assert_eq!(
+        sends[0].path_and_query,
+        "/api/v10/channels/21/send-soundboard-sound"
+    );
+    assert_eq!(body(&sends[0]), json!({"sound_id": "60"}));
+    assert_eq!(
+        body(&sends[1]),
+        json!({"sound_id": "60", "source_guild_id": "10"})
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn bad_soundboard_sounds_are_refused_before_sending() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let sound = SoundboardSoundId::new(60).unwrap();
+    let too_large = [MP3, &[0; 512 * 1024]].concat();
+
+    for error in [
+        guild
+            .create_soundboard_sound(&http, "a", MP3)
+            .await
+            .unwrap_err(),
+        guild
+            .create_soundboard_sound(&http, "fanfare", b"RIFF\0\0\0\0WAVE".to_vec())
+            .await
+            .unwrap_err(),
+        guild
+            .create_soundboard_sound(&http, "fanfare", too_large)
+            .await
+            .unwrap_err(),
+        guild
+            .create_soundboard_sound(&http, "fanfare", MP3)
+            .volume(1.5)
+            .await
+            .unwrap_err(),
+        guild
+            .edit_soundboard_sound(&http, sound)
+            .volume(f64::NAN)
+            .await
+            .unwrap_err(),
+        guild
+            .edit_soundboard_sound(&http, sound)
+            .name("x".repeat(33))
             .await
             .unwrap_err(),
     ] {

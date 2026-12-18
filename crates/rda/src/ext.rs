@@ -61,9 +61,10 @@ use rda_http::client::Http;
 use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEventUsers};
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{DmChannel, StageInstance, Thread};
-use rda_model::guild::{Emoji, GuildMember};
+use rda_model::guild::{Emoji, GuildMember, SoundboardSound};
 use rda_model::id::{
-    AutoModerationRuleId, ChannelId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId, UserId,
+    AutoModerationRuleId, ChannelId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId,
+    SoundboardSoundId, UserId,
 };
 use rda_model::invite::Invite;
 use rda_model::message::{Message, MessageFlags, MessageReferenceType, ReactionEmoji};
@@ -94,6 +95,7 @@ mod overwrites;
 mod positions;
 mod roles;
 mod scheduled_events;
+mod soundboard;
 mod stage;
 mod webhooks;
 
@@ -114,6 +116,10 @@ pub use roles::{CreateRole, DeleteRole, EditRole};
 pub use scheduled_events::{
     CreateScheduledEvent, EditScheduledEvent, EventLocation, FetchScheduledEvent,
     FetchScheduledEvents,
+};
+pub use soundboard::{
+    CreateSoundboardSound, DeleteSoundboardSound, EditSoundboardSound, SendSoundboardSound,
+    default_soundboard_sounds,
 };
 pub use stage::{CreateStageInstance, DeleteStageInstance, EditStageInstance};
 pub use webhooks::CreateWebhook;
@@ -1030,6 +1036,35 @@ pub trait ChannelIdExt {
     // discord: developers/resources/stage-instance.mdx, "Delete Stage
     // Instance".
     fn delete_stage_instance(self, via: &impl AsHttp) -> DeleteStageInstance;
+
+    /// Plays the soundboard sound `sound` in this voice channel, for
+    /// everyone connected to it. The bot must be connected to the channel
+    /// (`rda::voice` joins it) and not be muted, deafened or
+    /// suppressed, and needs Speak and Use Soundboard (checked by the
+    /// preflight). For a sound of another guild, name that guild with
+    /// [`from_guild`](SendSoundboardSound::from_guild); it needs Use
+    /// External Sounds too. Default sounds come from
+    /// [`default_soundboard_sounds`].
+    ///
+    /// Low-level equivalent: [`Api::send_soundboard_sound`](rda_http::client::Api::send_soundboard_sound).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, voice: rda::model::id::ChannelId,
+    /// # sound: rda::model::id::SoundboardSoundId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// voice.send_soundboard_sound(&ctx, sound).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/soundboard.mdx, "Send Soundboard
+    // Sound".
+    fn send_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> SendSoundboardSound;
 }
 
 /// The newest creation time, in Unix milliseconds on `http`'s clock, of a
@@ -1227,6 +1262,14 @@ impl ChannelIdExt for ChannelId {
 
     fn delete_stage_instance(self, via: &impl AsHttp) -> DeleteStageInstance {
         DeleteStageInstance::new(via.as_http().clone(), Gate::of(via), self)
+    }
+
+    fn send_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> SendSoundboardSound {
+        SendSoundboardSound::new(via.as_http().clone(), Gate::of(via), self, sound)
     }
 }
 
@@ -2735,6 +2778,116 @@ pub trait GuildIdExt {
         via: &impl AsHttp,
         rule: AutoModerationRuleId,
     ) -> DeleteAutoModRule;
+
+    /// Fetches the guild's soundboard sounds. Each sound's
+    /// [`user`](SoundboardSound::user), who uploaded it, is filled in only
+    /// when the bot has the Create Expressions or Manage Expressions
+    /// permission.
+    ///
+    /// Low-level equivalent: [`Api::list_guild_soundboard_sounds`](rda_http::client::Api::list_guild_soundboard_sounds).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example when the bot is not
+    /// in the guild.
+    // discord: developers/resources/soundboard.mdx, "List Guild Soundboard
+    // Sounds".
+    fn fetch_soundboard_sounds(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<Vec<SoundboardSound>>>;
+
+    /// Fetches the guild soundboard sound `sound`.
+    ///
+    /// Low-level equivalent: [`Api::get_guild_soundboard_sound`](rda_http::client::Api::get_guild_soundboard_sound).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example for an unknown sound.
+    // discord: developers/resources/soundboard.mdx, "Get Guild Soundboard
+    // Sound".
+    fn fetch_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> BoxFuture<'static, Result<SoundboardSound>>;
+
+    /// Uploads `sound`, the bytes of an MP3 or Ogg file of at most 512 KiB
+    /// and 5.2 seconds, as a soundboard sound named `name` (2 to 32
+    /// characters). Set its volume, an emoji and an audit log reason on
+    /// the returned [`CreateSoundboardSound`], then await it for the
+    /// sound. Needs the Create Expressions permission (checked by the
+    /// preflight).
+    ///
+    /// The file type is read from its first bytes; the length is checked
+    /// by Discord.
+    ///
+    /// Low-level equivalent: [`Api::create_guild_soundboard_sound`](rda_http::client::Api::create_guild_soundboard_sound).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let file = std::fs::read("assets/fanfare.mp3")?;
+    /// let sound = ctx
+    ///     .guild_id()?
+    ///     .create_soundboard_sound(&ctx, "fanfare", file)
+    ///     .volume(0.8)
+    ///     .emoji("🎺")
+    ///     .await?;
+    /// # let _ = sound;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/soundboard.mdx, "Create Guild
+    // Soundboard Sound" (CREATE_GUILD_EXPRESSIONS, 512kb, 5.2 seconds,
+    // X-Audit-Log-Reason).
+    fn create_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        sound: impl Into<Vec<u8>>,
+    ) -> CreateSoundboardSound;
+
+    /// Changes the soundboard sound `sound`: its name, volume or emoji.
+    /// Set the changes and an audit log reason on the returned
+    /// [`EditSoundboardSound`], then await it for the sound as it is
+    /// afterwards. Needs the Manage Expressions permission, or Create
+    /// Expressions for a sound the bot uploaded itself.
+    ///
+    /// Low-level equivalent: [`Api::update_guild_soundboard_sound`](rda_http::client::Api::update_guild_soundboard_sound).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, sound: rda::model::id::SoundboardSoundId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?.edit_soundboard_sound(&ctx, sound).volume(0.5).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/soundboard.mdx, "Modify Guild
+    // Soundboard Sound".
+    fn edit_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> EditSoundboardSound;
+
+    /// Deletes the soundboard sound `sound`. Set an audit log reason on
+    /// the returned [`DeleteSoundboardSound`], then await it. Needs the
+    /// Manage Expressions permission, or Create Expressions for a sound
+    /// the bot uploaded itself.
+    ///
+    /// Low-level equivalent: [`Api::delete_guild_soundboard_sound`](rda_http::client::Api::delete_guild_soundboard_sound).
+    // discord: developers/resources/soundboard.mdx, "Delete Guild
+    // Soundboard Sound".
+    fn delete_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> DeleteSoundboardSound;
 }
 
 impl GuildIdExt for GuildId {
@@ -3014,6 +3167,54 @@ impl GuildIdExt for GuildId {
         rule: AutoModerationRuleId,
     ) -> DeleteAutoModRule {
         DeleteAutoModRule::new(via.as_http().clone(), Gate::of(via), self, rule)
+    }
+
+    fn fetch_soundboard_sounds(
+        self,
+        via: &impl AsHttp,
+    ) -> BoxFuture<'static, Result<Vec<SoundboardSound>>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().list_guild_soundboard_sounds(self).await?.items) })
+    }
+
+    fn fetch_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> BoxFuture<'static, Result<SoundboardSound>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().get_guild_soundboard_sound(self, sound).await?) })
+    }
+
+    fn create_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        name: impl Into<String>,
+        sound: impl Into<Vec<u8>>,
+    ) -> CreateSoundboardSound {
+        CreateSoundboardSound::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self,
+            name.into(),
+            sound.into(),
+        )
+    }
+
+    fn edit_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> EditSoundboardSound {
+        EditSoundboardSound::new(via.as_http().clone(), self, sound)
+    }
+
+    fn delete_soundboard_sound(
+        self,
+        via: &impl AsHttp,
+        sound: SoundboardSoundId,
+    ) -> DeleteSoundboardSound {
+        DeleteSoundboardSound::new(via.as_http().clone(), self, sound)
     }
 }
 

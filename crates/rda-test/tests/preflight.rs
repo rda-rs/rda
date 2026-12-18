@@ -545,3 +545,35 @@ async fn a_stage_needs_a_moderator() {
     }
     assert!(discord.calls().is_empty(), "nothing reached Discord");
 }
+
+#[tokio::test(start_paused = true)]
+async fn soundboard_sounds_need_create_expressions_and_use_soundboard() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let sound = rda_model::id::SoundboardSoundId::new(60).unwrap();
+
+    let error = GuildId::new(GUILD)
+        .unwrap()
+        .create_soundboard_sound(&via, "fanfare", b"ID3\x04".to_vec())
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .user_message()
+            .unwrap()
+            .contains("Create Guild Expressions"),
+        "{:?}",
+        error.user_message()
+    );
+    let error = ChannelId::new(TEXT)
+        .unwrap()
+        .send_soundboard_sound(&via, sound)
+        .await
+        .unwrap_err();
+    let missing = error.user_message().unwrap();
+    assert!(
+        missing.contains("Speak") && missing.contains("Soundboard"),
+        "{missing}"
+    );
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}
