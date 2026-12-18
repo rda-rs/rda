@@ -243,13 +243,17 @@ pub mod prelude {
     #[cfg(feature = "cache")]
     pub use crate::interaction::ctx::{CurrentChannel, CurrentGuild};
     pub use crate::interaction::modal::{Modal, ModalCtx};
+    #[cfg(feature = "persistent-views")]
+    pub use crate::interaction::persistent::PersistentView;
     #[cfg(feature = "gateway")]
     pub use crate::interaction::prefix::{EphemeralFallback, PrefixConfig};
     #[cfg(feature = "gateway")]
     pub use crate::interaction::prompt::Paginator;
     pub use crate::interaction::resolved::{Member, Mentionable, ResolvedChannel};
     pub use crate::interaction::router::ErrorCtx;
-    pub use crate::interaction::view::{Ui, View};
+    pub use crate::interaction::view::{Ui, View, ViewAction};
+    // The derive; the trait of the same name comes from `interaction::view`.
+    pub use crate::ViewAction;
     #[cfg(any(
         all(feature = "gateway", not(target_arch = "wasm32")),
         all(feature = "worker-09", target_arch = "wasm32")
@@ -259,6 +263,7 @@ pub mod prelude {
     pub use crate::store::Store;
     #[cfg(feature = "gateway")]
     pub use crate::tasks::TaskCtx;
+    pub use crate::{action, view};
     // The derive; the trait of the same name comes from `interaction::modal`.
     pub use crate::Modal;
     pub use crate::interaction::component::Selected;
@@ -601,6 +606,145 @@ pub use rda_macros::modal;
 /// `#[modal]` takes the same key.
 #[cfg(feature = "framework")]
 pub use rda_macros::component;
+
+/// Makes an inherent impl block a [`View`](crate::interaction::view::View):
+/// its `render` builds the message, and each `#[action] async fn` is one
+/// thing its buttons and selects do. See [`interaction::view`].
+///
+/// ```no_run
+/// use rda::prelude::*;
+///
+/// struct Counter {
+///     count: i64,
+/// }
+///
+/// #[view]
+/// impl Counter {
+///     fn render(&self, ui: &mut Ui<Self>) {
+///         ui.content(format!("Count: **{}**", self.count));
+///         // A method path names its action; go-to-definition works.
+///         ui.button("+1", Self::inc).button("-1", Self::dec);
+///         // So does the generated enum, for any other button style.
+///         ui.button_with(CounterAction::Reset, |id| Button::danger("Reset", id));
+///     }
+///
+///     /// Adds one.
+///     #[action]
+///     async fn inc(&mut self, _ctx: ComponentCtx) -> Result {
+///         self.count += 1;
+///         Ok(())
+///     }
+///
+///     #[action]
+///     async fn dec(&mut self, _ctx: ComponentCtx) -> Result {
+///         self.count -= 1;
+///         Ok(())
+///     }
+///
+///     /// Extra parameters are extractors, as in a command.
+///     #[action]
+///     async fn reset(&mut self, ctx: ComponentCtx, State(limit): State<u32>) -> Result {
+///         ensure!(self.count.unsigned_abs() <= u64::from(*limit), "Too far gone to reset.");
+///         self.count = 0;
+///         ctx.reply("Reset.").ephemeral().await?;
+///         Ok(())
+///     }
+/// }
+///
+/// /// A counter with buttons
+/// #[command]
+/// async fn counter(ctx: Ctx) -> Result {
+///     ctx.reply_view(Counter { count: 0 }).await?;
+///     Ok(())
+/// }
+/// # let _ = counter;
+/// ```
+///
+/// The macro generates:
+///
+/// - `pub enum {Type}Action` (here `CounterAction`), one variant per
+///   `#[action]` method in PascalCase (`Inc`, `Dec`, `Reset`), with
+///   [`ViewAction`](crate::interaction::view::ViewAction): its custom ID
+///   text is the method's name, so keep names short;
+/// - `impl View`, with `render` moved into it and `on_action` calling the
+///   method of the clicked action. The method's parameters after
+///   `&mut self` and the context are
+///   [extractors](crate::interaction::ctx::Extract); one that fails stops
+///   the action with its error. An action returns `Result`; an error goes
+///   to the router's error handlers, as a command's does.
+///
+/// `ui.button("+1", Self::inc)` finds the action of the method item
+/// while rendering; a method without `#[action]` makes the render fail
+/// with an internal error that names it.
+///
+/// Keys: `persistent` also implements
+/// [`PersistentView`](crate::interaction::persistent::PersistentView)
+/// (feature `persistent-views`; the type must implement serde's
+/// `Serialize` and `Deserialize`), with `name = ".."` (default: the type
+/// name; changing it ends the open Views of the type), `version = N`,
+/// `state_in_kv` and `remove_on_expiry`. A `fn ttl(&self) -> Duration` in
+/// a persistent block moves into that impl. `crate = path` changes the
+/// `rda` path.
+///
+/// The type cannot be generic, and the block needs a `render` and at
+/// least one action.
+///
+/// ```compile_fail
+/// use rda::prelude::*;
+///
+/// struct Counter;
+///
+/// #[view]
+/// impl Counter {
+///     fn render(&self, ui: &mut Ui<Self>) {}
+///
+///     #[action]
+///     fn inc(&mut self, _ctx: ComponentCtx) {} // not an `async fn`
+/// }
+/// ```
+#[cfg(feature = "framework")]
+pub use rda_macros::view;
+
+/// Marks a method of a [`#[view]`](crate::view) impl block as one of the
+/// View's actions. `#[view]` reads it; on its own it is a compile error.
+///
+/// ```compile_fail
+/// use rda::prelude::*;
+///
+/// struct Counter;
+///
+/// impl Counter {
+///     #[action] // no `#[view]` on the block
+///     async fn inc(&mut self, _ctx: ComponentCtx) -> Result {
+///         Ok(())
+///     }
+/// }
+/// ```
+#[cfg(feature = "framework")]
+pub use rda_macros::action;
+
+/// Implements [`ViewAction`](crate::interaction::view::ViewAction) for a
+/// fieldless enum: each variant's custom ID text is its name in
+/// `snake_case`. For a hand-written [`View`](crate::interaction::view::View)
+/// whose actions need no data; `#[view]` generates its own enum.
+/// `#[view_action(crate = path)]` changes the `rda` path.
+///
+/// ```
+/// use rda::interaction::view::ViewAction;
+///
+/// #[derive(rda::ViewAction, Debug, PartialEq)]
+/// enum Step {
+///     Next,
+///     GoBack,
+/// }
+///
+/// let mut text = String::new();
+/// Step::GoBack.write(&mut text);
+/// assert_eq!(text, "go_back");
+/// assert_eq!(Step::parse("next"), Some(Step::Next));
+/// ```
+#[cfg(feature = "framework")]
+pub use rda_macros::ViewAction;
 
 /// Makes a unit struct a slash command made of subcommands.
 ///
@@ -1071,16 +1215,19 @@ pub mod __private {
     pub use crate::interaction::command::{
         Args, Command, Focused, OptionError, Options, SlashOption,
     };
-    pub use crate::interaction::component::{Component, ComponentId, IdSegment};
+    pub use crate::interaction::component::{Component, ComponentCtx, ComponentId, IdSegment};
     pub use crate::interaction::ctx::sealed::EntryImpl;
     pub use crate::interaction::ctx::{Ctx, Entry, Extract, HybridExtract};
     pub use crate::interaction::modal::Modal;
+    #[cfg(feature = "persistent-views")]
+    pub use crate::interaction::persistent::PersistentView;
     pub use crate::interaction::prefix::param::{
         PrefixParam, PrefixRest, check_bounds, prefix_args, prefix_finish, prefix_text,
     };
     pub use crate::interaction::prefix::{PrefixSpec, prefix_subcommand_at};
     pub use crate::interaction::resolved::sealed::FileTypesImpl;
     pub use crate::interaction::scope::Scope;
+    pub use crate::interaction::view::{View, ViewAction};
     #[cfg(any(
         all(feature = "gateway", not(target_arch = "wasm32")),
         all(feature = "worker-09", target_arch = "wasm32")
@@ -1089,6 +1236,13 @@ pub mod __private {
     pub use crate::middleware::command as command_middleware;
     #[cfg(feature = "gateway")]
     pub use crate::tasks::{Overlap, TaskCtx, TaskHandler, TaskMisfire, TaskOptions, TaskScope};
+
+    /// The [`TypeId`](std::any::TypeId) of `value`'s type: of a method
+    /// item, for the action table `#[view]` generates.
+    pub fn type_id_of<T: 'static>(value: &T) -> std::any::TypeId {
+        let _ = value;
+        std::any::TypeId::of::<T>()
+    }
 
     /// The options of `#[task(cron = pattern, tz = zone)]` for task
     /// `name`.

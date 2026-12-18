@@ -19,6 +19,7 @@ mod settings;
 mod skus;
 mod task;
 mod test;
+mod view;
 
 /// Discord limits the macros check at expansion time, generated from the same
 /// source as `rda_model::limits` (a proc-macro cannot depend on the model
@@ -79,6 +80,34 @@ pub fn modal(
     item: proc_macro::TokenStream,
 ) -> proc_macro::TokenStream {
     component::expand(attr.into(), item.into(), component::Routed::Modal).into()
+}
+
+/// Makes an inherent impl block a View with typed actions; see
+/// `rda::view` for the documentation.
+#[proc_macro_attribute]
+pub fn view(
+    attr: proc_macro::TokenStream,
+    item: proc_macro::TokenStream,
+) -> proc_macro::TokenStream {
+    view::expand(attr.into(), item.into()).into()
+}
+
+/// Marks a method of a `#[view]` block as an action; see `rda::action`
+/// for the documentation. Outside such a block it is an error.
+#[proc_macro_attribute]
+pub fn action(
+    attr: proc_macro::TokenStream,
+    item: proc_macro::TokenStream,
+) -> proc_macro::TokenStream {
+    let _ = attr;
+    view::expand_stray_action(item.into()).into()
+}
+
+/// Implements `ViewAction` for a fieldless enum; see `rda::ViewAction`
+/// for the documentation.
+#[proc_macro_derive(ViewAction, attributes(view_action))]
+pub fn derive_view_action(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    view::expand_derive(input.into()).into()
 }
 
 /// Makes a struct a typed modal form; see `rda::Modal` for the

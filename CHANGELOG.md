@@ -10,6 +10,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `#[view]` on an inherent impl block makes the type a `View`: its
+  `render` moves into the impl, and each `#[action] async fn` becomes a
+  variant of a generated `{Type}Action` enum whose custom ID text is the
+  method name. `ui.button("+1", Self::inc)` names an action by its method
+  (a method without `#[action]` fails the render with an error naming
+  it), `CounterAction::Inc` by value. Parameters after the context are
+  extractors, as in commands. `#[view(persistent)]` also implements
+  `PersistentView`, with `name`, `version`, `state_in_kv`,
+  `remove_on_expiry` and a `ttl` method in the block.
+  `#[derive(ViewAction)]` implements `ViewAction` for a fieldless enum
+  with `snake_case` names. `view`, `action`, `ViewAction` and (with
+  `persistent-views`) `PersistentView` are in the prelude.
 - `HttpBuilder::global_limit_split(processes)` shares the bot's global
   limit evenly between processes that each run their own rate limiter
   with the same token: each allows `global_limit / processes` requests

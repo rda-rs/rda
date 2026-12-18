@@ -356,7 +356,7 @@ fn numeric(
 }
 
 /// `DarkRed` → `dark_red`.
-fn snake_case(name: &str) -> String {
+pub(crate) fn snake_case(name: &str) -> String {
     let mut out = String::with_capacity(name.len() + 4);
     for (index, c) in name.chars().enumerate() {
         if c.is_uppercase() {
