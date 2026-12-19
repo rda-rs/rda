@@ -255,6 +255,7 @@ async fn workers_send_presence_and_member_requests_through_the_proxy() {
         connections.clone(),
         connections.cancellation().child(),
         Arc::new(rda_rt::tokio::RealClock::new()),
+        None,
     ));
     assert!(get(address, "/healthz").await.ends_with("ok\n"));
     assert!(get(address, "/readyz").await.starts_with("HTTP/1.1 503"));
@@ -467,6 +468,7 @@ async fn a_worker_taking_over_a_partition_starts_from_the_proxys_snapshot() {
                     cache: Arc::clone(&proxy.cache),
                     partitions: 4,
                     secret: Some(rda_http::proxy::ProxySecret::new("snapshot-secret").unwrap()),
+                    client_certificates: false,
                 },
             ),
         ),
@@ -474,6 +476,7 @@ async fn a_worker_taking_over_a_partition_starts_from_the_proxys_snapshot() {
         connections.clone(),
         connections.cancellation().child(),
         Arc::new(rda_rt::tokio::RealClock::new()),
+        None,
     ));
     let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
     connection.hello(45_000).await.unwrap();

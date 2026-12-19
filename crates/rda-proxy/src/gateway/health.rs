@@ -13,8 +13,11 @@
 //! `rda_cache::snapshot`), for a worker that takes the partition over.
 //! It holds the guild structure of every guild in the partition, so it is
 //! served only with the snapshot secret (`Proxy-Authorization: Bearer
-//! <secret>`, else `407` with `X-Rda-Proxy: auth`), or without one only
-//! while the port is on a loopback address; otherwise it answers `404`.
+//! <secret>`, else `407` with `X-Rda-Proxy: auth`), over a connection
+//! with a client certificate from the client CA (mutual TLS, else the same
+//! `407`), or with both when both are configured. Without either it is
+//! served only while the port is on a loopback address; otherwise it
+//! answers `404`.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -31,6 +34,7 @@ use rda_http::proxy::ProxySecret;
 
 use super::commands::CommandStats;
 use crate::server::Handler;
+use crate::tls::ClientCertified;
 
 /// What a gateway proxy reports.
 #[derive(Debug, Default)]
@@ -162,8 +166,12 @@ fn as_f64(value: u64) -> f64 {
 pub(crate) struct Snapshots {
     pub(crate) cache: Arc<Cache>,
     pub(crate) partitions: u32,
-    /// The secret callers must send; `None` serves anyone (loopback only).
+    /// The secret callers must send; `None` serves anyone (loopback only)
+    /// unless client certificates are required.
     pub(crate) secret: Option<ProxySecret>,
+    /// Whether callers need a client certificate from the client CA
+    /// (requests marked [`ClientCertified`]).
+    pub(crate) client_certificates: bool,
 }
 
 /// The management endpoints of a gateway proxy.
@@ -192,24 +200,28 @@ impl GatewayManagement {
         let Some(snapshots) = &self.snapshots else {
             return plain(StatusCode::NOT_FOUND, "not found\n");
         };
-        if let Some(secret) = &snapshots.secret {
+        let refusal = if snapshots.client_certificates
+            && request.extensions().get::<ClientCertified>().is_none()
+        {
+            Some("a client certificate from the client CA is required\n")
+        } else if let Some(secret) = &snapshots.secret {
             let given = request
                 .headers()
                 .get(http::header::PROXY_AUTHORIZATION)
                 .and_then(|value| value.to_str().ok())
                 .and_then(|value| value.strip_prefix("Bearer "))
                 .and_then(|value| ProxySecret::new(value).ok());
-            if given.as_ref() != Some(secret) {
-                let mut response = plain(
-                    StatusCode::PROXY_AUTHENTICATION_REQUIRED,
-                    "the snapshot secret is missing or wrong\n",
-                );
-                response.headers_mut().insert(
-                    rda_http::proxy::PROXY_HEADER,
-                    http::HeaderValue::from_static("auth"),
-                );
-                return response;
-            }
+            (given.as_ref() != Some(secret)).then_some("the snapshot secret is missing or wrong\n")
+        } else {
+            None
+        };
+        if let Some(refusal) = refusal {
+            let mut response = plain(StatusCode::PROXY_AUTHENTICATION_REQUIRED, refusal);
+            response.headers_mut().insert(
+                rda_http::proxy::PROXY_HEADER,
+                http::HeaderValue::from_static("auth"),
+            );
+            return response;
         }
         if request.method() != http::Method::GET {
             return plain(StatusCode::METHOD_NOT_ALLOWED, "use GET\n");
@@ -326,6 +338,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn snapshots_can_require_a_client_certificate_and_the_secret() {
+        let management =
+            GatewayManagement::new(Arc::new(GatewayStats::default())).snapshots(Snapshots {
+                cache: Arc::new(Cache::new()),
+                partitions: 4,
+                secret: Some(ProxySecret::new("snapshot-secret").unwrap()),
+                client_certificates: true,
+            });
+        let request = |certified: bool, secret: &str| {
+            let mut request = Request::get("/snapshot/0")
+                .header("proxy-authorization", format!("Bearer {secret}"))
+                .body(Bytes::new())
+                .unwrap();
+            if certified {
+                request.extensions_mut().insert(ClientCertified);
+            }
+            request
+        };
+        let status = |request| async { management.call(request).await.status() };
+        let refused = StatusCode::PROXY_AUTHENTICATION_REQUIRED;
+        assert_eq!(status(request(false, "snapshot-secret")).await, refused);
+        assert_eq!(status(request(true, "wrong")).await, refused);
+        assert_eq!(
+            status(request(true, "snapshot-secret")).await,
+            StatusCode::OK
+        );
+        // Health checks need neither.
+        let health = Request::get("/healthz").body(Bytes::new()).unwrap();
+        assert_eq!(status(health).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
     async fn snapshots_need_the_secret_and_hold_the_partitions_guilds() {
         let cache = Arc::new(Cache::new());
         let guild = r#"{"op":0,"s":1,"t":"GUILD_CREATE","d":{"id":"81384788765712384","unavailable":true}}"#;
@@ -340,6 +384,7 @@ mod tests {
                 cache,
                 partitions: 4,
                 secret: Some(ProxySecret::new("snapshot-secret").unwrap()),
+                client_certificates: false,
             });
         let path = format!("/snapshot/{partition}");
         let response = management

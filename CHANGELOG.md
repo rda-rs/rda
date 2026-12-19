@@ -21,6 +21,13 @@ All crates in the workspace share one version and one changelog.
   Discord keep the operating system's store.
   `ReqwestTransport::with_proxy_tls` builds such a transport for other
   requests to a proxy.
+- `rda-proxy rest` and `rda-proxy gateway` serve TLS with
+  `--tls-cert-file` and `--tls-key-file` (the REST proxy's data port, the
+  gateway proxy's management port) and accept only clients with a
+  certificate from `--tls-client-ca-file` (mutual TLS). Client
+  certificates count as authentication off loopback, like a proxy
+  secret; the gateway proxy requires them for `/snapshot/{partition}`
+  only, so health checks need none.
 
 - `rda::helpers::content_safe(&cache, guild, text, &options)` writes
   mentions as names from the cache (nickname in the guild, else display

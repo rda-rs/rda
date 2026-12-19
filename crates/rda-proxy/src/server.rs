@@ -6,7 +6,10 @@
 //! client [`HEADER_TIMEOUT`] to send a request head, and serve at most
 //! [`MAX_CONNECTIONS`] connections at once; further ones are closed at
 //! once. On shutdown they stop accepting, let requests in flight finish
-//! and close idle keep-alive connections.
+//! and close idle keep-alive connections. With [`ServerTls`] a connection
+//! starts with a TLS handshake, which also has [`HEADER_TIMEOUT`]; a
+//! request over a connection with a verified client certificate carries
+//! [`ClientCertified`] in its extensions.
 
 use std::convert::Infallible;
 use std::pin::pin;
@@ -28,6 +31,7 @@ use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 
 use crate::forward::Proxy;
+use crate::tls::{ClientCertified, ServerTls};
 
 /// How long a client has to send a request head (also bounds idle
 /// keep-alive connections).
@@ -89,8 +93,9 @@ impl Handler for Management {
     }
 }
 
-/// Serves `handler` on `listener` until `stop` is cancelled. Connection
-/// tasks go into `tracker`, so the caller can wait for them to finish.
+/// Serves `handler` on `listener` until `stop` is cancelled, over TLS when
+/// `tls` is set. Connection tasks go into `tracker`, so the caller can
+/// wait for them to finish.
 pub(crate) async fn serve(
     listener: TcpListener,
     handler: Arc<dyn Handler>,
@@ -98,6 +103,7 @@ pub(crate) async fn serve(
     tracker: TaskTracker,
     stop: Cancellation,
     clock: Arc<dyn Clock>,
+    tls: Option<ServerTls>,
 ) {
     let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
@@ -119,34 +125,76 @@ pub(crate) async fn serve(
         };
         let handler = Arc::clone(&handler);
         let stop = stop.clone();
+        let tls = tls.clone();
+        let clock = Arc::clone(&clock);
         let _task = tracker.spawn(async move {
             let _slot = slot;
-            let service = service_fn(move |request: Request<Incoming>| {
-                let handler = Arc::clone(&handler);
-                async move { Ok::<_, Infallible>(respond(&*handler, request, max_body).await) }
-            });
-            let mut builder = http1::Builder::new();
-            builder
-                .timer(TokioTimer::new())
-                .header_read_timeout(HEADER_TIMEOUT);
-            let connection = builder.serve_connection(TokioIo::new(stream), service);
-            let mut connection = pin!(connection);
-            let finished = tokio::select! {
-                result = connection.as_mut() => Some(result),
-                () = stop.cancelled() => None,
+            let Some(tls) = tls else {
+                connection(TokioIo::new(stream), handler, max_body, stop, false).await;
+                return;
             };
-            let result = match finished {
-                Some(result) => result,
-                None => {
-                    // Finishes the request in flight, then closes.
-                    connection.as_mut().graceful_shutdown();
-                    connection.await
+            let handshake = tokio::select! {
+                handshake = tls.acceptor.accept(stream) => handshake,
+                () = clock.sleep(HEADER_TIMEOUT) => {
+                    tracing::debug!("a client did not finish the TLS handshake in time");
+                    return;
                 }
+                () = stop.cancelled() => return,
             };
-            if let Err(error) = result {
-                tracing::debug!(%error, "a connection ended with an error");
+            match handshake {
+                Ok(stream) => {
+                    // Set only for a certificate the client CA issued:
+                    // the verifier fails the handshake for any other.
+                    let certified =
+                        tls.client_ca && stream.get_ref().1.peer_certificates().is_some();
+                    connection(TokioIo::new(stream), handler, max_body, stop, certified).await;
+                }
+                // Debug only: port scans and clients without a certificate
+                // would otherwise fill the log.
+                Err(error) => tracing::debug!(%error, "a TLS handshake failed"),
             }
         });
+    }
+}
+
+/// Serves the HTTP/1.1 requests of one connection until it ends or `stop`
+/// is cancelled; `certified` marks its requests with [`ClientCertified`].
+async fn connection<I>(
+    io: I,
+    handler: Arc<dyn Handler>,
+    max_body: usize,
+    stop: Cancellation,
+    certified: bool,
+) where
+    I: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
+{
+    let service = service_fn(move |mut request: Request<Incoming>| {
+        let handler = Arc::clone(&handler);
+        if certified {
+            request.extensions_mut().insert(ClientCertified);
+        }
+        async move { Ok::<_, Infallible>(respond(&*handler, request, max_body).await) }
+    });
+    let mut builder = http1::Builder::new();
+    builder
+        .timer(TokioTimer::new())
+        .header_read_timeout(HEADER_TIMEOUT);
+    let connection = builder.serve_connection(io, service);
+    let mut connection = pin!(connection);
+    let finished = tokio::select! {
+        result = connection.as_mut() => Some(result),
+        () = stop.cancelled() => None,
+    };
+    let result = match finished {
+        Some(result) => result,
+        None => {
+            // Finishes the request in flight, then closes.
+            connection.as_mut().graceful_shutdown();
+            connection.await
+        }
+    };
+    if let Err(error) = result {
+        tracing::debug!(%error, "a connection ended with an error");
     }
 }
 

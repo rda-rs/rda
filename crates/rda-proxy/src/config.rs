@@ -16,6 +16,7 @@ use rda_http::ratelimit::{DEFAULT_GLOBAL_PER_SECOND, INVALID_REQUEST_LIMIT};
 use rda_model::secret::{TOKEN_VARIABLES, Token};
 
 use crate::cluster::Unavailable;
+use crate::tls::{ClientCa, ServerTls};
 
 /// The most bot tokens one proxy forwards for. The token list is fixed at
 /// start-up and never grows with traffic.
@@ -36,7 +37,22 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--secret-file",
         "RDA_PROXY_SECRET_FILE",
-        "File with the proxy secret clients must send (required off loopback)",
+        "File with the proxy secret clients must send (off loopback this or --tls-client-ca-file is required)",
+    ),
+    (
+        "--tls-cert-file",
+        "RDA_PROXY_TLS_CERT_FILE",
+        "PEM certificate chain to serve the --listen port over TLS with (with --tls-key-file)",
+    ),
+    (
+        "--tls-key-file",
+        "RDA_PROXY_TLS_KEY_FILE",
+        "PEM private key of --tls-cert-file",
+    ),
+    (
+        "--tls-client-ca-file",
+        "RDA_PROXY_TLS_CLIENT_CA_FILE",
+        "PEM CA certificates: clients must present a certificate one of them issued (mutual TLS)",
     ),
     (
         "--tokens-file",
@@ -131,6 +147,8 @@ pub(crate) struct RestConfig {
     pub(crate) metrics_listen: SocketAddr,
     /// The secret clients must send, if any.
     pub(crate) secret: Option<ProxySecret>,
+    /// TLS on the data port, if configured.
+    pub(crate) tls: Option<ServerTls>,
     /// The bot tokens forwarded for.
     pub(crate) tokens: Vec<Token>,
     /// Requests per second per bot.
@@ -231,6 +249,7 @@ impl RestConfig {
             }
             None => None,
         };
+        let tls = crate::tls::load(&value, &read, ClientCa::Required)?;
         let tokens = match value("--tokens-file") {
             Some((source, path)) => tokens(&read(&source, &path)?, &source)?,
             None => vec![token_from_env(sources)?],
@@ -258,6 +277,7 @@ impl RestConfig {
             listen,
             metrics_listen,
             secret,
+            tls,
             tokens,
             global_limit,
             invalid_request_limit: in_range(
@@ -277,13 +297,16 @@ impl RestConfig {
         Ok(config)
     }
 
-    /// Refuses to serve proxied requests off loopback without a secret:
-    /// anyone who reached the port could otherwise use the bot's limits.
+    /// Refuses to serve proxied requests off loopback without a secret or
+    /// client certificates: anyone who reached the port could otherwise
+    /// use the bot's limits.
     fn check_exposure(&self) -> Result<(), ConfigError> {
-        if self.secret.is_none() && !self.listen.ip().is_loopback() {
+        let client_certificates = self.tls.as_ref().is_some_and(|tls| tls.client_ca);
+        if self.secret.is_none() && !client_certificates && !self.listen.ip().is_loopback() {
             return Err(ConfigError::Invalid(format!(
-                "the proxy listens on {} without a proxy secret; set `--secret-file` \
-                 (or RDA_PROXY_SECRET_FILE) or listen on a loopback address",
+                "the proxy listens on {} without a proxy secret or client certificates; set \
+                 `--secret-file` (or RDA_PROXY_SECRET_FILE), require client certificates with \
+                 `--tls-client-ca-file`, or listen on a loopback address",
                 self.listen
             )));
         }
@@ -514,6 +537,10 @@ mod tests {
             "secret.txt" => Ok("proxy-secret\n".to_owned()),
             "tokens.txt" => Ok("# bots\nbot-one.a\n\nBot bot-two.b\nbot-one.a\n".to_owned()),
             "redis.txt" => Ok("redis://:hunter2@10.0.0.5:6379/2\n".to_owned()),
+            pem if pem.ends_with(".pem") => std::fs::read_to_string(format!(
+                "{}/../rda-rt/tests/fixtures/tls/{pem}",
+                env!("CARGO_MANIFEST_DIR")
+            )),
             _ => Err(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
                 "not found",
@@ -569,6 +596,25 @@ mod tests {
     fn non_loopback_listening_needs_a_secret() {
         let error = load(&["--listen", "0.0.0.0:8080"], &[("RDA_TOKEN", "abc.def")]).unwrap_err();
         assert!(matches!(&error, ConfigError::Invalid(m) if m.contains("--secret-file")));
+    }
+
+    #[test]
+    fn client_certificates_also_allow_non_loopback_listening() {
+        let token = [("RDA_TOKEN", "abc.def")];
+        let server = [
+            "--listen",
+            "0.0.0.0:8443",
+            "--tls-cert-file",
+            "server.pem",
+            "--tls-key-file",
+            "server-key.pem",
+        ];
+        // TLS alone authenticates nobody.
+        assert!(load(&server, &token).is_err());
+        let mutual = [&server[..], &["--tls-client-ca-file", "ca.pem"]].concat();
+        let config = load(&mutual, &token).unwrap();
+        assert!(config.secret.is_none());
+        assert!(config.tls.unwrap().client_ca);
     }
 
     #[test]

@@ -396,6 +396,7 @@ async fn start(proxy: Arc<Proxy>) -> (String, String, TaskTracker) {
         tracker.clone(),
         stop.clone(),
         clock.clone(),
+        None,
     ));
     let handler: Arc<dyn Handler> = Arc::new(Management(proxy));
     tokio::spawn(serve(
@@ -405,6 +406,7 @@ async fn start(proxy: Arc<Proxy>) -> (String, String, TaskTracker) {
         tracker.clone(),
         stop,
         clock,
+        None,
     ));
     (urls.0, urls.1, tracker)
 }
@@ -614,4 +616,84 @@ impl std::io::Write for Capture {
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
+}
+
+/// TLS with required client certificates from the test CA, as
+/// `--tls-cert-file`, `--tls-key-file` and `--tls-client-ca-file` set it.
+fn mutual_tls() -> crate::tls::ServerTls {
+    let value = |flag: &str| {
+        let file = match flag {
+            "--tls-cert-file" => "server.pem",
+            "--tls-key-file" => "server-key.pem",
+            "--tls-client-ca-file" => "ca.pem",
+            _ => return None,
+        };
+        Some((flag.to_owned(), file.to_owned()))
+    };
+    let read = |_: &str, file: &str| Ok(tls_fixture_text(file));
+    crate::tls::load(&value, &read, crate::tls::ClientCa::Required)
+        .unwrap()
+        .unwrap()
+}
+
+fn tls_fixture_text(file: &str) -> String {
+    std::fs::read_to_string(format!(
+        "{}/../rda-rt/tests/fixtures/tls/{file}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mutual_tls_admits_only_clients_with_a_certificate_from_the_ca() {
+    use rda_http::proxy::{Identity, ProxyTls, TrustRoots};
+
+    let discord = Discord::ok();
+    let data = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("https://{}/api/v10", data.local_addr().unwrap());
+    let tracker = TaskTracker::new();
+    tokio::spawn(serve(
+        data,
+        Arc::new(proxy(&discord, 10_000)),
+        1 << 20,
+        tracker.clone(),
+        tracker.cancellation().child(),
+        Arc::new(RealClock::new()),
+        Some(mutual_tls()),
+    ));
+    let pem = |file: &str| tls_fixture_text(file).into_bytes();
+    let ca = TrustRoots::from_pem(&pem("ca.pem")).unwrap();
+    let client_with = |tls: ProxyTls| {
+        let runtime = TokioRuntime::new(TaskTracker::new());
+        let (http, _task) = Http::builder(Token::new(TOKEN).unwrap())
+            .base_url("https://discord.test/api/v10")
+            .rest_proxy(
+                RestProxy::new(&url)
+                    .secret(ProxySecret::new(SECRET).unwrap())
+                    .tls(tls),
+            )
+            .build(&runtime, Arc::new(RealClock::new()))
+            .unwrap();
+        http
+    };
+    let wait = Duration::from_secs(5);
+    let worker = client_with(
+        ProxyTls::new()
+            .trust(ca.clone())
+            .identity(Identity::from_pem(&pem("client.pem"), &pem("client-key.pem")).unwrap()),
+    );
+    worker.request(&messages(), None, wait).await.unwrap();
+    assert_eq!(discord.seen().len(), 1);
+
+    let anonymous = client_with(ProxyTls::new().trust(ca.clone()));
+    assert!(anonymous.request(&messages(), None, wait).await.is_err());
+    let intruder = client_with(ProxyTls::new().trust(ca).identity(
+        Identity::from_pem(&pem("other-client.pem"), &pem("other-client-key.pem")).unwrap(),
+    ));
+    assert!(intruder.request(&messages(), None, wait).await.is_err());
+    assert_eq!(
+        discord.seen().len(),
+        1,
+        "refused clients never reach Discord"
+    );
 }

@@ -419,12 +419,29 @@ pub fn client_config_with(
     Ok(config)
 }
 
+/// Which client certificates a server built with [`acceptor`] asks for.
+///
+/// For RDA's own crates; not part of the stable API.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub enum ClientCertificates<'a> {
+    /// None are asked for.
+    None,
+    /// Every client must present one these authorities issued, or the
+    /// handshake fails.
+    Required(&'a TrustRoots),
+    /// Clients may present one; a certificate these authorities did not
+    /// issue fails the handshake, no certificate does not.
+    Optional(&'a TrustRoots),
+}
+
 /// A `tokio-rustls` acceptor that presents `identity` with the
 /// [selected](TlsBackend::selected) backend and rustls's safe default
-/// protocol versions. With `clients`, every client must present a
-/// certificate those authorities issued, or the handshake fails; without,
-/// no client certificate is asked for. `alpn` lists the protocols offered
-/// (empty for none).
+/// protocol versions, asking for `clients` certificates. `alpn` lists the
+/// protocols offered (empty for none).
+///
+/// After the handshake, the connection's peer certificates are set exactly
+/// when the client presented a certificate that was verified.
 ///
 /// For RDA's own crates: the type is tokio-rustls's, so this is not part
 /// of the stable API.
@@ -436,21 +453,30 @@ pub fn client_config_with(
 #[doc(hidden)]
 pub fn acceptor(
     identity: &Identity,
-    clients: Option<&TrustRoots>,
+    clients: ClientCertificates<'_>,
     alpn: &[&[u8]],
 ) -> Result<tokio_rustls::TlsAcceptor, TlsError> {
     let provider = crypto_provider()?;
     let builder = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
         .with_safe_default_protocol_versions()
         .map_err(TlsError::setup)?;
-    let builder = match clients {
-        Some(clients) => {
+    let (roots, optional) = match clients {
+        ClientCertificates::None => (None, false),
+        ClientCertificates::Required(roots) => (Some(roots), false),
+        ClientCertificates::Optional(roots) => (Some(roots), true),
+    };
+    let builder = match roots {
+        Some(roots) => {
             let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
-                clients.store()?,
+                roots.store()?,
                 provider,
-            )
-            .build()
-            .map_err(|error| {
+            );
+            let verifier = if optional {
+                verifier.allow_unauthenticated()
+            } else {
+                verifier
+            };
+            let verifier = verifier.build().map_err(|error| {
                 TlsError::new(
                     "cannot check client certificates against the CA",
                     Some(Box::new(error)),
@@ -543,12 +569,13 @@ mod tests {
             include_bytes!("../tests/fixtures/tls/other-client-key.pem");
 
         /// Runs one handshake over an in-memory pipe and an echo of one
-        /// byte; `Err` with the side that failed.
+        /// byte; whether the server saw a verified client certificate, or
+        /// `Err` with the side that failed.
         async fn handshake(
-            server_clients: Option<&TrustRoots>,
+            server_clients: ClientCertificates<'_>,
             client_roots: &TrustRoots,
             client: Option<&Identity>,
-        ) -> Result<(), &'static str> {
+        ) -> Result<bool, &'static str> {
             let server = Identity::from_pem(SERVER, SERVER_KEY).unwrap();
             let acceptor = acceptor(&server, server_clients, &[]).unwrap();
             let connector = tokio_rustls::TlsConnector::from(Arc::new(
@@ -557,10 +584,12 @@ mod tests {
             let (near, far) = tokio::io::duplex(16 * 1024);
             let serving = tokio::spawn(async move {
                 let mut stream = acceptor.accept(far).await.map_err(|_| "server")?;
+                let certified = stream.get_ref().1.peer_certificates().is_some();
                 let mut byte = [0; 1];
                 stream.read_exact(&mut byte).await.map_err(|_| "server")?;
                 stream.write_all(&byte).await.map_err(|_| "server")?;
-                stream.flush().await.map_err(|_| "server")
+                stream.flush().await.map_err(|_| "server")?;
+                Ok(certified)
             });
             let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
             let client_side = async {
@@ -574,7 +603,7 @@ mod tests {
             };
             let client_result = client_side.await;
             let server_result = serving.await.unwrap();
-            server_result.and(client_result)
+            client_result.and(server_result)
         }
 
         #[test]
@@ -597,7 +626,7 @@ mod tests {
             let wrong = Identity::from_pem(CLIENT, OTHER_CLIENT_KEY).unwrap();
             let error = client_config_with(&[], None, Some(&wrong)).unwrap_err();
             assert!(error.to_string().contains("together"), "{error}");
-            assert!(acceptor(&wrong, None, &[]).is_err());
+            assert!(acceptor(&wrong, ClientCertificates::None, &[]).is_err());
         }
 
         #[tokio::test]
@@ -605,14 +634,21 @@ mod tests {
             let ca = TrustRoots::from_pem(CA).unwrap();
             let client = Identity::from_pem(CLIENT, CLIENT_KEY).unwrap();
             let intruder = Identity::from_pem(OTHER_CLIENT, OTHER_CLIENT_KEY).unwrap();
-            assert_eq!(handshake(Some(&ca), &ca, Some(&client)).await, Ok(()));
-            assert!(handshake(Some(&ca), &ca, None).await.is_err());
-            assert!(handshake(Some(&ca), &ca, Some(&intruder)).await.is_err());
+            let required = ClientCertificates::Required(&ca);
+            assert_eq!(handshake(required, &ca, Some(&client)).await, Ok(true));
+            assert!(handshake(required, &ca, None).await.is_err());
+            assert!(handshake(required, &ca, Some(&intruder)).await.is_err());
+            // Optional: no certificate passes unverified, a foreign one fails.
+            let optional = ClientCertificates::Optional(&ca);
+            assert_eq!(handshake(optional, &ca, Some(&client)).await, Ok(true));
+            assert_eq!(handshake(optional, &ca, None).await, Ok(false));
+            assert!(handshake(optional, &ca, Some(&intruder)).await.is_err());
             // Without client roots no certificate is asked for.
-            assert_eq!(handshake(None, &ca, None).await, Ok(()));
+            let none = ClientCertificates::None;
+            assert_eq!(handshake(none, &ca, Some(&client)).await, Ok(false));
             // A server from a CA the client does not trust is refused.
             let other = TrustRoots::from_pem(OTHER_CA).unwrap();
-            assert!(handshake(None, &other, None).await.is_err());
+            assert!(handshake(none, &other, None).await.is_err());
         }
     }
 }
