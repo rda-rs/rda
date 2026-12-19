@@ -17,6 +17,7 @@ use tokio::sync::oneshot;
 use crate::call::{self, Call, CallState, Control, Settings};
 use crate::error::VoiceError;
 use crate::metrics::Metrics;
+use crate::pool::{DEFAULT_CALLS_PER_THREAD, MixerPool};
 
 #[derive(Default)]
 struct State {
@@ -35,6 +36,7 @@ struct Inner {
     #[cfg(feature = "receive")]
     receive: bool,
     metrics: Arc<Metrics>,
+    mixers: Arc<MixerPool>,
     state: Mutex<State>,
 }
 
@@ -95,6 +97,7 @@ pub struct VoiceBuilder {
     #[cfg(feature = "receive")]
     receive: bool,
     metrics: Option<Arc<dyn MetricsSink>>,
+    calls_per_mixer_thread: usize,
 }
 
 impl fmt::Debug for VoiceBuilder {
@@ -162,6 +165,22 @@ impl VoiceBuilder {
         self
     }
 
+    /// How many calls share a mixer thread before the manager starts
+    /// another one. Default 16; 0 counts as 1.
+    ///
+    /// The audio of calls (pacing, mixing, encoding, encryption) runs on
+    /// a few OS threads of the manager, separate from the application's
+    /// runtime. Threads start as calls need them, up to the number of CPU
+    /// cores; beyond that, calls go to the least busy thread. Lower the
+    /// number when calls mix many tracks or encode a lot (each such call
+    /// takes more of a thread's 20 ms per frame), raise it for calls that
+    /// mostly play single Opus tracks, which are sent without encoding.
+    #[must_use]
+    pub fn calls_per_mixer_thread(mut self, calls: usize) -> Self {
+        self.calls_per_mixer_thread = calls;
+        self
+    }
+
     #[cfg(test)]
     pub(crate) fn plain(mut self) -> Self {
         self.plain = true;
@@ -185,6 +204,7 @@ impl VoiceBuilder {
                 #[cfg(feature = "receive")]
                 receive: self.receive,
                 metrics,
+                mixers: Arc::new(MixerPool::with_cores(self.calls_per_mixer_thread)),
                 state: Mutex::new(State::default()),
             }),
         }
@@ -206,6 +226,7 @@ impl Voice {
             #[cfg(feature = "receive")]
             receive: false,
             metrics: None,
+            calls_per_mixer_thread: DEFAULT_CALLS_PER_THREAD,
         }
     }
 
@@ -326,6 +347,7 @@ impl Voice {
             join_timeout: self.inner.join_timeout,
             plain: self.inner.plain,
             metrics: Arc::clone(&self.inner.metrics),
+            mixers: Arc::clone(&self.inner.mixers),
             sender: Arc::new(move || weak.upgrade()?.state().sender.clone()),
             on_end: Box::new(move || {
                 if let Some(inner) = ended.upgrade() {

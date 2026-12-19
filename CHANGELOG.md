@@ -10,6 +10,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `VoiceBuilder::calls_per_mixer_thread(n)` sets how many calls share a
+  mixer thread (default 16).
 - Voice metrics: `rda_voice_dave_transitions_total`,
   `rda_voice_dave_failures_total{kind}` and `rda_voice_dave_required_total`.
   `VoiceBuilder::metrics(sink)` and `Voice::attach_metrics(sink)` choose
@@ -3908,6 +3910,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Voice calls no longer start an OS thread each: their audio runs on a
+  pool of mixer threads per voice manager, up to one per CPU core.
 - Components on the answers of prefix commands now work: `ctx.reply_view`,
   `ctx.open_view`, `ctx.views()`, persistent Views,
   `ctx.wait_for_component`, `ctx.collect_components`,

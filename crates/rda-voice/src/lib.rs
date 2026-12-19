@@ -61,6 +61,7 @@ mod metrics;
 mod mixer;
 mod pacer;
 mod player;
+mod pool;
 #[cfg(feature = "receive")]
 pub mod receive;
 mod rtp;

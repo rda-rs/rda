@@ -150,9 +150,11 @@ meant for files uploaded by users.
 - Packets are encrypted with AES-256-GCM when the voice server offers it,
   otherwise with XChaCha20-Poly1305. In end-to-end encrypted calls this
   transport encryption wraps the end-to-end encrypted frame.
-- Each call's audio runs on a thread of its own, paced on absolute 20 ms
-  deadlines with a timer independent of your async runtime, so a busy
-  runtime does not make the audio stutter. A frame more than 40 ms late
+- The calls' audio runs on a few mixer threads of the voice manager,
+  paced on absolute 20 ms deadlines with timers independent of your
+  async runtime, so a busy runtime does not make the audio stutter. A
+  thread takes 16 calls before another starts, up to one thread per CPU
+  core (`Voice::builder().calls_per_mixer_thread(n)` changes the 16). A frame more than 40 ms late
   is dropped (`call.stats().frames_late`) rather than played late. When
   playback ends, stops or pauses, five frames of silence are sent so the
   listeners' decoders do not blend the next sound into the last.

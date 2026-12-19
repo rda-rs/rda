@@ -1,17 +1,18 @@
-//! The mixer thread: paces, mixes, encrypts and sends one call's audio.
+//! The audio task of a call: paces, mixes, encrypts and sends its audio.
 //!
-//! Each call has a dedicated OS thread for its audio, so a busy or
-//! stalled async runtime does not delay frames. Every 20 ms deadline of
+//! The task runs on one of the voice manager's mixer threads
+//! ([`MixerPool`]), so a busy or stalled async runtime does not delay
+//! frames. Every 20 ms deadline of
 //! the [`Pacer`] it asks the [`Mixer`] for a frame, end-to-end encrypts it
 //! (DAVE), wraps it in an encrypted RTP packet and hands it to a
 //! non-blocking UDP socket. When the audio stops it sends five silence
 //! frames and stops speaking.
 //!
-//! The thread waits on the call's [`Clock`] inside a small runtime of its
-//! own (timers only), so its timing does not depend on the application's
-//! runtime. A voice manager with a custom clock (a test clock) runs the
-//! wait on the application's runtime instead, where that clock's timers
-//! live.
+//! A mixer thread waits on the call's [`Clock`] inside a small runtime of
+//! its own (timers only), so its timing does not depend on the
+//! application's runtime. A voice manager with a custom clock (a test
+//! clock) gives each call a thread of its own that waits on the
+//! application's runtime instead, where that clock's timers live.
 //!
 //! Commands arrive over a channel: from the call's driver (connect,
 //! disconnect, shut down) and from the call and track handles (play,
@@ -32,6 +33,7 @@ use crate::gateway::connection::Session;
 use crate::gateway::payload::SPEAKING_MICROPHONE;
 use crate::mixer::{Command, Mixer};
 use crate::pacer::{FRAME, Pacer, Tick};
+use crate::pool::MixerPool;
 use crate::rtp::{RtpState, SILENCE_FRAME, SILENCE_FRAMES};
 use crate::track::TrackEnd;
 
@@ -58,33 +60,34 @@ pub(crate) struct Settings {
     pub(crate) active: Arc<AtomicBool>,
 }
 
-/// Starts the mixer thread of a call, which runs until
+/// Starts the audio task of a call on a thread of `pool` (or, with a
+/// custom clock, on a thread of its own), which runs until
 /// [`Command::Shutdown`] or until every command sender is gone.
-pub(crate) fn spawn(settings: Settings, commands: mpsc::UnboundedReceiver<Command>) {
-    let spawned = std::thread::Builder::new()
-        .name("rda-voice-mixer".to_owned())
-        .spawn(move || run(settings, commands));
+pub(crate) fn spawn(
+    settings: Settings,
+    commands: mpsc::UnboundedReceiver<Command>,
+    pool: &Arc<MixerPool>,
+) {
+    let spawned = match settings.runtime.clone() {
+        Some(handle) => std::thread::Builder::new()
+            .name("rda-voice-mixer".to_owned())
+            .spawn(move || handle.block_on(Player::new(settings).run(commands)))
+            .map(drop),
+        None => {
+            // The task keeps the pool, and so its thread, until it has
+            // sent its closing silence, even when the manager and the
+            // call are gone by then.
+            let pool_kept = Arc::clone(pool);
+            pool.spawn(async move {
+                Player::new(settings).run(commands).await;
+                drop(pool_kept);
+            })
+        }
+    };
     if let Err(error) = spawned {
         // The commands' receiver is gone with the closure: tracks end at
         // once and the call stays silent.
         tracing::error!(%error, "could not start a voice mixer thread; the call stays silent");
-    }
-}
-
-fn run(settings: Settings, commands: mpsc::UnboundedReceiver<Command>) {
-    let runtime = settings.runtime.clone();
-    let player = Player::new(settings);
-    match runtime {
-        Some(handle) => handle.block_on(player.run(commands)),
-        None => match tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-        {
-            Ok(runtime) => runtime.block_on(player.run(commands)),
-            Err(error) => {
-                tracing::error!(%error, "could not start the voice mixer's timer; the call stays silent");
-            }
-        },
     }
 }
 

@@ -28,6 +28,7 @@ use crate::input::Input;
 use crate::metrics::Metrics;
 use crate::mixer::{self, Track};
 use crate::player::{self, Counters};
+use crate::pool::MixerPool;
 #[cfg(feature = "receive")]
 use crate::receive::{self, task::ReceiveTask};
 use crate::track::{Shared, TrackEnd, TrackHandle, TrackId};
@@ -168,6 +169,8 @@ pub(crate) struct Settings {
     pub(crate) plain: bool,
     /// The manager's metrics sink.
     pub(crate) metrics: Arc<Metrics>,
+    /// The manager's mixer threads.
+    pub(crate) mixers: Arc<MixerPool>,
     pub(crate) sender: SenderSource,
     /// Called once when the driver stops.
     pub(crate) on_end: Box<dyn FnOnce() + Send>,
@@ -425,6 +428,7 @@ pub(crate) fn spawn(settings: Settings) -> Call {
             active: Arc::clone(&active),
         },
         commands,
+        &settings.mixers,
     );
     let call = Call {
         guild: settings.guild,
