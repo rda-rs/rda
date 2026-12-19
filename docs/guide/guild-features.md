@@ -68,6 +68,27 @@ Moving an event to an external place needs an end time in the same edit;
 RDA sends the fields Discord requires for the new place (an empty
 channel, the location) by itself.
 
+A repeating event takes a `RecurrenceRule` (`rda::http::api`). Discord
+accepts only a few shapes of rule from bots, and RDA checks them before
+sending: every day on one of the sets Monday to Friday, Tuesday to
+Saturday, Sunday to Thursday, Friday and Saturday, Saturday and Sunday,
+or Sunday and Monday; every week (or every other week, `interval(2)`) on
+one weekday; every month on one weekday of one week; every year on one
+date. `count`, `end` and `by_year_day` cannot be set by bots.
+
+```rust
+use rda::http::api::RecurrenceRule;
+use rda::model::scheduled_event::{RecurrenceRuleFrequency, RecurrenceRuleWeekday};
+
+guild
+    .create_scheduled_event(&ctx, "Game night", start, EventLocation::Voice(lounge))
+    .recurrence(
+        RecurrenceRule::new(RecurrenceRuleFrequency::Weekly, start)
+            .by_weekday([RecurrenceRuleWeekday::Friday]),
+    )
+    .await?;
+```
+
 `fetch_scheduled_events` and `fetch_scheduled_event` read events (add
 `.with_user_count()` for the number of subscribers), and
 `delete_scheduled_event` removes one. `scheduled_event_users(event)` is a

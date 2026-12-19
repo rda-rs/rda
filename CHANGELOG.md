@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Scheduled event recurrence rules are checked before sending against
+  the shapes Discord accepts from bots (weekday sets of daily events, one
+  weekday for weekly and monthly events, one date for yearly events,
+  `interval` 2 only for weekly events, no `count`, `end` or
+  `by_year_day`); a rule outside them is a user error.
 - `AutoModTrigger::member_profile(keywords)` creates auto moderation
   rules that check member profiles (with `regex` and `allow` like keyword
   rules), and `AutoModAction::block_interactions()` keeps a flagged

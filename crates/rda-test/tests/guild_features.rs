@@ -187,6 +187,93 @@ async fn bad_scheduled_events_are_refused_before_sending() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn recurrence_rules_are_checked_against_what_discord_accepts() {
+    use rda_http::api::{ByNWeekday, RecurrenceRule};
+    use rda_model::scheduled_event::{
+        RecurrenceRuleFrequency as Frequency, RecurrenceRuleMonth as Month,
+        RecurrenceRuleWeekday as Day,
+    };
+
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, EVENTS, MockResponse::json(200, event_json()));
+    discord.respond_always(Method::Patch, EVENT, MockResponse::json(200, event_json()));
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let event = ScheduledEventId::new(12).unwrap();
+    let start = time("2027-01-01T18:00:00Z");
+    let rule = |frequency| RecurrenceRule::new(frequency, start);
+    let create = |rule: RecurrenceRule| {
+        guild
+            .create_scheduled_event(&http, "Meetup", start, EventLocation::external("Hall"))
+            .end(start)
+            .recurrence(rule)
+    };
+
+    let accepted = [
+        rule(Frequency::Daily).by_weekday([Day::Sunday, Day::Monday]),
+        rule(Frequency::Daily).by_weekday([
+            Day::Sunday,
+            Day::Monday,
+            Day::Tuesday,
+            Day::Wednesday,
+            Day::Thursday,
+        ]),
+        rule(Frequency::Weekly)
+            .interval(2)
+            .by_weekday([Day::Wednesday]),
+        rule(Frequency::Monthly).by_n_weekday([ByNWeekday::new(Day::Wednesday, 4)]),
+        rule(Frequency::Yearly)
+            .by_month([Month::July])
+            .by_month_day([24]),
+        rule(Frequency::Daily),
+    ];
+    for rule in accepted {
+        create(rule).await.unwrap();
+    }
+    let refused = [
+        rule(Frequency::Daily).count(3),
+        rule(Frequency::Weekly).by_year_day([5]),
+        rule(Frequency::Daily).by_weekday([Day::Monday, Day::Wednesday]),
+        rule(Frequency::Weekly).by_weekday([Day::Monday, Day::Friday]),
+        rule(Frequency::Monthly).by_weekday([Day::Monday]),
+        rule(Frequency::Monthly).by_n_weekday([ByNWeekday::new(Day::Monday, 6)]),
+        rule(Frequency::Weekly).by_n_weekday([ByNWeekday::new(Day::Monday, 1)]),
+        rule(Frequency::Yearly).by_month([Month::July]),
+        rule(Frequency::Monthly)
+            .by_month([Month::July])
+            .by_month_day([24]),
+        rule(Frequency::Weekly)
+            .by_weekday([Day::Monday])
+            .by_n_weekday([ByNWeekday::new(Day::Monday, 1)]),
+        rule(Frequency::Daily).interval(2),
+        rule(Frequency::Weekly).interval(3),
+    ];
+    for rule in refused {
+        let error = create(rule).await.unwrap_err();
+        assert!(error.is_user(), "{error}");
+    }
+    let edit = guild
+        .edit_scheduled_event(&http, event)
+        .recurrence(rule(Frequency::Weekly).by_weekday([]))
+        .await
+        .unwrap_err();
+    assert!(edit.is_user(), "{edit}");
+    guild
+        .edit_scheduled_event(&http, event)
+        .recurrence(rule(Frequency::Weekly).by_weekday([Day::Friday]))
+        .await
+        .unwrap();
+
+    assert_eq!(discord.calls_to(Method::Post, EVENTS).len(), 6);
+    let edits = discord.calls_to(Method::Patch, EVENT);
+    assert_eq!(edits.len(), 1);
+    assert_eq!(
+        body(&edits[0])["recurrence_rule"],
+        json!({"by_weekday": [4], "frequency": 2, "start": "2027-01-01T18:00:00.000+00:00"})
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn scheduled_events_are_edited_moved_and_their_status_changed() {
     let discord = MockDiscord::new();
     discord.respond_always(Method::Patch, EVENT, MockResponse::json(200, event_json()));
