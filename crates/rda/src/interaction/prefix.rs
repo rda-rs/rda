@@ -90,6 +90,9 @@ mod message;
 pub(crate) use message::read_message;
 #[cfg_attr(not(feature = "gateway"), allow(dead_code, unused_imports))]
 mod dispatch;
+mod text;
+
+pub use text::{CodeBlock, KeyValueArgs};
 #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
 mod edits;
 #[cfg(feature = "cache")]

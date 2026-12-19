@@ -1724,3 +1724,63 @@ async fn greedy_lists_and_flags_are_read_from_the_text() {
     assert!(callbacks[0].contains("pong, loud true"), "{}", callbacks[0]);
     running.stop_within(LIMIT).await;
 }
+
+/// Creates an embed
+#[command(prefix)]
+async fn make_embed(
+    ctx: Ctx,
+    #[option(rest)] fields: rda::interaction::prefix::KeyValueArgs,
+) -> Result {
+    let title = fields.get("title").unwrap_or("Untitled");
+    ctx.reply(format!("{title} ({} fields)", fields.len()))
+        .await?;
+    Ok(())
+}
+
+/// Counts lines of code
+#[command(prefix)]
+async fn count_lines(
+    ctx: Ctx,
+    #[option(rest)] code: rda::interaction::prefix::CodeBlock,
+) -> Result {
+    let language = code.language().unwrap_or("plain text");
+    ctx.reply(format!(
+        "{} lines of {language}",
+        code.code().lines().count()
+    ))
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn pairs_and_code_blocks_are_read_from_the_text() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands((make_embed, count_lines))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    // Escaped for the JSON of the message.
+    let script = [
+        r#"!make_embed title=\"Release notes\" color=blue"#,
+        "!make_embed title",
+        r"!count_lines ```rust\nfn a() {}\nfn b() {}\n```",
+        "!count_lines plain",
+    ];
+    for (offset, content) in script.iter().enumerate() {
+        send(&mut running, 100 + offset as u64, 40, content, "").await;
+    }
+    let bodies = posted(&running, script.len()).await;
+    assert_eq!(reply_to(&bodies, "100"), "Release notes (2 fields)");
+    let error = reply_to(&bodies, "101");
+    assert!(
+        error.starts_with("❌ Argument 1: expected a key=value pair"),
+        "{error}"
+    );
+    assert_eq!(reply_to(&bodies, "102"), "2 lines of rust");
+    let error = reply_to(&bodies, "103");
+    assert!(
+        error.starts_with("❌ Argument 1: expected a code block"),
+        "{error}"
+    );
+    running.stop_within(LIMIT).await;
+}

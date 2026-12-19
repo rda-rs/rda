@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `CodeBlock` and `KeyValueArgs` parameter types
+  (`rda::interaction::prefix`): a code span or fenced block with its
+  language, and `key=value` pairs with quoted values. They read the same
+  text from a prefix command and from a slash command's string option.
+  `Args::key_value` in `rda-model` reads one pair.
+
 - `#[option(greedy)]` and `#[option(flag)]` for prefix commands: a
   greedy `Vec<T>` takes one argument or more while they parse (in
   `prefix_only` commands, since Discord has no list options), and a

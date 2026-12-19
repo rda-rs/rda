@@ -374,6 +374,64 @@ impl<'a> Args<'a> {
         }
     }
 
+    /// Reads the next argument as a `key=value` pair, or `None` when only
+    /// whitespace is left. The key is the text before the first `=`; the
+    /// value after it may be quoted like any argument (`title="Release
+    /// notes"`), and is empty for `key=` followed by whitespace.
+    ///
+    /// # Errors
+    ///
+    /// [`ArgErrorKind::Invalid`] for an argument without `=` or with an
+    /// empty key, and the errors of [`token`](Self::token) for the value.
+    /// On error the cursor does not move.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::utils::args::Args;
+    ///
+    /// let mut args = Args::new(r#"color=red title="Release notes" note="#)?;
+    /// let (key, value) = args.key_value()?.unwrap();
+    /// assert_eq!((key, &*value), ("color", "red"));
+    /// let (key, value) = args.key_value()?.unwrap();
+    /// assert_eq!((key, &*value), ("title", "Release notes"));
+    /// let (key, value) = args.key_value()?.unwrap();
+    /// assert_eq!((key, &*value), ("note", ""));
+    /// assert!(args.key_value()?.is_none());
+    /// # Ok::<(), rda_model::utils::args::ArgError>(())
+    /// ```
+    pub fn key_value(&mut self) -> Result<Option<(&'a str, Cow<'a, str>)>, ArgError> {
+        const EXPECTED: &str = "a key=value pair";
+        let rest = &self.input[self.offset..];
+        let start = self.offset + (rest.len() - rest.trim_start().len());
+        let word_end = self.input[start..]
+            .find(char::is_whitespace)
+            .map_or(self.input.len(), |end| start + end);
+        if start == word_end {
+            return Ok(None);
+        }
+        if self.read >= MAX_ARGUMENTS {
+            return Err(self.error(ArgErrorKind::TooManyArguments { max: MAX_ARGUMENTS }, None));
+        }
+        let word = &self.input[start..word_end];
+        let Some(equals) = word.find('=').filter(|&equals| equals > 0) else {
+            return Err(self.error(ArgErrorKind::Invalid { expected: EXPECTED }, Some(word)));
+        };
+        let key = &word[..equals];
+        let value_start = start + equals + 1;
+        let (value, end) = if value_start == word_end {
+            (Cow::Borrowed(""), value_start)
+        } else {
+            match lex::next(self.input, value_start).map_err(|kind| self.error(kind, None))? {
+                Some(lexed) => (lexed.text, lexed.end),
+                None => (Cow::Borrowed(""), value_start),
+            }
+        };
+        self.offset = end;
+        self.read += 1;
+        Ok(Some((key, value)))
+    }
+
     /// Checks that nothing is left after the last argument.
     ///
     /// # Errors

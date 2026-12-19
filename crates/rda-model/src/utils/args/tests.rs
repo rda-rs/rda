@@ -171,3 +171,38 @@ fn never_panics_on_odd_input() {
         let _ = CodeBlock::parse(sample);
     }
 }
+
+#[test]
+fn key_value_pairs_take_quoted_values() {
+    let mut args = Args::new("a=1  b=\u{201C}x y\u{201D} c=\"q\\\"uote\" d= e=f=g").unwrap();
+    let mut pairs = Vec::new();
+    while let Some((key, value)) = args.key_value().unwrap() {
+        pairs.push((key, value.into_owned()));
+    }
+    let expected = [
+        ("a", "1"),
+        ("b", "x y"),
+        ("c", "q\"uote"),
+        ("d", ""),
+        ("e", "f=g"),
+    ];
+    let expected: Vec<_> = expected
+        .iter()
+        .map(|(key, value)| (*key, (*value).to_owned()))
+        .collect();
+    assert_eq!(pairs, expected);
+    assert_eq!(args.arguments_read(), 5);
+
+    for bad in ["plain", "=value"] {
+        let mut args = Args::new(bad).unwrap();
+        let error = args.key_value().unwrap_err();
+        assert!(
+            matches!(error.kind(), ArgErrorKind::Invalid { .. }),
+            "{bad}"
+        );
+        assert_eq!(args.arguments_read(), 0);
+    }
+    let mut args = Args::new("a=\"open").unwrap();
+    let error = args.key_value().unwrap_err();
+    assert!(matches!(error.kind(), ArgErrorKind::UnclosedQuote { .. }));
+}

@@ -257,6 +257,27 @@ with RDA's argument reader (`rda_model::utils::args`):
   in a `#[derive(Args)]` group. The built-in prefix help lists the slash
   form of the options, so it shows a flag as an optional option and
   leaves `greedy` lists out.
+- `CodeBlock` and `KeyValueArgs` (from `rda::interaction::prefix`) read
+  text with structure; take them with `#[option(rest)]` so they get all
+  of it. A `CodeBlock` must be a code span or fenced block (with its
+  language, if named on the first line); `KeyValueArgs` reads
+  `color=red title="Release notes"` (values quoted like any argument, a
+  repeated key keeps its last value). In the slash form both are string
+  options; there a `CodeBlock` also takes plain text as code, since
+  backticks are awkward to type in an option.
+
+  ```rust
+  use rda::interaction::prefix::KeyValueArgs;
+
+  /// Creates an embed
+  #[command(prefix)]
+  async fn embed(ctx: Ctx, #[option(rest)] fields: KeyValueArgs) -> Result {
+      let title = fields.get("title").unwrap_or("Untitled");
+      ctx.reply(format!("{title} ({} fields)", fields.len())).await?;
+      Ok(())
+  }
+  ```
+
 - `min`, `max`, `min_length` and `max_length` are checked by the framework
   for messages, as Discord checks them for slash commands.
 - Text that does not fit gets a reply explaining what is wrong, such as
