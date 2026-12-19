@@ -537,6 +537,9 @@ can also be set with its `RDA_PROXY_*` variable:
 | `--listen` | `RDA_PROXY_LISTEN` | `127.0.0.1:8080` |
 | `--metrics-listen` | `RDA_PROXY_METRICS_LISTEN` | `127.0.0.1:9090` |
 | `--secret-file` | `RDA_PROXY_SECRET_FILE` | none |
+| `--tls-cert-file` | `RDA_PROXY_TLS_CERT_FILE` | none: the data port speaks plain HTTP |
+| `--tls-key-file` | `RDA_PROXY_TLS_KEY_FILE` | none (the private key of `--tls-cert-file`) |
+| `--tls-client-ca-file` | `RDA_PROXY_TLS_CLIENT_CA_FILE` | none: no client certificates are asked for |
 | `--tokens-file` | `RDA_PROXY_TOKENS_FILE` | the token from `RDA_TOKEN`, `RDA_TOKEN_FILE` or `DISCORD_TOKEN` |
 | `--global-limit` | `RDA_PROXY_GLOBAL_LIMIT` | 50 requests per second per bot |
 | `--invalid-request-limit` | `RDA_PROXY_INVALID_REQUEST_LIMIT` | 10,000 per ten minutes |
@@ -556,11 +559,12 @@ Security rules, all on by default:
   line, at most 64; lines starting with `#` are comments). A request
   without a token, with another token or with an OAuth2 bearer token is
   refused; the proxy never adds a token on its own.
-- **A proxy secret off loopback.** To listen on any other address, give
-  it a secret with `--secret-file`; clients send it as
-  `Proxy-Authorization: Bearer <secret>`. Without one the proxy refuses
-  to start (exit code 78). The secret is separate from the bot token, so
-  leaking one does not leak the other.
+- **A proxy secret or client certificates off loopback.** To listen on
+  any other address, give it a secret with `--secret-file` (clients send
+  it as `Proxy-Authorization: Bearer <secret>`), require client
+  certificates with `--tls-client-ca-file` (see below), or both. With
+  neither the proxy refuses to start (exit code 78). The secret is
+  separate from the bot token, so leaking one does not leak the other.
 - **Only Discord API routes.** Paths must start with `/api/v10` and match
   a route of Discord's API; anything else, including `..` segments and
   encoded slashes, is refused without reaching Discord.
@@ -647,13 +651,46 @@ Things to know:
   first being 0.
 - **Plain HTTP carries the token.** Clients send the bot token to the
   proxy in each request; over plain `http://` it crosses that network
-  unencrypted. Keep the proxy on loopback or a private network (the
-  client warns otherwise), or put a TLS-terminating sidecar in front of
-  it.
+  unencrypted. Keep the proxy on loopback, or serve TLS (next section);
+  the client warns about plain `http://` off loopback.
 - **Container image.** `crates/rda-proxy/Dockerfile` builds a small
   image that runs as a non-root user; build it from the repository root
   with `docker build -f crates/rda-proxy/Dockerfile .` and start it with
   `--listen 0.0.0.0:8080` and a secret file.
+
+### TLS and client certificates
+
+`--tls-cert-file` and `--tls-key-file` (PEM: the certificate followed by
+any intermediates, and its private key in PKCS#8, PKCS#1 or SEC1 form)
+make the data port speak HTTPS; the management port stays plain HTTP on
+loopback. `--tls-client-ca-file` (PEM, one or more CA certificates) adds
+mutual TLS: every client must present a certificate one of those CAs
+issued, or the handshake fails and the request never reaches the proxy.
+Client certificates can replace the proxy secret, or be added to it.
+Certificates usually come from a private CA (cert-manager, Vault, a
+service mesh); the files are read once at start-up, so restart the proxy
+to load renewed ones.
+
+The client needs `https://` and the matching settings:
+
+```rust
+use rda_http::proxy::{Identity, ProxyTls, RestProxy, TrustRoots};
+
+let tls = ProxyTls::new()
+    .trust(TrustRoots::from_pem(&std::fs::read("/run/certs/ca.pem")?)?)
+    .identity(Identity::from_pem(
+        &std::fs::read("/run/certs/bot.pem")?,
+        &std::fs::read("/run/certs/bot-key.pem")?,
+    )?);
+let (http, _limiter) = Http::builder(token.clone())
+    .rest_proxy(RestProxy::new("https://rest-proxy:8443/api/v10").tls(tls))
+    .build(&runtime, clock)?;
+```
+
+`trust` replaces the operating system's certificate store for the proxy
+only; requests that go straight to Discord (interaction responses) keep
+it, and never present the client certificate. Building the client fails
+when TLS settings come with an `http://` proxy URL.
 
 ## Several processes: the gateway proxy and workers
 
@@ -764,8 +801,16 @@ How it works:
   The snapshot holds every guild of the partition, so off loopback the
   proxy serves it only with `--snapshot-secret-file`
   (`RDA_PROXY_SNAPSHOT_SECRET_FILE`), checked against
-  `Proxy-Authorization: Bearer <secret>`; without a secret it answers
-  `404` there and logs a warning at start. A proxy that cannot be
+  `Proxy-Authorization: Bearer <secret>`, or with client certificates
+  (below); without either it answers `404` there and logs a warning at
+  start. `--tls-cert-file`, `--tls-key-file` and `--tls-client-ca-file`
+  work as for the REST proxy, but on the management port, and a client
+  certificate is required for `/snapshot/{partition}` only: health
+  checks and metric scrapes still connect without one (over HTTPS).
+  With both a secret and a client CA, a snapshot needs both. Give the
+  workers `https://` snapshot URLs and the CA and certificate with
+  `.snapshot_tls(ProxyTls::new().trust(ca).identity(certificate))`
+  (`rda_http::proxy::ProxyTls`, as for the REST proxy). A proxy that cannot be
   reached is asked three times over about two seconds, then the worker
   reads the partition without that proxy's guilds. A partition a worker
   gives up is dropped from its cache. On a graceful stop the proxy
@@ -991,6 +1036,25 @@ the two builder methods do, and its `/metrics` shows
   reset while the bot was running,
 - starting the shards would use the reserve of the daily
   [session starts](#session-starts) (the message says when they reset).
+
+### Restart loops
+
+An orchestrator restarts a bot that exits, and a bot with a revoked token
+would then reconnect again and again. With a durable store
+(`ClientBuilder::store`, for example on Redis), the client remembers
+such errors: when a run stops with a configuration error (a rejected
+token, a gateway connection closed for good with code 4004 or 4010 to
+4014 for a bad token, shard setting or intents, a refused proxy secret),
+the next start with the same token, intents and
+shard range waits before it contacts Discord. The wait is 1 minute,
+doubles with each such error in a row up to 30 minutes, and counts from
+the failure in the store's time, so a restart does not shorten it.
+While it waits, the bot's `/healthz` passes (restarting would only start
+the wait over) and `/readyz` fails with the state `fatal` and the last
+reason. Changing the intents or the shard range, or using another token,
+starts at once; the record is deleted once a run is fully ready and
+expires after a day. Exceeding the session start reserve is not such an
+error: it exits with code 75 and is not delayed.
 
 Temporary problems (network errors, Discord restarting a gateway
 connection, rate limits) are handled inside the client: it reconnects and

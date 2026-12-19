@@ -25,6 +25,7 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+mod fatal;
 mod gateway_rest;
 mod jobs_tool;
 mod leader;
@@ -549,6 +550,20 @@ impl ClientBuilder {
     /// features that keep state use, such as
     /// [`GuildConfig`](crate::config::GuildConfig) and plugin toggles.
     /// Handlers can also take it as `State<Store>`.
+    ///
+    /// The client also keeps its crash-loop protection there: when a run
+    /// stops with an error its owner must fix (a rejected token, intents
+    /// Discord does not allow, a wrong shard setting), the next start with
+    /// the same token and the same intents and shards waits before it
+    /// contacts Discord: 1 minute, doubling with each such error in a row,
+    /// up to 30 minutes, counted from the failure in the store's time. In
+    /// the meantime [`health`](Client::health) shows
+    /// [`Fatal`](crate::health::HealthState::Fatal) with the last reason
+    /// while liveness still passes. A start with other intents or shards,
+    /// or another token, does not wait; the record is deleted once a run
+    /// was fully ready, and expires after a day. Without a store the
+    /// protection lasts for the process only: the exit code and readiness
+    /// tell the orchestrator.
     pub fn store(self, store: crate::store::Store) -> Self {
         self.state(store)
     }
@@ -2645,12 +2660,31 @@ impl Client {
         // The health server stops with the other tasks on shutdown, or
         // here when startup fails before the shards run.
         let stop_server = tracker.cancellation().child();
+        let markers = self.fatal_markers();
         let result = match self.start_health_server(&tracker, &stop_server).await {
-            Ok(()) => self.serve_shards(http, tracker, signal).await,
+            Ok(()) => {
+                let mut signal = std::pin::pin!(signal);
+                if self
+                    .wait_after_fatal(markers.as_deref(), signal.as_mut())
+                    .await
+                {
+                    if let Some(markers) = &markers {
+                        self.clear_fatal_once_ready(Arc::clone(markers), &tracker);
+                    }
+                    self.serve_shards(http, tracker, signal).await
+                } else {
+                    Ok(())
+                }
+            }
             Err(error) => Err(error),
         };
         stop_server.cancel();
         health.finish(&result);
+        if let (Some(markers), Err(error)) = (&markers, &result)
+            && error.culprit() == crate::error::Culprit::Config
+        {
+            markers.record(&error.to_string()).await;
+        }
         // A shard that stopped for good recorded its reason already; any
         // other error stopped the client before or while it started.
         if result.is_err() && !self.inner.metrics.is_fatal() {
@@ -2659,6 +2693,84 @@ impl Client {
         self.inner.metrics.set_http(None);
         self.inner.metrics.set_executor(None);
         result
+    }
+
+    /// The crash-loop marker of this bot, when it has a durable
+    /// [`Store`](crate::store::Store) (see [`fatal`]).
+    fn fatal_markers(&self) -> Option<Arc<fatal::FatalMarkers>> {
+        let inner = &self.inner;
+        let store = inner.router.states().get::<crate::store::Store>().ok()?;
+        Some(Arc::new(fatal::FatalMarkers::new(
+            Arc::clone(store.kv()),
+            &inner.token,
+            inner.intents,
+            inner.shard_range,
+        )))
+    }
+
+    /// Waits as long as `markers` asks after an earlier run's fatal error,
+    /// showing it as the health state. `false` when `signal` or a shutdown
+    /// came first: the run then ends without contacting Discord.
+    async fn wait_after_fatal(
+        &self,
+        markers: Option<&fatal::FatalMarkers>,
+        mut signal: std::pin::Pin<&mut impl Future<Output = ()>>,
+    ) -> bool {
+        let Some(wait) = (match markers {
+            Some(markers) => markers.pending().await,
+            None => None,
+        }) else {
+            return true;
+        };
+        let inner = &self.inner;
+        tracing::error!(
+            reason = %wait.reason,
+            wait_secs = wait.remaining.as_secs(),
+            "the last run with this token stopped with a fatal error; waiting before connecting \
+             to Discord again, so a restart loop does not use up session starts (fix the cause, \
+             or change the intents or shards to start at once)"
+        );
+        inner.health.waiting(format!(
+            "{} (the last run stopped with this; connecting again in {} s)",
+            wait.reason,
+            wait.remaining.as_secs()
+        ));
+        let waited = tokio::select! {
+            () = inner.clock.sleep(wait.remaining) => true,
+            () = signal.as_mut() => false,
+            () = inner.shutdown.cancelled() => false,
+        };
+        if waited {
+            inner.health.begin();
+        }
+        waited
+    }
+
+    /// Deletes the crash-loop marker once every shard of this run was
+    /// ready.
+    fn clear_fatal_once_ready(&self, markers: Arc<fatal::FatalMarkers>, tracker: &TaskTracker) {
+        /// How often the health is checked.
+        const CHECK: std::time::Duration = std::time::Duration::from_secs(5);
+
+        let inner = Arc::clone(&self.inner);
+        let cancellation = tracker.cancellation().child();
+        drop(tracker.spawn(async move {
+            cancellation
+                .run_until_cancelled(async move {
+                    loop {
+                        inner.clock.sleep(CHECK).await;
+                        if matches!(
+                            inner.health.snapshot().state(),
+                            crate::health::HealthState::Ready
+                                | crate::health::HealthState::Degraded(_)
+                        ) {
+                            markers.clear().await;
+                            return;
+                        }
+                    }
+                })
+                .await;
+        }));
     }
 
     /// Binds and starts the health server, if one is configured.

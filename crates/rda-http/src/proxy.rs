@@ -23,10 +23,21 @@
 //!   from the proxy never starts the bot token check a `401` starts).
 //!
 //! The proxy does not retry; the client's retry rules apply unchanged.
+//!
+//! # TLS and client certificates
+//!
+//! A proxy that listens off loopback should be reached over `https://`.
+//! When its certificate comes from a private CA, or it requires client
+//! certificates (mutual TLS, `--tls-client-ca-file` of `rda-proxy`), give
+//! the client a [`ProxyTls`] with [`RestProxy::tls`]: only requests to the
+//! proxy use it, while requests straight to Discord keep the operating
+//! system's certificate store.
 
 use std::fmt;
 
 use rda_model::secret::Secret;
+#[cfg(not(target_arch = "wasm32"))]
+pub use rda_rt::tls::{Identity, TlsError, TrustRoots};
 
 /// The header a proxy sets on every answer it makes itself instead of
 /// Discord; its value is a [`ProxyRefusal`].
@@ -184,6 +195,8 @@ impl std::error::Error for InvalidProxySecret {}
 pub struct RestProxy {
     url: String,
     secret: Option<ProxySecret>,
+    #[cfg(not(target_arch = "wasm32"))]
+    tls: Option<ProxyTls>,
 }
 
 impl RestProxy {
@@ -200,6 +213,8 @@ impl RestProxy {
         Self {
             url: url.into().trim_end_matches('/').to_owned(),
             secret: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            tls: None,
         }
     }
 
@@ -208,6 +223,38 @@ impl RestProxy {
     pub fn secret(mut self, secret: ProxySecret) -> Self {
         self.secret = Some(secret);
         self
+    }
+
+    /// Connects to the proxy with `tls`: a private CA to check the proxy's
+    /// certificate against and the client certificate to present. The URL
+    /// must be `https://`, or building the client fails. Requests that go
+    /// straight to Discord are not affected.
+    ///
+    /// Not on `wasm32`, where the JavaScript runtime owns TLS.
+    ///
+    /// ```no_run
+    /// use rda_http::proxy::{Identity, ProxyTls, RestProxy, TrustRoots};
+    ///
+    /// # fn run() -> Result<(), Box<dyn std::error::Error>> {
+    /// let tls = ProxyTls::new()
+    ///     .trust(TrustRoots::from_pem(&std::fs::read("/run/secrets/proxy-ca.pem")?)?)
+    ///     .identity(Identity::from_pem(
+    ///         &std::fs::read("/run/secrets/worker.pem")?,
+    ///         &std::fs::read("/run/secrets/worker-key.pem")?,
+    ///     )?);
+    /// let proxy = RestProxy::new("https://rest-proxy:8443/api/v10").tls(tls);
+    /// # let _ = proxy; Ok(()) }
+    /// ```
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn tls(mut self, tls: ProxyTls) -> Self {
+        self.tls = Some(tls);
+        self
+    }
+
+    /// The TLS settings, if any.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn proxy_tls(&self) -> Option<&ProxyTls> {
+        self.tls.as_ref()
     }
 
     /// The proxy's base URL.
@@ -231,6 +278,58 @@ impl RestProxy {
     /// The secret, if any.
     pub(crate) fn proxy_secret(&self) -> Option<&ProxySecret> {
         self.secret.as_ref()
+    }
+}
+
+/// How a client connects to a proxy over TLS: the authorities that issued
+/// the proxy's certificate and the certificate the client presents when
+/// the proxy asks for one (mutual TLS).
+///
+/// Both are optional: without [`trust`](Self::trust) the proxy's
+/// certificate is checked against the operating system's store, and
+/// without [`identity`](Self::identity) no client certificate is
+/// presented. Verification of the proxy's certificate cannot be turned
+/// off.
+///
+/// Used by [`RestProxy::tls`], and by `rda`'s broker workers for the
+/// snapshot downloads from gateway proxies. Not on `wasm32`.
+///
+/// The `Debug` output never shows the private key.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Debug, Default)]
+pub struct ProxyTls {
+    identity: Option<Identity>,
+    roots: Option<TrustRoots>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl ProxyTls {
+    /// Settings with neither a private CA nor a client certificate.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Presents `identity` to the proxy when it asks for a client
+    /// certificate; a proxy with `--tls-client-ca-file` refuses clients
+    /// without one its CA issued.
+    #[must_use]
+    pub fn identity(mut self, identity: Identity) -> Self {
+        self.identity = Some(identity);
+        self
+    }
+
+    /// Accepts the proxy's certificate only from `roots` (a private CA),
+    /// instead of the operating system's store.
+    #[must_use]
+    pub fn trust(mut self, roots: TrustRoots) -> Self {
+        self.roots = Some(roots);
+        self
+    }
+
+    /// The private CA and the client certificate, if set.
+    pub(crate) fn parts(&self) -> (Option<&TrustRoots>, Option<&Identity>) {
+        (self.roots.as_ref(), self.identity.as_ref())
     }
 }
 

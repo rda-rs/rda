@@ -79,7 +79,7 @@ use rda_gateway::source::command::{CommandSink, ShardCommand};
 #[cfg(feature = "unstable-broker")]
 use rda_gateway::source::{Deliveries, EventSource, SourceError};
 #[cfg(feature = "unstable-broker")]
-use rda_http::proxy::ProxySecret;
+use rda_http::proxy::{ProxySecret, ProxyTls};
 #[cfg(feature = "unstable-broker")]
 use rda_redis::RedisStore;
 #[cfg(feature = "unstable-broker")]
@@ -116,6 +116,7 @@ impl Broker {
             commands: Arc::default(),
             snapshots: Vec::new(),
             snapshot_secret: None,
+            snapshot_tls: None,
             #[cfg(feature = "cache")]
             cache: None,
         }
@@ -140,6 +141,7 @@ pub struct RedisSource {
     /// snapshots from.
     snapshots: Vec<String>,
     snapshot_secret: Option<ProxySecret>,
+    snapshot_tls: Option<ProxyTls>,
     /// The client's cache, given by the client before the run.
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
@@ -236,6 +238,16 @@ impl RedisSource {
         self.snapshot_secret = Some(secret);
         self
     }
+
+    /// Connects to the gateway proxies' management ports with `tls`: the
+    /// private CA their certificates come from and the client certificate
+    /// to present. A proxy started with `--tls-client-ca-file` serves
+    /// snapshots only to clients with a certificate from that CA. Use
+    /// `https://` URLs in [`snapshots`](Self::snapshots).
+    pub fn snapshot_tls(mut self, tls: ProxyTls) -> Self {
+        self.snapshot_tls = Some(tls);
+        self
+    }
 }
 
 #[cfg(feature = "unstable-broker")]
@@ -248,6 +260,7 @@ impl fmt::Debug for RedisSource {
             .field("partitions", &self.partitions)
             .field("signed", &self.keys.is_some())
             .field("snapshots", &self.snapshots.len())
+            .field("snapshot_tls", &self.snapshot_tls.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -297,6 +310,7 @@ impl EventSource for RedisSource {
                     cache,
                     self.snapshots.clone(),
                     self.snapshot_secret.clone(),
+                    self.snapshot_tls.clone(),
                     partitions,
                     clock,
                 ) {
@@ -346,7 +360,7 @@ mod warm {
     use rda_cache::Cache;
     use rda_gateway::source::PartitionHooks;
     use rda_gateway::source::partition::PartitionKey;
-    use rda_http::proxy::ProxySecret;
+    use rda_http::proxy::{ProxySecret, ProxyTls};
     use rda_http::transport::{ReqwestTransport, Transport, TransportConfig, TransportError};
 
     /// Requests per proxy and partition before giving up.
@@ -371,19 +385,24 @@ mod warm {
             cache: Arc<Cache>,
             urls: Vec<String>,
             secret: Option<ProxySecret>,
+            tls: Option<ProxyTls>,
             partitions: u32,
             clock: Arc<dyn Clock>,
         ) -> Result<Self, TransportError> {
             let mut config = TransportConfig::default();
             config.body_limit = BODY_LIMIT;
             config.timeout = Duration::from_secs(60);
+            let transport = match &tls {
+                Some(tls) => ReqwestTransport::with_proxy_tls(&config, tls)?,
+                None => ReqwestTransport::new(&config)?,
+            };
             Ok(Self {
                 cache,
                 urls: urls.into(),
                 secret,
                 partitions,
                 clock,
-                transport: Arc::new(ReqwestTransport::new(&config)?),
+                transport: Arc::new(transport),
             })
         }
     }
@@ -476,8 +495,9 @@ mod warm {
                 {
                     tracing::warn!(
                         partition,
-                        "a gateway proxy refused the snapshot secret; set `snapshot_secret(..)` to \
-                         its `--snapshot-secret-file`"
+                        "a gateway proxy refused the snapshot request; set `snapshot_secret(..)` \
+                         to its `--snapshot-secret-file` and, when it has `--tls-client-ca-file`, \
+                         `snapshot_tls(..)` with a client certificate from that CA"
                     );
                     return None;
                 }

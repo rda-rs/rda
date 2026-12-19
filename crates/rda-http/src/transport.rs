@@ -170,12 +170,44 @@ mod native {
         /// initialized (for example when the platform's certificate store
         /// is unavailable).
         pub fn new(config: &TransportConfig) -> Result<Self, TransportError> {
+            Self::with_tls(config, None, None)
+        }
+
+        /// A transport with `config` for connections to a proxy: the
+        /// proxy's certificate is checked against the private CA of `tls`
+        /// (when set) instead of the operating system's store, and its
+        /// client certificate (when set) is presented to servers that ask
+        /// for one.
+        ///
+        /// [`HttpBuilder::rest_proxy`](crate::client::HttpBuilder::rest_proxy)
+        /// builds one by itself for a [`RestProxy`](crate::proxy::RestProxy)
+        /// with [TLS settings](crate::proxy::RestProxy::tls); use this for
+        /// other requests to a proxy.
+        ///
+        /// # Errors
+        ///
+        /// As [`new`](Self::new), and when the client certificate's key does
+        /// not fit the certificate.
+        pub fn with_proxy_tls(
+            config: &TransportConfig,
+            tls: &crate::proxy::ProxyTls,
+        ) -> Result<Self, TransportError> {
+            let (roots, identity) = tls.parts();
+            Self::with_tls(config, roots, identity)
+        }
+
+        fn with_tls(
+            config: &TransportConfig,
+            roots: Option<&rda_rt::tls::TrustRoots>,
+            identity: Option<&rda_rt::tls::Identity>,
+        ) -> Result<Self, TransportError> {
             // The provider is named here, never taken from rustls's
             // process-wide default, which is ambiguous when both
             // backends are compiled in.
-            let tls = rda_rt::tls::client_config(&[b"h2", b"http/1.1"]).map_err(|error| {
-                TransportError::new(TransportErrorKind::Other, Some(Box::new(error)))
-            })?;
+            let tls = rda_rt::tls::client_config_with(&[b"h2", b"http/1.1"], roots, identity)
+                .map_err(|error| {
+                    TransportError::new(TransportErrorKind::Other, Some(Box::new(error)))
+                })?;
             let client = reqwest::Client::builder()
                 .tls_backend_preconfigured(tls)
                 .connect_timeout(config.connect_timeout)

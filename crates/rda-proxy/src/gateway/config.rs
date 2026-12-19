@@ -14,6 +14,7 @@ use rda_model::secret::Token;
 use rda_redis::broker::DEFAULT_MAX_LEN;
 
 use crate::config::{ConfigError, Sources, check_environment, given, in_range, token_from_env};
+use crate::tls::{ClientCa, ServerTls};
 
 /// The options of `rda-proxy gateway`: flag, environment variable, help.
 pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
@@ -145,7 +146,22 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--snapshot-secret-file",
         "RDA_PROXY_SNAPSHOT_SECRET_FILE",
-        "File with the secret workers send for /snapshot/{partition} (required off loopback)",
+        "File with the secret workers send for /snapshot/{partition} (off loopback this or --tls-client-ca-file is required)",
+    ),
+    (
+        "--tls-cert-file",
+        "RDA_PROXY_TLS_CERT_FILE",
+        "PEM certificate chain to serve the --metrics-listen port over TLS with (with --tls-key-file)",
+    ),
+    (
+        "--tls-key-file",
+        "RDA_PROXY_TLS_KEY_FILE",
+        "PEM private key of --tls-cert-file",
+    ),
+    (
+        "--tls-client-ca-file",
+        "RDA_PROXY_TLS_CLIENT_CA_FILE",
+        "PEM CA certificates: /snapshot/{partition} needs a client certificate one of them issued (mutual TLS)",
     ),
     (
         "--project-cache",
@@ -287,6 +303,8 @@ pub(crate) struct GatewayConfig {
     pub(crate) metrics_listen: SocketAddr,
     /// The secret workers must send for partition snapshots, if any.
     pub(crate) snapshot_secret: Option<ProxySecret>,
+    /// TLS on the management port, if configured.
+    pub(crate) tls: Option<ServerTls>,
     /// The cache projection, when it is on.
     pub(crate) projection: Option<Projection>,
     /// Whether the shards may identify at once below the session start
@@ -297,10 +315,19 @@ pub(crate) struct GatewayConfig {
 }
 
 impl GatewayConfig {
-    /// Whether partition snapshots are served: with a secret, or without
-    /// one while the management port is on a loopback address.
+    /// Whether partition snapshots are served: with a secret or client
+    /// certificates, or without either while the management port is on a
+    /// loopback address.
     pub(crate) fn serves_snapshots(&self) -> bool {
-        self.snapshot_secret.is_some() || self.metrics_listen.ip().is_loopback()
+        self.snapshot_secret.is_some()
+            || self.client_certificates()
+            || self.metrics_listen.ip().is_loopback()
+    }
+
+    /// Whether `/snapshot/{partition}` needs a client certificate from the
+    /// client CA.
+    pub(crate) fn client_certificates(&self) -> bool {
+        self.tls.as_ref().is_some_and(|tls| tls.client_ca)
     }
 }
 
@@ -316,6 +343,7 @@ impl fmt::Debug for GatewayConfig {
             .field("signed", &self.keys.is_some())
             .field("gateway_url", &self.gateway_url)
             .field("snapshot_secret", &self.snapshot_secret.is_some())
+            .field("tls", &self.tls)
             .field("allow_mass_identify", &self.allow_mass_identify)
             .field("session_start_reserve", &self.session_start_reserve)
             .finish_non_exhaustive()
@@ -501,6 +529,7 @@ impl GatewayConfig {
             }
             None => None,
         };
+        let tls = crate::tls::load(&value, &read, ClientCa::Optional)?;
         let voice_states = match value("--project-voice-states") {
             Some((_, text)) if text.trim() == "on" => true,
             Some((_, text)) if text.trim() == "off" => false,
@@ -588,6 +617,7 @@ impl GatewayConfig {
             shutdown_grace: Duration::from_secs(number("--shutdown-grace")?.unwrap_or(30)),
             metrics_listen,
             snapshot_secret,
+            tls,
         })
     }
 }

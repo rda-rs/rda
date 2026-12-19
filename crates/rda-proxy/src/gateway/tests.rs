@@ -89,6 +89,7 @@ fn config_for(url: &str, prefix: &str, gateway_url: &str) -> GatewayConfig {
         shutdown_grace: Duration::from_secs(10),
         metrics_listen: std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
         snapshot_secret: None,
+        tls: None,
         projection: None,
         allow_mass_identify: false,
         session_start_reserve: None,

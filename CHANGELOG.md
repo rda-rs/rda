@@ -30,6 +30,35 @@ All crates in the workspace share one version and one changelog.
   stereo WAV, and `PerUser` keeps one writer per user. Pauses are
   filled with silence so files play in real time; `FrameWriter` is the
   trait for other formats.
+- `rda_rt::tls::Identity` (a certificate chain and its private key) and
+  `rda_rt::tls::TrustRoots` (private CA certificates), both read from
+  PEM, for connections inside a deployment that use a private CA and
+  client certificates (mutual TLS).
+- `rda_http::proxy::ProxyTls` and `RestProxy::tls(..)`: reach an
+  `https://` REST proxy whose certificate comes from a private CA
+  (`trust`) and that requires a client certificate (`identity`). Only
+  requests to the proxy use these settings; requests straight to
+  Discord keep the operating system's store.
+  `ReqwestTransport::with_proxy_tls` builds such a transport for other
+  requests to a proxy.
+- `rda-proxy rest` and `rda-proxy gateway` serve TLS with
+  `--tls-cert-file` and `--tls-key-file` (the REST proxy's data port, the
+  gateway proxy's management port) and accept only clients with a
+  certificate from `--tls-client-ca-file` (mutual TLS). Client
+  certificates count as authentication off loopback, like a proxy
+  secret; the gateway proxy requires them for `/snapshot/{partition}`
+  only, so health checks need none.
+- `RedisSource::snapshot_tls(..)` and `LogSource::snapshot_tls(..)`: broker
+  workers download partition snapshots from gateway proxies over TLS
+  with a private CA and a client certificate.
+- Crash-loop protection: a client with a durable `Store` records a run
+  that stopped with a configuration error (rejected token, disallowed
+  intents, fatal gateway close) and makes the next start with the same
+  token, intents and shard range wait before contacting Discord (1
+  minute, doubling up to 30 minutes, in store time). Health shows
+  `Fatal` with the last reason while liveness passes; other settings
+  start at once, and the record is cleared once a run is ready.
+
 - `rda::helpers::content_safe(&cache, guild, text, &options)` writes
   mentions as names from the cache (nickname in the guild, else display
   name; role and channel names) and neutralises `@everyone` and

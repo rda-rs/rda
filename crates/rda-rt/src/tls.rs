@@ -25,6 +25,14 @@
 //!
 //! Certificates are checked with the operating system's verifier
 //! (`rustls-platform-verifier`); verification cannot be turned off.
+//!
+//! # Private CAs and client certificates
+//!
+//! Connections inside a deployment, such as from a bot to its
+//! `rda-proxy`, can use certificates from a private CA instead:
+//! [`TrustRoots`] replaces the operating system's store for such a
+//! connection, and an [`Identity`] is the certificate a client presents
+//! when the server asks for one (mutual TLS).
 
 use std::fmt;
 use std::sync::Arc;
@@ -91,6 +99,7 @@ impl fmt::Display for TlsBackend {
 #[derive(Debug)]
 pub struct TlsError {
     message: &'static str,
+    no_backend: bool,
     source: Option<Box<dyn std::error::Error + Send + Sync>>,
 }
 
@@ -99,23 +108,35 @@ impl TlsError {
         Self {
             message: "no TLS backend is compiled in: enable the feature `tls-aws-lc` (the \
                       default of `rda`) or `tls-ring`",
+            no_backend: true,
             source: None,
         }
     }
 
     fn setup(source: rustls::Error) -> Self {
+        Self::new(
+            "cannot set up TLS (the operating system's certificate verifier or the \
+             protocol versions failed)",
+            Some(Box::new(source)),
+        )
+    }
+
+    fn new(
+        message: &'static str,
+        source: Option<Box<dyn std::error::Error + Send + Sync>>,
+    ) -> Self {
         Self {
-            message: "cannot set up TLS (the operating system's certificate verifier or the \
-                      protocol versions failed)",
-            source: Some(Box::new(source)),
+            message,
+            no_backend: false,
+            source,
         }
     }
 
     /// Whether the error is that no backend is compiled in (rather than a
-    /// failure of the verifier).
+    /// failure of the verifier or a certificate that cannot be used).
     #[must_use]
     pub fn is_no_backend(&self) -> bool {
-        self.source.is_none()
+        self.no_backend
     }
 }
 
@@ -197,6 +218,290 @@ pub fn connector() -> Result<tokio_rustls::TlsConnector, TlsError> {
     )?)))
 }
 
+/// A certificate chain and its private key, read from PEM: what one side
+/// of a connection shows the other to prove who it is.
+///
+/// A server presents its identity to every client; a client presents one
+/// only to servers that ask for a certificate (mutual TLS), such as an
+/// `rda-proxy` configured with a client CA. Servers that do not ask, like
+/// Discord's, never see it.
+///
+/// The `Debug` output names the number of certificates only, never the
+/// key.
+///
+/// ```
+/// use rda_rt::tls::Identity;
+///
+/// let error = Identity::from_pem(b"", b"").unwrap_err();
+/// assert!(error.to_string().contains("no certificate"));
+/// ```
+pub struct Identity {
+    chain: Vec<rustls::pki_types::CertificateDer<'static>>,
+    key: rustls::pki_types::PrivateKeyDer<'static>,
+}
+
+impl Identity {
+    /// Reads an identity from PEM text: `chain` holds the certificate
+    /// first, then the intermediate certificates that lead to the CA (if
+    /// any); `key` holds its private key (PKCS#8, PKCS#1 RSA or SEC1 EC).
+    /// Text around the PEM blocks is ignored.
+    ///
+    /// Whether the key belongs to the certificate is checked when a
+    /// connection is set up with it, not here.
+    ///
+    /// # Errors
+    ///
+    /// [`TlsError`] when `chain` holds no certificate, `key` holds no
+    /// private key, or either is not valid PEM.
+    pub fn from_pem(chain: &[u8], key: &[u8]) -> Result<Self, TlsError> {
+        use rustls::pki_types::pem::PemObject as _;
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+
+        let chain = CertificateDer::pem_slice_iter(chain)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| {
+                TlsError::new("the certificate PEM cannot be read", Some(Box::new(error)))
+            })?;
+        if chain.is_empty() {
+            return Err(TlsError::new(
+                "the certificate PEM holds no certificate (a `BEGIN CERTIFICATE` block)",
+                None,
+            ));
+        }
+        let key = PrivateKeyDer::from_pem_slice(key).map_err(|error| {
+            TlsError::new(
+                "the private key PEM holds no usable private key (a `BEGIN PRIVATE KEY`, \
+                 `BEGIN RSA PRIVATE KEY` or `BEGIN EC PRIVATE KEY` block)",
+                Some(Box::new(error)),
+            )
+        })?;
+        Ok(Self { chain, key })
+    }
+
+    /// How many certificates the chain holds (at least one).
+    #[must_use]
+    pub fn chain_len(&self) -> usize {
+        self.chain.len()
+    }
+}
+
+impl Clone for Identity {
+    fn clone(&self) -> Self {
+        Self {
+            chain: self.chain.clone(),
+            key: self.key.clone_key(),
+        }
+    }
+}
+
+impl fmt::Debug for Identity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Identity")
+            .field("certificates", &self.chain.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Certificate authorities, read from PEM: the only issuers a connection
+/// accepts the other side's certificate from.
+///
+/// A client given trust roots checks the server against them instead of
+/// the operating system's store (for a private CA that issued a proxy's
+/// certificate); a server given trust roots asks every client for a
+/// certificate and accepts only those they issued (mutual TLS).
+///
+/// ```
+/// use rda_rt::tls::TrustRoots;
+///
+/// assert!(TrustRoots::from_pem(b"no certificates here").is_err());
+/// ```
+#[derive(Clone)]
+pub struct TrustRoots {
+    certificates: Vec<rustls::pki_types::CertificateDer<'static>>,
+}
+
+impl TrustRoots {
+    /// Reads every certificate in the PEM text `pem` as a trusted
+    /// authority. Text around the PEM blocks is ignored.
+    ///
+    /// # Errors
+    ///
+    /// [`TlsError`] when `pem` is not valid PEM, holds no certificate, or
+    /// holds one that cannot be a trust anchor.
+    pub fn from_pem(pem: &[u8]) -> Result<Self, TlsError> {
+        use rustls::pki_types::CertificateDer;
+        use rustls::pki_types::pem::PemObject as _;
+
+        let certificates = CertificateDer::pem_slice_iter(pem)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| TlsError::new("the CA PEM cannot be read", Some(Box::new(error))))?;
+        if certificates.is_empty() {
+            return Err(TlsError::new(
+                "the CA PEM holds no certificate (a `BEGIN CERTIFICATE` block)",
+                None,
+            ));
+        }
+        let roots = Self { certificates };
+        roots.store()?;
+        Ok(roots)
+    }
+
+    /// How many authorities there are (at least one).
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.certificates.len()
+    }
+
+    /// Always `false`: [`from_pem`](Self::from_pem) refuses PEM without a
+    /// certificate.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.certificates.is_empty()
+    }
+
+    /// The authorities as a rustls root store.
+    fn store(&self) -> Result<Arc<rustls::RootCertStore>, TlsError> {
+        let mut store = rustls::RootCertStore::empty();
+        for certificate in &self.certificates {
+            store.add(certificate.clone()).map_err(|error| {
+                TlsError::new(
+                    "a certificate in the CA PEM cannot be a trust anchor",
+                    Some(Box::new(error)),
+                )
+            })?;
+        }
+        Ok(Arc::new(store))
+    }
+}
+
+impl fmt::Debug for TrustRoots {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TrustRoots")
+            .field("certificates", &self.certificates.len())
+            .finish()
+    }
+}
+
+/// A client configuration like [`client_config`], except that the server
+/// is checked against `roots` instead of the operating system's store when
+/// they are given, and `identity` is presented to servers that ask for a
+/// client certificate.
+///
+/// For RDA's own crates: the type is rustls's, so this is not part of the
+/// stable API.
+///
+/// # Errors
+///
+/// [`TlsError`] when no backend is compiled in, the verifier cannot be set
+/// up, or the identity's key does not fit its certificate.
+#[doc(hidden)]
+pub fn client_config_with(
+    alpn: &[&[u8]],
+    roots: Option<&TrustRoots>,
+    identity: Option<&Identity>,
+) -> Result<rustls::ClientConfig, TlsError> {
+    use rustls_platform_verifier::BuilderVerifierExt as _;
+
+    let builder = rustls::ClientConfig::builder_with_provider(crypto_provider()?)
+        .with_safe_default_protocol_versions()
+        .map_err(TlsError::setup)?;
+    let builder = match roots {
+        Some(roots) => builder.with_root_certificates(roots.store()?),
+        None => builder.with_platform_verifier().map_err(TlsError::setup)?,
+    };
+    let mut config = match identity {
+        Some(identity) => builder
+            .with_client_auth_cert(identity.chain.clone(), identity.key.clone_key())
+            .map_err(mismatch)?,
+        None => builder.with_no_client_auth(),
+    };
+    config.alpn_protocols = alpn.iter().map(|protocol| protocol.to_vec()).collect();
+    Ok(config)
+}
+
+/// Which client certificates a server built with [`acceptor`] asks for.
+///
+/// For RDA's own crates; not part of the stable API.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub enum ClientCertificates<'a> {
+    /// None are asked for.
+    None,
+    /// Every client must present one these authorities issued, or the
+    /// handshake fails.
+    Required(&'a TrustRoots),
+    /// Clients may present one; a certificate these authorities did not
+    /// issue fails the handshake, no certificate does not.
+    Optional(&'a TrustRoots),
+}
+
+/// A `tokio-rustls` acceptor that presents `identity` with the
+/// [selected](TlsBackend::selected) backend and rustls's safe default
+/// protocol versions, asking for `clients` certificates. `alpn` lists the
+/// protocols offered (empty for none).
+///
+/// After the handshake, the connection's peer certificates are set exactly
+/// when the client presented a certificate that was verified.
+///
+/// For RDA's own crates: the type is tokio-rustls's, so this is not part
+/// of the stable API.
+///
+/// # Errors
+///
+/// [`TlsError`] when no backend is compiled in, the client verifier cannot
+/// be built, or the identity's key does not fit its certificate.
+#[doc(hidden)]
+pub fn acceptor(
+    identity: &Identity,
+    clients: ClientCertificates<'_>,
+    alpn: &[&[u8]],
+) -> Result<tokio_rustls::TlsAcceptor, TlsError> {
+    let provider = crypto_provider()?;
+    let builder = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
+        .with_safe_default_protocol_versions()
+        .map_err(TlsError::setup)?;
+    let (roots, optional) = match clients {
+        ClientCertificates::None => (None, false),
+        ClientCertificates::Required(roots) => (Some(roots), false),
+        ClientCertificates::Optional(roots) => (Some(roots), true),
+    };
+    let builder = match roots {
+        Some(roots) => {
+            let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+                roots.store()?,
+                provider,
+            );
+            let verifier = if optional {
+                verifier.allow_unauthenticated()
+            } else {
+                verifier
+            };
+            let verifier = verifier.build().map_err(|error| {
+                TlsError::new(
+                    "cannot check client certificates against the CA",
+                    Some(Box::new(error)),
+                )
+            })?;
+            builder.with_client_cert_verifier(verifier)
+        }
+        None => builder.with_no_client_auth(),
+    };
+    let mut config = builder
+        .with_single_cert(identity.chain.clone(), identity.key.clone_key())
+        .map_err(mismatch)?;
+    config.alpn_protocols = alpn.iter().map(|protocol| protocol.to_vec()).collect();
+    Ok(tokio_rustls::TlsAcceptor::from(Arc::new(config)))
+}
+
+/// The error for an identity rustls refused.
+fn mismatch(error: rustls::Error) -> TlsError {
+    TlsError::new(
+        "the certificate and private key cannot be used together (does the key belong to the \
+         first certificate, and is its algorithm supported?)",
+        Some(Box::new(error)),
+    )
+}
+
 /// The crypto library of the [selected](TlsBackend::selected) backend,
 /// for RDA's own crates (the transport encryption of voice): its `aead`
 /// and `rand` modules, whose API aws-lc-rs and ring share. Empty without a
@@ -245,5 +550,105 @@ mod tests {
         let error = client_config(&[]).unwrap_err();
         assert!(error.is_no_backend());
         assert!(error.to_string().contains("tls-aws-lc"));
+    }
+
+    #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
+    mod private_ca {
+        use super::super::*;
+
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        const CA: &[u8] = include_bytes!("../tests/fixtures/tls/ca.pem");
+        const OTHER_CA: &[u8] = include_bytes!("../tests/fixtures/tls/other-ca.pem");
+        const SERVER: &[u8] = include_bytes!("../tests/fixtures/tls/server.pem");
+        const SERVER_KEY: &[u8] = include_bytes!("../tests/fixtures/tls/server-key.pem");
+        const CLIENT: &[u8] = include_bytes!("../tests/fixtures/tls/client.pem");
+        const CLIENT_KEY: &[u8] = include_bytes!("../tests/fixtures/tls/client-key.pem");
+        const OTHER_CLIENT: &[u8] = include_bytes!("../tests/fixtures/tls/other-client.pem");
+        const OTHER_CLIENT_KEY: &[u8] =
+            include_bytes!("../tests/fixtures/tls/other-client-key.pem");
+
+        /// Runs one handshake over an in-memory pipe and an echo of one
+        /// byte; whether the server saw a verified client certificate, or
+        /// `Err` with the side that failed.
+        async fn handshake(
+            server_clients: ClientCertificates<'_>,
+            client_roots: &TrustRoots,
+            client: Option<&Identity>,
+        ) -> Result<bool, &'static str> {
+            let server = Identity::from_pem(SERVER, SERVER_KEY).unwrap();
+            let acceptor = acceptor(&server, server_clients, &[]).unwrap();
+            let connector = tokio_rustls::TlsConnector::from(Arc::new(
+                client_config_with(&[], Some(client_roots), client).unwrap(),
+            ));
+            let (near, far) = tokio::io::duplex(16 * 1024);
+            let serving = tokio::spawn(async move {
+                let mut stream = acceptor.accept(far).await.map_err(|_| "server")?;
+                let certified = stream.get_ref().1.peer_certificates().is_some();
+                let mut byte = [0; 1];
+                stream.read_exact(&mut byte).await.map_err(|_| "server")?;
+                stream.write_all(&byte).await.map_err(|_| "server")?;
+                stream.flush().await.map_err(|_| "server")?;
+                Ok(certified)
+            });
+            let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
+            let client_side = async {
+                let mut stream = connector.connect(name, near).await.map_err(|_| "client")?;
+                stream.write_all(b"x").await.map_err(|_| "client")?;
+                let mut byte = [0; 1];
+                // TLS 1.3 reports a refused client certificate only on the
+                // first read after the handshake.
+                stream.read_exact(&mut byte).await.map_err(|_| "client")?;
+                Ok::<_, &'static str>(())
+            };
+            let client_result = client_side.await;
+            let server_result = serving.await.unwrap();
+            client_result.and(server_result)
+        }
+
+        #[test]
+        fn pem_is_read_and_checked() {
+            let identity = Identity::from_pem(CLIENT, CLIENT_KEY).unwrap();
+            assert_eq!(identity.chain_len(), 1);
+            assert!(!format!("{identity:?}").contains("PRIVATE"));
+            let error = Identity::from_pem(CLIENT, b"").unwrap_err();
+            assert!(error.to_string().contains("private key"), "{error}");
+            assert!(!error.is_no_backend());
+            let error = Identity::from_pem(CLIENT_KEY, CLIENT_KEY).unwrap_err();
+            assert!(error.to_string().contains("no certificate"), "{error}");
+            let both = [CA, OTHER_CA].concat();
+            assert_eq!(TrustRoots::from_pem(&both).unwrap().len(), 2);
+            assert!(TrustRoots::from_pem(CLIENT_KEY).is_err());
+        }
+
+        #[test]
+        fn a_key_of_another_certificate_is_refused() {
+            let wrong = Identity::from_pem(CLIENT, OTHER_CLIENT_KEY).unwrap();
+            let error = client_config_with(&[], None, Some(&wrong)).unwrap_err();
+            assert!(error.to_string().contains("together"), "{error}");
+            assert!(acceptor(&wrong, ClientCertificates::None, &[]).is_err());
+        }
+
+        #[tokio::test]
+        async fn client_certificates_are_required_and_checked() {
+            let ca = TrustRoots::from_pem(CA).unwrap();
+            let client = Identity::from_pem(CLIENT, CLIENT_KEY).unwrap();
+            let intruder = Identity::from_pem(OTHER_CLIENT, OTHER_CLIENT_KEY).unwrap();
+            let required = ClientCertificates::Required(&ca);
+            assert_eq!(handshake(required, &ca, Some(&client)).await, Ok(true));
+            assert!(handshake(required, &ca, None).await.is_err());
+            assert!(handshake(required, &ca, Some(&intruder)).await.is_err());
+            // Optional: no certificate passes unverified, a foreign one fails.
+            let optional = ClientCertificates::Optional(&ca);
+            assert_eq!(handshake(optional, &ca, Some(&client)).await, Ok(true));
+            assert_eq!(handshake(optional, &ca, None).await, Ok(false));
+            assert!(handshake(optional, &ca, Some(&intruder)).await.is_err());
+            // Without client roots no certificate is asked for.
+            let none = ClientCertificates::None;
+            assert_eq!(handshake(none, &ca, Some(&client)).await, Ok(false));
+            // A server from a CA the client does not trust is refused.
+            let other = TrustRoots::from_pem(OTHER_CA).unwrap();
+            assert!(handshake(none, &other, None).await.is_err());
+        }
     }
 }

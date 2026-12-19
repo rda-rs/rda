@@ -27,6 +27,7 @@ mod forward;
 mod gateway;
 mod metrics;
 mod server;
+mod tls;
 
 #[cfg(test)]
 mod tests;
@@ -205,12 +206,14 @@ fn gateway(args: &[String]) -> u8 {
                 cache: Arc::clone(&cache),
                 partitions: config.partitions,
                 secret: config.snapshot_secret.clone(),
+                client_certificates: config.client_certificates(),
             });
         } else {
             tracing::warn!(
                 metrics = %config.metrics_listen,
                 "serving /healthz, /readyz and /metrics; /snapshot/{{partition}} is off: it needs \
-                 `--snapshot-secret-file` (or RDA_PROXY_SNAPSHOT_SECRET_FILE) off loopback, and \
+                 `--snapshot-secret-file` (or RDA_PROXY_SNAPSHOT_SECRET_FILE) or \
+                 `--tls-client-ca-file` off loopback, and \
                  workers that take a partition over start without its guilds"
             );
         }
@@ -223,6 +226,7 @@ fn gateway(args: &[String]) -> u8 {
             connections.clone(),
             stop.clone(),
             clock.clone(),
+            config.tls.clone(),
         ));
         let stopped =
             gateway::run(config, cache, clock.clone(), stats, server::shutdown_signal()).await;
@@ -365,6 +369,8 @@ async fn run(config: RestConfig) -> u8 {
         listen = %config.listen,
         metrics = %config.metrics_listen,
         bots = ?tags,
+        tls = config.tls.is_some(),
+        client_certificates = config.tls.as_ref().is_some_and(|tls| tls.client_ca),
         "rda-proxy rest is listening"
     );
     let serving = tokio::spawn(server::serve(
@@ -374,6 +380,7 @@ async fn run(config: RestConfig) -> u8 {
         connections.clone(),
         stop.clone(),
         clock.clone(),
+        config.tls.clone(),
     ));
     let managing = tokio::spawn(server::serve(
         management,
@@ -382,6 +389,7 @@ async fn run(config: RestConfig) -> u8 {
         connections.clone(),
         stop.clone(),
         clock.clone(),
+        None,
     ));
     let refreshing = tokio::spawn({
         let (proxy, stop) = (proxy.clone(), stop.clone());
