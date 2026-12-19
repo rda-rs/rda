@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::helpers::content_safe(&cache, guild, text, &options)` writes
+  mentions as names from the cache (nickname in the guild, else display
+  name; role and channel names) and neutralises `@everyone` and
+  `@here`. `rda::interaction::CleanContent` is a slash and prefix
+  parameter (also `Option<CleanContent>` and `#[option(rest)]`) that
+  delivers the user's text cleaned that way.
 - Cache lookups: `cache.channel(id)` finds a guild channel without its
   guild, `cache.guild_ids()` lists the cached guilds and
   `cache.mutual_guilds(user)` the guilds where the user is a cached

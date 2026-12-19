@@ -863,7 +863,7 @@ fn prefix_methods(
             };
         }
         let read = if option.rest {
-            quote!(<#ty as #private::PrefixRest<_>>::prefix_rest(&mut __args)?)
+            quote!(<#ty as #private::PrefixRest<_>>::prefix_rest(&__ctx, &mut __args)?)
         } else {
             quote!(<#ty as #private::PrefixParam<_>>::prefix_read(&__ctx, &mut __args).await?)
         };

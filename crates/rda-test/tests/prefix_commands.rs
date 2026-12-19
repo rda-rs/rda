@@ -9,6 +9,7 @@ mod support;
 use std::sync::{Arc, Mutex};
 
 use rda::client::{Client, ClientBuilder};
+use rda::interaction::CleanContent;
 use rda::interaction::prefix::{EphemeralFallback, PrefixConfig, Prefixes};
 use rda::prelude::*;
 use rda_base::time::Clock as _;
@@ -42,6 +43,13 @@ async fn roll(ctx: Ctx, #[option(min = 2, max = 100, default = 6)] sides: i64) -
 #[command(prefix)]
 async fn echo(ctx: Ctx, times: u8, #[option(rest)] text: String) -> Result {
     ctx.reply(text.repeat(usize::from(times))).await?;
+    Ok(())
+}
+
+/// Repeats a text without its mentions
+#[command(prefix)]
+async fn repeat(ctx: Ctx, #[option(rest)] text: CleanContent) -> Result {
+    ctx.reply(text.into_string()).await?;
     Ok(())
 }
 
@@ -140,7 +148,8 @@ fn client(config: PrefixConfig) -> Client {
 fn builder(config: PrefixConfig) -> ClientBuilder {
     Client::builder(Token::new("test.token").unwrap())
         .commands((
-            roll, echo, secret, slow, form, source, ask, purge, shutdown, server, notes, tick,
+            roll, echo, repeat, secret, slow, form, source, ask, purge, shutdown, server, notes,
+            tick,
         ))
         .state(7_u32)
         .prefix(config)
@@ -249,6 +258,44 @@ async fn slash_and_prefix_uses_run_the_same_handler() {
     running.interaction(&slash(50, 40, "roll")).await;
     let callbacks = running.callbacks(1).await;
     assert!(callbacks[0].contains("interaction: d6"), "{}", callbacks[0]);
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn clean_content_writes_mentions_as_cached_names() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    let text = format!("!repeat hi <@80351110224678912> @everyone <#{TEXT}>");
+    send(&mut running, 100, 40, &text, "").await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(
+        bodies[0]["content"],
+        "hi @unknown-user @\u{200b}everyone #unknown-channel"
+    );
+    running
+        .connection
+        .dispatch("GUILD_CREATE", FIXTURE)
+        .await
+        .unwrap();
+    // The channel is named once the guild is cached.
+    let clock = RealClock::new();
+    timeout(LIMIT, async {
+        let mut id = 101;
+        loop {
+            send(&mut running, id, 40, &text, "").await;
+            let bodies = posted(&running, usize::try_from(id - 99).unwrap()).await;
+            if bodies.iter().any(|body| {
+                body["content"]
+                    .as_str()
+                    .is_some_and(|c| c.ends_with("#general"))
+            }) {
+                return;
+            }
+            id += 1;
+            clock.sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the cached channel is named");
     running.stop_within(LIMIT).await;
 }
 
