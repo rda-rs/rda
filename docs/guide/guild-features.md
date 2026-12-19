@@ -1,8 +1,8 @@
 # Guild features
 
-Beyond messages and members, a guild has features a bot can set up and
-run: scheduled events, auto moderation rules, live stages, the
-soundboard, onboarding and the welcome screen. This chapter shows the
+Beyond messages, a guild has features a bot can set up and run:
+scheduled events, auto moderation rules, live stages, the soundboard,
+onboarding, the welcome screen and its members. This chapter shows the
 helpers for each. They follow the same pattern as the rest of the
 extension traits: a method on `GuildId` or `ChannelId` returns a small
 builder, you set what you need, and `.await` sends it.
@@ -229,6 +229,45 @@ guild
 
 The description has up to 140 characters, each channel's up to 50.
 `fetch_welcome_screen` reads it; editing needs Manage Guild.
+
+## Members
+
+`edit_member` changes a member's nickname, roles, voice state and
+timeout in one request and returns the updated member:
+
+```rust
+guild
+    .edit_member(&ctx, user)
+    .nick("Sleepy")
+    .mute(true)
+    .move_to(afk_channel)
+    .timeout(mins(10))
+    .reason("Away from keyboard")
+    .await?;
+```
+
+Each change needs its own permission (Manage Nicknames, Manage Roles,
+Mute, Deafen or Move Members, Moderate Members), and the preflight
+checks each one, with the role hierarchy for the nickname, the roles
+that change and the timeout. Voice changes only work while the member is
+in a voice channel. For one change, the shortcuts read better:
+
+```rust
+guild.move_member(&ctx, user, stage).await?;
+guild.disconnect_member(&ctx, user).await?;
+guild.server_mute(&ctx, user, true).await?;
+guild.set_roles(&ctx, user, [member_role]).await?;            // replaces all roles
+guild.add_roles(&ctx, user, [verified, member_role]).await?;  // keeps the others
+```
+
+`add_roles` sends one request when the cache keeps the member (it
+computes the new list from the cached roles), otherwise one request per
+role.
+
+To look someone or something up: `ctx.resolve().user(id)` answers from
+the cache when it can, `id.fetch(&ctx)` always asks Discord, and
+`rda::ext::fetch_invite(&ctx, "https://discord.gg/abc").with_counts()`
+says where an invite leads and how many members the guild has.
 
 ## Next
 

@@ -161,6 +161,17 @@ let last_50 = channel.messages(&ctx).limit(50).collect().await?;
 let pins = channel.pinned_messages(&ctx).collect().await?;
 ```
 
+The message a message refers to (a reply's original, a crosspost's
+source, a forwarded message) comes from `fetch_reference`. Discord often
+sends a reply's original along, and then no request is made; `None`
+means no reference, or the original was deleted:
+
+```rust
+if let Some(original) = message.fetch_reference(&ctx).await? {
+    ctx.reply(format!("That replies to {}.", original.author.display_name())).await?;
+}
+```
+
 `messages` is a lazy pager, newest first, that fetches up to 100 messages
 per request while you read it; bound it with `limit`, `before` and
 `after`, or walk it with `oldest_first`. Reading history needs the View
@@ -244,6 +255,19 @@ channel.send(&ctx, Reply::new().content("The log:").file(log)).await?;
   largest file the reply may attach (`attachment_size_limit`).
 - Files a user sends to a command arrive as an `Attachment` option; see
   [Options](commands.md#options).
+
+Files that arrive, as an `Attachment` option or in a message's
+`attachments`, can be downloaded with `AttachmentExt` (in the prelude):
+
+```rust
+let bytes = file.bytes(&ctx).max_size(5 * 1024 * 1024).await?;
+file.save(&ctx, "uploads/report.pdf").await?;              // not on wasm32
+```
+
+The download goes to Discord's CDN without the bot token. It accepts at
+most the attachment's declared size unless `max_size` says otherwise, and
+a larger file is a user error. Attachment links expire, so download soon
+after receiving the file, or fetch the message again for a fresh link.
 
 ## Stickers and voice messages
 
@@ -450,6 +474,17 @@ helpers work on its ID. `edit_thread(&ctx)` changes the name, slowmode,
 auto-archive time and a forum post's tags; `archive`, `lock` and
 `unarchive` are shortcuts for the common changes. Thread names are 1 to
 100 characters.
+
+The bot joins and leaves threads with `join_thread` and `leave_thread`
+(the thread must not be archived), and `guild.active_threads(&ctx)` lists
+a guild's active threads with the bot's memberships in them:
+
+```rust
+let active = guild.active_threads(&ctx).await?;
+for thread in &active.threads {
+    thread.id.join_thread(&ctx).await?;
+}
+```
 
 Forum and media channels hold **posts**: threads that start with a
 message. `create_post` creates one, with the first message and the
