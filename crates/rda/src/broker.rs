@@ -108,7 +108,7 @@ use rda_http::proxy::{ProxySecret, ProxyTls};
 #[cfg(feature = "unstable-broker")]
 use rda_redis::RedisStore;
 #[cfg(feature = "unstable-broker")]
-use rda_redis::broker::claims::{ClaimHolder, DeferRegistry};
+use rda_redis::broker::claims::{ClaimHolder, ClaimOutcome, DeferRegistry};
 #[cfg(feature = "unstable-broker")]
 use rda_redis::broker::{DEFAULT_PARTITIONS, EnvelopeKeys, InteractionClaims, RedisBroker};
 #[cfg(feature = "unstable-broker")]
@@ -602,7 +602,12 @@ impl ClaimLink {
     /// connected, and when Redis fails, it lets the worker answer: the
     /// proxy cannot claim without Redis either.
     pub(crate) fn hook(&self) -> crate::interaction::responder::ClaimHook {
-        use crate::interaction::responder::ClaimedBy;
+        use crate::interaction::responder::{Claim, ClaimedBy};
+        let by = |holder| match holder {
+            ClaimHolder::Deferred { ephemeral } => ClaimedBy::Deferred { ephemeral },
+            ClaimHolder::DeferredUpdate => ClaimedBy::DeferredUpdate,
+            _ => ClaimedBy::Worker,
+        };
         let link = self.clone();
         Arc::new(move |interaction| {
             let claims = link
@@ -612,17 +617,16 @@ impl ClaimLink {
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
             Box::pin(async move {
-                let claims = claims?;
+                let Some(claims) = claims else {
+                    return Claim::Won;
+                };
                 match claims.claim(interaction.get(), ClaimHolder::Worker).await {
-                    Ok(None) => None,
-                    Ok(Some(ClaimHolder::Deferred { ephemeral })) => {
-                        Some(ClaimedBy::Deferred { ephemeral })
-                    }
-                    Ok(Some(ClaimHolder::DeferredUpdate)) => Some(ClaimedBy::DeferredUpdate),
-                    Ok(Some(_)) => Some(ClaimedBy::Worker),
+                    Ok(ClaimOutcome::Held(holder)) => Claim::Lost(by(holder)),
+                    Ok(ClaimOutcome::Sending(holder)) => Claim::Sending(by(holder)),
+                    Ok(_) => Claim::Won,
                     Err(error) => {
                         tracing::debug!(%error, "cannot take the interaction's claim; answering anyway");
-                        None
+                        Claim::Won
                     }
                 }
             })

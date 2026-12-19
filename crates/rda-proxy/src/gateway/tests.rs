@@ -550,7 +550,7 @@ async fn a_shard_whose_lease_was_given_up_is_not_saved() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_interaction_no_worker_reads_is_claimed_and_deferred() {
-    use rda_redis::broker::claims::{ClaimHolder, DeferMode, DeferRegistry};
+    use rda_redis::broker::claims::{ClaimHolder, ClaimOutcome, DeferMode, DeferRegistry};
     let Some(url) = redis_url() else { return };
     let prefix = prefix("proxy-auto-defer");
     let gateway = FakeGateway::start().await.unwrap();
@@ -585,7 +585,7 @@ async fn an_interaction_no_worker_reads_is_claimed_and_deferred() {
         .await
         .unwrap();
     // No worker reads it: the proxy claims it and sends the defer (to an
-    // upstream that is not there, so it fails).
+    // upstream that is not there, so it fails and the claim is released).
     timeout(LIMIT, async {
         while proxy.stats.defer.failed.load(Ordering::Relaxed) == 0 {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -595,7 +595,7 @@ async fn an_interaction_no_worker_reads_is_claimed_and_deferred() {
     .expect("the proxy deferred the interaction");
     assert_eq!(
         claims.claim(31, ClaimHolder::Worker).await.unwrap(),
-        Some(ClaimHolder::Deferred { ephemeral: true })
+        ClaimOutcome::Taken
     );
     stop(proxy, &mut connection).await;
     cleanup(&url, &prefix).await;

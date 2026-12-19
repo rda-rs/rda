@@ -11,6 +11,15 @@
 //! the key what the winner sent; a worker that lost to the proxy continues
 //! on the deferred path (editing the placeholder, or following up).
 //!
+//! The proxy's claim starts out as *being sent*. Once Discord accepted
+//! its defer, the proxy [confirms](InteractionClaims::confirm) it; when
+//! the defer failed (Discord refused it, it came too late, or the request
+//! did not get through), the proxy [releases](InteractionClaims::release)
+//! it, so a worker can still send an initial response itself. Both are
+//! compare-and-set operations that change the key only while it still
+//! holds the proxy's own value. A worker that finds a claim being sent
+//! ([`ClaimOutcome::Sending`]) waits for it to settle and claims again.
+//!
 //! The proxy does not know the bot's commands, so workers publish a
 //! [`DeferRegistry`]: which commands, components and modals may be
 //! deferred, and how. The proxy defers only what the registry names with
@@ -19,10 +28,11 @@
 //! to the workers.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use rda_store::StoreError;
-use redis::Value;
+use redis::{Script, Value};
 
 use super::{EntryId, RedisBroker};
 use crate::{corrupt, millis, reply, unavailable};
@@ -36,8 +46,41 @@ pub const CLAIM_TTL: Duration = Duration::from_secs(15 * 60);
 /// The registry format; a registry with another version is ignored.
 const REGISTRY_VERSION: &str = "1";
 
+/// `KEYS[1]` the claim; `ARGV[1]` the value being sent, `[2]` the value
+/// once sent. Replaces the first with the second, keeping the expiry;
+/// returns 1 when it did.
+static CONFIRM: LazyLock<Script> = LazyLock::new(|| {
+    Script::new(
+        r"
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
+  return 1
+end
+return 0
+",
+    )
+});
+
+/// `KEYS[1]` the claim; `ARGV[1]` the caller's value. Deletes the claim
+/// only while it holds that value; returns 1 when it did.
+static RELEASE: LazyLock<Script> = LazyLock::new(|| {
+    Script::new(
+        r"
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
+",
+    )
+});
+
 /// What the holder of an interaction's claim sent (or is sending) as its
 /// initial response.
+///
+/// A worker's claim is final once taken. A claim of the gateway proxy
+/// (the other variants) starts out as being sent and is then
+/// [confirmed](InteractionClaims::confirm) or
+/// [released](InteractionClaims::release).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ClaimHolder {
@@ -55,6 +98,7 @@ pub enum ClaimHolder {
 }
 
 impl ClaimHolder {
+    /// The claim value once the initial response was sent.
     fn encode(self) -> &'static str {
         match self {
             Self::Worker => "worker",
@@ -64,16 +108,50 @@ impl ClaimHolder {
         }
     }
 
-    /// The holder a claim value names; anything unknown counts as a worker
-    /// that answered in a way this version cannot tell.
-    fn decode(text: &str) -> Self {
-        match text {
-            "proxy:5" => Self::Deferred { ephemeral: false },
-            "proxy:5e" => Self::Deferred { ephemeral: true },
-            "proxy:6" => Self::DeferredUpdate,
-            _ => Self::Worker,
+    /// The claim value while the initial response is on its way: a
+    /// worker's claim is never in between.
+    fn encode_sending(self) -> &'static str {
+        match self {
+            Self::Worker => "worker",
+            Self::Deferred { ephemeral: false } => "proxy:5~",
+            Self::Deferred { ephemeral: true } => "proxy:5e~",
+            Self::DeferredUpdate => "proxy:6~",
         }
     }
+
+    /// What a claim value says; anything unknown counts as a worker that
+    /// answered in a way this version cannot tell.
+    fn decode(text: &str) -> ClaimOutcome {
+        match text {
+            "proxy:5" => ClaimOutcome::Held(Self::Deferred { ephemeral: false }),
+            "proxy:5e" => ClaimOutcome::Held(Self::Deferred { ephemeral: true }),
+            "proxy:6" => ClaimOutcome::Held(Self::DeferredUpdate),
+            "proxy:5~" => ClaimOutcome::Sending(Self::Deferred { ephemeral: false }),
+            "proxy:5e~" => ClaimOutcome::Sending(Self::Deferred { ephemeral: true }),
+            "proxy:6~" => ClaimOutcome::Sending(Self::DeferredUpdate),
+            _ => ClaimOutcome::Held(Self::Worker),
+        }
+    }
+}
+
+/// What [`InteractionClaims::claim`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ClaimOutcome {
+    /// The claim is now the caller's: it sends the initial response.
+    Taken,
+    /// The claim was taken first by this holder, whose initial response
+    /// went out (or, for [`ClaimHolder::Worker`], is that worker's
+    /// business). A worker that lost to the proxy continues on the
+    /// deferred path.
+    Held(ClaimHolder),
+    /// The gateway proxy took the claim first and its defer is still on
+    /// its way: the claim is confirmed once Discord accepted the defer,
+    /// or released when it failed. Claim again after a short wait; a
+    /// claim that stays like this for longer than a defer can take is
+    /// best taken as [`Held`](Self::Held) (the proxy could not confirm
+    /// it).
+    Sending(ClaimHolder),
 }
 
 /// How an interaction may be deferred by the gateway proxy, as the workers
@@ -285,9 +363,17 @@ impl RedisBroker {
 
 impl InteractionClaims {
     /// Claims the initial response of interaction `interaction` for
-    /// `holder`. Returns `None` when the claim is now `holder`'s, or the
-    /// holder that claimed it first; the claim is kept for
+    /// `holder`, unless someone claimed it first; the claim is kept for
     /// [`CLAIM_TTL`].
+    ///
+    /// A worker's claim ([`ClaimHolder::Worker`]) is final. The claim of
+    /// the gateway proxy (any other holder) is taken as being sent: once
+    /// its defer completed, [`confirm`](Self::confirm) it when Discord
+    /// accepted it, else [`release`](Self::release) it.
+    ///
+    /// Calling it again after [`ClaimOutcome::Sending`] is how a worker
+    /// waits for the proxy: once the proxy released the claim, the call
+    /// takes it.
     ///
     /// # Errors
     ///
@@ -297,12 +383,12 @@ impl InteractionClaims {
         &self,
         interaction: u64,
         holder: ClaimHolder,
-    ) -> Result<Option<ClaimHolder>, StoreError> {
+    ) -> Result<ClaimOutcome, StoreError> {
         // `NX` with `GET` (Redis 7.0): sets only when absent and returns
         // what was there.
         let previous: Option<String> = redis::cmd("SET")
             .arg(self.claim_key(interaction))
-            .arg(holder.encode())
+            .arg(holder.encode_sending())
             .arg("NX")
             .arg("GET")
             .arg("PX")
@@ -310,7 +396,58 @@ impl InteractionClaims {
             .query_async(&mut self.broker.store.connection())
             .await
             .map_err(unavailable)?;
-        Ok(previous.map(|text| ClaimHolder::decode(&text)))
+        Ok(previous.map_or(ClaimOutcome::Taken, |text| ClaimHolder::decode(&text)))
+    }
+
+    /// Marks `holder`'s claim of interaction `interaction` as sent: its
+    /// initial response was accepted by Discord. Workers that claim the
+    /// interaction from now on get [`ClaimOutcome::Held`] at once. The
+    /// claim keeps its expiry.
+    ///
+    /// Returns whether the claim was marked: `false` when the claim no
+    /// longer holds `holder`'s value being sent (it was confirmed or
+    /// released already, it expired, or someone else holds it), which is
+    /// then left as it is.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] (`Unavailable`) when Redis cannot be reached. The
+    /// claim then stays as being sent; workers that find it take it as
+    /// held after waiting.
+    pub async fn confirm(&self, interaction: u64, holder: ClaimHolder) -> Result<bool, StoreError> {
+        let changed: i64 = CONFIRM
+            .key(self.claim_key(interaction))
+            .arg(holder.encode_sending())
+            .arg(holder.encode())
+            .invoke_async(&mut self.broker.store.connection())
+            .await
+            .map_err(unavailable)?;
+        Ok(changed == 1)
+    }
+
+    /// Gives up `holder`'s claim of interaction `interaction` because its
+    /// initial response failed, so the next claim (a worker's) takes it
+    /// and answers itself.
+    ///
+    /// The claim is deleted only while it still holds `holder`'s own
+    /// value being sent (one atomic compare-and-delete), so a claim that
+    /// someone else holds, or one that was confirmed, is never removed.
+    /// Returns whether the claim was deleted.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] (`Unavailable`) when Redis cannot be reached. The
+    /// claim then stays as being sent; workers that find it take it as
+    /// held after waiting, and their first answer fails like an answer to
+    /// an expired interaction.
+    pub async fn release(&self, interaction: u64, holder: ClaimHolder) -> Result<bool, StoreError> {
+        let deleted: i64 = RELEASE
+            .key(self.claim_key(interaction))
+            .arg(holder.encode_sending())
+            .invoke_async(&mut self.broker.store.connection())
+            .await
+            .map_err(unavailable)?;
+        Ok(deleted == 1)
     }
 
     /// Whether a consumer group has read the entry `entry` of partition
@@ -521,15 +658,77 @@ mod tests {
             return;
         };
         let proxy = ClaimHolder::Deferred { ephemeral: true };
-        assert_eq!(claims.claim(7, proxy).await.unwrap(), None);
+        assert_eq!(claims.claim(7, proxy).await.unwrap(), ClaimOutcome::Taken);
         assert_eq!(
             claims.claim(7, ClaimHolder::Worker).await.unwrap(),
-            Some(proxy)
+            ClaimOutcome::Sending(proxy)
         );
-        assert_eq!(claims.claim(8, ClaimHolder::Worker).await.unwrap(), None);
+        assert!(claims.confirm(7, proxy).await.unwrap());
+        assert_eq!(
+            claims.claim(7, ClaimHolder::Worker).await.unwrap(),
+            ClaimOutcome::Held(proxy)
+        );
+        // Confirmed: it can no longer be released.
+        assert!(!claims.release(7, proxy).await.unwrap());
+        assert_eq!(
+            claims.claim(7, ClaimHolder::Worker).await.unwrap(),
+            ClaimOutcome::Held(proxy)
+        );
+        assert_eq!(
+            claims.claim(8, ClaimHolder::Worker).await.unwrap(),
+            ClaimOutcome::Taken
+        );
         assert_eq!(
             claims.claim(8, ClaimHolder::DeferredUpdate).await.unwrap(),
-            Some(ClaimHolder::Worker)
+            ClaimOutcome::Held(ClaimHolder::Worker)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_released_claim_goes_to_the_next_worker() {
+        let Some((_, claims)) = claims("release").await else {
+            return;
+        };
+        let proxy = ClaimHolder::DeferredUpdate;
+        assert_eq!(claims.claim(9, proxy).await.unwrap(), ClaimOutcome::Taken);
+        // Another value than the proxy's own is never released.
+        assert!(
+            !claims
+                .release(9, ClaimHolder::Deferred { ephemeral: false })
+                .await
+                .unwrap()
+        );
+        assert!(claims.release(9, proxy).await.unwrap());
+        assert!(!claims.release(9, proxy).await.unwrap(), "released once");
+        assert!(
+            !claims.confirm(9, proxy).await.unwrap(),
+            "nothing to confirm"
+        );
+        assert_eq!(
+            claims.claim(9, ClaimHolder::Worker).await.unwrap(),
+            ClaimOutcome::Taken
+        );
+    }
+
+    #[tokio::test]
+    async fn releasing_never_removes_a_claim_a_worker_holds() {
+        let Some((_, claims)) = claims("release-worker").await else {
+            return;
+        };
+        assert_eq!(
+            claims.claim(10, ClaimHolder::Worker).await.unwrap(),
+            ClaimOutcome::Taken
+        );
+        let proxy = ClaimHolder::Deferred { ephemeral: false };
+        assert_eq!(
+            claims.claim(10, proxy).await.unwrap(),
+            ClaimOutcome::Held(ClaimHolder::Worker)
+        );
+        assert!(!claims.release(10, proxy).await.unwrap());
+        assert!(!claims.confirm(10, proxy).await.unwrap());
+        assert_eq!(
+            claims.claim(10, proxy).await.unwrap(),
+            ClaimOutcome::Held(ClaimHolder::Worker)
         );
     }
 

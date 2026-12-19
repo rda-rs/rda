@@ -338,16 +338,43 @@ pub(crate) enum ClaimedBy {
     DeferredUpdate,
 }
 
-/// Takes an interaction's claim: `None` when this worker may send the
-/// initial response (it won the claim, or the claim could not be taken),
-/// else who answered first.
+/// What taking an interaction's claim found.
+#[cfg(feature = "unstable-broker")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Claim {
+    /// This worker sends the initial response: it took the claim, or the
+    /// claim could not be taken.
+    Won,
+    /// Answered first by someone else.
+    Lost(ClaimedBy),
+    /// The gateway proxy holds the claim and its defer is still on its
+    /// way: the claim is confirmed once Discord accepted it, or released
+    /// (and then free to take) when it failed.
+    Sending(ClaimedBy),
+}
+
+/// Takes an interaction's claim. Called again to see whether a claim
+/// being sent settled: once it was released, the call takes it.
 #[cfg(feature = "unstable-broker")]
 pub(crate) type ClaimHook =
-    Arc<dyn Fn(InteractionId) -> rda_base::rt::BoxFuture<'static, Option<ClaimedBy>> + Send + Sync>;
+    Arc<dyn Fn(InteractionId) -> rda_base::rt::BoxFuture<'static, Claim> + Send + Sync>;
 
 /// How long a worker waits for its claim before it answers anyway.
 #[cfg(feature = "unstable-broker")]
 const CLAIM_WAIT: Duration = Duration::from_millis(500);
+
+/// How long a worker waits at most for a proxy's defer that is still on
+/// its way to be confirmed or released. The proxy sends no defer later
+/// than 2.8 s after an interaction was published, and Discord refuses
+/// any initial response after 3 s, so a claim still being sent this long
+/// after the worker first saw it belongs to a proxy that could not
+/// confirm it: the defer is then taken as sent.
+#[cfg(feature = "unstable-broker")]
+const SENDING_WAIT: Duration = Duration::from_secs(3);
+
+/// How often a worker looks again at a claim being sent.
+#[cfg(feature = "unstable-broker")]
+const SENDING_POLL: Duration = Duration::from_millis(50);
 
 /// How a [`Responder`] delivers the initial response.
 enum InitialPath {
@@ -1025,6 +1052,12 @@ impl Responder {
     /// proxy, the state becomes the defer it sent, so the caller goes the
     /// deferred way. Autocomplete requests are never claimed: the proxy never
     /// defers them.
+    ///
+    /// A proxy's defer still on its way is waited for (see
+    /// [`SENDING_WAIT`]): once the proxy released the claim because its
+    /// defer failed, this worker takes it and sends the initial response
+    /// itself; once the proxy confirmed it, the worker goes the deferred
+    /// way.
     #[cfg(feature = "unstable-broker")]
     async fn take_claim(&self, state: &mut ResponseState) {
         use std::sync::atomic::Ordering;
@@ -1040,21 +1073,40 @@ impl Responder {
         }
         // Redis that does not answer must not cost the 3-second window:
         // the proxy cannot claim through it either.
-        let holder = tokio::select! {
-            holder = claim(inner.target.id) => holder,
-            () = inner.clock.sleep(CLAIM_WAIT) => None,
+        let mut found = tokio::select! {
+            found = claim(inner.target.id) => found,
+            () = inner.clock.sleep(CLAIM_WAIT) => Claim::Won,
+        };
+        let give_up = inner.clock.mono().saturating_add(SENDING_WAIT);
+        let holder = loop {
+            match found {
+                Claim::Won => return,
+                Claim::Lost(holder) => break holder,
+                Claim::Sending(holder) => {
+                    if inner.clock.mono() >= give_up {
+                        break holder;
+                    }
+                    inner.clock.sleep(SENDING_POLL).await;
+                    // A look that Redis does not answer in time finds
+                    // the claim as it was.
+                    found = tokio::select! {
+                        found = claim(inner.target.id) => found,
+                        () = inner.clock.sleep(CLAIM_WAIT) => Claim::Sending(holder),
+                    };
+                }
+            }
         };
         let next = match holder {
             // Another worker claimed it first: a redelivered interaction.
             // Its initial response may or may not have gone out, so this
             // one is sent as before, and Discord's "already acknowledged"
             // counts as success.
-            None | Some(ClaimedBy::Worker) => return,
-            Some(ClaimedBy::Deferred { ephemeral }) => ResponseState::Deferred {
+            ClaimedBy::Worker => return,
+            ClaimedBy::Deferred { ephemeral } => ResponseState::Deferred {
                 ephemeral,
                 filled: false,
             },
-            Some(ClaimedBy::DeferredUpdate) => ResponseState::DeferredUpdate,
+            ClaimedBy::DeferredUpdate => ResponseState::DeferredUpdate,
         };
         crate::observe::count(
             &inner.http,
@@ -1384,8 +1436,8 @@ mod tests {
         Responder::new(http, target, clock, tracker)
     }
 
-    /// [`plain_responder`] whose claim always goes to `holder`, with the
-    /// count of claims asked for.
+    /// [`plain_responder`] whose claim always goes to `holder` (to this
+    /// worker for `None`), with the count of claims asked for.
     #[cfg(feature = "unstable-broker")]
     fn claimed_responder(
         discord: &MockDiscord,
@@ -1393,13 +1445,28 @@ mod tests {
         source: bool,
         holder: Option<ClaimedBy>,
     ) -> (Responder, Arc<std::sync::atomic::AtomicUsize>) {
+        let found = holder.map_or(Claim::Won, Claim::Lost);
+        scripted_responder(discord, kind, source, &[found])
+    }
+
+    /// [`plain_responder`] whose claims find `script` in turn (its last
+    /// entry from then on), with the count of claims asked for.
+    #[cfg(feature = "unstable-broker")]
+    fn scripted_responder(
+        discord: &MockDiscord,
+        kind: InteractionKind,
+        source: bool,
+        script: &[Claim],
+    ) -> (Responder, Arc<std::sync::atomic::AtomicUsize>) {
         let responder = plain_responder(discord, kind, source);
         let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counter = Arc::clone(&asked);
+        let script = script.to_vec();
         responder.set_claim(Arc::new(move |id| {
             assert_eq!(id.get(), 7);
-            counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            Box::pin(async move { holder })
+            let call = counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let found = script[call.min(script.len() - 1)];
+            Box::pin(async move { found })
         }));
         (responder, asked)
     }
@@ -1482,6 +1549,79 @@ mod tests {
         );
         responder.autocomplete(choices).await.unwrap();
         assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), 0);
+    }
+
+    #[cfg(feature = "unstable-broker")]
+    #[tokio::test(start_paused = true)]
+    async fn a_proxy_defer_that_failed_and_was_released_leaves_the_answer_to_the_worker() {
+        use rda_http::route::Method;
+        use rda_test::mock::MockResponse;
+        const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
+        let discord = MockDiscord::new();
+        discord.respond_always(Method::Post, CALLBACK, MockResponse::json(200, "{}"));
+        // The proxy's defer is on its way, then fails: the proxy releases
+        // the claim and the next look takes it.
+        let sending = Claim::Sending(ClaimedBy::Deferred { ephemeral: false });
+        let (responder, asked) = scripted_responder(
+            &discord,
+            InteractionKind::Command,
+            false,
+            &[sending, sending, Claim::Won],
+        );
+        responder.reply("done".into()).await.unwrap();
+        assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), 3);
+        let calls = discord.calls_to(Method::Post, CALLBACK);
+        assert_eq!(calls.len(), 1, "{:?}", discord.routes());
+        assert_eq!(calls[0].json()["type"], 4, "an initial message response");
+        assert_eq!(
+            responder.state().await,
+            ResponseState::Replied { ephemeral: false }
+        );
+    }
+
+    #[cfg(feature = "unstable-broker")]
+    #[tokio::test(start_paused = true)]
+    async fn a_proxy_defer_confirmed_while_the_worker_waited_is_filled_in() {
+        use rda_http::route::Method;
+        use rda_test::mock::MockResponse;
+        const ORIGINAL: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
+        let discord = MockDiscord::new();
+        discord.respond_always(Method::Patch, ORIGINAL, MockResponse::json(200, MESSAGE));
+        let deferred = ClaimedBy::Deferred { ephemeral: true };
+        let (responder, _) = scripted_responder(
+            &discord,
+            InteractionKind::Command,
+            false,
+            &[Claim::Sending(deferred), Claim::Lost(deferred)],
+        );
+        responder
+            .reply(Reply::new().content("done").ephemeral())
+            .await
+            .unwrap();
+        assert_eq!(discord.routes(), [format!("PATCH {ORIGINAL}")]);
+    }
+
+    #[cfg(feature = "unstable-broker")]
+    #[tokio::test(start_paused = true)]
+    async fn a_proxy_defer_that_never_settles_is_taken_as_sent() {
+        use rda_http::route::Method;
+        use rda_test::mock::MockResponse;
+        const ORIGINAL: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
+        let discord = MockDiscord::new();
+        discord.respond_always(Method::Patch, ORIGINAL, MockResponse::json(200, MESSAGE));
+        let sending = Claim::Sending(ClaimedBy::Deferred { ephemeral: false });
+        let (responder, asked) =
+            scripted_responder(&discord, InteractionKind::Command, false, &[sending]);
+        let clock = RealClock::new();
+        let started = clock.mono();
+        responder.reply("done".into()).await.unwrap();
+        let waited = clock.mono().saturating_duration_since(started);
+        assert!(
+            waited >= SENDING_WAIT && waited < SENDING_WAIT + Duration::from_millis(200),
+            "{waited:?}"
+        );
+        assert!(asked.load(std::sync::atomic::Ordering::Relaxed) > 2);
+        assert_eq!(discord.routes(), [format!("PATCH {ORIGINAL}")]);
     }
 
     #[cfg(feature = "unstable-broker")]

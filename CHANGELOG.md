@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- When the gateway proxy's automatic defer (`--auto-defer-after`)
+  fails (Discord refuses it, it comes too late, or the request does not
+  get through), the proxy now releases the interaction's claim, so a
+  worker that gets there in time answers with an initial response
+  instead of trying to fill in a placeholder that does not exist. The
+  proxy's claim reads as being sent until Discord accepted the defer;
+  `InteractionClaims::confirm` and `InteractionClaims::release` settle
+  it with an atomic compare-and-set that never touches a claim someone
+  else holds. A worker that finds a claim being sent waits up to 3
+  seconds for it to settle. `InteractionClaims::claim` now returns a
+  `ClaimOutcome` (`Taken`, `Held` or `Sending`).
 - `rda_base::metrics::PROXY_GATEWAY_AUTO_DEFER_TOTAL`: the proxy's
   `rda_proxy_gateway_auto_defer_total{outcome}` is now in the metrics
   catalog.

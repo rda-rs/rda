@@ -886,6 +886,16 @@ How it works:
     claim what was sent, so the two never both answer. Workers on
     `Broker::redis` do this on their own. A worker that lost its claim
     counts it in `rda_interaction_claims_lost_total`.
+  - *When the defer fails.* The proxy's claim says "being sent" until
+    its defer completes. Once Discord accepted the defer, the proxy
+    confirms the claim; when Discord refused it (for example because
+    the interaction expired) or the request did not get through, the
+    proxy releases the claim again, deleting it only if it still holds
+    the proxy's own value. A worker that gets there in time then sends
+    the initial response itself, as if the proxy had never been
+    involved. A worker that finds the claim still being sent waits for
+    it to be confirmed or released (at most 3 seconds) and goes on
+    accordingly.
   - *What is never deferred.* The workers publish which commands,
     components and modals the proxy may defer, from their `defer` and
     `ephemeral` settings. Commands and components with `defer = off`
@@ -900,14 +910,19 @@ How it works:
     NATS and Kafka do not tell the proxy that cheaply, so the flag is
     refused with them.
   - *Metrics.* `rda_proxy_gateway_auto_defer_total{outcome}` counts
-    `sent`, `failed`, `read` (a worker read it in time), `answered` (a
+    `sent`, `failed` (the claim was released for the workers), `read`
+    (a worker read it in time), `answered` (a
     worker answered first), `late` (no decision in time, or Redis
     failed), `skipped` (not in the registry, or `defer = off`) and
     `dropped` (more than 4096 waiting).
-  - *Limits.* If Redis fails between the claim and the defer, or the
-    defer itself fails, the worker still believes the interaction was
-    deferred; its first answer then fails like any answer to an expired
-    interaction. If Redis does not answer a worker's claim within half
+  - *Limits.* If Redis fails after the proxy claimed an interaction,
+    so that the claim can be neither confirmed nor released, a worker
+    that finds it waits 3 seconds and then takes the interaction as
+    deferred; if the defer had in fact failed, the worker's first
+    answer fails like any answer to an expired interaction. A defer
+    whose request failed in transit may still have reached Discord; a
+    worker that then answers is told the interaction was already
+    acknowledged. If Redis does not answer a worker's claim within half
     a second, the worker answers without it.
 - **Health and metrics.** The proxy serves `/healthz`, `/readyz` and
   `/metrics` on `--metrics-listen` (default `127.0.0.1:9091`).

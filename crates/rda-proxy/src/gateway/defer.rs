@@ -17,6 +17,13 @@
 //! 5, ephemeral as registered) for a command, a deferred update (type 6)
 //! for a component or a modal submitted from one. It goes straight to
 //! Discord with the interaction token; no bot authorization is involved.
+//!
+//! The claim is taken as being sent. When Discord accepted the defer the
+//! proxy confirms it; when the defer failed in any way (refused, too
+//! late, or not delivered) it releases it again with a compare-and-delete
+//! that removes only its own value, so a worker that gets there in time
+//! sends the initial response itself. A worker that finds the claim being
+//! sent waits for one or the other.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -31,7 +38,9 @@ use rda_model::id::InteractionId;
 use rda_model::interaction::InteractionCallbackType;
 use rda_model::message::MessageFlags;
 use rda_redis::broker::EntryId;
-use rda_redis::broker::claims::{ClaimHolder, DeferRegistry, InteractionClaims, InteractionFacts};
+use rda_redis::broker::claims::{
+    ClaimHolder, ClaimOutcome, DeferRegistry, InteractionClaims, InteractionFacts,
+};
 use rda_rt::tokio::{Cancellation, TaskTracker};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -55,7 +64,8 @@ const IN_FLIGHT: usize = 64;
 pub(crate) struct DeferStats {
     /// Defers sent and accepted by Discord.
     pub(crate) sent: AtomicU64,
-    /// Defers Discord refused, or that could not be sent.
+    /// Defers Discord refused, or that could not be sent; their claims
+    /// were released for the workers.
     pub(crate) failed: AtomicU64,
     /// A worker had read the interaction in time.
     pub(crate) read: AtomicU64,
@@ -288,8 +298,8 @@ impl Deferrer {
             return;
         }
         match self.claims.claim(id.get(), holder).await {
-            Ok(None) => {}
-            Ok(Some(_)) => {
+            Ok(ClaimOutcome::Taken) => {}
+            Ok(_) => {
                 stats.answered.fetch_add(1, Ordering::Relaxed);
                 return;
             }
@@ -318,29 +328,61 @@ impl Deferrer {
                     body
                 }
             }
-            _ => return,
+            _ => {
+                self.release(id, holder).await;
+                return;
+            }
         };
         let sent = self
             .http
             .api()
             .create_interaction_response(id, &pending.interaction.token, &body.into())
             .await;
-        match sent {
+        // The claim settles before the outcome is counted, so whoever
+        // watches the counters finds it settled.
+        let outcome = match sent {
             Ok(()) => {
-                stats.sent.fetch_add(1, Ordering::Relaxed);
                 tracing::debug!(
                     interaction = id.get(),
                     "deferred an interaction no worker had read in time"
                 );
+                if let Err(error) = self.claims.confirm(id.get(), holder).await {
+                    // Workers that find the claim still being sent take
+                    // it as held once they waited long enough.
+                    tracing::debug!(interaction = id.get(), %error, "cannot confirm the interaction's claim");
+                }
+                stats.sent.fetch_add(1, Ordering::Relaxed);
+                return;
             }
-            // Answered after all (a worker that could not reach Redis).
-            Err(error) if error.code() == Some(INTERACTION_ALREADY_ACKNOWLEDGED) => {
-                stats.answered.fetch_add(1, Ordering::Relaxed);
-            }
+            // discord: developers/topics/opcodes-and-status-codes.mdx,
+            // "JSON Error Codes": 40060 "Interaction has already been
+            // acknowledged". Answered after all (a worker that could not
+            // reach Redis); the proxy sent nothing, so its claim goes.
+            Err(error) if error.code() == Some(INTERACTION_ALREADY_ACKNOWLEDGED) => &stats.answered,
+            // Refused (10062 "Unknown interaction" once the window
+            // closed), or the request did not get through. A defer whose
+            // request failed in transit may still have arrived; a worker
+            // that then answers is told "already acknowledged".
             Err(error) => {
-                stats.failed.fetch_add(1, Ordering::Relaxed);
                 tracing::warn!(interaction = id.get(), %error, "the automatic defer failed");
+                &stats.failed
             }
+        };
+        self.release(id, holder).await;
+        outcome.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Releases the proxy's claim of `id` after its defer failed, so a
+    /// worker can still answer; a claim that no longer holds the proxy's
+    /// value being sent is left alone.
+    async fn release(&self, id: InteractionId, holder: ClaimHolder) {
+        match self.claims.release(id.get(), holder).await {
+            Ok(_) => {}
+            Err(error) => tracing::debug!(
+                interaction = id.get(),
+                %error,
+                "cannot release the interaction's claim; workers take it as deferred"
+            ),
         }
     }
 }
@@ -521,15 +563,59 @@ mod tests {
                 .all(|call| !call.headers.contains_key("authorization")),
             "interaction callbacks never carry the bot token"
         );
+        // Confirmed once Discord accepted them.
         let claims = setup.broker.interaction_claims();
         assert_eq!(
             claims.claim(11, ClaimHolder::Worker).await.unwrap(),
-            Some(ClaimHolder::Deferred { ephemeral: false })
+            ClaimOutcome::Held(ClaimHolder::Deferred { ephemeral: false })
         );
         assert_eq!(
             claims.claim(12, ClaimHolder::Worker).await.unwrap(),
-            Some(ClaimHolder::DeferredUpdate)
+            ClaimOutcome::Held(ClaimHolder::DeferredUpdate)
         );
+        setup.cancel.cancel();
+        cleanup(&setup.url, &setup.prefix).await;
+    }
+
+    #[tokio::test]
+    async fn a_failed_defer_releases_the_claim_for_the_worker() {
+        let Some(setup) = setup("defer-failed").await else {
+            return;
+        };
+        // discord: developers/topics/opcodes-and-status-codes.mdx, "JSON
+        // Error Codes": 10062 "Unknown interaction".
+        setup.discord.respond(
+            Method::Post,
+            CALLBACK,
+            MockResponse::error(404, 10062, "Unknown interaction"),
+        );
+        setup.discord.respond(
+            Method::Post,
+            CALLBACK,
+            MockResponse::error(400, 50035, "Invalid Form Body"),
+        );
+        publish(
+            &setup,
+            r#"{"id":"31","type":2,"token":"tok","data":{"type":1,"name":"stats"}}"#,
+        )
+        .await;
+        publish(
+            &setup,
+            r#"{"id":"32","type":3,"token":"tok","data":{"custom_id":"vote:1"},"message":{}}"#,
+        )
+        .await;
+        settled(&setup.stats, 2).await;
+        assert_eq!(setup.stats.failed.load(Ordering::Relaxed), 2);
+        assert_eq!(setup.discord.calls_to(Method::Post, CALLBACK).len(), 2);
+        // A worker that gets there now sends the initial response itself.
+        let claims = setup.broker.interaction_claims();
+        for id in [31, 32] {
+            assert_eq!(
+                claims.claim(id, ClaimHolder::Worker).await.unwrap(),
+                ClaimOutcome::Taken,
+                "interaction {id}"
+            );
+        }
         setup.cancel.cancel();
         cleanup(&setup.url, &setup.prefix).await;
     }
@@ -553,7 +639,10 @@ mod tests {
             .unwrap();
         // Answered: the worker holds the claim.
         let claims = setup.broker.interaction_claims();
-        assert_eq!(claims.claim(21, ClaimHolder::Worker).await.unwrap(), None);
+        assert_eq!(
+            claims.claim(21, ClaimHolder::Worker).await.unwrap(),
+            ClaimOutcome::Taken
+        );
         publish(
             &setup,
             r#"{"id":"21","type":2,"token":"tok","data":{"type":1,"name":"stats"}}"#,
