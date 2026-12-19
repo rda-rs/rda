@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Thread helpers: `guild.active_threads(&ctx)` lists a guild's active
+  threads with the bot's memberships; `thread.join_thread(&ctx)` and
+  `thread.leave_thread(&ctx)` add the bot to a thread and remove it.
 - `message.fetch_reference(&ctx)` returns the message a message refers
   to (a reply's original, a crosspost's source, a forwarded message):
   the copy Discord sent along when there is one, otherwise a fetch;

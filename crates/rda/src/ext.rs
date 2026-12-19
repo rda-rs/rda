@@ -60,7 +60,7 @@ use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEventUsers};
 use rda_model::automod::AutoModerationRule;
-use rda_model::channel::{DmChannel, StageInstance, Thread};
+use rda_model::channel::{DmChannel, StageInstance, Thread, Threads};
 use rda_model::guild::{Emoji, GuildMember, GuildWelcomeScreen, SoundboardSound};
 use rda_model::id::{
     AutoModerationRuleId, ChannelId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId,
@@ -893,6 +893,29 @@ pub trait ChannelIdExt {
     // discord: developers/resources/channel.mdx, "Remove Thread Member".
     fn remove_thread_member(self, via: &impl AsHttp, user: UserId) -> BoxFuture<'static, Result>;
 
+    /// Makes the bot join the thread, so it receives the thread's member
+    /// events and shows in its member list. The thread must not be
+    /// archived. Joining a thread twice changes nothing.
+    ///
+    /// Lower-level equivalent: [`Api::join_thread`](rda_http::client::Api::join_thread).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it, for example for an archived thread or one
+    /// the bot cannot see.
+    // discord: developers/resources/channel.mdx, "Join Thread".
+    fn join_thread(self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
+
+    /// Makes the bot leave the thread. The thread must not be archived.
+    ///
+    /// Lower-level equivalent: [`Api::leave_thread`](rda_http::client::Api::leave_thread).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it, for example for an archived thread.
+    // discord: developers/resources/channel.mdx, "Leave Thread".
+    fn leave_thread(self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
+
     /// Changes the guild channel: chain what to change (name, topic, age
     /// restriction, slowmode, category, position) and an audit log reason
     /// on the returned [`EditChannel`], then await it. Needs the Manage
@@ -1254,6 +1277,16 @@ impl ChannelIdExt for ChannelId {
     fn remove_thread_member(self, via: &impl AsHttp, user: UserId) -> BoxFuture<'static, Result> {
         let http = via.as_http().clone();
         Box::pin(async move { Ok(http.api().delete_thread_member(self, user).await?) })
+    }
+
+    fn join_thread(self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().join_thread(self).await?) })
+    }
+
+    fn leave_thread(self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().leave_thread(self).await?) })
     }
 
     fn edit(self, via: &impl AsHttp) -> EditChannel {
@@ -2312,6 +2345,32 @@ pub trait GuildIdExt {
     /// ```
     fn edit_member(self, via: &impl AsHttp, user: UserId) -> EditMember;
 
+    /// Lists the guild's active threads, public and private, newest
+    /// first, with the bot's thread membership for each thread it has
+    /// joined ([`Threads::members`]). One request; archived threads are
+    /// listed per channel with
+    /// [`Http::public_archived_threads`](rda_http::client::Http::public_archived_threads).
+    ///
+    /// Lower-level equivalent: [`Api::get_active_guild_threads`](rda_http::client::Api::get_active_guild_threads).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let active = ctx.guild_id()?.active_threads(&ctx).await?;
+    /// ctx.reply(format!("{} threads are active.", active.threads.len())).await?;
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example when the bot is not
+    /// in the guild.
+    // discord: developers/resources/guild.mdx, "List Active Guild Threads".
+    fn active_threads(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Threads>>;
+
     /// Moves member `user` to voice or stage channel `channel`; they must
     /// be in a voice channel already. Needs the Move Members permission
     /// and Connect in `channel` (with preflight, checked in both the
@@ -3315,6 +3374,11 @@ impl GuildIdExt for GuildId {
 
     fn set_my_nickname(self, via: &impl AsHttp, nick: Option<&str>) -> Moderation {
         Moderation::new(via, self, Act::MyNickname(nick.map(str::to_owned)))
+    }
+
+    fn active_threads(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Threads>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().get_active_guild_threads(self).await?) })
     }
 
     fn edit_member(self, via: &impl AsHttp, user: UserId) -> EditMember {

@@ -521,3 +521,49 @@ async fn a_post_edit_replaces_or_removes_its_tags() {
     );
     assert_eq!(body(&edits[1]), json!({"applied_tags": []}));
 }
+
+const THREAD_ME: &str = "/channels/{channel_id}/thread-members/@me";
+const ACTIVE_THREADS: &str = "/guilds/{guild_id}/threads/active";
+
+#[tokio::test(start_paused = true)]
+async fn the_bot_joins_and_leaves_threads_and_lists_active_ones() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Put, THREAD_ME, MockResponse::no_content());
+    discord.respond(Method::Delete, THREAD_ME, MockResponse::no_content());
+    discord.respond(
+        Method::Get,
+        ACTIVE_THREADS,
+        MockResponse::json(
+            200,
+            r#"{"threads": [{"id": "31", "type": 11, "guild_id": "9", "name": "a thread",
+                "parent_id": "30", "owner_id": "2", "message_count": 1, "member_count": 1,
+                "flags": 0, "rate_limit_per_user": 0, "last_message_id": null,
+                "total_message_sent": 1, "thread_metadata": {"archived": false,
+                "auto_archive_duration": 1440, "archive_timestamp": "2026-01-02T03:04:05Z",
+                "locked": false}}],
+            "members": [{"id": "31", "user_id": "1", "join_timestamp": "2026-01-02T03:04:05Z",
+                "flags": 0}],
+            "has_more": false}"#,
+        ),
+    );
+    let http = client(&discord);
+    let thread = ChannelId::new(31).unwrap();
+
+    thread.join_thread(&http).await.unwrap();
+    thread.leave_thread(&http).await.unwrap();
+    let active = GuildId::new(9)
+        .unwrap()
+        .active_threads(&http)
+        .await
+        .unwrap();
+    assert_eq!(active.threads.len(), 1);
+    assert_eq!(active.members.len(), 1);
+    assert_eq!(
+        discord.routes(),
+        [
+            format!("PUT {THREAD_ME}"),
+            format!("DELETE {THREAD_ME}"),
+            format!("GET {ACTIVE_THREADS}"),
+        ]
+    );
+}
