@@ -69,6 +69,12 @@ pub(crate) struct OptionParam {
     /// `#[option(rest)]`: a prefix invocation fills it with the rest of
     /// the text.
     rest: bool,
+    /// `#[option(greedy)]`: a prefix invocation fills the `Vec` with as
+    /// many arguments as parse.
+    greedy: bool,
+    /// `#[option(flag)]`: a `bool` a prefix invocation sets with
+    /// `--name` anywhere in the text.
+    flag: bool,
     /// `#[option(default = ..)]`: the value used when the option is left
     /// out; the parameter has the plain type and the option is optional.
     default: Option<Expr>,
@@ -95,6 +101,8 @@ impl OptionParam {
             span,
             extractor_only: false,
             rest: false,
+            greedy: false,
+            flag: false,
             default: None,
         }
     }
@@ -128,6 +136,19 @@ impl OptionParam {
                 ::core::option::Option::None => #value,
             };
         })
+    }
+
+    /// The `#[option]` key that only prefix commands read, if one is set.
+    pub(crate) fn prefix_key(&self) -> Option<&'static str> {
+        if self.rest {
+            Some("rest")
+        } else if self.greedy {
+            Some("greedy")
+        } else if self.flag {
+            Some("flag")
+        } else {
+            None
+        }
     }
 
     /// Whether a key that only a single option can take is set; such a
@@ -590,7 +611,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
 
     let option_specs = options
         .iter()
-        .filter(|option| !option.extractor_only)
+        .filter(|option| !option.extractor_only && !option.greedy)
         .map(|option| {
             if option.is_single() {
                 let spec = option_spec(option, krate);
@@ -605,7 +626,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     let arms = completer_arms(&options, krate);
     let groups = options
         .iter()
-        .filter(|option| !option.is_single() && !option.extractor_only)
+        .filter(|option| !option.is_single() && !option.extractor_only && !option.greedy)
         .map(|option| {
         let ty = &option.ty;
         quote! {
@@ -640,7 +661,12 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         .collect();
     let unchecked_groups: Vec<_> = options
         .iter()
-        .filter(|option| !option.is_single() && !option.extractor_only && !option.is_known_option())
+        .filter(|option| {
+            !option.is_single()
+                && !option.extractor_only
+                && !option.greedy
+                && !option.is_known_option()
+        })
         .map(|option| &option.ty)
         .collect();
     let autocomplete_checks_at = (!unchecked.is_empty() || !unchecked_groups.is_empty()).then(|| {
@@ -722,6 +748,9 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         } = option;
         if option.extractor_only {
             quote!(let #binding: #ty = <#ty as #krate::__private::Extract>::extract(&__ctx).await?;)
+        } else if option.greedy {
+            // Only in `prefix_only` commands, which Discord never calls.
+            quote!(let #binding: #ty = #krate::__private::prefix_only_option(#name)?;)
         } else if option.is_single() {
             let check = file_type_check(option, krate);
             let read_ty = option.read_ty();
@@ -814,10 +843,11 @@ fn prefix_methods(
                 "`aliases` are names for prefix uses; add `prefix` too",
             );
         }
-        if let Some(option) = options.iter().find(|option| option.rest) {
+        if let Some(option) = options.iter().find(|option| option.prefix_key().is_some()) {
+            let key = option.prefix_key().unwrap_or_default();
             errors.at(
                 option.span,
-                "`rest` is for prefix commands; add `prefix` to the command",
+                format!("`{key}` is for prefix commands; add `prefix` to the command"),
             );
         }
         if let Some(typing) = args.typing {
@@ -858,9 +888,28 @@ fn prefix_methods(
     {
         errors.at(rest.span, "the `rest` parameter must be the last option");
     }
+    for option in options.iter().filter(|option| option.greedy) {
+        if last_segment(&option.ty).is_none_or(|name| name != "Vec") {
+            errors.at(option.span, "a `greedy` parameter is a `Vec<T>`");
+        }
+        if !args.prefix_only {
+            errors.at(
+                option.span,
+                "Discord has no list options, so a `greedy` parameter needs a `prefix_only` \
+                 command; for a slash form take a `String` and split it",
+            );
+        }
+    }
     let krate = &args.krate;
     let private = quote!(#krate::__private);
     let aliases = &args.aliases;
+    let flags: Vec<_> = options.iter().filter(|option| option.flag).collect();
+    let flag_names = flags.iter().map(|option| &option.name);
+    let take_flags = (!flags.is_empty()).then(|| {
+        quote! {
+            let (__text, __flags) = #private::prefix_flags(&__text, &[#(#flag_names),*])?;
+        }
+    });
     let rules = args.top.prefix_rules(&private);
     let run_checks = args.top.run_checks(&private);
     let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
@@ -876,6 +925,14 @@ fn prefix_methods(
         }
         let read = if option.rest {
             quote!(<#ty as #private::PrefixRest<_>>::prefix_rest(&mut __args)?)
+        } else if option.greedy {
+            quote!(<#ty as #private::PrefixGreedy<_>>::prefix_greedy(&__ctx, &mut __args).await?)
+        } else if option.flag {
+            let index = flags
+                .iter()
+                .position(|flag| std::ptr::eq(*flag, option))
+                .unwrap_or_default();
+            quote!(::core::option::Option::Some(__flags[#index]))
         } else {
             quote!(<#ty as #private::PrefixParam<_>>::prefix_read(&__ctx, &mut __args).await?)
         };
@@ -914,6 +971,7 @@ fn prefix_methods(
             ::std::boxed::Box::pin(async move {
                 #run_checks
                 let __text = #private::prefix_text(&__ctx)?;
+                #take_flags
                 #[allow(unused_mut)]
                 let mut __args = #private::prefix_args(&__text)?;
                 #(#reads)*
@@ -1029,16 +1087,41 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
             }
             "types" => option.file_types = Some(parse_file_types(meta.value()?)?),
             "rest" => option.rest = true,
+            "greedy" => option.greedy = true,
+            "flag" => option.flag = true,
             "default" => option.default = Some(meta.value()?.parse()?),
             _ => {
                 return Err(meta.error(
                     "unknown `#[option]` key; expected name, desc, min, max, min_length, \
-                     max_length, channel_types, types, autocomplete, checks, default or rest",
+                     max_length, channel_types, types, autocomplete, checks, default, rest, \
+                     greedy or flag",
                 ));
             }
         }
         Ok(())
     })?;
+    if [option.rest, option.greedy, option.flag]
+        .iter()
+        .filter(|set| **set)
+        .count()
+        > 1
+    {
+        return Err(syn::Error::new_spanned(
+            attr,
+            "`rest`, `greedy` and `flag` exclude each other",
+        ));
+    }
+    if option.flag {
+        if last_segment(&option.ty).is_none_or(|name| name != "bool") || option.default.is_some() {
+            return Err(syn::Error::new_spanned(
+                attr,
+                "a `flag` is a plain `bool`, `false` unless the text has `--name`; remove \
+                 `default` and `Option`",
+            ));
+        }
+        // The slash form is an optional boolean option.
+        option.default = Some(syn::parse_quote!(false));
+    }
     if option.default.is_some() {
         if is_option(&option.ty) {
             return Err(syn::Error::new_spanned(
@@ -1428,6 +1511,58 @@ mod tests {
             },
         );
         assert!(output.contains("must be the last option"), "{output}");
+        let tag = |attr: TokenStream, params: TokenStream| {
+            expand_with(
+                attr,
+                quote! {
+                    /// Tags users
+                    async fn tag(ctx: Ctx, #params) -> R { Ok(()) }
+                },
+            )
+        };
+        let output = tag(
+            quote!(prefix_only),
+            quote!(#[option(greedy)] users: Vec<UserId>, #[option(flag)] silent: bool),
+        );
+        assert!(!output.contains("compile_error"), "{output}");
+        assert!(output.contains("prefix_greedy"), "{output}");
+        assert!(output.contains("prefix_flags"), "{output}");
+        let failures = [
+            (
+                quote!(prefix),
+                quote!(#[option(greedy)] users: Vec<UserId>),
+                "`prefix_only`",
+            ),
+            (
+                quote!(prefix_only),
+                quote!(#[option(greedy)] user: UserId),
+                "is a `Vec<T>`",
+            ),
+            (
+                quote!(),
+                quote!(#[option(flag)] silent: bool),
+                "`flag` is for prefix",
+            ),
+            (
+                quote!(prefix),
+                quote!(#[option(flag)] silent: Option<bool>),
+                "plain `bool`",
+            ),
+            (
+                quote!(prefix),
+                quote!(#[option(flag, default = true)] silent: bool),
+                "plain `bool`",
+            ),
+            (
+                quote!(prefix),
+                quote!(#[option(flag, rest)] silent: bool),
+                "exclude each other",
+            ),
+        ];
+        for (attr, params, message) in failures {
+            let output = tag(attr, params);
+            assert!(output.contains(message), "{message}: {output}");
+        }
     }
 
     #[test]

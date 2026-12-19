@@ -226,6 +226,37 @@ with RDA's argument reader (`rda_model::utils::args`):
   }
   ```
 
+- `#[option(greedy)]` on a `Vec<T>` takes as many arguments as parse as
+  `T` (at least one), and leaves the first one that does not for the
+  next option: `!tag @alex @sam release notes`. `T` is any type a prefix
+  option can be, `Member` and `Role` included. Discord has no list
+  options, so the command must be `prefix_only` (a hybrid command gets a
+  compile error; take a `String` and split it there).
+- `#[option(flag)]` on a `bool` is `true` when the text has `--name`
+  (the option's name, any case) anywhere, and `false` otherwise; the flag
+  is taken out before the other options are read. `—name` counts too,
+  since phone keyboards turn `--` into an em dash, and a quoted
+  `"--name"` is plain text. In the slash form a flag is an optional
+  boolean option.
+
+  ```rust
+  /// Tags users
+  #[command(prefix_only)]
+  async fn tag(
+      ctx: Ctx,
+      #[option(greedy)] users: Vec<Member>,
+      #[option(flag)] silent: bool,
+      #[option(rest)] note: Option<String>,
+  ) -> Result {
+      // `!tag @alex @sam --silent release notes`
+      Ok(())
+  }
+  ```
+
+  `rest`, `greedy` and `flag` exclude each other, and none of them works
+  in a `#[derive(Args)]` group. The built-in prefix help lists the slash
+  form of the options, so it shows a flag as an optional option and
+  leaves `greedy` lists out.
 - `min`, `max`, `min_length` and `max_length` are checked by the framework
   for messages, as Discord checks them for slash commands.
 - Text that does not fit gets a reply explaining what is wrong, such as

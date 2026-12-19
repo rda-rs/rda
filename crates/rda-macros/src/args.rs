@@ -85,6 +85,12 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
                 errors.push(error);
             }
         }
+        if let Some(key) = option.prefix_key() {
+            errors.at(
+                option.span,
+                format!("`{key}` is for parameters of prefix commands, not `Args` fields"),
+            );
+        }
         check_slash_name(&option.name, option.span, errors);
         check_description(&option.desc, option.span, errors);
         options.push(option);

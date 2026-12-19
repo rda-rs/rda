@@ -1657,3 +1657,70 @@ async fn messages_are_read_by_link_or_id() {
     );
     running.stop_within(LIMIT).await;
 }
+
+/// Tags users
+#[command(prefix_only)]
+async fn tag(
+    ctx: Ctx,
+    #[option(greedy)] users: Vec<UserId>,
+    #[option(flag)] silent: bool,
+    #[option(rest)] text: Option<String>,
+) -> Result {
+    let text = text.unwrap_or_default();
+    ctx.reply(format!("{} users, silent {silent}: {text}", users.len()))
+        .await?;
+    Ok(())
+}
+
+/// Pings
+#[command(prefix)]
+async fn ping(ctx: Ctx, #[option(flag)] loud: bool) -> Result {
+    ctx.reply(format!("pong, loud {loud}")).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn greedy_lists_and_flags_are_read_from_the_text() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands((tag, ping))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    let script = [
+        "!tag <@80351110224678912> 41771983423143937 hello there --silent",
+        "!tag --SILENT <@80351110224678912> hi",
+        "!tag hello",
+        "!tag <@80351110224678912> \\\"--silent\\\"",
+        "!ping",
+        "!ping —loud",
+    ];
+    for (offset, content) in script.iter().enumerate() {
+        send(&mut running, 100 + offset as u64, 40, content, "").await;
+    }
+    let bodies = posted(&running, script.len()).await;
+    assert_eq!(
+        reply_to(&bodies, "100"),
+        "2 users, silent true: hello there"
+    );
+    assert_eq!(reply_to(&bodies, "101"), "1 users, silent true: hi");
+    let error = reply_to(&bodies, "102");
+    assert!(error.starts_with("❌ Argument 1: "), "{error}");
+    assert_eq!(
+        reply_to(&bodies, "103"),
+        "1 users, silent false: \"--silent\"",
+        "a quoted flag is text"
+    );
+    assert_eq!(reply_to(&bodies, "104"), "pong, loud false");
+    assert_eq!(reply_to(&bodies, "105"), "pong, loud true");
+
+    // The slash form of a flag is an optional boolean option.
+    let interaction = r#"{"id": "60", "application_id": "3", "type": 2, "token": "tok-60",
+        "version": 1, "channel_id": "20",
+        "user": {"id": "40", "username": "tester", "discriminator": "0"},
+        "data": {"id": "11", "name": "ping", "type": 1,
+            "options": [{"name": "loud", "type": 5, "value": true}]}}"#;
+    running.interaction(interaction).await;
+    let callbacks = running.callbacks(1).await;
+    assert!(callbacks[0].contains("pong, loud true"), "{}", callbacks[0]);
+    running.stop_within(LIMIT).await;
+}

@@ -93,6 +93,90 @@ impl<T: FromArg> PrefixRest<OptionalMarker> for Option<T> {
     }
 }
 
+/// A parameter that takes as many arguments as parse
+/// (`#[option(greedy)]`): a `Vec` of a type a prefix command can read.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` can't take several arguments of a prefix command",
+    label = "not a list of prefix parameters",
+    note = "`#[option(greedy)]` needs a `Vec<T>` of a type a prefix command reads one argument \
+            as, such as `Vec<UserId>` or `Vec<Member>`"
+)]
+pub trait PrefixGreedy<M>: Sized {
+    /// Reads one value or more, stopping before the first argument that
+    /// does not parse.
+    ///
+    /// # Errors
+    ///
+    /// A user error when not even one value parses; the reader's errors.
+    fn prefix_greedy<'a>(ctx: &'a Ctx, args: &'a mut Args<'_>) -> BoxFuture<'a, Result<Self>>;
+}
+
+impl<T, M1, M2> PrefixGreedy<(M1, M2)> for Vec<T>
+where
+    T: PrefixParam<M1> + MaybeSend,
+    Option<T>: PrefixParam<M2>,
+{
+    fn prefix_greedy<'a>(ctx: &'a Ctx, args: &'a mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
+        Box::pin(async move {
+            // The first value is required: its error says what was
+            // expected. The others are read while they parse, each at
+            // most once; `Args` caps how many arguments there can be.
+            let mut values = vec![T::prefix_read(ctx, args).await?];
+            while let Some(value) = Option::<T>::prefix_read(ctx, args).await? {
+                values.push(value);
+            }
+            Ok(values)
+        })
+    }
+}
+
+/// Takes the `--name` flags of `names` out of `text`: the text without
+/// them, and for each name whether it was there. Only unquoted arguments
+/// that are exactly `--name`, ignoring case, count; a quoted `"--name"`
+/// stays text. `—name` counts too: phone keyboards turn `--` into an em
+/// dash.
+///
+/// # Errors
+///
+/// A user error when the text is too long or has an unclosed quote.
+pub fn prefix_flags(text: &str, names: &[&str]) -> Result<(String, Vec<bool>)> {
+    let mut found = vec![false; names.len()];
+    let mut kept = String::with_capacity(text.len());
+    let mut args = Args::new(text).map_err(arg_error)?;
+    let mut copied = 0;
+    while let Some(token) = args.token().map_err(arg_error)? {
+        let flag = token
+            .raw()
+            .strip_prefix("--")
+            .or_else(|| token.raw().strip_prefix('\u{2014}'))
+            .filter(|_| !token.is_quoted())
+            .and_then(|flag| {
+                names
+                    .iter()
+                    .position(|name| name.eq_ignore_ascii_case(flag))
+            });
+        if let Some(index) = flag {
+            found[index] = true;
+            kept.push_str(&text[copied..token.span().start]);
+            copied = token.span().end;
+        }
+    }
+    kept.push_str(&text[copied..]);
+    Ok((kept, found))
+}
+
+/// The slash read of an option only prefix uses fill (`greedy`): never
+/// called, since such commands are `prefix_only`.
+///
+/// # Errors
+///
+/// Always an internal error.
+pub fn prefix_only_option<T>(name: &str) -> Result<T> {
+    Err(Error::internal(format!(
+        "option `{name}` is read in prefix uses only"
+    )))
+}
+
 /// The text after the command name, owned, for [`Args::new`].
 ///
 /// # Errors

@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `#[option(greedy)]` and `#[option(flag)]` for prefix commands: a
+  greedy `Vec<T>` takes one argument or more while they parse (in
+  `prefix_only` commands, since Discord has no list options), and a
+  flag `bool` is set by `--name` anywhere in the text and is an
+  optional boolean option in the slash form.
+
 - A `Message` parameter: in prefix commands it reads a message link, a
   `channel-message` pair or a message ID in the current channel, in
   slash commands a string option with the same text, and fetches the
