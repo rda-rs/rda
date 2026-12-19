@@ -374,6 +374,58 @@ let text = format!(
 Put user-provided text through `escape_markdown` before you format it, so
 a name like `*star*` shows as typed instead of in italics.
 
+For text built from many pieces, `MessageBuilder` appends them in order.
+`push_safe` escapes markdown and breaks mentions, for user text; the
+other methods put their text in as given. It does not check Discord's
+2000-character limit; cut long results with `split_message`:
+
+```rust
+use rda::model::format::{MessageBuilder, escape_markdown, split_message};
+
+let text = MessageBuilder::new()
+    .push("Winner: ")
+    .mention(winner)                       // an ID, user, member, role or channel
+    .push(" with ")
+    .push_bold(escape_markdown(&team_name))
+    .push_codeblock("txt", &scores)        // on its own lines
+    .quote("Thanks for playing!")
+    .build();
+for part in split_message(&text, 2000) {
+    channel.send(&ctx, part).await?;
+}
+```
+
+Going the other way, `Mention::parse("<@!80351110224678912>")` reads a
+user, role or channel mention (`UserId::from_mention` and its siblings
+read one kind), `InviteCode::parse` (in `rda::model::utils::args`)
+takes an invite code or a `discord.gg` / `discord.com/invite` link, and
+`strip_markdown` removes the markdown markers from text while keeping
+the text, for logs and other places where markdown does not render.
+
+### Repeating user text safely
+
+`content_safe` writes mentions the way the client shows them, so text a
+user typed can be echoed, logged or quoted without pinging anyone:
+`<@id>` becomes `@name`, `<@&id>` `@name`, `<#id>` `#name`, and
+`@everyone` and `@here` are broken. `rda::helpers::content_safe` takes
+the names from the cache; `ContentSafe` switches the parts on and off.
+In a command, a `CleanContent` parameter does it for you:
+
+```rust
+use rda::interaction::CleanContent;
+
+/// Repeats what you say
+#[command(prefix)]
+async fn say(ctx: Ctx, #[option(rest)] text: CleanContent) -> Result {
+    ctx.reply(text.into_string()).await?;
+    Ok(())
+}
+```
+
+Messages RDA sends ping nobody by default anyway (see below); cleaned
+text also reads right where mentions do not render, and stays harmless
+if the allowed mentions are widened later.
+
 ## Mentions and pings
 
 A mention in a message's text shows the name, but **RDA's messages ping
