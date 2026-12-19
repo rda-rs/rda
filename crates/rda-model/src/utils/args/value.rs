@@ -13,8 +13,9 @@ use crate::str::Str;
 ///
 /// Implemented for integers, floats, `bool`, `String`, [`Duration`], the
 /// IDs of users, channels and roles (from a mention or a raw ID), other IDs
-/// (raw), [`Mention`], [`CustomEmoji`] and
-/// [`MessageLink`](super::MessageLink). Implement it for your own types
+/// (raw), [`Mention`], [`CustomEmoji`],
+/// [`MessageLink`](super::MessageLink) and
+/// [`InviteCode`](super::InviteCode). Implement it for your own types
 /// to read them the same way.
 ///
 /// # Examples
@@ -172,29 +173,16 @@ pub(super) fn raw_id<M>(text: &str) -> Option<Id<M>> {
     }
 }
 
-/// The ID inside the markup `<{sigil}{id}>`.
-fn markup_id<M>(text: &str, sigil: &str) -> Option<Id<M>> {
-    text.strip_prefix('<')?
-        .strip_suffix('>')?
-        .strip_prefix(sigil)
-        .and_then(raw_id)
-}
-
-// discord: developers/reference.mdx, "Message Formatting" (user `<@id>`,
-// deprecated `<@!id>`, channel `<#id>`, role `<@&id>`, custom emoji
-// `<:name:id>` and `<a:name:id>`).
-
-/// The user ID of a user mention (`<@id>`, or the deprecated `<@!id>`).
-fn user_mention(text: &str) -> Option<UserId> {
-    markup_id(text, "@!").or_else(|| markup_id(text, "@"))
-}
+// discord: developers/reference.mdx, "Message Formatting" (custom emoji
+// `<:name:id>` and `<a:name:id>`); mentions are parsed by
+// `Mention::parse`.
 
 /// A user mention (`<@id>`, `<@!id>`) or a raw user ID.
 impl FromArg for UserId {
     const EXPECTED: &'static str = "a user mention or ID";
 
     fn from_arg(text: &str) -> Result<Self, ArgErrorKind> {
-        user_mention(text)
+        UserId::from_mention(text)
             .or_else(|| raw_id(text))
             .ok_or(ArgErrorKind::Invalid {
                 expected: Self::EXPECTED,
@@ -207,7 +195,7 @@ impl FromArg for ChannelId {
     const EXPECTED: &'static str = "a channel mention or ID";
 
     fn from_arg(text: &str) -> Result<Self, ArgErrorKind> {
-        markup_id(text, "#")
+        ChannelId::from_mention(text)
             .or_else(|| raw_id(text))
             .ok_or(ArgErrorKind::Invalid {
                 expected: Self::EXPECTED,
@@ -220,7 +208,7 @@ impl FromArg for RoleId {
     const EXPECTED: &'static str = "a role mention or ID";
 
     fn from_arg(text: &str) -> Result<Self, ArgErrorKind> {
-        markup_id(text, "@&")
+        RoleId::from_mention(text)
             .or_else(|| raw_id(text))
             .ok_or(ArgErrorKind::Invalid {
                 expected: Self::EXPECTED,
@@ -263,13 +251,9 @@ impl FromArg for Mention {
     const EXPECTED: &'static str = "a mention";
 
     fn from_arg(text: &str) -> Result<Self, ArgErrorKind> {
-        user_mention(text)
-            .map(UserId::mention)
-            .or_else(|| markup_id(text, "@&").map(RoleId::mention))
-            .or_else(|| markup_id(text, "#").map(ChannelId::mention))
-            .ok_or(ArgErrorKind::Invalid {
-                expected: Self::EXPECTED,
-            })
+        Mention::parse(text).ok_or(ArgErrorKind::Invalid {
+            expected: Self::EXPECTED,
+        })
     }
 }
 

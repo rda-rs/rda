@@ -45,6 +45,40 @@ impl fmt::Display for Mention {
 }
 
 impl Mention {
+    /// Parses a user, role or channel mention: `<@id>`, the deprecated
+    /// `<@!id>` (read like `<@id>`), `<@&id>` or `<#id>`. The whole text
+    /// must be the mention; anything else, a raw ID included, is `None`.
+    ///
+    /// The ID inside must be a non-zero decimal number that fits a `u64`.
+    /// Other markup (slash commands, custom emojis, timestamps, game
+    /// profiles `<@$id>`) is not a mention and gives `None`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::format::Mention;
+    /// use rda_model::id::{ChannelId, RoleId, UserId};
+    ///
+    /// let mention = Mention::parse("<@!80351110224678912>").unwrap();
+    /// assert_eq!(mention.user(), UserId::new(80351110224678912));
+    /// assert_eq!(mention.to_string(), "<@80351110224678912>");
+    /// assert_eq!(Mention::parse("<@&165511591545143296>").unwrap().role(), RoleId::new(165511591545143296));
+    /// assert_eq!(Mention::parse("<#103735883630395392>").unwrap().channel(), ChannelId::new(103735883630395392));
+    /// assert!(Mention::parse("80351110224678912").is_none());
+    /// ```
+    pub fn parse(text: &str) -> Option<Self> {
+        let inner = text.strip_prefix('<')?.strip_suffix('>')?;
+        if let Some(id) = inner.strip_prefix("@&") {
+            Some(Self(MentionKind::Role(id.parse().ok()?)))
+        } else if let Some(id) = inner.strip_prefix('@') {
+            let id = id.strip_prefix('!').unwrap_or(id);
+            Some(Self(MentionKind::User(id.parse().ok()?)))
+        } else {
+            let id = inner.strip_prefix('#')?;
+            Some(Self(MentionKind::Channel(id.parse().ok()?)))
+        }
+    }
+
     /// The mentioned user, for a user mention.
     pub const fn user(self) -> Option<UserId> {
         match self.0 {
@@ -75,6 +109,20 @@ impl UserId {
     pub const fn mention(self) -> Mention {
         Mention(MentionKind::User(self))
     }
+
+    /// The user of a user mention, `<@id>` or the deprecated `<@!id>`;
+    /// `None` for anything else, a raw ID or a role mention included. See
+    /// [`Mention::parse`].
+    ///
+    /// ```
+    /// use rda_model::id::UserId;
+    ///
+    /// assert_eq!(UserId::from_mention("<@80351110224678912>"), UserId::new(80351110224678912));
+    /// assert_eq!(UserId::from_mention("<@&80351110224678912>"), None);
+    /// ```
+    pub fn from_mention(text: &str) -> Option<Self> {
+        Mention::parse(text)?.user()
+    }
 }
 
 impl RoleId {
@@ -82,12 +130,24 @@ impl RoleId {
     pub const fn mention(self) -> Mention {
         Mention(MentionKind::Role(self))
     }
+
+    /// The role of a role mention, `<@&id>`; `None` for anything else. See
+    /// [`Mention::parse`].
+    pub fn from_mention(text: &str) -> Option<Self> {
+        Mention::parse(text)?.role()
+    }
 }
 
 impl ChannelId {
     /// The channel's mention, `<#id>`: a link to the channel.
     pub const fn mention(self) -> Mention {
         Mention(MentionKind::Channel(self))
+    }
+
+    /// The channel of a channel mention, `<#id>`; `None` for anything
+    /// else. See [`Mention::parse`].
+    pub fn from_mention(text: &str) -> Option<Self> {
+        Mention::parse(text)?.channel()
     }
 }
 
@@ -479,6 +539,57 @@ fn longest_run(text: &str, target: char) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mentions_parse_from_their_markup() {
+        let user = UserId::new(80351110224678912).unwrap();
+        let role = RoleId::new(165511591545143296).unwrap();
+        let channel = ChannelId::new(103735883630395392).unwrap();
+        assert_eq!(Mention::parse("<@80351110224678912>"), Some(user.mention()));
+        assert_eq!(
+            Mention::parse("<@!80351110224678912>"),
+            Some(user.mention())
+        );
+        assert_eq!(
+            Mention::parse("<@&165511591545143296>"),
+            Some(role.mention())
+        );
+        assert_eq!(
+            Mention::parse("<#103735883630395392>"),
+            Some(channel.mention())
+        );
+        for text in [&user.mention().to_string(), &role.mention().to_string()] {
+            assert_eq!(Mention::parse(text).unwrap().to_string(), *text);
+        }
+        assert_eq!(UserId::from_mention("<@!80351110224678912>"), Some(user));
+        assert_eq!(RoleId::from_mention("<@&165511591545143296>"), Some(role));
+        assert_eq!(
+            ChannelId::from_mention("<#103735883630395392>"),
+            Some(channel)
+        );
+        assert_eq!(UserId::from_mention("<#103735883630395392>"), None);
+        assert_eq!(ChannelId::from_mention("<@80351110224678912>"), None);
+        for text in [
+            "",
+            "<>",
+            "<@>",
+            "<@0>",
+            "<@+1>",
+            "<@ 1>",
+            "<@1",
+            "@1>",
+            "<@$1402418491272986635>",
+            "<@!&1>",
+            "<#x>",
+            "<@18446744073709551616>",
+            " <@1>",
+            "<:name:216154654256398347>",
+            "</airhorn:816437322781949972>",
+            "80351110224678912",
+        ] {
+            assert_eq!(Mention::parse(text), None, "{text:?}");
+        }
+    }
 
     #[test]
     fn isolation_wraps_once() {

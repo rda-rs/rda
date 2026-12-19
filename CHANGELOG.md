@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Parsing mentions and invites: `Mention::parse(text)` reads `<@id>`,
+  `<@!id>`, `<@&id>` and `<#id>`; `UserId::from_mention`,
+  `RoleId::from_mention` and `ChannelId::from_mention` read one kind.
+  `rda_model::utils::args::InviteCode::parse` takes a code or a
+  `discord.gg`, `discord.com/invite` or `discordapp.com/invite` link
+  and is a prefix command argument (`FromArg`). `fetch_invite` and
+  `delete_invite` now refuse text that is neither a code nor an invite
+  link with a user error before sending anything.
 - `AttachmentExt` (in the prelude) for interaction attachments and
   message attachments: `file.bytes(&ctx).await` downloads the file and
   `file.save(&ctx, path).await` writes it to disk (not on wasm32). The
