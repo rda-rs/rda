@@ -68,7 +68,7 @@ ring = { version = "0.17.14", default-features = false }
 davey = { version = "0.2.1", default-features = false }
 # Ed25519 verification of rda-rt's `crypto` on wasm32 (strict checks, no
 # precomputed tables to keep the wasm module small).
-ed25519-dalek = { version = "2.2.0", default-features = false }
+ed25519-dalek = { version = "3.0.0", default-features = false }
 # Test-only: rda-voice's fake voice server plays the MLS external sender.
 openmls = { version = "0.8.3", default-features = false }
 openmls_basic_credential = "0.5.0"
