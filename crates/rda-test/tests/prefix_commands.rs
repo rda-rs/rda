@@ -1285,7 +1285,7 @@ async fn prefix_help_lists_and_explains_prefix_commands() {
     let set = embed("101");
     assert_eq!(set["title"], "?config set");
     let about = set["description"].as_str().unwrap();
-    assert!(about.contains("`?config set <key> <value>`"), "{about}");
+    assert!(about.contains("`?config set <key> <value...>`"), "{about}");
     assert!(about.contains("**Aliases**: `put`"), "{about}");
     assert!(about.contains("`key`: Setting (required)"), "{about}");
     let group = embed("102");
@@ -1809,4 +1809,49 @@ fn prefix_forms_describe_how_their_parameters_are_typed() {
         ]
     );
     assert!(args[0].required && !args[1].required && !args[2].required);
+}
+
+#[tokio::test]
+async fn prefix_help_shows_how_each_parameter_is_typed() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands((tag, make_embed, count_lines, rda::builtins::prefix_help()))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!help tag", "").await;
+    send(&mut running, 101, 40, "!help make_embed", "").await;
+    send(&mut running, 102, 40, "!help count_lines", "").await;
+    let bodies = posted(&running, 3).await;
+    let description = |id: &str| {
+        bodies
+            .iter()
+            .find(|body| body["message_reference"]["message_id"] == id)
+            .and_then(|body| body["embeds"][0]["description"].as_str())
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(
+        description("100"),
+        "Tags users\n\n\
+         **Usage**: `!tag <users...> [--silent] [text...]`\n\n\
+         **Options**\n\
+         `users`: users (required)\n\
+         `--silent`: silent\n\
+         `text`: text"
+    );
+    assert_eq!(
+        description("101"),
+        "Creates an embed\n\n\
+         **Usage**: `!make_embed <fields (key=value ...)>`\n\n\
+         **Options**\n\
+         `fields`: fields (required)"
+    );
+    assert_eq!(
+        description("102"),
+        "Counts lines of code\n\n\
+         **Usage**: `!count_lines <code (code block)>`\n\n\
+         **Options**\n\
+         `code`: code (required)"
+    );
+    running.stop_within(LIMIT).await;
 }

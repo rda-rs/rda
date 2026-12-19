@@ -24,6 +24,10 @@ All crates in the workspace share one version and one changelog.
   `#[command(prefix)]` fills it in. `FromArg::USAGE_HINT` gives a type's
   hint: `CodeBlock` shows as `<code (code block)>`, `KeyValueArgs` as
   `<fields (key=value ...)>`.
+- The built-in prefix help (`prefix_help`) builds its usage line and
+  option list from `PrefixSpec::args`: flags show as `[--name]`, greedy
+  lists and rest parameters as `<name...>`, and greedy lists (which have
+  no slash form) are listed among the options too.
 - `#[task(count = n)]` (`TaskOptions::count`) stops a task after `n`
   runs in the process, and `before = path` / `after = path`
   (`TaskOptions::before`, `TaskOptions::after`) run once before its first
