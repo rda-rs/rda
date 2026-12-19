@@ -580,6 +580,17 @@ async fn bad_automod_rules_are_refused_before_sending() {
             .action(block())
             .await
             .unwrap_err(),
+        create(
+            "Rule",
+            AutoModTrigger::keywords(["a"]).regex(["b".repeat(261)]),
+        )
+        .action(block())
+        .await
+        .unwrap_err(),
+        create("Rule", AutoModTrigger::member_profile(["a"]).regex([""]))
+            .action(block())
+            .await
+            .unwrap_err(),
         create("Rule", AutoModTrigger::spam().regex(["a"]))
             .action(block())
             .await

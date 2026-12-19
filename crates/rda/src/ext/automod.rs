@@ -158,6 +158,12 @@ impl AutoModTrigger {
     /// in Rust regex syntax) to a [keyword](Self::keywords) or
     /// [member profile](Self::member_profile) rule. Other kinds of rules
     /// have no patterns; awaiting one with patterns fails.
+    ///
+    /// Awaiting the builder checks the number of patterns and the length
+    /// of each before anything is sent, but not their syntax: Discord
+    /// compiles the patterns and refuses the rule with an HTTP error if
+    /// one does not compile. Test a pattern against Rust's `regex` crate
+    /// syntax first to avoid that round trip.
     pub fn regex(mut self, patterns: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.regex.extend(patterns.into_iter().map(Into::into));
         self
