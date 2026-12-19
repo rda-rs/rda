@@ -247,6 +247,12 @@ the transaction and keeps the small window described above.
 There is no claim to lapse on Postgres: a process that stops releases
 the purchase at once. `claim_ttl` bounds how long a credit transaction
 may sit idle before the server ends it (nothing is credited then).
+A purchase credited but never consumed (the process stopped in
+between, in a command with no later sighting) keeps the user from
+buying the item again. `ledger.finish_pending(&http)` consumes such
+purchases (it never credits), and
+`EntitlementEvents::finish_ledger(ledger)` runs it with every
+reconciliation pass.
 
 ## Test entitlements
 

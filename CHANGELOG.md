@@ -34,6 +34,10 @@ All crates in the workspace share one version and one changelog.
   or a second process. `ConsumableLedger::postgres()` reads and spends
   the balances. The plain `redeem` also uses the Postgres table there
   (no claim TTL; `claim_ttl` bounds an idle credit transaction).
+  `ConsumableLedger::finish_pending(&http)` consumes credited purchases
+  whose consume was never recorded (they would keep the user from
+  buying again), and `EntitlementEvents::finish_ledger(ledger)` runs it
+  with every reconciliation pass (`Reconciled::ledger`).
   `Store::as_postgres()` returns the Postgres backend of a store.
 - `rda::plugin::ReactionRoles`, a plugin that gives members roles for
   reacting to a message: `ReactionRoles::new().message(id).bind(emoji,

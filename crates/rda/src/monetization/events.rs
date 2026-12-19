@@ -243,6 +243,9 @@ pub struct EntitlementEvents {
     pub(super) shared: Arc<Shared>,
     /// How often the client runs reconciliation; `None`: never.
     pub(super) reconcile_every: Option<Duration>,
+    /// The ledger whose unfinished credits each reconciliation pass
+    /// finishes.
+    pub(super) ledger: Option<super::ConsumableLedger>,
 }
 
 /// What every clone shares.
@@ -290,6 +293,7 @@ impl EntitlementEvents {
             handlers: Arc::default(),
             shared: Arc::default(),
             reconcile_every: Some(super::DEFAULT_RECONCILE_INTERVAL),
+            ledger: None,
         }
     }
 

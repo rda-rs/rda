@@ -2,12 +2,16 @@
 //! one transaction ([`PostgresLedger`]).
 
 use rda_http::client::Http;
+use rda_http::error::codes::UNKNOWN_ENTITLEMENT;
 use rda_model::monetization::Entitlement;
 use rda_postgres::{ConsumeOutcome, CreditStart, LedgerCredit, PostgresLedger};
 
-use super::{ConsumableLedger, Finish, Redemption, consume_on_discord};
+use super::{ConsumableLedger, Finish, FinishedPending, Redemption, consume_on_discord};
 use crate::error::{Error, Result};
 use crate::ext::AsHttp;
+
+/// How many unfinished credits one [`finish_pending`] pass looks at.
+const FINISH_BATCH: usize = 1000;
 
 impl ConsumableLedger {
     /// Credits `entitlement` with `credit` **inside** the ledger's Postgres
@@ -43,7 +47,8 @@ impl ConsumableLedger {
     ///   during the commit, it may have committed; the next sighting finds
     ///   out, and never credits twice.
     /// - Discord's error when consuming fails after the commit: the credit
-    ///   is not repeated, and the next sighting consumes only.
+    ///   is not repeated, and the next sighting (or
+    ///   [`finish_pending`](Self::finish_pending)) consumes only.
     ///
     /// # Examples
     ///
@@ -169,4 +174,49 @@ fn outcome_of(finish: Finish) -> ConsumeOutcome {
         Finish::Consumed => ConsumeOutcome::Consumed,
         Finish::Deleted => ConsumeOutcome::Deleted,
     }
+}
+
+/// [`ConsumableLedger::finish_pending`] on the transactional ledger.
+pub(super) async fn finish_pending(
+    ledger: &PostgresLedger,
+    http: &Http,
+) -> Result<FinishedPending> {
+    let mut report = FinishedPending::default();
+    for entry in ledger.unfinished(FINISH_BATCH).await? {
+        report.checked += 1;
+        let (Some(id), Some(application)) = (
+            rda_model::id::EntitlementId::new(entry.entitlement_id),
+            rda_model::id::ApplicationId::new(entry.application_id),
+        ) else {
+            report.failed += 1;
+            continue;
+        };
+        // discord: developers/resources/entitlement.mdx, "Get Entitlement".
+        // Fetched first: one consumed meanwhile (by an earlier try whose
+        // record failed) or deleted is only recorded.
+        let outcome = match http.api().get_entitlement(application, id.cast()).await {
+            Ok(entitlement) => consume_on_discord(http, &entitlement).await,
+            Err(error) if error.code() == Some(UNKNOWN_ENTITLEMENT) => Ok(Finish::Deleted),
+            Err(error) => Err(error.into()),
+        };
+        let recorded = match outcome {
+            Ok(outcome) => ledger
+                .finish(entry.entitlement_id, outcome_of(outcome))
+                .await
+                .map_err(Error::from),
+            Err(error) => Err(error),
+        };
+        match recorded {
+            Ok(_) => report.finished += 1,
+            Err(error) => {
+                report.failed += 1;
+                tracing::warn!(
+                    entitlement = entry.entitlement_id,
+                    %error,
+                    "finishing a credited entitlement failed; the next pass tries again"
+                );
+            }
+        }
+    }
+    Ok(report)
 }

@@ -33,6 +33,10 @@ pub struct Reconciled {
     /// Entitlements the previous pass listed that this one did not (they
     /// ended in between), fetched one by one to deliver their end.
     pub vanished: usize,
+    /// What the [`finish_ledger`](EntitlementEvents::finish_ledger)
+    /// ledger's [`finish_pending`](super::ConsumableLedger::finish_pending)
+    /// did in this pass; all zero without one.
+    pub ledger: super::FinishedPending,
 }
 
 impl EntitlementEvents {
@@ -61,6 +65,21 @@ impl EntitlementEvents {
     #[must_use]
     pub fn no_reconciliation(mut self) -> Self {
         self.reconcile_every = None;
+        self
+    }
+
+    /// Makes every reconciliation pass also run
+    /// [`ledger.finish_pending`](super::ConsumableLedger::finish_pending),
+    /// after the listing: credited purchases whose consume was never
+    /// recorded (the process stopped after the credit, outside any
+    /// handler of this stream, such as in a command) are consumed, so the
+    /// user can buy the item again. Its report is in
+    /// [`Reconciled::ledger`]; its errors are logged and do not fail the
+    /// pass. Only the transactional ledger on a Postgres store can list
+    /// such credits; with another store it does nothing.
+    #[must_use]
+    pub fn finish_ledger(mut self, ledger: super::ConsumableLedger) -> Self {
+        self.ledger = Some(ledger);
         self
     }
 
@@ -190,6 +209,14 @@ impl EntitlementEvents {
             .kv()
             .put(&listed_key, ids.into_bytes(), None, Expect::Any)
             .await?;
+        if let Some(ledger) = &self.ledger {
+            match ledger.finish_pending(http).await {
+                Ok(finished) => report.ledger = finished,
+                Err(error) => {
+                    tracing::warn!(%error, "finishing the ledger's credited entitlements failed");
+                }
+            }
+        }
         Ok(report)
     }
 

@@ -37,6 +37,20 @@ enum Finish {
     Deleted,
 }
 
+/// What one [`ConsumableLedger::finish_pending`] pass did.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct FinishedPending {
+    /// Credited entitlements whose consume was not recorded, looked at.
+    pub checked: usize,
+    /// Of those, the ones consumed now (or found consumed or deleted on
+    /// Discord) and recorded as finished.
+    pub finished: usize,
+    /// Of those, the ones Discord or the store failed for; the next pass
+    /// tries them again.
+    pub failed: usize,
+}
+
 /// What the ledger has recorded for an entitlement.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -143,7 +157,8 @@ pub enum Redemption {
 /// (a stopped process releases the entitlement at once), and a credit
 /// transaction idle for longer than the [claim TTL](Self::claim_ttl) is
 /// ended by the server. A credit committed but not consumed (the
-/// process stopped in between) is consumed by the next sighting.
+/// process stopped in between) is consumed by the next sighting or by
+/// [`finish_pending`](Self::finish_pending).
 ///
 /// # How a purchase is redeemed, and what a crash leaves behind
 ///
@@ -534,6 +549,36 @@ impl ConsumableLedger {
             Err(error) if !error.is_conflict() => Err(error.into()),
             _ => Ok(()),
         }
+    }
+
+    /// Consumes the credited entitlements whose consume was not recorded:
+    /// their process stopped after the credit, or consuming failed and no
+    /// sighting came since. Discord keeps such a purchase unconsumed, and
+    /// the user cannot buy the item again until it is consumed. For each,
+    /// the entitlement is fetched: one Discord reports consumed or
+    /// deleted (or no longer knows) is recorded as finished, any other is
+    /// consumed now. Never credits.
+    ///
+    /// Only the transactional ledger on Postgres can list its unfinished
+    /// credits (up to 1000 per pass, oldest first); on other stores this
+    /// does nothing, and the next sighting of the purchase (an
+    /// interaction, or an [`EntitlementEvents`](super::EntitlementEvents)
+    /// reconciliation delivering it again to a handler that redeems it)
+    /// consumes it. [`EntitlementEvents::finish_ledger`](super::EntitlementEvents::finish_ledger)
+    /// runs it with every reconciliation pass.
+    ///
+    /// # Errors
+    ///
+    /// The store's error when listing fails. Errors for single
+    /// entitlements are counted in [`FinishedPending::failed`] and
+    /// logged.
+    pub async fn finish_pending(&self, via: &impl AsHttp) -> Result<FinishedPending> {
+        #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+        if let Some(ledger) = &self.postgres {
+            return postgres::finish_pending(ledger, via.as_http()).await;
+        }
+        let _ = via;
+        Ok(FinishedPending::default())
     }
 }
 

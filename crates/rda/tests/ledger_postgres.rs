@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda::monetization::{ConsumableLedger, LedgerStatus, Redemption};
+use rda::monetization::{ConsumableLedger, EntitlementEvents, LedgerStatus, Redemption};
 use rda::postgres::PostgresStore;
 use rda::store::Store;
 use rda_base::time::Clock;
@@ -24,6 +24,8 @@ use rda_test::mock::{MockDiscord, MockResponse};
 const ID: u64 = 1_019_653_849_998_299_136;
 const USER: u64 = 2;
 const CONSUME: &str = "/applications/{application_id}/entitlements/{entitlement_id}/consume";
+const GET: &str = "/applications/{application_id}/entitlements/{entitlement_id}";
+const LIST: &str = "/applications/{application_id}/entitlements";
 
 // discord: developers/resources/entitlement.mdx, "Entitlement Object"
 fn coins(fields: &str) -> Entitlement {
@@ -200,17 +202,42 @@ async fn a_crash_between_the_steps_never_credits_twice() {
     );
     assert_eq!(setup.balance(&restarted).await, 100);
 
-    // Every later sighting credits nothing; the first one consumes.
+    // Reconciliation finishes it: Discord still lists it unconsumed.
+    let listed = format!(
+        r#"{{"id": "{ID}", "sku_id": "9", "application_id": "7", "user_id": "{USER}",
+        "type": 1, "deleted": false, "consumed": false}}"#
+    );
+    setup.discord.respond_always(
+        Method::Get,
+        LIST,
+        MockResponse::json(200, format!("[{listed}]")),
+    );
+    setup
+        .discord
+        .respond_always(Method::Get, GET, MockResponse::json(200, listed));
     setup
         .discord
         .respond_always(Method::Post, CONSUME, MockResponse::no_content());
+    let events = EntitlementEvents::new(Store::memory(Arc::clone(&setup.clock)))
+        .http(setup.http.clone())
+        .finish_ledger(restarted.clone());
+    let application = rda_model::id::ApplicationId::new(7).unwrap();
+    let finished = events.reconcile(application).await.unwrap().ledger;
+    assert_eq!(
+        (finished.checked, finished.finished, finished.failed),
+        (1, 1, 0)
+    );
+    assert_eq!(
+        restarted.status(purchase.id).await.unwrap(),
+        Some(LedgerStatus::Consumed)
+    );
+    let again = restarted.finish_pending(&setup.http).await.unwrap();
+    assert_eq!(again.checked, 0);
+
+    // Every later sighting credits nothing.
     assert_eq!(
         setup.redeem(&ledger, &purchase).await.unwrap(),
         Redemption::AlreadyCredited
-    );
-    assert_eq!(
-        ledger.status(purchase.id).await.unwrap(),
-        Some(LedgerStatus::Consumed)
     );
     assert_eq!(setup.balance(&ledger).await, 100);
     setup.drop_schema().await;
@@ -262,6 +289,13 @@ async fn refunds_and_foreign_consumes_are_not_credited() {
             .redeem_transactional(&setup.http, &coins(""), async |_, _| Ok(()))
             .await
             .is_err()
+    );
+    let events = EntitlementEvents::new(Store::memory(Arc::clone(&setup.clock)))
+        .finish_ledger(memory.clone());
+    let _ = events;
+    assert_eq!(
+        memory.finish_pending(&setup.http).await.unwrap(),
+        Default::default()
     );
     setup.drop_schema().await;
 }

@@ -47,7 +47,9 @@ pub use self::events::{
     DELIVERY_CLAIM, EntitlementChange, EntitlementEvent, EntitlementEvents, EntitlementSource,
     REST_CLIENT_WAIT,
 };
-pub use self::ledger::{ConsumableLedger, DEFAULT_CLAIM_TTL, LedgerStatus, Redemption};
+pub use self::ledger::{
+    ConsumableLedger, DEFAULT_CLAIM_TTL, FinishedPending, LedgerStatus, Redemption,
+};
 pub use self::reconcile::{DEFAULT_RECONCILE_INTERVAL, Reconciled};
 
 use rda_base::rt::BoxFuture;
