@@ -763,9 +763,11 @@ pub(crate) struct MessageSource {
     pub(crate) answered: std::sync::atomic::AtomicBool,
     /// When the event handler time limit ends the run, with the clock
     /// that tells, so waits for clicks end before it.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     pub(crate) deadline: Option<(rda_base::time::Mono, Arc<dyn rda_base::time::Clock>)>,
     /// The bot's application, learned from `READY`, for persistent
     /// Views; `None` before it.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     pub(crate) application: Option<rda_model::id::ApplicationId>,
 }
 

@@ -703,6 +703,7 @@ impl Error {
     }
 
     /// The HTTP status of the REST error this error came from, if any.
+    #[cfg(feature = "cache")]
     pub(crate) fn http_status(&self) -> Option<u16> {
         self.http_error()?.status()
     }
