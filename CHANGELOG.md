@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- While every running voice recording is limited to certain users, the
+  call asks the voice server (Media Sink Wants) to send only their audio;
+  other members' audio no longer reaches the bot.
 - `Call::voice_privacy_code()` gives the 30-digit voice privacy code of
   an end-to-end encrypted call, and `Call::verification_code(user)` the
   45-digit verification code of the bot and a member (computed on a

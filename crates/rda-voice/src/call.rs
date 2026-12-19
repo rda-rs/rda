@@ -110,6 +110,24 @@ fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Wakes a driver when the audio it should receive may have changed.
+#[derive(Debug, Default)]
+struct SinkWatch {
+    #[cfg(feature = "receive")]
+    receive: Option<Arc<receive::Shared>>,
+}
+
+impl SinkWatch {
+    /// Waits for a change; never without receiving.
+    async fn changed(&self) {
+        #[cfg(feature = "receive")]
+        if let Some(receive) = &self.receive {
+            return receive.wants_changed().await;
+        }
+        std::future::pending().await
+    }
+}
+
 /// What the manager and the [`Call`] handle tell a driver.
 pub(crate) enum Control {
     /// A join or move to `channel` was sent; answers once the state shows
@@ -436,6 +454,12 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         waiting: None,
         shut_down: false,
         failed_sessions: 0,
+        sink: SinkWatch {
+            #[cfg(feature = "receive")]
+            receive: receive.clone(),
+        },
+        #[cfg(feature = "receive")]
+        sink_sent: None,
         #[cfg(feature = "receive")]
         receive,
         #[cfg(feature = "receive")]
@@ -484,6 +508,12 @@ struct Driver {
     failed_sessions: u32,
     #[cfg(feature = "receive")]
     receive: Option<Arc<receive::Shared>>,
+    /// Wakes the driver to update whose audio it receives.
+    sink: SinkWatch,
+    /// The Media Sink Wants last sent in this session; `None` for the
+    /// voice server's default (everyone).
+    #[cfg(feature = "receive")]
+    sink_sent: Option<receive::SinkWants>,
     /// The receive task of the current session.
     #[cfg(feature = "receive")]
     receiving: Option<ReceiveTask>,
@@ -529,6 +559,11 @@ impl Driver {
                     false
                 }
                 event = next_event(self.connection.as_mut()) => self.on_connection(event),
+                () = self.sink.changed() => {
+                    #[cfg(feature = "receive")]
+                    self.send_sink_wants();
+                    false
+                }
                 () = self.settings.clock.sleep_until(wake) => self.on_wake(),
             };
             if ended {
@@ -724,7 +759,12 @@ impl Driver {
                     *lock(&self.dave) = Some(Arc::clone(&session.dave));
                 }
                 #[cfg(feature = "receive")]
-                self.start_receiving(&session);
+                {
+                    self.start_receiving(&session);
+                    // A new session starts with the server's default.
+                    self.sink_sent = None;
+                    self.send_sink_wants();
+                }
                 let _ = self.mixer.send(mixer::Command::Connect(Box::new(session)));
                 self.set_state(CallState::Connected);
                 self.emit(CallEvent::Connected);
@@ -742,6 +782,13 @@ impl Driver {
             }
             Event::Resumed => {
                 self.failed_sessions = 0;
+                // Whether the server kept the wants across the resume is
+                // not documented: send them again.
+                #[cfg(feature = "receive")]
+                {
+                    self.sink_sent = None;
+                    self.send_sink_wants();
+                }
                 self.set_state(CallState::Connected);
                 self.emit(CallEvent::Connected);
                 // The resumed session needs the speaking state again.
@@ -817,6 +864,26 @@ impl Driver {
             Ok(task) => self.receiving = Some(task),
             Err(error) => tracing::warn!(%error, "could not start receiving voice"),
         }
+    }
+
+    /// Tells the voice server whose audio to send, when that changed
+    /// since the last time in this session.
+    #[cfg(feature = "receive")]
+    fn send_sink_wants(&mut self) {
+        let (Some(receive), Some(connection)) = (&self.receive, &self.connection) else {
+            return;
+        };
+        let wants = receive.sink_wants();
+        let unchanged = match &self.sink_sent {
+            Some(sent) => *sent == wants,
+            None => wants.is_default(),
+        };
+        if unchanged {
+            return;
+        }
+        let payload = crate::gateway::payload::media_sink_wants(wants.everyone, &wants.wanted);
+        let _ = connection.commands.send(Command::MediaSinkWants(payload));
+        self.sink_sent = Some(wants);
     }
 
     /// Sends a speaking state for the mixer thread.

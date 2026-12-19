@@ -817,6 +817,55 @@ mod receiving {
     }
 
     #[tokio::test]
+    async fn asks_only_for_the_audio_of_recorded_users() {
+        let Setup { fake, voice, .. } = receiving().await;
+        let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+        for (user, ssrc) in [(SPEAKER, SPEAKER_SSRC), (OTHER, OTHER_SSRC)] {
+            fake.push(
+                &json!({"op": 5, "d": {"user_id": user.to_string(), "ssrc": ssrc,
+                "speaking": 1}}),
+            );
+        }
+        until("the speaking payloads", || {
+            call.receive_shared()
+                .is_some_and(|shared| shared.connected().len() == 2)
+        })
+        .await;
+        // Without a recording the server's default (everyone) stays.
+        assert!(fake.sent(15).is_empty());
+
+        let only = Recording::start(&call, Consent::per_user([user(SPEAKER)]))
+            .await
+            .unwrap();
+        until("the first wants", || fake.sent(15).len() == 1).await;
+        assert_eq!(fake.sent(15)[0]["d"], json!({"any": 0, "99": 100}));
+
+        // A recording of everyone needs everyone's audio again.
+        let everyone = Recording::start(&call, Consent::externally_obtained())
+            .await
+            .unwrap();
+        until("everyone", || fake.sent(15).len() == 2).await;
+        assert_eq!(fake.sent(15)[1]["d"], json!({"any": 100}));
+        drop(everyone);
+        until("back to one user", || fake.sent(15).len() == 3).await;
+        assert_eq!(fake.sent(15)[2]["d"], json!({"any": 0, "99": 100}));
+
+        // A new SSRC of the recorded user is asked for too.
+        fake.push(
+            &json!({"op": 5, "d": {"user_id": SPEAKER.to_string(), "ssrc": 97,
+            "speaking": 1}}),
+        );
+        until("the new SSRC", || fake.sent(15).len() == 4).await;
+        assert_eq!(
+            fake.sent(15)[3]["d"],
+            json!({"any": 0, "97": 100, "99": 100})
+        );
+        only.stop();
+        until("the default again", || fake.sent(15).len() == 5).await;
+        assert_eq!(fake.sent(15)[4]["d"], json!({"any": 100}));
+    }
+
+    #[tokio::test]
     async fn recording_needs_receive_and_consent() {
         let Setup { voice, .. } = setup(Duration::from_secs(5)).await;
         let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();

@@ -247,7 +247,11 @@ while let Some(frame) = recording.next().await {
 - `Consent::externally_obtained()` records everyone: you obtained the
   consent outside the bot. It is logged as a warning.
 
-Frames of users without consent never reach the recording. Received
+Frames of users without consent never reach the recording. While every
+running recording is limited to certain users, the bot asks the voice
+server to send only their audio, so the others' audio never reaches the
+bot at all; their `SpeakingStart` events pause until the recordings end.
+Received
 packets are decrypted (transport encryption, then DAVE), put in order in
 a 60 ms jitter buffer, and decoded; a lost packet becomes a frame of
 loss concealment (`frame.is_concealed()`). When end-to-end encrypted

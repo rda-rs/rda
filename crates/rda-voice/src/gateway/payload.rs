@@ -25,6 +25,8 @@ pub(crate) mod op {
     pub(crate) const RESUME: u8 = 7;
     pub(crate) const HELLO: u8 = 8;
     pub(crate) const RESUMED: u8 = 9;
+    #[cfg(feature = "receive")]
+    pub(crate) const MEDIA_SINK_WANTS: u8 = 15;
     pub(crate) const CLIENTS_CONNECT: u8 = 11;
     pub(crate) const CLIENT_DISCONNECT: u8 = 13;
     pub(crate) const DAVE_PREPARE_TRANSITION: u8 = 21;
@@ -120,6 +122,22 @@ pub(crate) fn select_protocol(address: &str, port: u16, mode: &str) -> String {
 // should be set to `0` for bots".
 pub(crate) fn speaking(flags: u8, ssrc: u32) -> String {
     json!({"op": op::SPEAKING, "d": {"speaking": flags, "delay": 0, "ssrc": ssrc}}).to_string()
+}
+
+/// Opcode 15, Media Sink Wants: the voice server sends the audio of the
+/// SSRCs in `wanted` and, when `everyone` is set, of every other SSRC too;
+/// otherwise of no other.
+// discord: voice-connections.mdx, "Media Sink Wants": SSRC keys (as
+// strings) map to 0 (not sent) to 100 (sent), `any` is the value for
+// unlisted SSRCs, and each payload replaces the previous one.
+#[cfg(feature = "receive")]
+pub(crate) fn media_sink_wants(everyone: bool, wanted: &[u32]) -> String {
+    let mut wants = serde_json::Map::with_capacity(wanted.len() + 1);
+    wants.insert("any".to_owned(), json!(if everyone { 100 } else { 0 }));
+    for ssrc in wanted {
+        wants.insert(ssrc.to_string(), json!(100));
+    }
+    json!({"op": op::MEDIA_SINK_WANTS, "d": wants}).to_string()
 }
 
 /// Opcode 23, DAVE Transition Ready.

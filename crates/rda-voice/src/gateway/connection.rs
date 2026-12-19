@@ -159,13 +159,16 @@ pub(crate) enum MemberEvent {
 }
 
 /// What the driver asks of the connection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
     /// Sends opcode 5 with these flags (0 stops speaking).
     Speaking(u8),
     /// Received frames keep failing to decrypt: rejoin the DAVE group.
     #[cfg(all(feature = "dave", feature = "receive"))]
     RecoverDave,
+    /// Sends this opcode 15 (Media Sink Wants) payload.
+    #[cfg(feature = "receive")]
+    MediaSinkWants(String),
 }
 
 /// The handle of a running connection task. Dropping it closes the
@@ -371,6 +374,12 @@ impl Task {
                             if let Some(ssrc) = self.ssrc
                                 && send(socket, payload::speaking(flags, ssrc)).await.is_err()
                             {
+                                return Outcome::Closed(None);
+                            }
+                        }
+                        #[cfg(feature = "receive")]
+                        Some(Command::MediaSinkWants(wants)) => {
+                            if send(socket, wants).await.is_err() {
                                 return Outcome::Closed(None);
                             }
                         }

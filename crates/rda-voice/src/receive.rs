@@ -14,6 +14,12 @@
 //! with loss concealment), and handed out per user as [`VoiceFrame`]s.
 //! Packets of users the recording has no consent for are dropped.
 //!
+//! While every running recording is limited to certain users
+//! ([`Consent::announced`] or [`Consent::per_user`]), the call asks the
+//! voice server to send only those users' audio (voice gateway opcode 15,
+//! Media Sink Wants): the others' audio never reaches the bot, and their
+//! [`CallEvent::SpeakingStart`] events stop until the recordings end.
+//!
 //! Recordings are personal data. Tell the members, keep what you store
 //! only as long as you need it, and delete it on request; Discord's
 //! Developer Policy forbids recording without the users' knowledge.
@@ -26,7 +32,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rda_model::id::UserId;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{Notify, broadcast, mpsc};
 
 use crate::call::{Call, CallEvent};
 use crate::gateway::connection::MemberEvent;
@@ -74,6 +80,22 @@ struct Members {
     connected: HashSet<UserId>,
 }
 
+/// Whose audio the call asks the voice server for (opcode 15).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SinkWants {
+    /// Everyone's: the voice server's default.
+    pub(crate) everyone: bool,
+    /// The SSRCs asked for besides, sorted.
+    pub(crate) wanted: Vec<u32>,
+}
+
+impl SinkWants {
+    /// The voice server's default: everyone's audio.
+    pub(crate) fn is_default(&self) -> bool {
+        self.everyone && self.wanted.is_empty()
+    }
+}
+
 /// The receive state a call shares with its receive task and its
 /// recordings.
 pub(crate) struct Shared {
@@ -81,6 +103,10 @@ pub(crate) struct Shared {
     frames: broadcast::Sender<Arc<VoiceFrame>>,
     pub(crate) events: broadcast::Sender<CallEvent>,
     undecryptable: AtomicU64,
+    /// Whose audio each running recording takes.
+    recordings: Mutex<Vec<Arc<Mutex<Allowed>>>>,
+    /// Woken when the users to receive may have changed.
+    wants_changed: Notify,
 }
 
 impl fmt::Debug for Shared {
@@ -99,7 +125,69 @@ impl Shared {
             frames: broadcast::Sender::new(FRAME_BUFFER),
             events,
             undecryptable: AtomicU64::new(0),
+            recordings: Mutex::default(),
+            wants_changed: Notify::new(),
         }
+    }
+
+    /// Whose audio the running recordings need: everyone's when none
+    /// runs (speaking events need the packets) or one records everyone,
+    /// else the SSRCs of the users they record.
+    pub(crate) fn sink_wants(&self) -> SinkWants {
+        let recordings = self
+            .recordings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut users = HashSet::new();
+        for allowed in recordings.iter() {
+            match &*lock(allowed) {
+                Allowed::Everyone => return EVERYONE,
+                Allowed::Users(allowed) => users.extend(allowed.iter().copied()),
+            }
+        }
+        if recordings.is_empty() {
+            return EVERYONE;
+        }
+        drop(recordings);
+        let mut wanted: Vec<u32> = self
+            .members()
+            .ssrcs
+            .iter()
+            .filter(|(_, user)| users.contains(user))
+            .map(|(ssrc, _)| *ssrc)
+            .collect();
+        wanted.sort_unstable();
+        SinkWants {
+            everyone: false,
+            wanted,
+        }
+    }
+
+    /// Waits until the users to receive may have changed.
+    pub(crate) async fn wants_changed(&self) {
+        self.wants_changed.notified().await;
+    }
+
+    /// Tells the call to check whose audio it receives.
+    fn touch(&self) {
+        // A stored permit: a change while the driver is busy is not lost.
+        self.wants_changed.notify_one();
+    }
+
+    fn add_recording(&self, allowed: &Arc<Mutex<Allowed>>) {
+        self.recordings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Arc::clone(allowed));
+        self.touch();
+    }
+
+    fn remove_recording(&self, allowed: &Arc<Mutex<Allowed>>) {
+        self.recordings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|other| !Arc::ptr_eq(other, allowed));
+        self.touch();
     }
 
     fn members(&self) -> MutexGuard<'_, Members> {
@@ -137,25 +225,40 @@ impl Shared {
     /// Applies a member change from the voice gateway; returns the user
     /// that left, if one did.
     pub(crate) fn member(&self, event: MemberEvent) -> Option<UserId> {
+        let changed = self.apply_member(event);
+        if changed.1 {
+            self.touch();
+        }
+        changed.0
+    }
+
+    /// Applies a member change; returns the user that left and whether
+    /// the SSRC map changed.
+    fn apply_member(&self, event: MemberEvent) -> (Option<UserId>, bool) {
         let mut members = self.members();
         match event {
             MemberEvent::Connected(users) => {
                 members
                     .connected
                     .extend(users.into_iter().filter_map(UserId::new));
-                None
+                (None, false)
             }
             MemberEvent::Disconnected(user) => {
-                let user = UserId::new(user)?;
+                let Some(user) = UserId::new(user) else {
+                    return (None, false);
+                };
                 members.connected.remove(&user);
+                let before = members.ssrcs.len();
                 members.ssrcs.retain(|_, owner| *owner != user);
-                Some(user)
+                (Some(user), members.ssrcs.len() != before)
             }
             MemberEvent::Speaking { user, ssrc } => {
-                let user = UserId::new(user)?;
+                let Some(user) = UserId::new(user) else {
+                    return (None, false);
+                };
                 members.connected.insert(user);
-                members.ssrcs.insert(ssrc, user);
-                None
+                let changed = members.ssrcs.insert(ssrc, user) != Some(user);
+                (None, changed)
             }
         }
     }
@@ -165,6 +268,12 @@ impl Shared {
         *self.members() = Members::default();
     }
 }
+
+/// Everyone's audio, the voice server's default.
+const EVERYONE: SinkWants = SinkWants {
+    everyone: true,
+    wanted: Vec::new(),
+};
 
 /// A future that posts a recording notice.
 type Announcement = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
@@ -363,8 +472,10 @@ impl Recording {
             }
         };
         let allowed = Arc::new(Mutex::new(allowed));
+        shared.add_recording(&allowed);
         let (live_sender, live) = mpsc::channel(LIVE_BUFFER);
         let task = tokio::spawn(record(
+            Arc::clone(&shared),
             shared.frames.subscribe(),
             shared.events.subscribe(),
             Arc::clone(&allowed),
@@ -401,6 +512,7 @@ impl Recording {
         if let Allowed::Users(users) = &mut *lock(&self.allowed) {
             users.extend(connected);
         }
+        self.shared.touch();
         Ok(())
     }
 
@@ -431,6 +543,7 @@ impl Recording {
 impl Drop for Recording {
     fn drop(&mut self) {
         self.task.abort();
+        self.shared.remove_recording(&self.allowed);
     }
 }
 
@@ -441,6 +554,7 @@ fn lock(allowed: &Mutex<Allowed>) -> MutexGuard<'_, Allowed> {
 /// The task of a recording: takes the call's frames and keeps those of
 /// recorded users.
 async fn record(
+    shared: Arc<Shared>,
     mut frames: broadcast::Receiver<Arc<VoiceFrame>>,
     mut events: broadcast::Receiver<CallEvent>,
     allowed: Arc<Mutex<Allowed>>,
@@ -469,6 +583,7 @@ async fn record(
                     if let Allowed::Users(users) = &mut *lock(&allowed) {
                         users.remove(&user);
                     }
+                    shared.touch();
                 }
                 Ok(CallEvent::Disconnected(_)) | Err(broadcast::error::RecvError::Closed) => {
                     return;
