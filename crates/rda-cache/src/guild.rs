@@ -606,7 +606,7 @@ impl GuildStructure {
 
     /// The hierarchy rank of `role`: any role above `@everyone`, then the
     /// greater position, then the lower ID.
-    fn rank(&self, role: &GuildRole) -> (bool, i64, std::cmp::Reverse<RoleId>) {
+    pub(crate) fn rank(&self, role: &GuildRole) -> (bool, i64, std::cmp::Reverse<RoleId>) {
         (
             !role.is_everyone(self.id),
             role.position,

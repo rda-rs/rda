@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Cache lookups: `cache.channel(id)` finds a guild channel without its
+  guild, `cache.guild_ids()` lists the cached guilds and
+  `cache.mutual_guilds(user)` the guilds where the user is a cached
+  member. `GuildStructure::channel_named` and `emoji_named` find by
+  exact name, `GuildStructure::display_color(roles)` gives the primary
+  color of a member's highest colored role, and
+  `GuildCache::member_named(name)` matches a cached member's username,
+  then nickname, then global name.
 - More `Color` constants besides the brand colors (`BLURPLE`, `GREEN`,
   `YELLOW`, `FUCHSIA`, `RED`): `TEAL`, `BLUE`, `PURPLE`, `MAGENTA`,
   `GOLD`, `ORANGE` and their `DARK_*` shades, `DARK_GREEN`, `DARK_RED`,

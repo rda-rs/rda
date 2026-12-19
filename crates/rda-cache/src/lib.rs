@@ -60,6 +60,7 @@ mod entitlement;
 mod event;
 mod external;
 mod guild;
+mod lookup;
 mod member;
 #[cfg(feature = "memstats")]
 mod memstats;
