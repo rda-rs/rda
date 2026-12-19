@@ -1,6 +1,7 @@
-//! Crash-loop protection: a run stopped by a rejected token makes the next
-//! start with the same token and settings wait before contacting Discord,
-//! while a start with other intents goes ahead at once.
+//! Crash-loop protection: a run stopped by a rejected token or by
+//! privileged intents the application may not use makes the next start
+//! with the same token and settings wait before contacting Discord, while
+//! a start with other intents goes ahead at once.
 #![cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 // The test waits in real time for the client it runs.
 #![allow(clippy::disallowed_methods)]
@@ -103,4 +104,46 @@ async fn a_rejected_token_delays_the_next_start_with_the_same_settings() {
     let (_client, _stop, running) = start(&discord, &store, Intents::GUILD_MESSAGES);
     timeout(LIMIT, running).await.unwrap().unwrap().unwrap_err();
     assert!(applications() > contacted);
+}
+
+/// An application without any privileged intent enabled.
+const APPLICATION: &str = r#"{"id": "3", "name": "Bot", "description": "", "flags": 0,
+    "flags_new": "0", "verify_key": "k", "redirect_uris": [],
+    "owner": {"id": "1", "username": "o", "discriminator": "0"},
+    "approximate_guild_count": 0, "approximate_user_install_count": 0,
+    "approximate_user_authorization_count": 0, "explicit_content_filter": 0,
+    "eligible_oauth2_scopes": []}"#;
+
+#[tokio::test]
+async fn missing_privileged_intents_delay_the_next_start_like_close_4014() {
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Get,
+        "/applications/@me",
+        MockResponse::json(200, APPLICATION),
+    );
+    let store = Store::memory(Arc::new(RealClock::new()));
+    let applications = || discord.calls_to(Method::Get, "/applications/@me").len();
+
+    let (_client, _stop, running) = start(&discord, &store, Intents::GUILD_MEMBERS);
+    let error = timeout(LIMIT, running).await.unwrap().unwrap().unwrap_err();
+    assert_eq!(error.culprit(), rda::error::Culprit::Config, "{error}");
+    assert!(error.to_string().contains("GUILD_MEMBERS"), "{error}");
+    assert!(
+        discord.calls_to(Method::Get, "/gateway/bot").is_empty(),
+        "no shard is planned"
+    );
+    let contacted = applications();
+
+    let (client, stop, running) = start(&discord, &store, Intents::GUILD_MEMBERS);
+    timeout(LIMIT, async {
+        while !matches!(client.health().state(), HealthState::Fatal(_)) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the client waits after the configuration error");
+    assert_eq!(applications(), contacted);
+    stop.send(()).unwrap();
+    timeout(LIMIT, running).await.unwrap().unwrap().unwrap();
 }

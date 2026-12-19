@@ -3944,6 +3944,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- When the startup check finds privileged intents that are not enabled
+  for the application, `Client::run` now fails with a configuration error
+  (`Culprit::Config`, exit code 78 under `#[rda::main]`) instead of an
+  internal one, as when the gateway closes with 4014, so crash-loop
+  protection records it and the next start waits.
 - Voice calls no longer start an OS thread each: their audio runs on a
   pool of mixer threads per voice manager, up to one per CPU core.
 - Components on the answers of prefix commands now work: `ctx.reply_view`,

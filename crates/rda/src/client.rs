@@ -2464,8 +2464,11 @@ impl Client {
     /// # Errors
     ///
     /// An [`Error`] when the token is rejected, a privileged intent is not
-    /// enabled in the developer portal, command sync fails, or a shard
+    /// enabled in the Developer Portal, command sync fails, or a shard
     /// stops for good (for example an invalid token or disallowed intents).
+    /// A rejected token and missing privileged intents are configuration
+    /// errors ([`Culprit::Config`](crate::error::Culprit::Config)), with or
+    /// without a shard having connected.
     pub async fn run(&self) -> Result {
         let reloads = async {
             #[cfg(unix)]
@@ -2865,11 +2868,8 @@ impl Client {
         inner.owners.fill(capabilities.owners.clone());
         let missing = capabilities.missing_intents(inner.intents);
         if !missing.is_empty() {
-            return Err(Error::internal(format!(
-                "the privileged intent(s) {} are not enabled for this bot; enable them in the \
-                 developer portal (Bot page) or remove them from `intents`",
-                missing.join(", ")
-            )));
+            // The gateway would close with 4014; stop before identifying.
+            return Err(Error::from(MissingIntents(missing)));
         }
         for warning in capabilities.warnings(inner.intents) {
             tracing::warn!("{warning}");
@@ -3623,6 +3623,28 @@ impl std::fmt::Display for ShardStopped {
 }
 
 impl std::error::Error for ShardStopped {}
+
+/// The error of [`Client::run`] when the application does not have a
+/// privileged intent the bot requests, found before any shard connects
+/// (the gateway would close with 4014). Its
+/// [`Culprit`](crate::error::Culprit) is the configuration, like that
+/// close code's.
+#[derive(Debug)]
+pub(crate) struct MissingIntents(pub(crate) Vec<&'static str>);
+
+impl std::fmt::Display for MissingIntents {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the privileged intent(s) {} are not enabled for this bot; enable them in the \
+             Developer Portal under Bot > Privileged Gateway Intents, or remove them from \
+             `intents`",
+            self.0.join(", ")
+        )
+    }
+}
+
+impl std::error::Error for MissingIntents {}
 
 impl Client {
     /// The shards to run: the range, the total, the bot's

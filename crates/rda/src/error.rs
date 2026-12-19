@@ -585,8 +585,10 @@ impl Error {
     /// Who is responsible for the error: the [`Culprit`] of the REST or
     /// store error it came from ([`Config`](Culprit::Config) for a shard
     /// that stopped for good, such as on an invalid token or a privileged
-    /// intent the application may not use, and for a token missing from
-    /// the environment or an invalid configuration value), or else one
+    /// intent the application may not use, for privileged intents the
+    /// startup check finds disabled before any shard connects, and for a
+    /// token missing from the environment or an invalid configuration
+    /// value), or else one
     /// read from its
     /// [kind](Self::kind): [`User`](Culprit::User) for
     /// [user errors](Self::is_user) and a wait the user let time out,
@@ -609,6 +611,13 @@ impl Error {
         }
         #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
         if self.downcast_ref::<crate::config::ConfigError>().is_some() {
+            return Culprit::Config;
+        }
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        if self
+            .downcast_ref::<crate::client::MissingIntents>()
+            .is_some()
+        {
             return Culprit::Config;
         }
         #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]

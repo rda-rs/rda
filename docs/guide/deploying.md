@@ -1043,8 +1043,10 @@ An orchestrator restarts a bot that exits, and a bot with a revoked token
 would then reconnect again and again. With a durable store
 (`ClientBuilder::store`, for example on Redis), the client remembers
 such errors: when a run stops with a configuration error (a rejected
-token, a gateway connection closed for good with code 4004 or 4010 to
-4014 for a bad token, shard setting or intents, a refused proxy secret),
+token, privileged intents the application may not use (found before
+connecting, or by a gateway close with 4014), a gateway connection closed
+for good with code 4004 or 4010 to 4013 for a bad token or shard setting,
+a refused proxy secret),
 the next start with the same token, intents and
 shard range waits before it contacts Discord. The wait is 1 minute,
 doubles with each such error in a row up to 30 minutes, and counts from
