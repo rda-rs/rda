@@ -25,6 +25,7 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+mod coordinate;
 mod fatal;
 mod gateway_rest;
 mod jobs_tool;
@@ -1268,10 +1269,21 @@ impl ClientBuilder {
     /// new generation is connected. The new shards identify at the pace of
     /// the identify queue, so the cut-over of a large bot takes a while.
     ///
-    /// With a shard range (shards split across processes) or with
-    /// persisted sessions (`persist`), 4011 stays fatal: [`Client::run`]
-    /// returns an error, and the processes must be restarted with the new
-    /// shard count. Turn this off to get that behaviour always.
+    /// With a shard range (shards split across processes) and a
+    /// [store](Self::store) the processes share (Redis, PostgreSQL), the
+    /// processes reshard together instead: the one whose shard got 4011
+    /// asks for a new shard generation in the store, every process starts
+    /// its range scaled to the new count with the new shards' events
+    /// withheld from handlers, and all of them cut over once every new
+    /// shard of every process is connected. Each keeps its old shards for
+    /// five seconds after it saw the cut-over, so an event of that moment
+    /// may reach the handlers of two processes. A process started later
+    /// scales its configured range to the current generation by itself.
+    ///
+    /// With a shard range and no shared store, or with persisted sessions
+    /// (`persist`), 4011 stays fatal: [`Client::run`] returns an error,
+    /// and the processes must be restarted with the new shard count. Turn
+    /// this off to get that behaviour always.
     pub fn auto_reshard(mut self, enabled: bool) -> Self {
         self.auto_reshard = enabled;
         self
@@ -3016,6 +3028,31 @@ impl Client {
                 )
             }
         };
+        // Shards split across processes that share a store reshard
+        // together: the generation the processes run now decides this
+        // process's shards.
+        let mut coordinator = self.coordinator(range, source.is_none());
+        let (range, total, first_generation) = match &mut coordinator {
+            Some(coordinator) => {
+                let record = coordinator.start().await.map_err(|error| {
+                    Error::internal(format!(
+                        "cannot read the shard generation the bot's processes run: {error}"
+                    ))
+                })?;
+                let range = coordinator.range_for(record.total).ok_or_else(|| {
+                    Error::internal(format!(
+                        "the shard range {range} runs no shard of the current generation of {} \
+                         shards",
+                        record.total
+                    ))
+                })?;
+                if let Some(starts) = &starts {
+                    starts.set_shard_total(record.total);
+                }
+                (range, record.total, record.generation)
+            }
+            None => (range, total, 0),
+        };
         let mut signal = std::pin::pin!(signal);
         #[cfg(feature = "persist")]
         let mut persisted = match self.persister().filter(|_| source.is_none()) {
@@ -3267,7 +3304,7 @@ impl Client {
             stop: cancel.clone(),
             overlap: overlap.clone(),
             starts: starts.clone(),
-            current: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            current: Arc::new(std::sync::atomic::AtomicU64::new(first_generation)),
             exits: exits.clone(),
         });
         // Shards with a stored session resume and take no session start.
@@ -3295,7 +3332,7 @@ impl Client {
         // A worker runs no shards of its own.
         let mut active = (source.is_none() && refused.is_none()).then(|| {
             launcher.launch(
-                0,
+                first_generation,
                 range,
                 Arc::new(overlap.clone()),
                 &mut |number, options| {
@@ -3397,6 +3434,19 @@ impl Client {
         let (reacquired_tx, mut reacquired) = mpsc::unbounded_channel::<(u32, u64)>();
         let mut reloads = Box::pin(reloads);
         let mut preparing: Option<reshard::Preparing> = None;
+        // Resharding across processes: the request for a new generation
+        // under way, this process's held part of the generation being
+        // prepared, and whether one of its shards got 4011.
+        let mut requesting: Option<coordinate::Requesting> = None;
+        let mut held: Option<(reshard::Generation, Arc<reshard::ReadyWatch>)> = None;
+        let mut sharding_required = false;
+        if first_generation > 0 {
+            inner.metrics.registry.set(
+                rda_base::metrics::GATEWAY_SHARD_GENERATION,
+                &[],
+                first_generation as f64,
+            );
+        }
         let fatal = loop {
             if let Some(reason) = refused.take() {
                 tracing::error!("the shards do not start: {reason}");
@@ -3407,6 +3457,37 @@ impl Client {
                 () = &mut signal => break None,
                 () = cancel.cancelled() => break None,
                 exit = exited.recv(), if source.is_none() => match exit {
+                    Some((generation, shard, ShardExit::Fatal(FatalReason::ShardingRequired)))
+                        if generation >= current && coordinator.is_some() =>
+                    {
+                        let coordinator = coordinator.as_ref().expect("guarded");
+                        if generation > current {
+                            // Discord's count moved on while the new shards
+                            // connected: give the generation up and ask again.
+                            tracing::warn!(
+                                generation,
+                                shard,
+                                "Discord requires more shards than the new generation has; giving \
+                                 it up"
+                            );
+                            coordinate::abandon(coordinator.store().clone(), generation, &tracker);
+                            sharding_required = true;
+                            continue;
+                        }
+                        inner.health.disconnected(shard, false);
+                        sharding_required = true;
+                        if requesting.is_none()
+                            && coordinator.last().is_some_and(|last| last.next.is_none())
+                        {
+                            requesting = Some(coordinate::request(
+                                coordinator,
+                                &reshard_http,
+                                &inner.clock,
+                                inner.shard_multiple,
+                                starts.clone(),
+                            ));
+                        }
+                    }
                     Some((generation, _, ShardExit::Fatal(FatalReason::ShardingRequired)))
                         if generation == current && reshards =>
                     {
@@ -3508,6 +3589,106 @@ impl Client {
                     }
                     let _ = (shard, epoch);
                 }
+                step = async { coordinator.as_mut().expect("guarded").step().await },
+                    if coordinator.is_some() =>
+                {
+                    let coordinator = coordinator.as_ref().expect("guarded");
+                    match step {
+                        coordinate::Step::Prepare { generation, total } if generation == current + 1 => {
+                            if held.is_none()
+                                && let Some(slice) = coordinator.range_for(total)
+                            {
+                                tracing::info!(
+                                    generation,
+                                    shards = %slice,
+                                    "starting this process's part of the new shard generation"
+                                );
+                                let (prepared, watch) = launcher.launch_held(generation, slice);
+                                coordinate::report_ready(
+                                    coordinator.store().clone(),
+                                    generation,
+                                    slice,
+                                    Arc::clone(&watch),
+                                    Arc::clone(&inner.clock),
+                                    &tracker,
+                                    &prepared.cancel,
+                                );
+                                held = Some((prepared, watch));
+                            }
+                        }
+                        coordinate::Step::CutOver { generation, total } if generation == current + 1 => {
+                            let (mut generation, watch) = match held.take() {
+                                Some((prepared, watch)) => (prepared, Some(watch)),
+                                // This process missed the preparation (or runs
+                                // none of the new shards): start its part now.
+                                None => coordinate::launch_late(&launcher, generation, total, coordinator),
+                            };
+                            tracing::info!(
+                                generation = generation.number,
+                                shards = %generation.range,
+                                "every process of the bot has its new shards connected: cutting over"
+                            );
+                            overlap.open();
+                            if let Some(watch) = &watch {
+                                watch.release();
+                            }
+                            let old = active.as_ref().map_or(0, |generation| generation.range.total());
+                            launcher.install(&mut generation, old, &reshard_http);
+                            inner.metrics.registry.increment(
+                                rda_base::metrics::GATEWAY_RESHARDS_TOTAL,
+                                &["cut_over"],
+                            );
+                            sharding_required = false;
+                            if let Some(old) = active.replace(generation) {
+                                // Kept serving for a moment, until every process
+                                // has seen the cut-over.
+                                coordinate::retire(old, overlap.clone(), Arc::clone(&inner.clock), &cancel, &tracker);
+                            }
+                        }
+                        coordinate::Step::Abandoned { generation } => {
+                            if let Some((prepared, _)) = held.take_if(|(prepared, _)| prepared.number == generation) {
+                                prepared.cancel.cancel();
+                                inner.metrics.registry.increment(
+                                    rda_base::metrics::GATEWAY_RESHARDS_TOTAL,
+                                    &["aborted"],
+                                );
+                            }
+                            if sharding_required && requesting.is_none() {
+                                requesting = Some(coordinate::request(
+                                    coordinator,
+                                    &reshard_http,
+                                    &inner.clock,
+                                    inner.shard_multiple,
+                                    starts.clone(),
+                                ));
+                            }
+                        }
+                        coordinate::Step::Prepare { generation, .. }
+                        | coordinate::Step::CutOver { generation, .. } => {
+                            if generation > current + 1 {
+                                let error = coordinate::left_behind(current, generation);
+                                tracing::error!(error = %error.message, "cannot reshard");
+                                break Some(error.reason);
+                            }
+                        }
+                    }
+                }
+                requested = async { requesting.as_mut().expect("guarded").await },
+                    if requesting.is_some() =>
+                {
+                    requesting = None;
+                    match requested {
+                        Ok(true) => inner.metrics.registry.increment(
+                            rda_base::metrics::GATEWAY_RESHARDS_TOTAL,
+                            &["requested"],
+                        ),
+                        Ok(false) => {}
+                        Err(error) => {
+                            tracing::error!(error = %error.message, "cannot reshard");
+                            break Some(error.reason);
+                        }
+                    }
+                }
                 generation = async { preparing.as_mut().expect("guarded").await },
                     if preparing.is_some() =>
                 {
@@ -3524,25 +3705,8 @@ impl Client {
                         shards = range.total(),
                         "every shard of the new generation is connected: cutting over"
                     );
-                    launcher.current.store(generation.number, std::sync::atomic::Ordering::Release);
-                    inner.health.reshard(range.shards());
-                    *inner
-                        .shards
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                        std::mem::take(&mut generation.handles);
-                    if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
-                        jobs.set_shard_total(range.total());
-                        let old = active.as_ref().map_or(0, |generation| generation.range.total());
-                        // The old shards' workers stay for the jobs queued
-                        // under the old count.
-                        for worker in jobs.workers(old..range.total(), &reshard_http) {
-                            let worker = worker.states(inner.router.states());
-                            let stop = cancel.clone();
-                            // Tracked: shutdown waits for the running jobs.
-                            let _ = tracker.spawn(async move { worker.run(stop.cancelled()).await });
-                        }
-                    }
+                    let old = active.as_ref().map_or(0, |generation| generation.range.total());
+                    launcher.install(&mut generation, old, &reshard_http);
                     if let Some(old) = active.replace(generation) {
                         old.cancel.cancel();
                     }
@@ -3571,6 +3735,9 @@ impl Client {
         // They hold the REST client, whose task shutdown waits for.
         drop((
             preparing,
+            requesting,
+            held,
+            coordinator,
             reloads,
             launcher,
             reshard_http,
@@ -3732,6 +3899,33 @@ impl Client {
             gateway.url.to_string(),
             gateway.session_start_limit,
         ))
+    }
+
+    /// The coordinator through which this process reshards together with
+    /// the bot's other processes: when it runs a shard range (not every
+    /// shard), resharding is on, sessions are not persisted, and its store
+    /// is shared between processes. `runs_shards` is false for a worker.
+    fn coordinator(
+        &self,
+        range: crate::config::ShardRange,
+        runs_shards: bool,
+    ) -> Option<coordinate::Coordinator> {
+        let inner = &self.inner;
+        #[cfg(feature = "persist")]
+        let persists = inner.persistence.is_some();
+        #[cfg(not(feature = "persist"))]
+        let persists = false;
+        if !runs_shards || !inner.auto_reshard || inner.shard_range.is_none() || persists {
+            return None;
+        }
+        let store = inner.router.states().get::<crate::store::Store>().ok()?;
+        store.is_shared().then(|| {
+            coordinate::Coordinator::new(
+                rda_store::generation::GenerationStore::new(Arc::clone(store.kv())),
+                Arc::clone(&inner.clock),
+                range,
+            )
+        })
     }
 
     /// The session persister of this run, if sessions are persisted.

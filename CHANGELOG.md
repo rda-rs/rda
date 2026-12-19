@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Shards split across processes reshard together when the processes
+  share a store (Redis or PostgreSQL). A 4011 close no longer stops such
+  a client: it asks for a new shard generation in the store, every
+  process starts its shard range scaled to the new count while its old
+  shards keep serving (the new shards fill the cache, their events and
+  interactions are withheld), and all processes cut over once every new
+  shard is connected, keeping their old shards five seconds longer. A
+  preparation that misses its deadline is given up and asked for again.
+  A process started after a reshard scales its configured range to the
+  current generation. Persisted sessions still make 4011 fatal.
+
 - `rda_gateway::persist::generation`: the process side of resharding
   across processes. `next_total` and `preparation_lead` size the next
   shard generation and its deadline from the identify pacing, `rescale`
