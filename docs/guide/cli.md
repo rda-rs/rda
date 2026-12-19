@@ -4,7 +4,8 @@ The `rda-cli` crate builds a binary named `rda` with tools for working on
 a bot: creating a project, a fast edit-and-restart loop, syncing and
 checking commands, permission values and invite links, linked role
 metadata, test entitlements, the SKU lock file, webhook events,
-translation checks and managing the bot's background jobs.
+translation checks, managing the bot's background jobs and inspecting
+recordings of its traffic.
 
 > `rda-cli` is not on crates.io yet. Until it is, install it from a
 > checkout of the repository:
@@ -337,6 +338,48 @@ included; the tool cannot ask a bot that does not connect.
 
 Exit codes: `0` on success, `1` when the job was not found (or not
 changed) or the bot reported an error, `2` for usage or setup errors.
+
+## `rda replay`: inspect a recording
+
+Reads a recording written by `rda::record::Recorder` (see
+[Recording, replay and dry runs](debugging.md)) without the bot:
+
+```sh
+rda replay summary rda-recording-1767225600000-4242.jsonl
+rda replay dump rda-recording-1767225600000-4242.jsonl --kind signal
+rda replay dump rda-recording-1767225600000-4242.jsonl --event MESSAGE_CREATE --from 90s --to 2m
+```
+
+`summary` prints the format version, the start time, the duration, the
+shards, how the file was redacted (whether message content was kept),
+the dispatches by event name, the reconnects and invalid sessions
+(telling how many sessions could not be resumed, so events were lost in
+between), and the REST calls by route with their outcomes (statuses and
+transport failures such as `timeout`).
+
+`dump` prints one line per entry, in order, with its time since the
+start:
+
+```text
+      1.500s  shard 1  MESSAGE_CREATE s=2
+      1.600s  REST  POST /channels/{channel_id}/messages -> 200
+      2.100s  shard 0  INVALID SESSION (op 9) resumable=false
+```
+
+| Option | Meaning |
+|---|---|
+| `--kind gateway\|signal\|rest` | only dispatches, only reconnects and invalid sessions, or only REST calls |
+| `--event <NAME>` | only dispatches named `NAME`, such as `MESSAGE_CREATE` |
+| `--route <TEXT>` | only REST calls whose `METHOD /route` contains `TEXT` |
+| `--shard <N>` | only gateway entries of shard `N` |
+| `--from <TIME>`, `--to <TIME>` | only entries in that window since the start (`1500`, `1500ms`, `90s`, `2m`, `1h`; `--to` is exclusive) |
+| `--json` | print the matching lines exactly as in the file, for `jq` |
+
+To run a recording against the bot's code, write a test with
+`rda_test::replay::Replay`; the command line only inspects files.
+
+Exit codes: `0` on success, `2` for usage errors and files that cannot be
+read (not a recording, or a newer format version than the tool knows).
 
 ## `rda i18n check`: translation files
 

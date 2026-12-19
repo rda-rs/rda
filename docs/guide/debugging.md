@@ -111,8 +111,12 @@ Session frames; version 1 files still load.
 {"at":15,"kind":"rest","method":"POST","route":"/channels/{channel_id}/messages","request":{"json":{...}},"status":200,"headers":{"x-ratelimit-remaining":"4"},"response":{"json":{...}}}
 ```
 
-`rda::record::Recording::read(path)` reads a file back. Since each line is
-a JSON object, tools such as `jq` work on it too:
+`rda::record::Recording::read(path)` reads a file back. `rda replay
+summary <FILE>` prints an overview (duration, shards, events, reconnects
+and lost sessions, REST calls, redaction) and `rda replay dump <FILE>`
+lists the entries, filtered by kind, event, route, shard or time (see
+[the CLI guide](cli.md#rda-replay-inspect-a-recording)). Since each line
+is a JSON object, tools such as `jq` work on it too:
 
 ```sh
 jq -c 'select(.kind == "gateway") | .frame.t' rda-recording-*.jsonl | sort | uniq -c

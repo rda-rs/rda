@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda replay summary <FILE>` and `rda replay dump <FILE>` inspect a
+  recording without the bot: the summary shows the duration, shards,
+  redaction, events by name, reconnects and invalid sessions, and REST
+  calls by route and outcome; the dump lists entries filtered by
+  `--kind`, `--event`, `--route`, `--shard` and a `--from`/`--to` time
+  window, or prints the raw lines with `--json`.
+
 - Recordings (`rda::record`) now hold the gateway's Reconnect (opcode 7)
   and Invalid Session (opcode 9) frames as well as dispatches, in format
   version 2; version 1 files still load. `GatewayEntry::signal` tells
