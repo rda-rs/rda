@@ -27,12 +27,19 @@
 //! - [`Fatal`](HealthState::Fatal): the client stopped because of a problem
 //!   only its owner can fix, such as a revoked token or a disallowed
 //!   intent. It stays in this state.
+//!   The same state, with the reason of the last run, is shown while a
+//!   client with a durable [`Store`](crate::store::Store) waits before it
+//!   connects again after a fatal error in an earlier run (crash-loop
+//!   protection; see
+//!   [`ClientBuilder::store`](crate::client::ClientBuilder::store)); the
+//!   process is still live then, and the client goes on to `Starting`.
 //!
 //! Two yes/no questions are answered from the state, as orchestrators such
 //! as Kubernetes ask them:
 //!
 //! - **Liveness** ([`Health::liveness`]): should the process keep running?
-//!   It fails only once the client is `Fatal` or `Stopped`. A Discord
+//!   It fails only once the client is `Fatal` (not while it waits after
+//!   an earlier run's fatal error) or `Stopped`. A Discord
 //!   outage does not fail it: restarting would not help, and every restart
 //!   spends a session start.
 //! - **Readiness** ([`Health::readiness`]): is the bot serving? It needs
@@ -415,6 +422,8 @@ impl Health {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Phase {
     Running,
+    /// Waiting before connecting, after an earlier run's fatal error.
+    Waiting(String),
     Draining,
     Stopped,
     Fatal(String),
@@ -715,6 +724,13 @@ impl HealthMonitor {
         });
     }
 
+    /// The client waits before connecting because an earlier run ended
+    /// with the fatal error `reason`: shown as `Fatal`, but live. Ends with
+    /// [`begin`](Self::begin).
+    pub(crate) fn waiting(&self, reason: String) {
+        self.lock().phase = Phase::Waiting(reason);
+    }
+
     /// The client cannot continue: `Fatal`, for good.
     pub(crate) fn fatal(&self, reason: String) {
         self.lock().phase = Phase::Fatal(reason);
@@ -795,7 +811,7 @@ impl HealthMonitor {
         let mut monitor = self.lock();
         monitor.settle(now);
         let state = match &monitor.phase {
-            Phase::Fatal(reason) => HealthState::Fatal(reason.clone()),
+            Phase::Fatal(reason) | Phase::Waiting(reason) => HealthState::Fatal(reason.clone()),
             Phase::Stopped => HealthState::Stopped,
             Phase::Draining => HealthState::Draining,
             Phase::Running if !monitor.started => HealthState::Starting,
@@ -824,7 +840,8 @@ impl HealthMonitor {
                 }
             }
         };
-        let live = !matches!(state, HealthState::Fatal(_) | HealthState::Stopped);
+        let live = matches!(monitor.phase, Phase::Waiting(_))
+            || !matches!(state, HealthState::Fatal(_) | HealthState::Stopped);
         let ready = matches!(state, HealthState::Ready | HealthState::Degraded(_))
             && monitor.shards.iter().all(|slot| slot.serving(now));
         Health {

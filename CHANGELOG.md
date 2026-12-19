@@ -31,6 +31,13 @@ All crates in the workspace share one version and one changelog.
 - `RedisSource::snapshot_tls(..)` and `LogSource::snapshot_tls(..)`: broker
   workers download partition snapshots from gateway proxies over TLS
   with a private CA and a client certificate.
+- Crash-loop protection: a client with a durable `Store` records a run
+  that stopped with a configuration error (rejected token, disallowed
+  intents, fatal gateway close) and makes the next start with the same
+  token, intents and shard range wait before contacting Discord (1
+  minute, doubling up to 30 minutes, in store time). Health shows
+  `Fatal` with the last reason while liveness passes; other settings
+  start at once, and the record is cleared once a run is ready.
 
 - `rda::helpers::content_safe(&cache, guild, text, &options)` writes
   mentions as names from the cache (nickname in the guild, else display

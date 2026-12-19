@@ -1037,6 +1037,25 @@ the two builder methods do, and its `/metrics` shows
 - starting the shards would use the reserve of the daily
   [session starts](#session-starts) (the message says when they reset).
 
+### Restart loops
+
+An orchestrator restarts a bot that exits, and a bot with a revoked token
+would then reconnect again and again. With a durable store
+(`ClientBuilder::store`, for example on Redis), the client remembers
+such errors: when a run stops with a configuration error (a rejected
+token, a gateway connection closed for good with code 4004 or 4010 to
+4014 for a bad token, shard setting or intents, a refused proxy secret),
+the next start with the same token, intents and
+shard range waits before it contacts Discord. The wait is 1 minute,
+doubles with each such error in a row up to 30 minutes, and counts from
+the failure in the store's time, so a restart does not shorten it.
+While it waits, the bot's `/healthz` passes (restarting would only start
+the wait over) and `/readyz` fails with the state `fatal` and the last
+reason. Changing the intents or the shard range, or using another token,
+starts at once; the record is deleted once a run is fully ready and
+expires after a day. Exceeding the session start reserve is not such an
+error: it exits with code 75 and is not delayed.
+
 Temporary problems (network errors, Discord restarting a gateway
 connection, rate limits) are handled inside the client: it reconnects and
 resumes the session, and it waits out rate limits before sending.
