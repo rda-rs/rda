@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_redis::broker::claims` (feature `unstable-broker`): a claim key
+  per interaction (`InteractionClaims::claim`, `SET NX`, kept 15
+  minutes) that decides whether a worker or the gateway proxy sends the
+  initial response, whether a consumer group has read a stream entry
+  yet (`delivered`), and the `DeferRegistry` workers publish to tell the
+  gateway proxy which commands, components and modals it may defer.
 - `VoiceBuilder::calls_per_mixer_thread(n)` sets how many calls share a
   mixer thread (default 16).
 - Voice metrics: `rda_voice_dave_transitions_total`,
