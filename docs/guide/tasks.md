@@ -73,6 +73,81 @@ the task runs again at its next tick. At shutdown no new runs start,
 running ones see `ctx.stopping()` complete, and they get 5 seconds to
 finish.
 
+## Controlling a task while the bot runs
+
+`ctx.tasks()` in any handler (and `client.tasks()`) gives the bot's
+tasks; `get("name")` or `of::<refresh_status>()` returns a `TaskControl`
+for one of them:
+
+```rust
+/// Pauses or resumes the status updates
+#[command(prefix, owners_only)]
+async fn status_updates(ctx: Ctx, on: bool) -> Result {
+    let control = ctx.tasks().of::<refresh_status>().unwrap();
+    if on {
+        control.resume()?;
+        control.run_now()?; // refresh at once instead of waiting
+    } else {
+        control.pause()?;
+    }
+    ctx.reply(format!("Next update: {:?}", control.next_run())).await?;
+    Ok(())
+}
+```
+
+- `pause()` skips the scheduled runs until `resume()`; a run that is
+  going on finishes. The schedule keeps ticking, so the task resumes at
+  its next regular time.
+- `run_now()` runs the task once more now, even when it is paused. The
+  `overlap` policy still holds: during a run, the extra run starts when
+  it ends.
+- `set_every(mins(1))` changes the period of an `every` or `fixed_delay`
+  task; the next run comes one new period after the last one.
+  `set_cron(..)` switches an `every` or cron task to a cron pattern.
+- `is_paused()`, `next_run()` (a wall-clock time, `None` while paused or
+  not scheduled here) and `runs()` (how many runs started in this
+  process) tell how the task is doing.
+
+All of this is **local to the process** and lasts until it ends; nothing
+is saved. A paused singleton keeps its lease, so it stays paused for the
+whole bot while that process holds it. A cluster task follows a schedule
+all processes share, so it cannot be paused, run now or rescheduled from
+one of them: those calls return an error.
+
+## A limited number of runs, and hooks
+
+`count = 3` stops a task after three runs in this process (`run_now`
+runs included); `control.is_finished()` then says so. `before` and
+`after` name async functions that run once around the task's runs:
+
+```rust
+async fn open_connection(ctx: TaskCtx) -> Result {
+    // .. connect, or wait until what the task needs is ready ..
+    Ok(())
+}
+
+async fn close_connection(ctx: TaskCtx) -> Result {
+    Ok(())
+}
+
+#[task(every = mins(1), before = open_connection, after = close_connection)]
+async fn mirror(ctx: TaskCtx) -> Result {
+    Ok(())
+}
+```
+
+- `before` runs before the first run; the schedule (and `start_after`)
+  starts when it returns. If it fails, the error is logged and the task
+  does not run in this process.
+- `after` runs once the last run has ended: at shutdown, after the
+  `count` of runs, and for a singleton when the process loses or gives up
+  the lease (a singleton runs `before` each time it takes the lease).
+  Its context is not stopping, and it gets the shutdown grace period.
+
+Without the macro, `TaskOptions::every(..).count(3).before(..).after(..)`
+does the same. Cluster tasks run as separate jobs, so `count`, `before`
+and `after` do not apply to them.
+
 ## One process only: singletons
 
 A bot that runs in [several processes](deploying.md#several-processes)

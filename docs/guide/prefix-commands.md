@@ -131,6 +131,23 @@ commands and subcommands with their descriptions (20 per page, `!help 2`
 for the next) and explains one in detail with `!help config set`:
 description, usage (`!config set <key> <value>`), aliases and options.
 
+The usage line shows each parameter as it is typed:
+
+| Parameter | Usage |
+|---|---|
+| required | `<name>` |
+| optional (`Option<T>`, a default) | `[name]` |
+| `#[option(rest)]` | `<name...>` (or `[name...]` when optional) |
+| `#[option(greedy)]` | `<name...>` |
+| `#[option(flag)]` | `[--name]` |
+| `CodeBlock`, `KeyValueArgs` | `<code (code block)>`, `<fields (key=value ...)>` |
+
+`#[command(prefix)]` records this in the command's `PrefixSpec::args`.
+A command written by hand can list its parameters with
+`PrefixSpec::args([PrefixArg::new("user", PrefixArgKind::One), ..])`;
+without them the help falls back to the slash options. A `FromArg` type
+of your own can set `USAGE_HINT` to get a hint like `CodeBlock`'s.
+
 ```rust
 use rda::builtins::{help, prefix_help};
 
@@ -254,9 +271,8 @@ with RDA's argument reader (`rda_model::utils::args`):
   ```
 
   `rest`, `greedy` and `flag` exclude each other, and none of them works
-  in a `#[derive(Args)]` group. The built-in prefix help lists the slash
-  form of the options, so it shows a flag as an optional option and
-  leaves `greedy` lists out.
+  in a `#[derive(Args)]` group. The built-in prefix help shows the
+  command above as `!tag <users...> [--silent] [note...]`.
 - `CodeBlock` and `KeyValueArgs` (from `rda::interaction::prefix`) read
   text with structure; take them with `#[option(rest)]` so they get all
   of it. A `CodeBlock` must be a code span or fenced block (with its

@@ -114,6 +114,15 @@
 //! may take up to an hour. Two occurrences can overlap when a run takes
 //! longer than the period.
 //!
+//! # Control and hooks
+//!
+//! [`Tasks::get`] and [`Tasks::of`] return a [`TaskControl`] that pauses,
+//! resumes, triggers or reschedules a task while it runs (in this
+//! process; see its docs for singletons and cluster tasks).
+//! [`count`](TaskOptions::count) stops a task after some runs, and
+//! [`before`](TaskOptions::before) and [`after`](TaskOptions::after) run
+//! once before its first run and after its last one.
+//!
 //! # Errors
 //!
 //! An error returned by a run, or a panic, is logged with the task's name;
@@ -136,6 +145,7 @@
 #![cfg_attr(not(feature = "cron"), doc = "[cron]: crate#feature-flags")]
 
 mod cluster;
+mod control;
 #[cfg(feature = "cron")]
 mod cron;
 mod ctx;
@@ -150,6 +160,7 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 
 pub use self::cluster::TaskOccurrences;
+pub use self::control::{TaskControl, TaskControlError, TaskHook};
 #[cfg(feature = "cron")]
 pub use self::cron::{Cron, CronError};
 pub use self::ctx::{TaskCtx, TaskStopped};
@@ -305,6 +316,16 @@ pub struct TaskOptions {
     /// What a [cluster](TaskScope::Cluster) task does with missed
     /// occurrences. Default [`TaskMisfire::Coalesce`].
     pub misfire: TaskMisfire,
+    /// How many runs the task makes in this process before it stops for
+    /// good (at least 1), [`run_now`](TaskControl::run_now) runs
+    /// included. Default `None`: no limit. Not for cluster tasks.
+    pub count: Option<u64>,
+    /// What runs once before the task's first run in this process; see
+    /// [`before`](Self::before).
+    pub before: Option<TaskHook>,
+    /// What runs once after the task's last run in this process; see
+    /// [`after`](Self::after).
+    pub after: Option<TaskHook>,
 }
 
 impl TaskOptions {
@@ -349,6 +370,9 @@ impl TaskOptions {
             lease_ttl: LEASE_TTL,
             scope: TaskScope::Process,
             misfire: TaskMisfire::Coalesce,
+            count: None,
+            before: None,
+            after: None,
         }
     }
 
@@ -409,8 +433,90 @@ impl TaskOptions {
         self
     }
 
+    /// Sets [`count`](Self::count): the task stops after `runs` runs in
+    /// this process (and its [`after`](Self::after) hook runs).
+    #[must_use]
+    pub const fn count(mut self, runs: u64) -> Self {
+        self.count = Some(runs);
+        self
+    }
+
+    /// Runs `hook` once before the task's first run in this process: to
+    /// warm a cache up, or to wait until something the task needs is
+    /// ready. The schedule starts when it returns (a `start_after` delay
+    /// counts from then). A [singleton](Self::singleton) runs it each time
+    /// this process takes the lease.
+    ///
+    /// When the hook fails, the error is logged and the task does not run
+    /// in this process until it restarts ([`TaskControl::is_finished`]);
+    /// the [`after`](Self::after) hook does not run then. At shutdown the
+    /// hook is told to stop through [`TaskCtx::stopping`] and gets the
+    /// runner's [grace period](Runner::shutdown_grace).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    /// use rda::tasks::{TaskCtx, TaskOptions};
+    ///
+    /// let options = TaskOptions::every(mins(5))
+    ///     .before(async |ctx: TaskCtx| {
+    ///         println!("{} starts", ctx.name());
+    ///         Ok(())
+    ///     })
+    ///     .after(async |ctx: TaskCtx| {
+    ///         println!("{} stopped", ctx.name());
+    ///         Ok(())
+    ///     })
+    ///     .count(10);
+    /// # let _ = options;
+    /// ```
+    #[must_use]
+    pub fn before<F, Fut>(mut self, hook: F) -> Self
+    where
+        F: Fn(TaskCtx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        self.before = Some(TaskHook::new(hook));
+        self
+    }
+
+    /// Runs `hook` once after the task's last run in this process, when
+    /// the runs that were going on have ended: at shutdown, after its
+    /// [`count`](Self::count) of runs, and for a
+    /// [singleton](Self::singleton) when this process loses or gives up
+    /// the lease. It gets the runner's
+    /// [grace period](Runner::shutdown_grace) to finish, and its context
+    /// is not stopping (a singleton that lost its lease still fails
+    /// [`TaskCtx::guard`]). An error is logged.
+    #[must_use]
+    pub fn after<F, Fut>(mut self, hook: F) -> Self
+    where
+        F: Fn(TaskCtx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        self.after = Some(TaskHook::new(hook));
+        self
+    }
+
     /// Why the options cannot work, if they cannot.
     fn problem(&self) -> Option<&'static str> {
+        if self.count == Some(0) {
+            return Some("its count is zero; a task runs at least once");
+        }
+        if self.scope == TaskScope::Cluster
+            && (self.count.is_some() || self.before.is_some() || self.after.is_some())
+        {
+            return Some(
+                "a cluster task runs as separate jobs across processes: `count`, `before` and \
+                 `after` do not apply",
+            );
+        }
+        self.schedule_problem()
+    }
+
+    /// Why the schedule cannot work, if it cannot.
+    fn schedule_problem(&self) -> Option<&'static str> {
         if self.scope == TaskScope::Cluster {
             match self.trigger {
                 Trigger::FixedDelay(_) => {
@@ -476,6 +582,7 @@ struct Entry {
     name: Arc<str>,
     options: TaskOptions,
     handler: Arc<dyn Erased>,
+    control: control::Control,
 }
 
 /// Recurring tasks to give the client
@@ -581,6 +688,7 @@ impl Tasks {
             name,
             options,
             handler,
+            control: control::Control::default(),
         }));
         self
     }
@@ -616,6 +724,19 @@ impl Tasks {
             .iter()
             .find(|entry| &*entry.name == name)
             .cloned()
+    }
+
+    /// The [control](TaskControl) of the task named `name`: pause, resume,
+    /// run now, reschedule. `None` when no task has that name.
+    pub fn get(&self, name: &str) -> Option<TaskControl> {
+        self.entry(name).map(TaskControl::new)
+    }
+
+    /// The [control](TaskControl) of task `T`, usually a
+    /// [`task`](crate::task) function: `tasks.of::<refresh>()`. `None`
+    /// when it is not registered.
+    pub fn of<T: TaskHandler>(&self) -> Option<TaskControl> {
+        self.get(T::NAME)
     }
 
     /// The names of the registered tasks, in registration order.

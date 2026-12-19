@@ -1332,7 +1332,7 @@ async fn prefix_help_lists_and_explains_prefix_commands() {
     let set = embed("101");
     assert_eq!(set["title"], "?config set");
     let about = set["description"].as_str().unwrap();
-    assert!(about.contains("`?config set <key> <value>`"), "{about}");
+    assert!(about.contains("`?config set <key> <value...>`"), "{about}");
     assert!(about.contains("**Aliases**: `put`"), "{about}");
     assert!(about.contains("`key`: Setting (required)"), "{about}");
     let group = embed("102");
@@ -1828,6 +1828,77 @@ async fn pairs_and_code_blocks_are_read_from_the_text() {
     assert!(
         error.starts_with("❌ Argument 1: expected a code block"),
         "{error}"
+    );
+    running.stop_within(LIMIT).await;
+}
+
+#[test]
+fn prefix_forms_describe_how_their_parameters_are_typed() {
+    use rda::interaction::command::Command;
+    use rda::interaction::prefix::PrefixArgKind;
+
+    let usage = |command: &dyn Command| command.prefix().unwrap().usage().unwrap();
+    assert_eq!(usage(&tag), "tag <users...> [--silent] [text...]");
+    assert_eq!(usage(&ping), "ping [--loud]");
+    assert_eq!(usage(&make_embed), "make_embed <fields (key=value ...)>");
+    assert_eq!(usage(&count_lines), "count_lines <code (code block)>");
+    assert_eq!(usage(&roll), "roll [sides]");
+    assert_eq!(usage(&echo), "echo <times> <text...>");
+    assert_eq!(usage(&secret), "secret");
+    let args = tag.prefix().unwrap().args.unwrap();
+    let kinds: Vec<_> = args.iter().map(|arg| arg.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            PrefixArgKind::Greedy,
+            PrefixArgKind::Flag,
+            PrefixArgKind::Rest
+        ]
+    );
+    assert!(args[0].required && !args[1].required && !args[2].required);
+}
+
+#[tokio::test]
+async fn prefix_help_shows_how_each_parameter_is_typed() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands((tag, make_embed, count_lines, rda::builtins::prefix_help()))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!help tag", "").await;
+    send(&mut running, 101, 40, "!help make_embed", "").await;
+    send(&mut running, 102, 40, "!help count_lines", "").await;
+    let bodies = posted(&running, 3).await;
+    let description = |id: &str| {
+        bodies
+            .iter()
+            .find(|body| body["message_reference"]["message_id"] == id)
+            .and_then(|body| body["embeds"][0]["description"].as_str())
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(
+        description("100"),
+        "Tags users\n\n\
+         **Usage**: `!tag <users...> [--silent] [text...]`\n\n\
+         **Options**\n\
+         `users`: users (required)\n\
+         `--silent`: silent\n\
+         `text`: text"
+    );
+    assert_eq!(
+        description("101"),
+        "Creates an embed\n\n\
+         **Usage**: `!make_embed <fields (key=value ...)>`\n\n\
+         **Options**\n\
+         `fields`: fields (required)"
+    );
+    assert_eq!(
+        description("102"),
+        "Counts lines of code\n\n\
+         **Usage**: `!count_lines <code (code block)>`\n\n\
+         **Options**\n\
+         `code`: code (required)"
     );
     running.stop_within(LIMIT).await;
 }

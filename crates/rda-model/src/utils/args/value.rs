@@ -47,6 +47,12 @@ pub trait FromArg: Sized {
     /// [`ArgErrorKind::Missing`] and usually in [`ArgErrorKind::Invalid`].
     const EXPECTED: &'static str;
 
+    /// How the argument is typed, when the name of a parameter of this
+    /// type does not say it: a short English hint such as `"code block"`
+    /// or `"key=value ..."`, which usage lines show next to the name
+    /// (`<fields (key=value ...)>`). `None` (the default) for plain values.
+    const USAGE_HINT: Option<&'static str> = None;
+
     /// Parses the text of one argument (quotes and escapes already
     /// removed), or the whole rest of the input for
     /// [`Args::rest_as`](super::Args::rest_as).

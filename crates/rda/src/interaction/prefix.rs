@@ -93,6 +93,8 @@ mod dispatch;
 mod text;
 
 pub use text::{CodeBlock, KeyValueArgs};
+mod usage;
+pub use self::usage::{PrefixArg, PrefixArgKind};
 #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
 mod edits;
 #[cfg(feature = "cache")]
@@ -236,6 +238,11 @@ pub struct PrefixSpec {
     /// them like `user_permissions` (an empty set, `admins_only`, requires
     /// Administrator).
     pub default_permissions: Option<Permissions>,
+    /// The parameters as a user types them, in order, for the usage line
+    /// of the built-in help; `#[command(prefix)]` fills them in. `None`
+    /// when unknown: the help then shows the slash command's options,
+    /// which cannot tell a flag, a `rest` or a `greedy` parameter apart.
+    pub args: Option<Vec<PrefixArg>>,
 }
 
 impl PrefixSpec {
@@ -248,7 +255,41 @@ impl PrefixSpec {
             dm_only: false,
             nsfw: false,
             default_permissions: None,
+            args: None,
         }
+    }
+
+    /// Sets the [`args`](Self#structfield.args): the parameters in the
+    /// order they are typed (none for a command without parameters).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::interaction::prefix::{PrefixArg, PrefixArgKind, PrefixSpec};
+    ///
+    /// let spec = PrefixSpec::new("ban").args([
+    ///     PrefixArg::new("user", PrefixArgKind::One),
+    ///     PrefixArg::new("reason", PrefixArgKind::Rest).optional(),
+    /// ]);
+    /// assert_eq!(spec.usage(), Some("ban <user> [reason...]".to_owned()));
+    /// ```
+    #[must_use]
+    pub fn args(mut self, args: impl IntoIterator<Item = PrefixArg>) -> Self {
+        self.args = Some(args.into_iter().collect());
+        self
+    }
+
+    /// The usage line without the prefix: the name and each of the
+    /// [`args`](Self#structfield.args) (`ban <user> [reason...]`); `None`
+    /// when the args are unknown.
+    pub fn usage(&self) -> Option<String> {
+        let args = self.args.as_ref()?;
+        Some(
+            std::iter::once(self.name.clone())
+                .chain(args.iter().map(ToString::to_string))
+                .collect::<Vec<_>>()
+                .join(" "),
+        )
     }
 
     /// Adds the alias `alias`.

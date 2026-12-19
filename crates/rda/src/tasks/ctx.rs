@@ -43,6 +43,17 @@ pub(super) struct Run {
     pub(super) missed: u64,
 }
 
+impl Run {
+    /// A run outside the schedule (a hook) at `now`.
+    pub(super) fn now(now: Wall) -> Self {
+        Self {
+            scheduled_for: now,
+            late_by: Duration::ZERO,
+            missed: 0,
+        }
+    }
+}
+
 impl TaskCtx {
     pub(super) fn new(
         name: Arc<str>,

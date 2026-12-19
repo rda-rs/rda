@@ -939,7 +939,38 @@ pub use rda_macros::job;
 /// `scope = cluster` (once per occurrence across processes, see
 /// [cluster tasks](crate::tasks#cluster-tasks)) with `misfire = coalesce`,
 /// `skip` or `fire_all(max)` (see [`TaskOptions`](crate::tasks::TaskOptions));
+/// `count = n` (stop after `n` runs in this process); `before = path` and
+/// `after = path`, each an `async fn(TaskCtx) -> Result` run once before
+/// the first run and after the last one (see
+/// [`TaskOptions::before`](crate::tasks::TaskOptions::before));
 /// `name = "..."` (the function's name by default) and `crate = path`.
+/// A running task is controlled with a
+/// [`TaskControl`](crate::tasks::TaskControl).
+///
+/// ```
+/// use rda::prelude::*;
+/// use rda::tasks::{TaskCtx, Tasks};
+///
+/// async fn connect(ctx: TaskCtx) -> Result {
+///     println!("{}: connecting", ctx.name());
+///     Ok(())
+/// }
+///
+/// async fn disconnect(ctx: TaskCtx) -> Result {
+///     println!("{}: disconnecting", ctx.name());
+///     Ok(())
+/// }
+///
+/// /// Retries the import three times, a minute apart.
+/// #[rda::task(every = mins(1), count = 3, before = connect, after = disconnect)]
+/// async fn import(ctx: TaskCtx) -> Result {
+///     Ok(())
+/// }
+///
+/// let tasks = Tasks::new().register(import);
+/// let runs = tasks.of::<import>().map(|control| control.runs());
+/// assert_eq!(runs, Some(0));
+/// ```
 /// Durations use [`secs`](crate::prelude::secs) and the other helpers,
 /// which are in scope inside the keys.
 ///
@@ -1274,7 +1305,9 @@ pub mod __private {
         PrefixGreedy, PrefixParam, PrefixRest, check_bounds, prefix_args, prefix_finish,
         prefix_flags, prefix_only_option, prefix_text,
     };
-    pub use crate::interaction::prefix::{PrefixSpec, prefix_subcommand_at};
+    pub use crate::interaction::prefix::{
+        PrefixArg, PrefixArgKind, PrefixSpec, prefix_subcommand_at,
+    };
     pub use crate::interaction::resolved::sealed::FileTypesImpl;
     pub use crate::interaction::scope::Scope;
     pub use crate::interaction::view::{View, ViewAction};

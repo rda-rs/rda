@@ -191,7 +191,7 @@ pub(super) async fn run(
         key(&entry.name),
     );
     let mut attempt = 0u64;
-    while !stop.is_cancelled() {
+    while !stop.is_cancelled() && !entry.control.is_finished() {
         match leases.acquire(&key, &owner, ttl).await {
             Ok(Some(lease)) => {
                 tracing::info!(task = %entry.name, fence = lease.fence, "took the singleton lease");

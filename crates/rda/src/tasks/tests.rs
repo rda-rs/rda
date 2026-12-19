@@ -9,7 +9,7 @@ use super::*;
 use crate::error::Error;
 
 /// A REST client for runs that never reach Discord.
-fn test_http() -> rda_http::client::Http {
+pub(super) fn test_http() -> rda_http::client::Http {
     rda_http::client::Http::new(rda_model::secret::Token::new("token").unwrap())
 }
 
@@ -269,7 +269,8 @@ fn unusable_options_are_refused() {
             "never overlaps",
         ),
     ] {
-        let panic = std::panic::catch_unwind(|| Tasks::new().add(name, options, run)).unwrap_err();
+        let add = std::panic::AssertUnwindSafe(|| Tasks::new().add(name, options, run));
+        let panic = std::panic::catch_unwind(add).unwrap_err();
         let text = panic.downcast_ref::<String>().cloned().unwrap_or_default();
         assert!(text.contains(message), "{text}");
     }
@@ -540,8 +541,8 @@ fn cluster_options_are_checked() {
         (cluster(secs(1)).singleton(), "drop `singleton`"),
         (cluster(secs(1)).start_after(secs(1)), "do not apply"),
     ] {
-        let panic =
-            std::panic::catch_unwind(|| Tasks::new().add("cluster", options, run)).unwrap_err();
+        let add = std::panic::AssertUnwindSafe(|| Tasks::new().add("cluster", options, run));
+        let panic = std::panic::catch_unwind(add).unwrap_err();
         let text = panic.downcast_ref::<String>().cloned().unwrap_or_default();
         assert!(text.contains(message), "{text}");
     }
@@ -662,4 +663,102 @@ async fn task_contexts_run_the_outgoing_middleware_of_their_shared_values() {
         router.middleware_chain::<point::Outgoing>(),
     ));
     assert!(ctx(states).outgoing_middleware().is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn counted_tasks_stop_after_their_runs_between_their_hooks() {
+    let clock = clock();
+    let log = Log::default();
+    let events = Arc::new(Mutex::new(Vec::<String>::new()));
+    let (before, after) = (Arc::clone(&events), Arc::clone(&events));
+    let waiting = clock.clone();
+    let options = TaskOptions::every(secs(10))
+        .start_after(secs(5))
+        .count(3)
+        .before(move |_ctx: TaskCtx| {
+            let (before, waiting) = (Arc::clone(&before), waiting.clone());
+            async move {
+                waiting.sleep(secs(2)).await;
+                before.lock().unwrap().push("before".to_owned());
+                Ok(())
+            }
+        })
+        .after(move |ctx: TaskCtx| {
+            let after = Arc::clone(&after);
+            async move {
+                after
+                    .lock()
+                    .unwrap()
+                    .push(format!("after, stopping: {}", ctx.is_stopping()));
+                Ok(())
+            }
+        });
+    let tasks = Tasks::new().add("probe", options, probe(&clock, &log, secs(1)));
+    let control = tasks.get("probe").unwrap();
+    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
+    clock.sleep(secs(60)).await;
+    // The schedule starts once the `before` hook returns.
+    assert_eq!(seconds(&log), [7, 17, 27]);
+    assert_eq!(
+        *events.lock().unwrap(),
+        ["before", "after, stopping: false"]
+    );
+    assert!(control.is_finished());
+    assert_eq!(control.runs(), 3);
+    assert_eq!(control.run_now(), Err(TaskControlError::NotRunning));
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_hooks_run_at_shutdown_and_failed_before_hooks_stop_the_task() {
+    let clock = clock();
+    let log = Log::default();
+    let events = Arc::new(Mutex::new(Vec::<String>::new()));
+    let after = Arc::clone(&events);
+    let tasks = Tasks::new()
+        .add(
+            "steady",
+            TaskOptions::every(secs(10)).after(move |_ctx: TaskCtx| {
+                let after = Arc::clone(&after);
+                async move {
+                    after.lock().unwrap().push("after".to_owned());
+                    Ok(())
+                }
+            }),
+            async |_ctx: TaskCtx| Ok(()),
+        )
+        .add(
+            "broken",
+            TaskOptions::every(secs(10))
+                .before(async |_ctx: TaskCtx| Err(Error::internal("not ready"))),
+            probe(&clock, &log, secs(1)),
+        );
+    let (stop, runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
+    clock.sleep(secs(15)).await;
+    assert!(seconds(&log).is_empty(), "the broken task never runs");
+    assert!(tasks.get("broken").unwrap().is_finished());
+    assert!(events.lock().unwrap().is_empty());
+    stop.send(()).unwrap();
+    runner.await.unwrap();
+    assert_eq!(*events.lock().unwrap(), ["after"]);
+    assert_eq!(tasks.get("steady").unwrap().runs(), 2);
+}
+
+#[test]
+fn counts_and_hooks_are_checked() {
+    let run = |_ctx: TaskCtx| async { Ok(()) };
+    let hook = async |_ctx: TaskCtx| Ok(());
+    for (options, message) in [
+        (TaskOptions::every(secs(1)).count(0), "count is zero"),
+        (
+            TaskOptions::every(secs(60))
+                .scope(TaskScope::Cluster)
+                .after(hook),
+            "do not apply",
+        ),
+    ] {
+        let add = std::panic::AssertUnwindSafe(|| Tasks::new().add("checked", options, run));
+        let panic = std::panic::catch_unwind(add).unwrap_err();
+        let text = panic.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(text.contains(message), "{text}");
+    }
 }

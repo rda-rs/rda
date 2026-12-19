@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::metrics;
+use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono, Wall};
 use rda_http::client::{Http, Priority};
 use rda_rt::tokio::Cancellation;
@@ -111,7 +112,12 @@ impl Runner {
     /// [`shutdown_grace`](Self::shutdown_grace).
     ///
     /// It needs a tokio runtime: each run is a task of its own.
-    pub async fn run(self, stop: impl Future<Output = ()>) {
+    pub async fn run(mut self, stop: impl Future<Output = ()>) {
+        // Lets a run reach the controls of its tasks (`Context::tasks`)
+        // when the runner was started by hand.
+        if self.common.states.get::<Tasks>().is_err() {
+            self.common.states.insert(self.tasks.clone());
+        }
         let root = Cancellation::new();
         let mut loops = JoinSet::new();
         // Identifies this runner as a lease holder.
@@ -191,6 +197,9 @@ pub(super) type MakeCtx<'a> = dyn Fn(Run, Cancellation) -> TaskCtx + Send + Sync
 
 /// Runs `entry` on its schedule in this process until `stop` fires, then
 /// lets the running runs finish within the grace period.
+///
+/// The task's control can pause it, ask for an extra run and change its
+/// schedule meanwhile.
 pub(super) async fn schedule(
     entry: &Entry,
     common: &Common,
@@ -198,29 +207,50 @@ pub(super) async fn schedule(
     make: &MakeCtx<'_>,
 ) {
     let clock = &common.clock;
-    let trigger = &entry.options.trigger;
-    let (period, fixed_delay) = match trigger {
-        Trigger::Every(period) => (*period, false),
-        Trigger::FixedDelay(delay) => (*delay, true),
-        #[cfg(feature = "cron")]
-        Trigger::Cron(_) => (Duration::ZERO, false),
-    };
-    let period = period.max(Duration::from_millis(1));
+    let control = &entry.control;
+    if control.is_finished() || control.is_spent(&entry.options) {
+        return;
+    }
+    let (_active, mut signals) = control.enter();
+    if let Some(before) = &entry.options.before {
+        let ctx = make(Run::now(clock.wall()), stop.child());
+        match hook(entry, common, Some(stop), before.call(ctx)).await {
+            Some(Ok(())) => {}
+            Some(Err(error)) => {
+                tracing::error!(task = %entry.name, %error, "the task's `before` hook failed; the task does not run in this process");
+                control.finish();
+                return;
+            }
+            // Stopped meanwhile.
+            None => return,
+        }
+    }
+    let mut requested = *signals.borrow();
+    let mut trigger = control.trigger(&entry.options);
     let mut runs: JoinSet<()> = JoinSet::new();
     // A cron task's next tick is a wall-clock time; its monotonic
     // deadline is computed again after a clock jump.
-    let mut wall_next = wall_after(trigger, clock.wall());
+    let mut wall_next = wall_after(&trigger, clock.wall());
     let to_mono =
         |at: Wall| clock.mono() + at.checked_duration_since(clock.wall()).unwrap_or_default();
     let mut next = match wall_next {
         Some(at) => Some(to_mono(at)),
-        None if is_wall(trigger) => None,
+        None if is_wall(&trigger) => None,
         None => Some(clock.mono() + entry.options.start_after),
     };
     let mut jumps = clock.subscribe_jumps();
-    // The tick of a run waiting for the current one (`Overlap::Queue1`).
+    // The tick of a run waiting for the current one (`Overlap::Queue1`,
+    // or a `run_now` during a run).
     let mut queued: Option<Mono> = None;
+    // The last tick of a fixed-rate schedule, and since when a
+    // fixed-delay task waits: what a new period counts from.
+    let mut last_tick: Option<Mono> = None;
+    let mut idle_since = clock.mono();
     let start = |runs: &mut JoinSet<()>, tick: Mono| {
+        if control.is_spent(&entry.options) {
+            return;
+        }
+        control.count_run();
         let late_by = clock.mono().saturating_duration_since(tick);
         let run = Run {
             scheduled_for: clock.wall().saturating_sub(late_by),
@@ -252,23 +282,60 @@ pub(super) async fn schedule(
         });
     };
     loop {
+        if runs.is_empty() && control.is_spent(&entry.options) {
+            tracing::debug!(task = %entry.name, "the task made its count of runs");
+            control.finish();
+            break;
+        }
+        control.publish(&**clock, next, wall_next);
         let wake = next;
+        let (period, fixed_delay) = shape(&trigger);
         tokio::select! {
             biased;
             () = stop.cancelled() => break,
             Some(done) = runs.join_next(), if !runs.is_empty() => {
                 report(&entry.name, Some(&common.http), done);
-                if fixed_delay {
-                    next = Some(clock.mono() + period);
-                } else if let Some(tick) = queued.take_if(|_| runs.is_empty()) {
+                if let Some(tick) = queued.take_if(|_| runs.is_empty()) {
                     start(&mut runs, tick);
+                } else if fixed_delay && runs.is_empty() {
+                    idle_since = clock.mono();
+                    next = Some(idle_since + period);
+                }
+            }
+            Ok(()) = signals.changed() => {
+                let requests = *signals.borrow_and_update();
+                let changed = control.trigger(&entry.options);
+                if changed != trigger {
+                    trigger = changed;
+                    let (period, fixed_delay) = shape(&trigger);
+                    wall_next = wall_after(&trigger, clock.wall());
+                    next = if is_wall(&trigger) {
+                        wall_next.map(to_mono)
+                    } else if fixed_delay {
+                        runs.is_empty().then_some(idle_since + period)
+                    } else {
+                        let from = last_tick.unwrap_or_else(|| clock.mono());
+                        Some((from + period).max(clock.mono()))
+                    };
+                }
+                if requests != requested {
+                    requested = requests;
+                    let now = clock.mono();
+                    if runs.is_empty() || entry.options.overlap == Overlap::Allow {
+                        start(&mut runs, now);
+                        if fixed_delay {
+                            next = None;
+                        }
+                    } else {
+                        queued.get_or_insert(now);
+                    }
                 }
             }
             Some(_) = jumps.next(), if wall_next.is_some() => {
                 // Times the jump stepped over are missed: skipped.
                 let now = clock.wall();
                 if wall_next.is_some_and(|at| at < now) {
-                    wall_next = wall_after(trigger, now);
+                    wall_next = wall_after(&trigger, now);
                 }
                 next = wall_next.map(to_mono);
             }
@@ -279,33 +346,45 @@ pub(super) async fn schedule(
                     continue;
                 }
                 let tick = wake.unwrap_or_else(|| clock.mono());
+                let paused = control.is_paused();
                 if fixed_delay {
-                    start(&mut runs, tick);
-                    next = None;
+                    if paused {
+                        // Looks again a delay later.
+                        idle_since = clock.mono();
+                        next = Some(idle_since + period);
+                    } else {
+                        start(&mut runs, tick);
+                        next = None;
+                    }
                     continue;
                 }
-                if !runs.is_empty() {
-                    crate::observe::count_with(
-                        &common.http,
-                        metrics::TASK_OVERRUNS_TOTAL,
-                        &[&entry.name],
-                    );
-                }
-                match entry.options.overlap {
-                    _ if runs.is_empty() => start(&mut runs, tick),
-                    Overlap::Allow => start(&mut runs, tick),
-                    Overlap::Queue1 => {
-                        queued.get_or_insert(tick);
+                last_tick = Some(tick);
+                if paused {
+                    tracing::debug!(task = %entry.name, "skipping a tick: the task is paused");
+                } else {
+                    if !runs.is_empty() {
+                        crate::observe::count_with(
+                            &common.http,
+                            metrics::TASK_OVERRUNS_TOTAL,
+                            &[&entry.name],
+                        );
                     }
-                    _ => {
-                        tracing::debug!(task = %entry.name, "skipping a tick: the last run is still going");
-                        record_run(Some(&common.http), &entry.name, "skipped");
+                    match entry.options.overlap {
+                        _ if runs.is_empty() => start(&mut runs, tick),
+                        Overlap::Allow => start(&mut runs, tick),
+                        Overlap::Queue1 => {
+                            queued.get_or_insert(tick);
+                        }
+                        _ => {
+                            tracing::debug!(task = %entry.name, "skipping a tick: the last run is still going");
+                            record_run(Some(&common.http), &entry.name, "skipped");
+                        }
                     }
                 }
                 next = match wall_next {
                     // Times missed meanwhile are skipped, as with `every`.
                     Some(at) => {
-                        wall_next = wall_after(trigger, at.max(clock.wall()));
+                        wall_next = wall_after(&trigger, at.max(clock.wall()));
                         wall_next.map(to_mono)
                     }
                     None => Some(next_tick(tick, period, clock.mono())),
@@ -314,6 +393,53 @@ pub(super) async fn schedule(
         }
     }
     finish(&entry.name, Some(&common.http), clock, common.grace, runs).await;
+    if let Some(after) = &entry.options.after {
+        // Not stopping: the hook may still do its clean-up, within the
+        // grace period.
+        let ctx = make(Run::now(clock.wall()), Cancellation::new());
+        let outcome = hook(entry, common, None, after.call(ctx)).await;
+        if let Some(Err(error)) = outcome {
+            tracing::error!(task = %entry.name, %error, "the task's `after` hook failed");
+        }
+    }
+}
+
+/// Runs a hook of `entry` at background priority, until it returns or,
+/// once `stop` fires (at once without a `stop`), for the grace period;
+/// `None` when it did not finish in time.
+async fn hook(
+    entry: &Entry,
+    common: &Common,
+    stop: Option<&Cancellation>,
+    run: BoxFuture<'static, crate::error::Result>,
+) -> Option<crate::error::Result> {
+    let run = Priority::Background.scope(run);
+    tokio::pin!(run);
+    if let Some(stop) = stop {
+        tokio::select! {
+            outcome = &mut run => return Some(outcome),
+            () = stop.cancelled() => {}
+        }
+    }
+    tokio::select! {
+        outcome = &mut run => Some(outcome),
+        () = common.clock.sleep(common.grace) => {
+            tracing::warn!(task = %entry.name, "the task's hook did not finish in time; dropping it");
+            None
+        }
+    }
+}
+
+/// The period of a fixed-rate or fixed-delay schedule (1 millisecond for
+/// cron, which has none), and whether it is fixed-delay.
+fn shape(trigger: &Trigger) -> (Duration, bool) {
+    let (period, fixed_delay) = match trigger {
+        Trigger::Every(period) => (*period, false),
+        Trigger::FixedDelay(delay) => (*delay, true),
+        #[cfg(feature = "cron")]
+        Trigger::Cron(_) => (Duration::ZERO, false),
+    };
+    (period.max(Duration::from_millis(1)), fixed_delay)
 }
 
 /// Counts a run of the task `name` with `outcome` (`ok`, `error`,

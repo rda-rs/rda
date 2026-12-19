@@ -14,7 +14,7 @@ use crate::error::{Error, Result};
 use crate::interaction::IncomingInteraction;
 use crate::interaction::command::{Command, Owners};
 use crate::interaction::ctx::Ctx;
-use crate::interaction::prefix::PrefixSpec;
+use crate::interaction::prefix::{PrefixArgKind, PrefixSpec};
 use crate::interaction::router::{Catalog, Listed};
 
 /// The `help` prefix command (`!help`): lists the commands messages can
@@ -24,9 +24,13 @@ use crate::interaction::router::{Catalog, Listed};
 ///   (`!config set`), sorted and split into pages of at most 20 lines;
 ///   `!help 2` shows the second page.
 /// - `!help roll` or `!help config set` (names or aliases) shows the
-///   description, how to use it (`!roll [sides]`: `<required>` and
-///   `[optional]` options), its aliases and its options. A group shows
-///   its subcommands.
+///   description, how to use it, its aliases and its options. A group
+///   shows its subcommands. The usage line (`!ban <user> [reason...]`)
+///   shows `<required>` and `[optional]` parameters, `<name...>` for one
+///   that takes the rest of the text or several values, `[--name]` for a
+///   flag, and a hint for values typed in a special way
+///   (`<code (code block)>`, `<fields (key=value ...)>`); see
+///   [`PrefixArg`](crate::interaction::prefix::PrefixArg).
 ///
 /// Commands are written with the prefix the user typed, so `?help`
 /// lists `?roll`. Hidden and owner-only commands follow the rules of
@@ -152,7 +156,12 @@ fn help_embed(ctx: &Ctx) -> Embed {
         match all.as_slice() {
             [] => return unknown(&translator),
             [entry] if entry.path == query => {
-                return detail(&translator, &trigger, entry, &aliases(&listed, &query));
+                return detail(
+                    &translator,
+                    &trigger,
+                    entry,
+                    spec_at(&listed, &query).as_ref(),
+                );
             }
             _ => title = format!("{trigger}{query}"),
         }
@@ -197,16 +206,25 @@ fn detail(
     translator: &crate::texts::Translator,
     trigger: &str,
     entry: &Entry,
-    aliases: &[String],
+    spec: Option<&PrefixSpec>,
 ) -> Embed {
-    let mut usage = format!("{trigger}{}", entry.path);
-    for (name, _, required) in &entry.options {
-        if *required {
-            usage.push_str(&format!(" <{name}>"));
-        } else {
-            usage.push_str(&format!(" [{name}]"));
-        }
-    }
+    let usage = usage_line(trigger, entry, spec);
+    let aliases = spec.map(|spec| spec.aliases.as_slice()).unwrap_or_default();
+    // The parameters as typed when the command says, else the slash
+    // options.
+    let options: Vec<(String, String, bool)> = match spec.and_then(|spec| spec.args.as_ref()) {
+        Some(args) => args
+            .iter()
+            .map(|arg| {
+                let name = match arg.kind {
+                    PrefixArgKind::Flag => format!("--{}", arg.name),
+                    _ => arg.name.clone(),
+                };
+                (name, arg.description.clone(), arg.required)
+            })
+            .collect(),
+        None => entry.options.clone(),
+    };
     let mut description = entry.description.clone();
     description.push_str(&format!(
         "\n\n**{}**: `{usage}`",
@@ -220,13 +238,13 @@ fn detail(
             aliases.join(", ")
         ));
     }
-    if !entry.options.is_empty() {
+    if !options.is_empty() {
         let required = translator.show_key(HELP_REQUIRED, "required");
         description.push_str(&format!(
             "\n\n**{}**",
             translator.show_key(HELP_OPTIONS, "Options")
         ));
-        for (name, about, is_required) in &entry.options {
+        for (name, about, is_required) in &options {
             description.push_str(&format!("\n`{name}`: {about}"));
             if *is_required {
                 description.push_str(&format!(" ({required})"));
@@ -270,31 +288,42 @@ fn named(command: &dyn Command, word: &str) -> bool {
     })
 }
 
-/// The aliases of the command at `path`.
-fn aliases(listed: &[Listed], path: &str) -> Vec<String> {
+/// How the command of `entry` is typed after `trigger`: from the
+/// parameters its prefix form lists, else from its slash options.
+fn usage_line(trigger: &str, entry: &Entry, spec: Option<&PrefixSpec>) -> String {
+    let mut usage = format!("{trigger}{}", entry.path);
+    match spec.and_then(|spec| spec.args.as_ref()) {
+        Some(args) => {
+            for arg in args {
+                usage.push_str(&format!(" {arg}"));
+            }
+        }
+        None => {
+            for (name, _, required) in &entry.options {
+                if *required {
+                    usage.push_str(&format!(" <{name}>"));
+                } else {
+                    usage.push_str(&format!(" [{name}]"));
+                }
+            }
+        }
+    }
+    usage
+}
+
+/// The prefix form of the command at `path` (registered names).
+fn spec_at(listed: &[Listed], path: &str) -> Option<PrefixSpec> {
     let mut words = path.split(' ');
-    let Some(first) = words.next() else {
-        return Vec::new();
-    };
-    let Some(mut command) = listed
+    let first = words.next()?;
+    let mut command = listed
         .iter()
         .map(|listed| Arc::clone(&listed.command))
-        .find(|command| command.spec().name() == first)
-    else {
-        return Vec::new();
-    };
+        .find(|command| command.spec().name() == first)?;
     for word in words {
-        let Some(sub) = command
+        command = command
             .prefix_subcommands()
             .into_iter()
-            .find(|sub| sub.spec().name() == word)
-        else {
-            return Vec::new();
-        };
-        command = sub;
+            .find(|sub| sub.spec().name() == word)?;
     }
-    command
-        .prefix()
-        .map(|spec| spec.aliases)
-        .unwrap_or_default()
+    command.prefix()
 }

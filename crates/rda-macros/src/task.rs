@@ -23,11 +23,16 @@ struct Args {
     /// `scope = cluster`.
     cluster: Option<syn::Ident>,
     misfire: Option<TokenStream>,
+    /// `count = n`: the task stops after `n` runs.
+    count: Option<Expr>,
+    /// `before = path` and `after = path`: the hooks.
+    before: Option<Path>,
+    after: Option<Path>,
     krate: Path,
 }
 
 const KEYS: &str = "every, fixed_delay, cron, tz, start_after, jitter, overlap, singleton, lease_ttl, \
-                    scope, misfire, name or crate";
+                    scope, misfire, count, before, after, name or crate";
 
 const OVERLAPS: [&str; 3] = ["Skip", "Queue1", "Allow"];
 
@@ -44,6 +49,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         lease_ttl: None,
         cluster: None,
         misfire: None,
+        count: None,
+        before: None,
+        after: None,
         krate: syn::parse_quote!(::rda),
     };
     let parser = syn::meta::parser(|meta| {
@@ -89,6 +97,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 }
             }
             "misfire" => args.misfire = Some(misfire(&meta.value()?.parse()?)?),
+            "count" => args.count = Some(meta.value()?.parse()?),
+            "before" => args.before = Some(meta.value()?.parse()?),
+            "after" => args.after = Some(meta.value()?.parse()?),
             "crate" => args.krate = meta.value()?.parse()?,
             _ => return Err(meta.error(format!("unknown `#[task]` key; expected {KEYS}"))),
         }
@@ -253,6 +264,31 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         }
         options = quote!(#options.misfire(#private::TaskMisfire::#misfire));
     }
+    if let Some(count) = &args.count {
+        if let Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Int(int),
+            ..
+        }) = count
+            && int.base10_parse::<u64>().is_ok_and(|count| count == 0)
+        {
+            errors.at(count.span(), "a task's `count` is at least 1");
+        }
+        options = quote!(#options.count(#count));
+    }
+    for (key, hook) in [("before", &args.before), ("after", &args.after)] {
+        let Some(hook) = hook else { continue };
+        let method = format_ident!("{key}");
+        options = quote!(#options.#method(#hook));
+    }
+    if let Some(cluster) = &args.cluster
+        && (args.count.is_some() || args.before.is_some() || args.after.is_some())
+    {
+        errors.at(
+            cluster.span(),
+            "a cluster task runs as separate jobs across processes: `count`, `before` and \
+             `after` do not apply",
+        );
+    }
 
     let vis = function.vis.clone();
     let docs: Vec<_> = function
@@ -405,6 +441,20 @@ mod tests {
             output.contains("TaskMisfire :: FireAll { max : 3 }"),
             "{output}"
         );
+        let hooked = expand(
+            quote!(
+                every = secs(30),
+                count = 3,
+                before = warm_up,
+                after = report::done
+            ),
+            item.clone(),
+        )
+        .to_string();
+        assert!(
+            hooked.contains(". count (3) . before (warm_up) . after (report :: done)"),
+            "{hooked}"
+        );
     }
 
     #[test]
@@ -450,6 +500,12 @@ mod tests {
                 quote!(every = secs(1), scope = cluster, misfire = later),
                 "misfire policy",
             ),
+            (quote!(every = secs(1), count = 0), "at least 1"),
+            (
+                quote!(every = secs(1), scope = cluster, after = done),
+                "do not apply",
+            ),
+            (quote!(every = secs(1), before = "warm_up"), "expected"),
         ] {
             let output = expand(attr, item.clone()).to_string();
             assert!(output.contains(message), "{output}");

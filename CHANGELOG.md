@@ -54,6 +54,30 @@ All crates in the workspace share one version and one changelog.
   and is a prefix command argument (`FromArg`). `fetch_invite` and
   `delete_invite` now refuse text that is neither a code nor an invite
   link with a user error before sending anything.
+- `TaskControl` controls a recurring task while the bot runs:
+  `pause()`, `resume()`, `run_now()` (one extra run that respects the
+  overlap policy), `set_every(..)` and `set_cron(..)`, and `is_paused()`,
+  `next_run()` and `runs()`. Get it with `tasks.get("name")` or
+  `tasks.of::<my_task>()` from `ctx.tasks()` (every handler context) or
+  `client.tasks()`. Control is local to the process; cluster tasks
+  refuse it with `TaskControlError::Cluster`.
+- `PrefixSpec::args` lists how a prefix command's parameters are typed
+  (`PrefixArg`: one value, the rest of the text, a greedy list or a
+  `--flag`, required or not, with a description and a hint), and
+  `PrefixSpec::usage()` renders it (`ban <user> [reason...]`).
+  `#[command(prefix)]` fills it in. `FromArg::USAGE_HINT` gives a type's
+  hint: `CodeBlock` shows as `<code (code block)>`, `KeyValueArgs` as
+  `<fields (key=value ...)>`.
+- The built-in prefix help (`prefix_help`) builds its usage line and
+  option list from `PrefixSpec::args`: flags show as `[--name]`, greedy
+  lists and rest parameters as `<name...>`, and greedy lists (which have
+  no slash form) are listed among the options too.
+- `#[task(count = n)]` (`TaskOptions::count`) stops a task after `n`
+  runs in the process, and `before = path` / `after = path`
+  (`TaskOptions::before`, `TaskOptions::after`) run once before its first
+  run and after its last one, also at shutdown and when a singleton loses
+  its lease. `TaskControl::is_finished` reports a task that stopped for
+  good.
 - `AttachmentExt` (in the prelude) for interaction attachments and
   message attachments: `file.bytes(&ctx).await` downloads the file and
   `file.save(&ctx, path).await` writes it to disk (not on wasm32). The
