@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_rt::tls::Identity` (a certificate chain and its private key) and
+  `rda_rt::tls::TrustRoots` (private CA certificates), both read from
+  PEM, for connections inside a deployment that use a private CA and
+  client certificates (mutual TLS).
+
 - `rda::helpers::content_safe(&cache, guild, text, &options)` writes
   mentions as names from the cache (nickname in the guild, else display
   name; role and channel names) and neutralises `@everyone` and

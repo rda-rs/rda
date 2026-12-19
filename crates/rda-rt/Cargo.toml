@@ -67,7 +67,7 @@ ed25519-dalek = { workspace = true }
 hmac = { workspace = true }
 sha2 = { workspace = true }
 subtle = { workspace = true }
-tokio = { workspace = true, features = ["rt", "time", "sync", "macros", "test-util"] }
+tokio = { workspace = true, features = ["rt", "time", "sync", "macros", "test-util", "io-util"] }
 
 [lints]
 workspace = true
