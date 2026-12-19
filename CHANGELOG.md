@@ -4651,6 +4651,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `channel::Threads` reads a response without `has_more` (as `false`)
+  and without `threads` or `members` (as empty lists). List Active
+  Guild Threads documents only `threads` and `members`, so a response
+  that leaves the flag out no longer fails `guild.active_threads(&ctx)`
+  and the guild refresh that restores a cached guild over REST.
 - The count of `GUILD_CREATE`s a guild lost in a row is kept per bot
   instead of per shard: every shard of a gateway client counts into
   one `LostGuildCreates`, which also survives a live reshard, so a large

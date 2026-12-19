@@ -2639,7 +2639,7 @@ impl<'de> serde_core::Deserialize<'de> for ThreadSearch {
 pub struct Threads {
     /// The first message of each listed thread, when Discord includes them; `None` otherwise.
     pub first_messages: Option<Vec<crate::message::Message>>,
-    /// Whether another request may return more threads.
+    /// Whether another request may return more threads. `false` when Discord leaves it out, as the active threads of a guild do: that list is always complete.
     pub has_more: bool,
     /// The bot's thread member object for each listed thread it has joined.
     pub members: Vec<crate::channel::ThreadMember>,
@@ -2716,14 +2716,9 @@ impl<'de> serde_core::Deserialize<'de> for Threads {
                 }
                 Ok(Threads {
                     first_messages: field_0,
-                    has_more: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "has_more",
-                        ))?,
-                    members: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("members"))?,
-                    threads: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("threads"))?,
+                    has_more: field_1.unwrap_or_default(),
+                    members: field_2.unwrap_or_default(),
+                    threads: field_3.unwrap_or_default(),
                     extra: extra.finish(),
                 })
             }

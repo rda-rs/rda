@@ -30,6 +30,19 @@ fn the_current_user_reads_without_flags() {
 }
 
 #[test]
+fn active_threads_read_without_has_more() {
+    // discord: discord-api-docs developers/resources/guild.mdx, "List
+    // Active Guild Threads", "Response Body": only `threads` and `members`.
+    let json = br#"{"threads": [], "members": []}"#;
+    let threads = rda_model::channel::Threads::from_json(&mut json.to_vec()).unwrap();
+    assert!(!threads.has_more);
+    assert!(threads.threads.is_empty() && threads.members.is_empty());
+    let json = br#"{"threads": [], "members": [], "has_more": true}"#;
+    let threads = rda_model::channel::Threads::from_json(&mut json.to_vec()).unwrap();
+    assert!(threads.has_more);
+}
+
+#[test]
 fn fields_without_a_default_stay_required() {
     let error = User::from_json(&mut br#"{"username": "x"}"#.to_vec()).unwrap_err();
     assert!(error.message().contains("id"), "{error}");
