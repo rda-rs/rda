@@ -1,5 +1,6 @@
 //! Counting what the parsers tolerate: missing fields read as defaults,
-//! and unknown enum values and union shapes.
+//! list elements dropped instead of failing their payload, and unknown
+//! enum values and union shapes.
 
 use rda_model::channel::Channel;
 use rda_model::decode::{DecodeReport, Degradation};
@@ -8,6 +9,10 @@ use rda_model::json::FromJson;
 use rda_model::user::User;
 
 const GUILD: &str = include_str!("fixtures/guild_create.json");
+
+fn dropped(type_name: &'static str) -> Degradation {
+    Degradation::DroppedElement { type_name }
+}
 
 #[test]
 fn a_missing_field_is_counted_with_its_type_and_name() {
@@ -28,6 +33,69 @@ fn a_matching_payload_reports_nothing() {
     let json = br#"{"id": "1", "username": "x", "discriminator": "0"}"#;
     User::from_json_reported(json, &mut report).unwrap();
     assert!(report.is_empty(), "{report:?}");
+}
+
+#[test]
+fn a_bad_list_element_is_dropped_and_counted() {
+    let json = br#"[
+        {"id": "1", "guild_id": "9", "type": 0, "name": "general"},
+        {"id": true, "guild_id": "9", "type": 0},
+        {"id": "3", "guild_id": "9", "type": 2, "name": "voice"}
+    ]"#;
+    let mut report = DecodeReport::new();
+    let channels = Vec::<Channel>::from_json_reported(json, &mut report).unwrap();
+    let ids: Vec<u64> = channels
+        .iter()
+        .filter_map(|c| c.id())
+        .map(|id| id.get())
+        .collect();
+    assert_eq!(ids, [1, 3]);
+    assert_eq!(report.count(dropped("Channel")), 1);
+
+    // The plain entry point drops it too, it just does not count; the
+    // in-place SIMD backend consumes the buffer and has no second attempt.
+    let again = Vec::<Channel>::from_json(&mut json.to_vec());
+    if rda_model::json::BACKEND == rda_model::json::JsonBackend::SimdJson {
+        assert!(again.is_err());
+    } else {
+        assert_eq!(again.unwrap(), channels);
+    }
+}
+
+#[test]
+fn guild_create_keeps_the_guild_when_one_channel_is_bad() {
+    let mut guild: serde_json::Value = serde_json::from_str(GUILD).unwrap();
+    guild["channels"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({"id": {"not": "an id"}, "type": 0}));
+    let bytes = serde_json::to_vec(&guild).unwrap();
+
+    let mut report = DecodeReport::new();
+    let event =
+        DispatchEvent::from_json_reported(EventKind::GuildCreate, &bytes, &mut report).unwrap();
+    let DispatchEvent::GuildCreate(guild) = event else {
+        panic!("expected GUILD_CREATE");
+    };
+    let GuildCreate::Available(guild) = *guild else {
+        panic!("expected an available guild");
+    };
+    // The two good channels survive, with `guild_id` filled in.
+    assert_eq!(guild.channels.len(), 2);
+    for channel in &guild.channels {
+        let Channel::Guild(channel) = channel else {
+            panic!("expected guild channels, got {channel:?}");
+        };
+        assert_eq!(channel.guild_id, guild.id);
+    }
+    assert_eq!(report.count(dropped("Channel")), 1, "{report:?}");
+    // The missing fields the fixture has anyway are counted once, from
+    // the attempt that succeeded.
+    let pending = Degradation::MissingField {
+        type_name: "GuildMember",
+        field: "pending",
+    };
+    assert_eq!(report.count(pending), 1, "{report:?}");
 }
 
 #[test]
@@ -87,7 +155,8 @@ fn a_failed_parse_reports_nothing() {
     assert!(error.message().contains("id"), "{error}");
     assert!(report.is_empty(), "{report:?}");
 
-    // A payload that cannot be read reports nothing either.
+    // A bad element outside a tolerant list still fails its payload, and
+    // the error is the one of the first, strict attempt.
     let error =
         DispatchEvent::from_json_reported(EventKind::GuildDelete, br#"{"id": true}"#, &mut report)
             .unwrap_err();

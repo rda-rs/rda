@@ -225,16 +225,39 @@ impl DecodeReport {
 }
 
 /// The state the generated parsers carry through one parse: the counts so
-/// far.
+/// far, and whether failing elements of tolerant lists are dropped.
 #[derive(Debug, Default)]
 pub(crate) struct Context {
     report: DecodeReport,
+    /// Set on the second attempt at a payload whose first, strict attempt
+    /// failed: elements of tolerant lists are then buffered and dropped if
+    /// they do not parse. The first attempt parses straight through, so a
+    /// payload that matches pays nothing for the fallback.
+    salvage: bool,
 }
 
 impl Context {
+    /// A context for a strict (`false`) or salvaging (`true`) attempt.
+    pub(crate) fn new(salvage: bool) -> Self {
+        Self {
+            report: DecodeReport::new(),
+            salvage,
+        }
+    }
+
+    /// Whether failing elements of tolerant lists are dropped.
+    pub(crate) fn salvage(&self) -> bool {
+        self.salvage
+    }
+
     /// Counts one `degradation`.
     pub(crate) fn note(&mut self, degradation: Degradation) {
         self.report.add(degradation, 1);
+    }
+
+    /// Adds the counts of a nested context.
+    pub(crate) fn absorb(&mut self, other: Self) {
+        self.report.merge(&other.report);
     }
 
     /// The counts.

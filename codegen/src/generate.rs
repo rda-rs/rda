@@ -185,6 +185,20 @@ pub fn generate(
         ));
     }
 
+    let tolerant: emit::Tolerant = struct_modules
+        .iter()
+        .flat_map(|(module, defs)| {
+            defs.iter()
+                .filter(|def| def.tolerant)
+                .map(move |def| (module.clone(), def.name.clone()))
+        })
+        .chain(union_modules.iter().flat_map(|(module, defs)| {
+            defs.iter()
+                .filter(|(def, _)| def.variants.iter().any(|variant| variant.tolerant))
+                .map(move |(def, _)| (module.clone(), def.name.clone()))
+        }))
+        .collect();
+
     let mut files = BTreeMap::new();
     let output = PathBuf::from(MODEL_OUTPUT);
     for module in struct_modules.keys().chain(union_modules.keys()) {
@@ -207,12 +221,12 @@ pub fn generate(
             tokens.extend(emit::emit_enum(def)?);
         }
         for def in &structs {
-            tokens.extend(emit::emit_struct(def)?);
+            tokens.extend(emit::emit_struct(def, &tolerant)?);
         }
         let mut module_unions = union_modules.remove(module).unwrap_or_default();
         module_unions.sort_by(|a, b| a.0.name.cmp(&b.0.name));
         for (def, users) in &module_unions {
-            tokens.extend(unions::emit_union(def, users)?);
+            tokens.extend(unions::emit_union(def, users, &tolerant)?);
         }
         files.insert(
             output.join(format!("{module}.rs")),
@@ -296,7 +310,7 @@ pub fn generate(
     let roots = json_roots(spec, &locations, &unions);
     files.insert(
         output.join("from_json.rs"),
-        emit::format_file(emit_from_json(&roots), &header)?,
+        emit::format_file(emit_from_json(&roots, &tolerant), &header)?,
     );
     let sampler = Sampler { spec, overrides };
     files.insert(
@@ -406,30 +420,45 @@ fn response_root(
     root.map(|(location, sources)| (location, sources, list))
 }
 
-/// Emits the `FromJson` impls for the response roots.
-fn emit_from_json(roots: &Roots) -> proc_macro2::TokenStream {
+/// Emits the `FromJson` impls for the response roots. A list of a
+/// tolerant type parses through `crate::de::Tolerant`, so an element that
+/// does not parse is dropped instead of failing the list.
+fn emit_from_json(roots: &Roots, tolerant: &emit::Tolerant) -> proc_macro2::TokenStream {
     let impls = roots.keys().map(|(module, name, list)| {
-        let module = quote::format_ident!("{module}");
-        let ident = quote::format_ident!("{name}");
-        let (ty, target) = if *list {
+        let element = quote::format_ident!("{name}");
+        let module_ident = quote::format_ident!("{module}");
+        let element = quote! { crate::#module_ident::#element };
+        let (ty, target, decoded, unwrap) = if *list {
+            let decoded = if tolerant.contains(&(module.clone(), name.clone())) {
+                quote! { crate::de::Tolerant<#element> }
+            } else {
+                quote! { Vec<#element> }
+            };
+            let unwrap = if tolerant.contains(&(module.clone(), name.clone())) {
+                quote! { .map(|list| list.0) }
+            } else {
+                quote! {}
+            };
             (
-                quote! { Vec<crate::#module::#ident> },
+                quote! { Vec<#element> },
                 format!("list of {name}"),
+                decoded,
+                unwrap,
             )
         } else {
-            (quote! { crate::#module::#ident }, name.clone())
+            (element.clone(), name.clone(), element, quote! {})
         };
         quote! {
             impl crate::json::FromJson for #ty {
                 fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-                    crate::json::decode(json, #target)
+                    crate::json::decode::<#decoded>(json, #target) #unwrap
                 }
 
                 fn from_json_reported(
                     json: &[u8],
                     report: &mut crate::decode::DecodeReport,
                 ) -> Result<Self, crate::json::JsonError> {
-                    crate::json::decode_reported(json, #target, report)
+                    crate::json::decode_reported::<#decoded>(json, #target, report) #unwrap
                 }
             }
         }

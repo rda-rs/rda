@@ -309,6 +309,13 @@ pub(crate) trait Decode<'de>: Sized {
     ) -> Result<Self, D::Error>;
 }
 
+/// A type whose lists are tolerant: in a salvaging parse, an element that
+/// does not parse is dropped and counted under [`NAME`](Self::NAME).
+pub(crate) trait Named {
+    /// The Rust name of the type, for its degradation counts.
+    const NAME: &'static str;
+}
+
 /// The seed that parses a `T` through [`Decode`] with a context.
 pub(crate) struct In<'c, T>(&'c mut Context, PhantomData<fn() -> T>);
 
@@ -482,6 +489,64 @@ impl<'de, T: Decode<'de>> Decode<'de> for std::collections::BTreeMap<Str, T> {
         }
 
         deserializer.deserialize_map(MapVisitor(cx, PhantomData))
+    }
+}
+
+/// A list whose elements are dropped, not fatal, when they do not parse.
+///
+/// A strict parse reads it like any list. In a salvaging parse (the second
+/// attempt after a strict one failed, see [`Context`]) each element is
+/// buffered as a [`RawValue`] and parsed again from its JSON text; one
+/// that fails is left out and counted as [`Degradation::DroppedElement`],
+/// so one bad channel or member costs that element instead of the whole
+/// payload.
+pub(crate) struct Tolerant<T>(pub(crate) Vec<T>);
+
+impl<'de, T> Decode<'de> for Tolerant<T>
+where
+    T: for<'a> Decode<'a> + Named,
+{
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut Context,
+    ) -> Result<Self, D::Error> {
+        if !cx.salvage() {
+            return Vec::<T>::decode(deserializer, cx).map(Tolerant);
+        }
+
+        struct SalvageVisitor<'c, T>(&'c mut Context, PhantomData<fn() -> T>);
+
+        impl<'de, T: for<'a> Decode<'a> + Named> Visitor<'de> for SalvageVisitor<'_, T> {
+            type Value = Tolerant<T>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a list")
+            }
+
+            fn visit_seq<A: serde_core::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Tolerant<T>, A::Error> {
+                let mut items = Vec::with_capacity(capacity::<T>(seq.size_hint()));
+                while let Some(raw) = seq.next_element::<RawValue>()? {
+                    // A nested context, so an element that fails halfway
+                    // leaves no counts behind but its drop.
+                    let mut inner = Context::new(true);
+                    match crate::json::reparse::<T>(&raw, &mut inner) {
+                        Ok(item) => {
+                            self.0.absorb(inner);
+                            items.push(item);
+                        }
+                        Err(_) => self
+                            .0
+                            .note(Degradation::DroppedElement { type_name: T::NAME }),
+                    }
+                }
+                Ok(Tolerant(items))
+            }
+        }
+
+        deserializer.deserialize_seq(SalvageVisitor(cx, PhantomData))
     }
 }
 

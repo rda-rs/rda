@@ -1333,6 +1333,9 @@ impl<'de> serde_core::Deserialize<'de> for User {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for User {
+    const NAME: &'static str = "User";
+}
 impl<'de> crate::de::Decode<'de> for User {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,

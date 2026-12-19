@@ -1891,6 +1891,9 @@ impl<'de> serde_core::Deserialize<'de> for Emoji {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for Emoji {
+    const NAME: &'static str = "Emoji";
+}
 impl<'de> crate::de::Decode<'de> for Emoji {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -2424,6 +2427,9 @@ impl<'de> serde_core::Deserialize<'de> for Guild {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for Guild {
+    const NAME: &'static str = "Guild";
+}
 impl<'de> crate::de::Decode<'de> for Guild {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -2555,7 +2561,15 @@ impl<'de> crate::de::Decode<'de> for Guild {
                         4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
                         5u16 => field_5 = crate::de::next(&mut map, cx)?,
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
-                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => {
+                            field_7 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::guild::Emoji>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
                         9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
                         10u16 => field_10 = crate::de::next(&mut map, cx)?,
@@ -2578,11 +2592,25 @@ impl<'de> crate::de::Decode<'de> for Guild {
                         27u16 => field_27 = Some(crate::de::next(&mut map, cx)?),
                         28u16 => field_28 = crate::de::next(&mut map, cx)?,
                         29u16 => field_29 = crate::de::next(&mut map, cx)?,
-                        30u16 => field_30 = Some(crate::de::next(&mut map, cx)?),
+                        30u16 => {
+                            field_30 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::guild::GuildRole>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         31u16 => field_31 = crate::de::next(&mut map, cx)?,
                         32u16 => field_32 = crate::de::next(&mut map, cx)?,
                         33u16 => field_33 = crate::de::next(&mut map, cx)?,
-                        34u16 => field_34 = crate::de::next(&mut map, cx)?,
+                        34u16 => {
+                            field_34 = crate::de::next::<
+                                Option<crate::de::Tolerant<crate::guild::GuildSticker>>,
+                                _,
+                            >(&mut map, cx)?
+                                .map(|list| list.0);
+                        }
                         35u16 => field_35 = Some(crate::de::next(&mut map, cx)?),
                         36u16 => field_36 = crate::de::next(&mut map, cx)?,
                         37u16 => field_37 = crate::de::next(&mut map, cx)?,
@@ -2932,6 +2960,9 @@ impl<'de> serde_core::Deserialize<'de> for GuildChannel {
             'de,
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
+}
+impl crate::de::Named for GuildChannel {
+    const NAME: &'static str = "GuildChannel";
 }
 impl<'de> crate::de::Decode<'de> for GuildChannel {
     fn decode<D: serde_core::Deserializer<'de>>(
@@ -3771,6 +3802,9 @@ impl<'de> serde_core::Deserialize<'de> for GuildMember {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for GuildMember {
+    const NAME: &'static str = "GuildMember";
+}
 impl<'de> crate::de::Decode<'de> for GuildMember {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -4144,14 +4178,30 @@ impl<'de> crate::de::Decode<'de> for GuildPreview {
                         1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
-                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => {
+                            field_4 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::guild::Emoji>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         7u16 => field_7 = crate::de::next(&mut map, cx)?,
                         8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
                         9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
                         10u16 => field_10 = crate::de::next(&mut map, cx)?,
-                        11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
+                        11u16 => {
+                            field_11 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::guild::GuildSticker>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -4449,6 +4499,9 @@ impl<'de> serde_core::Deserialize<'de> for GuildRole {
             'de,
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
+}
+impl crate::de::Named for GuildRole {
+    const NAME: &'static str = "GuildRole";
 }
 impl<'de> crate::de::Decode<'de> for GuildRole {
     fn decode<D: serde_core::Deserializer<'de>>(
@@ -4907,7 +4960,13 @@ impl<'de> crate::de::Decode<'de> for GuildSearch {
                         1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
-                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        4u16 => {
+                            field_4 = crate::de::next::<
+                                Option<crate::de::Tolerant<crate::channel::Thread>>,
+                                _,
+                            >(&mut map, cx)?
+                                .map(|list| list.0);
+                        }
                         5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
@@ -5008,6 +5067,9 @@ impl<'de> serde_core::Deserialize<'de> for GuildSticker {
             'de,
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
+}
+impl crate::de::Named for GuildSticker {
+    const NAME: &'static str = "GuildSticker";
 }
 impl<'de> crate::de::Decode<'de> for GuildSticker {
     fn decode<D: serde_core::Deserializer<'de>>(
@@ -6682,6 +6744,9 @@ impl<'de> serde_core::Deserialize<'de> for GuildWithCounts {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for GuildWithCounts {
+    const NAME: &'static str = "GuildWithCounts";
+}
 impl<'de> crate::de::Decode<'de> for GuildWithCounts {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -6819,7 +6884,15 @@ impl<'de> crate::de::Decode<'de> for GuildWithCounts {
                         6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
                         7u16 => field_7 = crate::de::next(&mut map, cx)?,
                         8u16 => field_8 = crate::de::next(&mut map, cx)?,
-                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => {
+                            field_9 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::guild::Emoji>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
                         11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
                         12u16 => field_12 = crate::de::next(&mut map, cx)?,
@@ -6842,11 +6915,27 @@ impl<'de> crate::de::Decode<'de> for GuildWithCounts {
                         29u16 => field_29 = Some(crate::de::next(&mut map, cx)?),
                         30u16 => field_30 = crate::de::next(&mut map, cx)?,
                         31u16 => field_31 = crate::de::next(&mut map, cx)?,
-                        32u16 => field_32 = Some(crate::de::next(&mut map, cx)?),
+                        32u16 => {
+                            field_32 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::guild::GuildRole>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         33u16 => field_33 = crate::de::next(&mut map, cx)?,
                         34u16 => field_34 = crate::de::next(&mut map, cx)?,
                         35u16 => field_35 = crate::de::next(&mut map, cx)?,
-                        36u16 => field_36 = Some(crate::de::next(&mut map, cx)?),
+                        36u16 => {
+                            field_36 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::guild::GuildSticker>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         37u16 => field_37 = Some(crate::de::next(&mut map, cx)?),
                         38u16 => field_38 = crate::de::next(&mut map, cx)?,
                         39u16 => field_39 = crate::de::next(&mut map, cx)?,
@@ -10825,6 +10914,9 @@ impl<'de> serde_core::Deserialize<'de> for Sticker {
             'de,
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
+}
+impl crate::de::Named for Sticker {
+    const NAME: &'static str = "Sticker";
 }
 impl<'de> crate::de::Decode<'de> for Sticker {
     fn decode<D: serde_core::Deserializer<'de>>(

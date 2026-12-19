@@ -370,7 +370,11 @@ fn enum_variant_name(
 /// # Errors
 ///
 /// Fails when the union has more fields than the key index can address.
-pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, String> {
+pub fn emit_union(
+    def: &UnionDef,
+    users: &[String],
+    tolerant: &crate::emit::Tolerant,
+) -> Result<TokenStream, String> {
     // The superset of fields: JSON key, then each variant's type for it.
     let mut keys: Vec<String> = Vec::new();
     let mut types: Vec<Vec<RustType>> = Vec::new();
@@ -488,7 +492,7 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
         locals.push(quote! { let mut #var: Option<#ty> = None; });
         lookups.push(quote! { #key => #position, });
         let read = match shared[index] {
-            Some(_) => quote! { crate::de::next(&mut map, cx)? },
+            Some(shared) => crate::emit::read_value(shared, true, tolerant),
             None => quote! { map.next_value::<Option<#ty>>()? },
         };
         read_arms.push(quote! { crate::de::UnionKey::Field(#position) => #var = #read, });
@@ -545,6 +549,16 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
     };
 
     let union_label = &def.name;
+    let named_impl = if def.variants.iter().any(|variant| variant.tolerant) {
+        quote! {
+            impl crate::de::Named for #name {
+                const NAME: &'static str = #union_label;
+            }
+        }
+    } else {
+        quote! {}
+    };
+
     Ok(quote! {
         #type_docs
         #derives
@@ -582,6 +596,8 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
                 <Self as crate::de::Decode<'de>>::decode(deserializer, &mut crate::decode::Context::default())
             }
         }
+
+        #named_impl
 
         impl<'de> crate::de::Decode<'de> for #name {
             fn decode<D: serde_core::Deserializer<'de>>(deserializer: D, cx: &mut crate::decode::Context) -> Result<Self, D::Error> {

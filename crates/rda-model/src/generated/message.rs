@@ -1549,7 +1549,13 @@ impl<'de> crate::de::Decode<'de> for Attachment {
                     match key {
                         0u16 => field_0 = crate::de::next(&mut map, cx)?,
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
-                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        2u16 => {
+                            field_2 = crate::de::next::<
+                                Option<crate::de::Tolerant<crate::user::User>>,
+                                _,
+                            >(&mut map, cx)?
+                                .map(|list| list.0);
+                        }
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         4u16 => field_4 = crate::de::next(&mut map, cx)?,
                         5u16 => field_5 = crate::de::next(&mut map, cx)?,
@@ -1848,6 +1854,9 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for BasicMessage {
+    const NAME: &'static str = "BasicMessage";
+}
 impl<'de> crate::de::Decode<'de> for BasicMessage {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1982,7 +1991,15 @@ impl<'de> crate::de::Decode<'de> for BasicMessage {
                         17u16 => field_17 = crate::de::next(&mut map, cx)?,
                         18u16 => field_18 = Some(crate::de::next(&mut map, cx)?),
                         19u16 => field_19 = Some(crate::de::next(&mut map, cx)?),
-                        20u16 => field_20 = Some(crate::de::next(&mut map, cx)?),
+                        20u16 => {
+                            field_20 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::user::User>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         21u16 => field_21 = crate::de::next(&mut map, cx)?,
                         22u16 => field_22 = crate::de::next(&mut map, cx)?,
                         23u16 => field_23 = crate::de::next(&mut map, cx)?,
@@ -1994,7 +2011,13 @@ impl<'de> crate::de::Decode<'de> for BasicMessage {
                         29u16 => field_29 = crate::de::next(&mut map, cx)?,
                         30u16 => field_30 = crate::de::next(&mut map, cx)?,
                         31u16 => field_31 = crate::de::next(&mut map, cx)?,
-                        32u16 => field_32 = crate::de::next(&mut map, cx)?,
+                        32u16 => {
+                            field_32 = crate::de::next::<
+                                Option<crate::de::Tolerant<crate::guild::Sticker>>,
+                                _,
+                            >(&mut map, cx)?
+                                .map(|list| list.0);
+                        }
                         33u16 => field_33 = crate::de::next(&mut map, cx)?,
                         34u16 => field_34 = Some(crate::de::next(&mut map, cx)?),
                         35u16 => field_35 = Some(crate::de::next(&mut map, cx)?),
@@ -2547,6 +2570,9 @@ impl<'de> serde_core::Deserialize<'de> for Message {
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
 }
+impl crate::de::Named for Message {
+    const NAME: &'static str = "Message";
+}
 impl<'de> crate::de::Decode<'de> for Message {
     fn decode<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -2685,7 +2711,15 @@ impl<'de> crate::de::Decode<'de> for Message {
                         17u16 => field_17 = crate::de::next(&mut map, cx)?,
                         18u16 => field_18 = Some(crate::de::next(&mut map, cx)?),
                         19u16 => field_19 = Some(crate::de::next(&mut map, cx)?),
-                        20u16 => field_20 = Some(crate::de::next(&mut map, cx)?),
+                        20u16 => {
+                            field_20 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::user::User>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         21u16 => field_21 = crate::de::next(&mut map, cx)?,
                         22u16 => field_22 = crate::de::next(&mut map, cx)?,
                         23u16 => field_23 = crate::de::next(&mut map, cx)?,
@@ -2699,7 +2733,13 @@ impl<'de> crate::de::Decode<'de> for Message {
                         31u16 => field_31 = crate::de::next(&mut map, cx)?,
                         32u16 => field_32 = crate::de::next(&mut map, cx)?,
                         33u16 => field_33 = crate::de::next(&mut map, cx)?,
-                        34u16 => field_34 = crate::de::next(&mut map, cx)?,
+                        34u16 => {
+                            field_34 = crate::de::next::<
+                                Option<crate::de::Tolerant<crate::guild::Sticker>>,
+                                _,
+                            >(&mut map, cx)?
+                                .map(|list| list.0);
+                        }
                         35u16 => field_35 = crate::de::next(&mut map, cx)?,
                         36u16 => field_36 = Some(crate::de::next(&mut map, cx)?),
                         37u16 => field_37 = Some(crate::de::next(&mut map, cx)?),
@@ -3069,7 +3109,13 @@ impl<'de> crate::de::Decode<'de> for MessageAttachment {
                     match key {
                         0u16 => field_0 = crate::de::next(&mut map, cx)?,
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
-                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        2u16 => {
+                            field_2 = crate::de::next::<
+                                Option<crate::de::Tolerant<crate::user::User>>,
+                                _,
+                            >(&mut map, cx)?
+                                .map(|list| list.0);
+                        }
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         4u16 => field_4 = crate::de::next(&mut map, cx)?,
                         5u16 => field_5 = crate::de::next(&mut map, cx)?,
@@ -5401,9 +5447,23 @@ impl<'de> crate::de::Decode<'de> for MinimalContentMessage {
                         4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
                         5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
-                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => {
+                            field_7 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::user::User>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         8u16 => field_8 = crate::de::next(&mut map, cx)?,
-                        9u16 => field_9 = crate::de::next(&mut map, cx)?,
+                        9u16 => {
+                            field_9 = crate::de::next::<
+                                Option<crate::de::Tolerant<crate::guild::Sticker>>,
+                                _,
+                            >(&mut map, cx)?
+                                .map(|list| list.0);
+                        }
                         10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
                         11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
@@ -5912,7 +5972,15 @@ impl<'de> crate::de::Decode<'de> for PollAnswerDetails {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        0u16 => {
+                            field_0 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::user::User>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -6833,7 +6901,15 @@ impl<'de> crate::de::Decode<'de> for SearchMessage {
                         20u16 => field_20 = crate::de::next(&mut map, cx)?,
                         21u16 => field_21 = Some(crate::de::next(&mut map, cx)?),
                         22u16 => field_22 = Some(crate::de::next(&mut map, cx)?),
-                        23u16 => field_23 = Some(crate::de::next(&mut map, cx)?),
+                        23u16 => {
+                            field_23 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::user::User>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         24u16 => field_24 = crate::de::next(&mut map, cx)?,
                         25u16 => field_25 = crate::de::next(&mut map, cx)?,
                         26u16 => field_26 = crate::de::next(&mut map, cx)?,
@@ -6849,7 +6925,13 @@ impl<'de> crate::de::Decode<'de> for SearchMessage {
                         36u16 => field_36 = crate::de::next(&mut map, cx)?,
                         37u16 => field_37 = crate::de::next(&mut map, cx)?,
                         38u16 => field_38 = crate::de::next(&mut map, cx)?,
-                        39u16 => field_39 = crate::de::next(&mut map, cx)?,
+                        39u16 => {
+                            field_39 = crate::de::next::<
+                                Option<crate::de::Tolerant<crate::guild::Sticker>>,
+                                _,
+                            >(&mut map, cx)?
+                                .map(|list| list.0);
+                        }
                         40u16 => field_40 = crate::de::next(&mut map, cx)?,
                         41u16 => field_41 = Some(crate::de::next(&mut map, cx)?),
                         42u16 => field_42 = Some(crate::de::next(&mut map, cx)?),
@@ -7002,6 +7084,9 @@ impl<'de> serde_core::Deserialize<'de> for StandardSticker {
             'de,
         >>::decode(deserializer, &mut crate::decode::Context::default())
     }
+}
+impl crate::de::Named for StandardSticker {
+    const NAME: &'static str = "StandardSticker";
 }
 impl<'de> crate::de::Decode<'de> for StandardSticker {
     fn decode<D: serde_core::Deserializer<'de>>(
@@ -7197,7 +7282,15 @@ impl<'de> crate::de::Decode<'de> for StickerPack {
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
                         5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
-                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => {
+                            field_6 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::message::StandardSticker>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }

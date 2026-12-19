@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- An element of a list of messages, channels, threads, members, roles,
+  users, emojis or stickers that does not parse is left out instead of
+  failing the whole payload, and counted as
+  `Degradation::DroppedElement`, so one malformed channel no longer
+  loses a `GUILD_CREATE`. Payloads that match the model parse as fast as
+  before; only a payload whose first parse fails is parsed a second
+  time. With the in-place `json-simd` backend, `FromJson::from_json`
+  cannot parse a second time; `from_json_reported` can.
 - `rda_model::decode`: `DecodeReport` counts what a parse tolerated
   instead of failing (`Degradation::MissingField` for a field a
   frequently received type lacked and read as its default,

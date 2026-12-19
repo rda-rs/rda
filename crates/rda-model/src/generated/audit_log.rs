@@ -900,8 +900,24 @@ impl<'de> crate::de::Decode<'de> for GuildAuditLog {
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
-                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
-                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => {
+                            field_5 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::channel::Thread>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
+                        6u16 => {
+                            field_6 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::user::User>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }

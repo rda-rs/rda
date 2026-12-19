@@ -256,6 +256,10 @@ type Input<'x> = &'x mut [u8];
 #[cfg(not(all(feature = "json-simd", not(feature = "json-sonic"))))]
 type Input<'x> = &'x [u8];
 
+/// Whether the backend parses in place, so a failed parse leaves the
+/// buffer unusable for a second attempt.
+const IN_PLACE: bool = cfg!(all(feature = "json-simd", not(feature = "json-sonic")));
+
 /// The nested lists of a gateway payload that lack a key the payload has
 /// at its top level (see [`crate::fill`]): `key` is filled from the
 /// payload's `from` field into the objects of the lists in `fields`.
@@ -319,14 +323,16 @@ impl Source for Filled<'_> {
     }
 }
 
-/// Parses a generated type, returning the value and what the parse
-/// tolerated.
+/// One parse attempt of a generated type: strict, or salvaging (dropping
+/// elements of tolerant lists that do not parse). Returns the value and
+/// what it tolerated.
 fn attempt<T: for<'de> Decode<'de>, S: Source>(
     json: Input<'_>,
     target: &'static str,
+    salvage: bool,
     source: S,
 ) -> Result<(T, DecodeReport), JsonError> {
-    let mut cx = Context::default();
+    let mut cx = Context::new(salvage);
     let value = source.parse(json, target, &mut cx)?;
     Ok((value, cx.into_report()))
 }
@@ -339,32 +345,53 @@ fn fill_value(json: &[u8], within: &Within) -> Option<Str> {
     parent.and_then(crate::fill::plain_string).map(Str::new)
 }
 
-/// Parses in place, reporting nothing.
+/// Strictly first, then, if that fails, once more salvaging. The
+/// `json-simd` backend consumes the buffer on the first attempt, so with
+/// it there is no second one.
 fn in_place<T: for<'de> Decode<'de>, S: Source>(
     json: &mut [u8],
     target: &'static str,
     source: S,
 ) -> Result<T, JsonError> {
-    attempt::<T, S>(json, target, source).map(|(value, _)| value)
+    match attempt::<T, S>(json, target, false, source) {
+        Ok((value, _)) => Ok(value),
+        Err(error) if IN_PLACE => Err(error),
+        Err(error) => attempt::<T, S>(json, target, true, source)
+            .map(|(value, _)| value)
+            .map_err(|_| error),
+    }
 }
 
-/// Parses without changing the buffer (the `json-simd` backend parses a
-/// copy), adding what the parse tolerated to `report`.
+/// Like [`in_place`] without changing the buffer (the `json-simd` backend
+/// parses a copy for each attempt), adding what the successful attempt
+/// tolerated to `report`.
 fn reported<T: for<'de> Decode<'de>, S: Source>(
     json: &[u8],
     target: &'static str,
     source: S,
     report: &mut DecodeReport,
 ) -> Result<T, JsonError> {
-    #[cfg(all(feature = "json-simd", not(feature = "json-sonic")))]
-    let (value, tolerated) = attempt::<T, S>(&mut json.to_vec(), target, source)?;
-    #[cfg(not(all(feature = "json-simd", not(feature = "json-sonic"))))]
-    let (value, tolerated) = attempt::<T, S>(json, target, source)?;
+    let run = |salvage| {
+        #[cfg(all(feature = "json-simd", not(feature = "json-sonic")))]
+        let result = attempt::<T, S>(&mut json.to_vec(), target, salvage, source);
+        #[cfg(not(all(feature = "json-simd", not(feature = "json-sonic"))))]
+        let result = attempt::<T, S>(json, target, salvage, source);
+        result
+    };
+    // The first error is the one to report: the salvaging attempt may fail
+    // at a later point, which would hide where the payload first differed.
+    let (value, tolerated) = match run(false) {
+        Ok(done) => done,
+        Err(error) => run(true).map_err(|_| error)?,
+    };
     report.merge(&tolerated);
     Ok(value)
 }
 
-/// Parses a generated type for [`FromJson::from_json`].
+/// Parses a generated type for [`FromJson::from_json`]: strictly first,
+/// then, if that fails, once more dropping the elements of tolerant lists
+/// that do not parse (not with the `json-simd` backend, which consumes the
+/// buffer on the first attempt).
 pub(crate) fn decode<T: for<'de> Decode<'de>>(
     json: &mut [u8],
     target: &'static str,
@@ -426,6 +453,22 @@ impl Buffer<'_> {
             Self::Reported(json, report) => reported::<T, Filled<'_>>(json, target, source, report),
         }
     }
+}
+
+/// Parses one buffered element of a tolerant list again, from its JSON
+/// text and with the backend's own deserializer: the parsers the strict
+/// path compiled anyway, instead of a second copy of every element type's
+/// parser for [`RawValue`](crate::raw::RawValue). Slower, but it only runs
+/// for payloads whose strict parse failed.
+pub(crate) fn reparse<T: for<'de> Decode<'de>>(
+    raw: &crate::raw::RawValue,
+    cx: &mut Context,
+) -> Result<T, JsonError> {
+    #[cfg(all(feature = "json-simd", not(feature = "json-sonic")))]
+    let value = parse_seed(&mut to_vec(raw)?, "list element", In::<T>::new(cx));
+    #[cfg(not(all(feature = "json-simd", not(feature = "json-sonic"))))]
+    let value = parse_seed(&to_vec(raw)?, "list element", In::<T>::new(cx));
+    value
 }
 
 /// Parses with a seed instead of a plain `Deserialize` impl, for payloads

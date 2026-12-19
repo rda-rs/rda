@@ -2511,7 +2511,15 @@ impl<'de> crate::de::Decode<'de> for ListApplicationEmojis {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        0u16 => {
+                            field_0 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::guild::Emoji>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }

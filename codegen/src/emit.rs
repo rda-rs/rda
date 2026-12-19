@@ -280,10 +280,40 @@ pub fn emit_enum(def: &EnumDef) -> Result<TokenStream, String> {
     Ok(tokens)
 }
 
-/// The expression that reads the next value of `map` through the decode
-/// context `cx`; its type is inferred from the local it is assigned to.
-fn read_value() -> TokenStream {
-    quote! { crate::de::next(&mut map, cx)? }
+/// The Rust types whose lists are tolerant, by module and name: generated
+/// structs of `[tolerant]` schemas and unions with such a variant.
+pub type Tolerant = std::collections::BTreeSet<(String, String)>;
+
+/// The element type of a tolerant list (`Vec` of a type in `tolerant`).
+pub fn tolerant_element(ty: &crate::types::RustType, tolerant: &Tolerant) -> Option<TokenStream> {
+    let crate::types::RustType::Vec(inner) = ty else {
+        return None;
+    };
+    match &**inner {
+        crate::types::RustType::Named { module, name }
+            if tolerant.contains(&(module.clone(), name.clone())) =>
+        {
+            Some(inner.tokens())
+        }
+        _ => None,
+    }
+}
+
+/// The expression that reads the value of a field of type `ty` (or
+/// `Option<ty>` when `optional`) from `map` with the decode context `cx`.
+/// Tolerant lists are read through `crate::de::Tolerant`.
+pub fn read_value(ty: &crate::types::RustType, optional: bool, tolerant: &Tolerant) -> TokenStream {
+    // The value type is inferred from the local it is assigned to, except
+    // for tolerant lists, which are read as another type.
+    match (tolerant_element(ty, tolerant), optional) {
+        (Some(element), true) => quote! {
+            crate::de::next::<Option<crate::de::Tolerant<#element>>, _>(&mut map, cx)?.map(|list| list.0)
+        },
+        (Some(element), false) => quote! {
+            crate::de::next::<crate::de::Tolerant<#element>, _>(&mut map, cx)?.0
+        },
+        (None, _) => quote! { crate::de::next(&mut map, cx)? },
+    }
 }
 
 /// Emits a response struct with direct `Serialize` and single-pass
@@ -296,7 +326,7 @@ fn read_value() -> TokenStream {
 /// # Errors
 ///
 /// Fails when the struct has more fields than the key index can address.
-pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
+pub fn emit_struct(def: &StructDef, tolerant: &Tolerant) -> Result<TokenStream, String> {
     if def.fields.len() >= usize::from(u16::MAX) {
         return Err(format!("{}: too many fields", def.spec_name));
     }
@@ -375,7 +405,7 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
             continue;
         }
         uses_cx = true;
-        let read = read_value();
+        let read = read_value(&field.ty, field.optional, tolerant);
         if field.optional {
             arms.push(quote! { #index => #local = #read, });
             inits.push(quote! { #rust: #local, });
@@ -490,6 +520,16 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
     } else {
         quote! { let _ = self.0; }
     };
+    let named_impl = if def.tolerant {
+        quote! {
+            impl crate::de::Named for #name {
+                const NAME: &'static str = #label;
+            }
+        }
+    } else {
+        quote! {}
+    };
+
     Ok(quote! {
         #type_docs
         #derives
@@ -512,6 +552,8 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
                 <Self as crate::de::Decode<'de>>::decode(deserializer, &mut crate::decode::Context::default())
             }
         }
+
+        #named_impl
 
         impl<'de> crate::de::Decode<'de> for #name {
             fn decode<D: serde_core::Deserializer<'de>>(deserializer: D, cx: &mut crate::decode::Context) -> Result<Self, D::Error> {
