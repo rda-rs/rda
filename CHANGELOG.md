@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- More `Color` constants besides the brand colors (`BLURPLE`, `GREEN`,
+  `YELLOW`, `FUCHSIA`, `RED`): `TEAL`, `BLUE`, `PURPLE`, `MAGENTA`,
+  `GOLD`, `ORANGE` and their `DARK_*` shades, `DARK_GREEN`, `DARK_RED`,
+  `EMERALD` and `ALIZARIN` (the classic green and red), the greys
+  `LIGHTER_GREY`, `LIGHT_GREY`, `DARK_GREY`, `DARKER_GREY`, `GREYPLE`,
+  and `OLD_BLURPLE`, `NOT_QUITE_BLACK`, `DARK_BUT_NOT_BLACK`.
 - `rda_model::format::MessageBuilder` assembles message text: `push`,
   `push_safe` (markdown escaped, mentions broken), `push_bold`,
   `push_italic`, `push_underline`, `push_strike`, `push_spoiler`,
