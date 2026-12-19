@@ -70,7 +70,19 @@ impl ClientBuilder {
     ///     .await
     /// # }
     /// ```
+    ///
+    /// On the Redis broker, the worker also takes each interaction's claim
+    /// before its initial response and publishes which interactions the
+    /// gateway proxy may defer, for a proxy started with
+    /// `--auto-defer-after`; see the [`broker`](crate::broker#interactions-deferred-by-the-gateway-proxy)
+    /// module.
     pub fn source<S: EventSource + Clone + Sync>(mut self, source: S) -> Self {
+        #[cfg(feature = "unstable-broker")]
+        {
+            self.claim_link = (&source as &dyn std::any::Any)
+                .downcast_ref::<crate::broker::RedisSource>()
+                .map(crate::broker::RedisSource::claim_link);
+        }
         self.source = Some(Arc::new(move || Box::new(source.clone())));
         self
     }

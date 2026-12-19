@@ -15,6 +15,30 @@ All crates in the workspace share one version and one changelog.
   (`pause`, `resume`, `stop`, `seek`, `set_volume` in percent with 100
   unchanged and 1000 the maximum, and `state()`), so a command can be
   written once for both backends.
+- `rda-proxy gateway --auto-defer-after 2s` (or
+  `RDA_PROXY_AUTO_DEFER_AFTER`; 500ms to 2500ms, off by default, Redis
+  broker only): the proxy defers an interaction that no worker has read
+  that long after it was published, with the defer the worker would
+  send (type 5, ephemeral for ephemeral commands, or type 6 for a
+  component), after taking the interaction's claim so it never answers
+  next to a worker. Only interactions the workers' registry allows are
+  deferred; autocomplete and `defer = off` commands never are. Counted
+  in `rda_proxy_gateway_auto_defer_total{outcome}`.
+- Workers on `Broker::redis` take each interaction's claim in Redis
+  before the initial response. When the gateway proxy deferred the
+  interaction first, the responder continues on the deferred path (a
+  `reply` fills in the placeholder, an `update` edits the message, a
+  modal returns `ModalTooLate`) and counts
+  `rda_interaction_claims_lost_total`. The worker also publishes which
+  commands, components and modals the proxy may defer, from their
+  `defer` and `ephemeral` settings.
+- `CommandSpec::has_subcommands()` tells whether a command is a group.
+- `rda_redis::broker::claims` (feature `unstable-broker`): a claim key
+  per interaction (`InteractionClaims::claim`, `SET NX`, kept 15
+  minutes) that decides whether a worker or the gateway proxy sends the
+  initial response, whether a consumer group has read a stream entry
+  yet (`delivered`), and the `DeferRegistry` workers publish to tell the
+  gateway proxy which commands, components and modals it may defer.
 - `VoiceBuilder::calls_per_mixer_thread(n)` sets how many calls share a
   mixer thread (default 16).
 - Voice metrics: `rda_voice_dave_transitions_total`,

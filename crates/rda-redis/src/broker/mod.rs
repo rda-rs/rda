@@ -57,6 +57,13 @@
 //! entries. Workers that fall further behind than that lose the oldest
 //! events: size it for the longest worker outage to ride out.
 //!
+//! # Interaction claims
+//!
+//! A gateway process may defer interactions that no worker has read in
+//! time (`rda-proxy gateway --auto-defer-after`). Workers and the gateway
+//! process then agree on who sends an interaction's initial response
+//! through a claim key per interaction; see [`claims`].
+//!
 //! # Security
 //!
 //! Anyone who can write to the streams can make the workers handle events
@@ -75,9 +82,11 @@
 //! streams must live on one server: Redis Cluster is not supported by the
 //! broker yet. Streams need Redis 7.0 or later (or Valkey).
 
+pub mod claims;
 mod command;
 mod consumer;
 
+pub use claims::InteractionClaims;
 pub use command::{CommandReader, RedisCommands};
 pub use consumer::{ConsumerStats, RedisConsumer};
 pub use rda_gateway::source::EnvelopeKeys;

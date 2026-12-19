@@ -29,6 +29,7 @@
 mod bus;
 mod commands;
 pub(crate) mod config;
+mod defer;
 pub(crate) mod health;
 mod leases;
 mod publish;
@@ -205,6 +206,18 @@ pub(crate) async fn run(
     let stop_publishing = Cancellation::new();
     let (exits, mut exited) = mpsc::unbounded_channel();
     let routes = Arc::new(commands::Routes::default());
+    let defer = match (config.auto_defer_after, &broker) {
+        (Some(delay), Bus::Redis(redis)) => {
+            match auto_defer(&config, delay, redis, &clock, &stats, &shard_tasks, &cancel) {
+                Ok(queue) => Some(queue),
+                Err(stopped) => {
+                    leases.release().await;
+                    return stopped;
+                }
+            }
+        }
+        _ => None,
+    };
     // One count for all shards: a guild keeps its count whichever shard
     // reports it.
     let lost_guild_creates = Arc::new(LostGuildCreates::new());
@@ -248,6 +261,7 @@ pub(crate) async fn run(
             Arc::clone(&clock),
             Arc::clone(&stats),
             Arc::clone(&routes),
+            defer.clone(),
             stop_publishing.clone(),
         ));
     }
@@ -294,6 +308,40 @@ pub(crate) async fn run(
     .await;
     leases.release().await;
     stopped
+}
+
+/// Starts deferring interactions no worker read within `delay` of
+/// publishing (`--auto-defer-after`), in a task of `tracker` that stops
+/// with `cancel`; returns the queue the publishers hand interactions to.
+fn auto_defer(
+    config: &GatewayConfig,
+    delay: Duration,
+    broker: &RedisBroker,
+    clock: &Arc<dyn Clock>,
+    stats: &Arc<GatewayStats>,
+    tracker: &TaskTracker,
+    cancel: &Cancellation,
+) -> Result<defer::DeferQueue, Stopped> {
+    // Interaction callbacks carry their token in the path and never the
+    // bot's authorization, whatever the client holds.
+    // The client's own background task is detached, as for the client of
+    // GET /gateway/bot: it must not hold up the shutdown.
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _limiter) = Http::builder(config.token.clone())
+        .base_url(&config.upstream)
+        .build(&runtime, Arc::clone(clock))
+        .map_err(|error| Stopped::Config(format!("cannot set up the REST client: {error}")))?;
+    let deferrer = defer::Deferrer {
+        delay,
+        claims: broker.interaction_claims(),
+        http,
+        clock: Arc::clone(clock),
+        stats: Arc::clone(&stats.defer),
+    };
+    let (queue, task) = deferrer.start(tracker, cancel.clone());
+    let _ = tracker.spawn(task);
+    tracing::info!(?delay, "deferring interactions no worker has read in time");
+    Ok(queue)
 }
 
 /// The broker of `config`: Redis Streams on `store`, or NATS JetStream

@@ -33,6 +33,7 @@ use rda_gateway::source::partition::PartitionKey;
 use rda_http::proxy::ProxySecret;
 
 use super::commands::CommandStats;
+use super::defer::DeferStats;
 use crate::server::Handler;
 use crate::tls::ClientCertified;
 
@@ -47,6 +48,9 @@ pub(crate) struct GatewayStats {
     pub(crate) projection_failures: AtomicU64,
     /// Worker commands.
     pub(crate) commands: CommandStats,
+    /// Interactions the proxy deferred, or decided not to
+    /// (`--auto-defer-after`).
+    pub(crate) defer: Arc<DeferStats>,
     /// The shards' metrics (reconnects, latency, events), from the shard
     /// tasks.
     pub(crate) shard_metrics: Arc<Registry>,
@@ -124,6 +128,33 @@ impl GatewayStats {
             ("failed", &commands.failed),
             ("stale", &commands.stale),
             ("rejected", &commands.rejected),
+        ] {
+            text::sample(
+                &mut out,
+                name,
+                &[("outcome", outcome)],
+                as_f64(value.load(Ordering::Relaxed)),
+            );
+        }
+        let name = "rda_proxy_gateway_auto_defer_total";
+        text::header(
+            &mut out,
+            name,
+            MetricKind::Counter,
+            "Interactions handled by --auto-defer-after, by outcome: sent (deferred by the \
+             proxy), failed, read (a worker read it in time), answered (a worker answered \
+             first), late (no decision in time, or Redis failed), skipped (the workers' \
+             registry does not allow it), dropped (too many waiting).",
+        );
+        let defer = &self.defer;
+        for (outcome, value) in [
+            ("sent", &defer.sent),
+            ("failed", &defer.failed),
+            ("read", &defer.read),
+            ("answered", &defer.answered),
+            ("late", &defer.late),
+            ("skipped", &defer.skipped),
+            ("dropped", &defer.dropped),
         ] {
             text::sample(
                 &mut out,

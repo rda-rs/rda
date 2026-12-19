@@ -315,7 +315,39 @@ struct Inner {
     outgoing: std::sync::OnceLock<Chain<point::Outgoing>>,
     /// How the initial response travels.
     path: std::sync::Mutex<InitialPath>,
+    /// The claim to take before the initial response, on a worker whose
+    /// gateway proxy may defer interactions itself; unset otherwise.
+    #[cfg(feature = "unstable-broker")]
+    claim: std::sync::OnceLock<ClaimHook>,
+    /// Whether the claim was asked for already: it is taken once.
+    #[cfg(feature = "unstable-broker")]
+    claimed: std::sync::atomic::AtomicBool,
 }
+
+/// Who answered an interaction first, when a worker lost its claim.
+#[cfg(feature = "unstable-broker")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClaimedBy {
+    /// A worker (this one before a restart, or another one, for a
+    /// redelivered interaction).
+    Worker,
+    /// The gateway proxy, with a "thinking..." placeholder.
+    Deferred { ephemeral: bool },
+    /// The gateway proxy, with a deferred update of the component's
+    /// message.
+    DeferredUpdate,
+}
+
+/// Takes an interaction's claim: `None` when this worker may send the
+/// initial response (it won the claim, or the claim could not be taken),
+/// else who answered first.
+#[cfg(feature = "unstable-broker")]
+pub(crate) type ClaimHook =
+    Arc<dyn Fn(InteractionId) -> rda_base::rt::BoxFuture<'static, Option<ClaimedBy>> + Send + Sync>;
+
+/// How long a worker waits for its claim before it answers anyway.
+#[cfg(feature = "unstable-broker")]
+const CLAIM_WAIT: Duration = Duration::from_millis(500);
 
 /// How a [`Responder`] delivers the initial response.
 enum InitialPath {
@@ -390,6 +422,10 @@ impl Responder {
                 ephemeral: std::sync::atomic::AtomicBool::new(false),
                 outgoing: std::sync::OnceLock::new(),
                 path: std::sync::Mutex::new(InitialPath::RestCallback),
+                #[cfg(feature = "unstable-broker")]
+                claim: std::sync::OnceLock::new(),
+                #[cfg(feature = "unstable-broker")]
+                claimed: std::sync::atomic::AtomicBool::new(false),
             }),
         }
     }
@@ -961,13 +997,76 @@ impl Responder {
         }
     }
 
-    /// Locks the state, failing if the interaction expired.
+    /// Locks the state, failing if the interaction expired. While nothing
+    /// was sent, the interaction's claim is taken first, when there is one
+    /// to take (see [`set_claim`](Self::set_claim)).
     async fn lock(&self) -> Result<OwnedMutexGuard<ResponseState>, ResponseError> {
-        let state = self.inner.state.lock_arc().await;
+        #[cfg_attr(not(feature = "unstable-broker"), allow(unused_mut))]
+        let mut state = self.inner.state.lock_arc().await;
         if *state == ResponseState::Expired {
             return Err(ResponseError::Expired);
         }
+        #[cfg(feature = "unstable-broker")]
+        if state.is_pending() {
+            self.take_claim(&mut state).await;
+        }
         Ok(state)
+    }
+
+    /// Makes the responder take the interaction's claim with `claim`
+    /// before its initial response; a worker whose gateway proxy may defer
+    /// interactions sets it. Only the first call counts.
+    #[cfg(feature = "unstable-broker")]
+    pub(crate) fn set_claim(&self, claim: ClaimHook) {
+        let _ = self.inner.claim.set(claim);
+    }
+
+    /// Takes the claim, once, under the state lock. Lost to the gateway
+    /// proxy, the state becomes the defer it sent, so the caller goes the
+    /// deferred way. Autocomplete requests are never claimed: the proxy never
+    /// defers them.
+    #[cfg(feature = "unstable-broker")]
+    async fn take_claim(&self, state: &mut ResponseState) {
+        use std::sync::atomic::Ordering;
+        let inner = &self.inner;
+        if inner.target.kind == InteractionKind::Autocomplete {
+            return;
+        }
+        let Some(claim) = inner.claim.get() else {
+            return;
+        };
+        if inner.claimed.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        // Redis that does not answer must not cost the 3-second window:
+        // the proxy cannot claim through it either.
+        let holder = tokio::select! {
+            holder = claim(inner.target.id) => holder,
+            () = inner.clock.sleep(CLAIM_WAIT) => None,
+        };
+        let next = match holder {
+            // Another worker claimed it first: a redelivered interaction.
+            // Its initial response may or may not have gone out, so this
+            // one is sent as before, and Discord's "already acknowledged"
+            // counts as success.
+            None | Some(ClaimedBy::Worker) => return,
+            Some(ClaimedBy::Deferred { ephemeral }) => ResponseState::Deferred {
+                ephemeral,
+                filled: false,
+            },
+            Some(ClaimedBy::DeferredUpdate) => ResponseState::DeferredUpdate,
+        };
+        crate::observe::count(
+            &inner.http,
+            rda_base::metrics::INTERACTION_CLAIMS_LOST_TOTAL,
+        );
+        tracing::debug!(
+            interaction = inner.target.id.get(),
+            ?holder,
+            "the interaction was answered elsewhere first; continuing on the deferred path"
+        );
+        *state = next;
+        inner.answered.cancel();
     }
 
     /// The application and token while the token works; `None` once it
@@ -1256,6 +1355,147 @@ mod tests {
         let responder = Responder::new(http, target, clock, tracker);
         let receiver = responder.initial_in_http_body();
         (responder, receiver)
+    }
+
+    /// A responder for interaction 7 of `kind`, with source message 9 when
+    /// `source`.
+    #[cfg(feature = "unstable-broker")]
+    fn plain_responder(discord: &MockDiscord, kind: InteractionKind, source: bool) -> Responder {
+        let tracker = TaskTracker::new();
+        let runtime = TokioRuntime::new(tracker.clone());
+        let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+            .transport(discord.transport())
+            .build(
+                &runtime,
+                Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+            )
+            .unwrap();
+        let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+        let mut target = InteractionTarget::new(
+            InteractionId::new(7).unwrap(),
+            ApplicationId::new(3).unwrap(),
+            "tok",
+            kind,
+            clock.mono(),
+        );
+        if source {
+            target = target.source_message(MessageId::new(9).unwrap());
+        }
+        Responder::new(http, target, clock, tracker)
+    }
+
+    /// [`plain_responder`] whose claim always goes to `holder`, with the
+    /// count of claims asked for.
+    #[cfg(feature = "unstable-broker")]
+    fn claimed_responder(
+        discord: &MockDiscord,
+        kind: InteractionKind,
+        source: bool,
+        holder: Option<ClaimedBy>,
+    ) -> (Responder, Arc<std::sync::atomic::AtomicUsize>) {
+        let responder = plain_responder(discord, kind, source);
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = Arc::clone(&asked);
+        responder.set_claim(Arc::new(move |id| {
+            assert_eq!(id.get(), 7);
+            counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Box::pin(async move { holder })
+        }));
+        (responder, asked)
+    }
+
+    #[cfg(feature = "unstable-broker")]
+    const MESSAGE: &str = r#"{"id": "5", "channel_id": "10", "author": {"id": "2", "username": "a",
+        "discriminator": "0"}, "content": "hi", "timestamp": "2026-01-01T00:00:00Z",
+        "edited_timestamp": null, "tts": false, "mention_everyone": false, "mentions": [],
+        "mention_roles": [], "attachments": [], "embeds": [], "pinned": false, "type": 0}"#;
+
+    #[cfg(feature = "unstable-broker")]
+    #[tokio::test(start_paused = true)]
+    async fn a_worker_that_lost_the_claim_to_a_proxy_defer_fills_the_placeholder() {
+        use rda_http::route::Method;
+        use rda_test::mock::MockResponse;
+        const ORIGINAL: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
+        let discord = MockDiscord::new();
+        discord.respond_always(Method::Patch, ORIGINAL, MockResponse::json(200, MESSAGE));
+        let holder = Some(ClaimedBy::Deferred { ephemeral: false });
+        let (responder, asked) =
+            claimed_responder(&discord, InteractionKind::Command, false, holder);
+        responder.reply("done".into()).await.unwrap();
+        assert_eq!(discord.routes(), [format!("PATCH {ORIGINAL}")]);
+        assert_eq!(
+            responder.state().await,
+            ResponseState::Deferred {
+                ephemeral: false,
+                filled: true
+            }
+        );
+        // The claim is taken once, and a modal is too late now.
+        let modal = Modal::new("form", "Form");
+        let late = responder.modal(modal).await;
+        assert!(
+            matches!(
+                late,
+                Err(ResponseError::ModalTooLate { .. }) | Err(ResponseError::Invalid(_))
+            ),
+            "{late:?}"
+        );
+        assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
+
+    #[cfg(feature = "unstable-broker")]
+    #[tokio::test(start_paused = true)]
+    async fn a_component_whose_click_the_proxy_deferred_edits_its_message() {
+        use rda_http::route::Method;
+        use rda_test::mock::MockResponse;
+        const ORIGINAL: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
+        let discord = MockDiscord::new();
+        discord.respond_always(Method::Patch, ORIGINAL, MockResponse::json(200, MESSAGE));
+        let holder = Some(ClaimedBy::DeferredUpdate);
+        let (responder, _) = claimed_responder(&discord, InteractionKind::Component, true, holder);
+        // The worker's own automatic defer finds nothing left to do.
+        assert!(!responder.auto_defer(false).await.unwrap());
+        responder.update("changed".into()).await.unwrap();
+        assert_eq!(discord.routes(), [format!("PATCH {ORIGINAL}")]);
+    }
+
+    #[cfg(feature = "unstable-broker")]
+    #[tokio::test(start_paused = true)]
+    async fn a_won_claim_and_autocomplete_answer_as_usual() {
+        use rda_http::route::Method;
+        use rda_test::mock::MockResponse;
+        const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
+        let discord = MockDiscord::new();
+        discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+        let (responder, asked) = claimed_responder(&discord, InteractionKind::Command, false, None);
+        responder.defer(false).await.unwrap();
+        assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(discord.calls_to(Method::Post, CALLBACK).len(), 1);
+
+        // Autocomplete is never claimed: the proxy never defers it.
+        let lost = Some(ClaimedBy::Deferred { ephemeral: false });
+        let (responder, asked) =
+            claimed_responder(&discord, InteractionKind::Autocomplete, false, lost);
+        let choices = ApplicationCommandAutocompleteCallbackRequest::new(
+            rda_model::raw::RawValue::Object(Vec::new()),
+            InteractionCallbackType::ApplicationCommandAutocompleteResult,
+        );
+        responder.autocomplete(choices).await.unwrap();
+        assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), 0);
+    }
+
+    #[cfg(feature = "unstable-broker")]
+    #[tokio::test(start_paused = true)]
+    async fn a_claim_redis_does_not_answer_does_not_hold_up_the_response() {
+        use rda_http::route::Method;
+        use rda_test::mock::MockResponse;
+        const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
+        let discord = MockDiscord::new();
+        discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+        let responder = plain_responder(&discord, InteractionKind::Command, false);
+        responder.set_claim(Arc::new(|_| Box::pin(std::future::pending())));
+        responder.defer(false).await.unwrap();
+        assert_eq!(discord.calls_to(Method::Post, CALLBACK).len(), 1);
     }
 
     #[tokio::test(start_paused = true)]

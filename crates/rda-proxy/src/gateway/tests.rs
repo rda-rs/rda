@@ -93,6 +93,7 @@ fn config_for(url: &str, prefix: &str, gateway_url: &str) -> GatewayConfig {
         projection: None,
         allow_mass_identify: false,
         session_start_reserve: None,
+        auto_defer_after: None,
     }
 }
 
@@ -545,4 +546,57 @@ async fn a_shard_whose_lease_was_given_up_is_not_saved() {
         None,
         "nothing is written without the lease"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_interaction_no_worker_reads_is_claimed_and_deferred() {
+    use rda_redis::broker::claims::{ClaimHolder, DeferMode, DeferRegistry};
+    let Some(url) = redis_url() else { return };
+    let prefix = prefix("proxy-auto-defer");
+    let gateway = FakeGateway::start().await.unwrap();
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    let claims = RedisBroker::new(store).partitions(4).interaction_claims();
+    let mut registry = DeferRegistry::new();
+    registry.command(None, "stats", DeferMode::Auto { ephemeral: true });
+    claims
+        .publish_registry(&registry, Duration::from_secs(60))
+        .await
+        .unwrap();
+    let mut config = config(&url, &prefix, &gateway);
+    config.auto_defer_after = Some(Duration::from_millis(200));
+    let proxy = start(config);
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    connection
+        .dispatch(
+            "INTERACTION_CREATE",
+            r#"{"id":"31","application_id":"5","type":2,"token":"tok","guild_id":"30",
+                "data":{"id":"6","type":1,"name":"stats"}}"#,
+        )
+        .await
+        .unwrap();
+    // No worker reads it: the proxy claims it and sends the defer (to an
+    // upstream that is not there, so it fails).
+    timeout(LIMIT, async {
+        while proxy.stats.defer.failed.load(Ordering::Relaxed) == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the proxy deferred the interaction");
+    assert_eq!(
+        claims.claim(31, ClaimHolder::Worker).await.unwrap(),
+        Some(ClaimHolder::Deferred { ephemeral: true })
+    );
+    stop(proxy, &mut connection).await;
+    cleanup(&url, &prefix).await;
 }

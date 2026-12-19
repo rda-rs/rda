@@ -867,6 +867,48 @@ How it works:
   exits with code 75 instead of digging into the reserve with many
   identifies at once (`--allow-mass-identify on` allows it). Resumed
   sessions take no start.
+- **Interactions no worker read in time** (opt-in, Redis broker only).
+  A worker that is down, restarting or far behind reads an interaction
+  too late to answer it within Discord's 3 seconds, and the user sees
+  "The application did not respond". With `--auto-defer-after 2s` (or
+  `RDA_PROXY_AUTO_DEFER_AFTER`; 500ms to 2500ms, off by default) the
+  proxy defers an interaction that no worker has read that long after
+  it was published. It sends what the worker's own automatic defer
+  would: a "thinking..." placeholder (type 5, ephemeral for
+  `ephemeral` commands) for a command, a silent acknowledgement (type
+  6) for a component or a modal submitted from one, and the worker
+  fills it in once it gets there (its `reply` edits the placeholder,
+  its `update` edits the message). The callback carries the
+  interaction token only, never the bot token.
+  - *Who answers.* Before any initial response, the proxy and the
+    worker take the interaction's claim in Redis (`SET NX`, kept 15
+    minutes). Whoever is first answers; the other side knows from the
+    claim what was sent, so the two never both answer. Workers on
+    `Broker::redis` do this on their own. A worker that lost its claim
+    counts it in `rda_interaction_claims_lost_total`.
+  - *What is never deferred.* The workers publish which commands,
+    components and modals the proxy may defer, from their `defer` and
+    `ephemeral` settings. Commands and components with `defer = off`
+    (use it for handlers that open a modal), groups whose subcommands
+    set their own settings, autocomplete (it cannot be deferred), in-memory
+    Views, collectors' custom IDs and handlers that are not a router are
+    never deferred by the proxy. Without a registry (no worker ran
+    for five minutes) nothing is deferred.
+  - *Read means delivered.* An interaction counts as read once a
+    worker's consumer took its stream entry, whether or not the handler
+    has started; from then on the worker's own automatic defer applies.
+    NATS and Kafka do not tell the proxy that cheaply, so the flag is
+    refused with them.
+  - *Metrics.* `rda_proxy_gateway_auto_defer_total{outcome}` counts
+    `sent`, `failed`, `read` (a worker read it in time), `answered` (a
+    worker answered first), `late` (no decision in time, or Redis
+    failed), `skipped` (not in the registry, or `defer = off`) and
+    `dropped` (more than 4096 waiting).
+  - *Limits.* If Redis fails between the claim and the defer, or the
+    defer itself fails, the worker still believes the interaction was
+    deferred; its first answer then fails like any answer to an expired
+    interaction. If Redis does not answer a worker's claim within half
+    a second, the worker answers without it.
 - **Health and metrics.** The proxy serves `/healthz`, `/readyz` and
   `/metrics` on `--metrics-listen` (default `127.0.0.1:9091`).
   `/healthz` answers as long as the process runs; `/readyz` once every
@@ -1216,7 +1258,7 @@ What the bot exports, and where each value comes from:
 | Tooling | `rda_dry_run`, `rda_recording_active`, `rda_recording_dropped_total` | at start-up and on each scrape |
 | Handlers | `rda_handler_duration_seconds{handler}`, `rda_handler_errors_total{handler,kind}`, `rda_handler_panics_total{handler}`, `rda_events_unknown_total`, `rda_events_parse_failed_total{event}` | per handler run or event |
 | | `rda_handler_circuit_open{handler}` | `1` when an interaction handler's panic breaker opens (20 panics within a minute), `0` once its cooldown is over; read again on each scrape. Only handlers whose breaker opened have a series |
-| Interactions | `rda_interaction_ack_latency_seconds{kind}`, `rda_interactions_expired_total`, `rda_interaction_callback_failures_total`, `rda_interactions_autodeferred_total` | per interaction |
+| Interactions | `rda_interaction_ack_latency_seconds{kind}`, `rda_interactions_expired_total`, `rda_interaction_callback_failures_total`, `rda_interactions_autodeferred_total`, `rda_interaction_claims_lost_total` | per interaction |
 | Jobs | `rda_jobs_enqueued_total{kind}` | per enqueue that saved a job |
 | | `rda_jobs_claimed_total{queue}`, `rda_jobs_finished_total{kind,outcome}`, `rda_job_lease_lost_total{kind}` | as workers run jobs |
 | | `rda_job_schedule_lag_seconds{queue}` | per claimed job: how long after it became due it was picked up, on the store's clock |

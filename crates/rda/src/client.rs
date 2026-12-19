@@ -152,6 +152,9 @@ pub struct ClientBuilder {
     identify_queue: Option<IdentifyQueues>,
     /// Where a worker takes its events from, instead of shards.
     source: Option<SourceFactory>,
+    /// The interaction claims of a worker on the Redis broker.
+    #[cfg(feature = "unstable-broker")]
+    claim_link: Option<crate::broker::ClaimLink>,
     /// Records the gateway dispatches and REST exchanges.
     #[cfg(feature = "record")]
     recorder: Option<crate::record::Recorder>,
@@ -1554,6 +1557,8 @@ impl ClientBuilder {
                 session_start_reserve: self.session_start_reserve,
                 identify_queue: self.identify_queue,
                 source: self.source,
+                #[cfg(feature = "unstable-broker")]
+                claim_link: self.claim_link,
                 #[cfg(feature = "record")]
                 recorder: self.recorder,
                 dry_run,
@@ -1926,6 +1931,9 @@ struct Inner {
     identify_queue: Option<IdentifyQueues>,
     /// Where a worker takes its events from, instead of shards.
     source: Option<SourceFactory>,
+    /// The interaction claims of a worker on the Redis broker.
+    #[cfg(feature = "unstable-broker")]
+    claim_link: Option<crate::broker::ClaimLink>,
     /// Records the gateway dispatches and REST exchanges.
     #[cfg(feature = "record")]
     recorder: Option<crate::record::Recorder>,
@@ -2070,6 +2078,8 @@ impl Client {
             session_start_reserve: None,
             identify_queue: None,
             source: None,
+            #[cfg(feature = "unstable-broker")]
+            claim_link: None,
             #[cfg(feature = "record")]
             recorder: None,
             dry_run: None,
@@ -3190,6 +3200,10 @@ impl Client {
                 ..WorkerConfig::default()
             },
         );
+        #[cfg(feature = "unstable-broker")]
+        if let Some(link) = &inner.claim_link {
+            worker.link_claims(link);
+        }
         let worker_cancel = cancel.clone();
         // Tracked: shutdown waits for it.
         let _ = tracker.spawn(async move { worker.run(frames, worker_cancel).await });
