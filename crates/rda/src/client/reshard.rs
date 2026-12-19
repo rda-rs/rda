@@ -28,6 +28,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rda_gateway::dispatch::Dispatch;
+use rda_gateway::persist::generation::next_total;
 use rda_gateway::pipeline::process;
 use rda_gateway::shard::close::FatalReason;
 use rda_gateway::shard::control::{self, ShardHandle};
@@ -300,17 +301,6 @@ impl Launcher {
     }
 }
 
-/// The shard count of the next generation: Discord's recommendation, at
-/// least one more than `old`, rounded up to a multiple of `multiple`
-/// (large bot sharding).
-pub(super) fn next_total(old: u32, recommended: u32, multiple: Option<u32>) -> u32 {
-    let total = recommended.max(old.saturating_add(1));
-    match multiple.filter(|&multiple| multiple > 1) {
-        Some(multiple) => total.div_ceil(multiple).saturating_mul(multiple),
-        None => total,
-    }
-}
-
 /// The overlap filter of a new generation that also notices when each of
 /// its shards received `READY`.
 #[derive(Debug)]
@@ -364,18 +354,5 @@ impl FrameFilter for ReadyWatch {
             }
         }
         self.overlap.admit(shard, frame)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_next_shard_count_grows_and_respects_the_multiple() {
-        assert_eq!(next_total(2, 4, None), 4);
-        assert_eq!(next_total(4, 4, None), 5, "Discord's count is not enough");
-        assert_eq!(next_total(16, 20, Some(16)), 32);
-        assert_eq!(next_total(1, 1, Some(1)), 2);
     }
 }

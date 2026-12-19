@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_gateway::persist::generation`: the process side of resharding
+  across processes. `next_total` and `preparation_lead` size the next
+  shard generation and its deadline from the identify pacing, `rescale`
+  derives the part of the new generation a process runs from its
+  current shard range (processes splitting the old count split the new
+  one the same way without talking to each other), and
+  `GenerationWatch` follows the shared generation record and gives up a
+  preparation past its deadline. New metrics
+  `rda_gateway_shard_generation` and `rda_gateway_reshards_total{outcome}`.
+
 - The processes of a bot that share a store (Redis or PostgreSQL) share
   one daily session start count: `rda_store::identify::SessionStartLedger`
   keeps it, and `SessionStartGate::ledger` makes the gate record every
