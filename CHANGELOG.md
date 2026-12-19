@@ -24,6 +24,17 @@ All crates in the workspace share one version and one changelog.
   `balance`/`spend` read and take from balances (never below zero).
   Credit transactions left idle longer than `idle_timeout` (10 minutes)
   are ended by the server. The schema moves to version 7.
+- `ConsumableLedger` is transactional on a store made with
+  `Store::postgres` or `Store::from_postgres`: `ConsumableLedger::new`
+  picks the Postgres ledger by itself, and the new
+  `redeem_transactional(via, entitlement, async |entitlement, credit|
+  ..)` runs the credit inside the transaction that writes the record
+  (`credit.add_balance(..)`), so a purchase can no longer be credited
+  twice by a crash between the credit and its record, a store failure
+  or a second process. `ConsumableLedger::postgres()` reads and spends
+  the balances. The plain `redeem` also uses the Postgres table there
+  (no claim TTL; `claim_ttl` bounds an idle credit transaction).
+  `Store::as_postgres()` returns the Postgres backend of a store.
 - `rda::plugin::ReactionRoles`, a plugin that gives members roles for
   reacting to a message: `ReactionRoles::new().message(id).bind(emoji,
   role)`, per message in `ReactionRoleMode::Toggle` (removing the

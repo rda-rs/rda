@@ -191,17 +191,62 @@ What survives a crash:
 - **Consumed, not recorded:** the next sighting consumes again (Discord
   ignores it) or records the consume from the payload.
 
-The windows the ledger cannot close alone are a crash after your
-credit committed and before the ledger recorded it (a few
+On these stores, the windows the ledger cannot close alone are a crash
+after your credit committed and before the ledger recorded it (a few
 milliseconds) and a store that fails for that long: the next sighting
 credits again. Close it by making the
 credit idempotent per entitlement ID (a unique key on the ID in your
-database), which is why the entitlement is passed to the credit. A
+database), which is why the entitlement is passed to the credit, or
+use Postgres (below). A
 consumed entitlement the ledger never credited is never credited, so a
 ledger that lost its records does not hand out every past purchase
 again. Use a durable store: `Store::memory` forgets everything on
 restart. The records (`rda:ledger:{id}`) never expire: a ledger that
 forgot a purchase could credit it again from an old payload.
+
+### On Postgres: credit and record in one transaction
+
+On a store made with `Store::postgres` (or `Store::from_postgres`),
+`ConsumableLedger::new` uses a transactional ledger by itself. Its
+records live in the table `consumable_ledger`, keyed by the entitlement
+ID, and `redeem_transactional` gives your credit the open transaction
+that holds the entitlement and has written its record:
+
+```rust
+let outcome = ledger
+    .redeem_transactional(&ctx, &entitlement, async |entitlement, credit| {
+        if let Some(buyer) = entitlement.user_id {
+            credit.add_balance(buyer.get(), "coins", 100).await?;
+        }
+        Ok(())
+    })
+    .await?;
+
+// Later, in the shop command:
+let wallet = ledger.postgres().unwrap();
+let coins = wallet.balance(ctx.user_id().get(), "coins").await?;
+match wallet.spend(ctx.user_id().get(), "coins", 30).await? {
+    Some(left) => { /* hand out the item */ }
+    None => { /* not enough coins */ }
+}
+```
+
+The balance and the record commit together, so there is no
+double-credit window: a crash before the commit rolls both back (the
+next sighting credits), a crash after it leaves both (the next sighting
+only consumes), and a second process that sees the purchase at the same
+time gets `InProgress` while the first holds it and `AlreadyCredited`
+after. A failed commit is safe either way; the next sighting finds out
+whether it went through. Balances live in the `balances` table and
+never go below zero (`spend` returns `None` instead). To credit in
+tables of your own, enable the `tokio-postgres-07` feature and run your
+statements on `credit.connection()`: they commit with the record. The
+plain `redeem` also works on Postgres, but your credit then runs outside
+the transaction and keeps the small window described above.
+
+There is no claim to lapse on Postgres: a process that stops releases
+the purchase at once. `claim_ttl` bounds how long a credit transaction
+may sit idle before the server ends it (nothing is credited then).
 
 ## Test entitlements
 

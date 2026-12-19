@@ -77,6 +77,11 @@ struct Inner {
     /// Makes the identify queue the backend shares between processes, if
     /// it has one.
     identify: Option<IdentifyQueues>,
+    /// The Postgres backend, when the store was made from one with
+    /// [`Store::from_postgres`]: features with a transactional variant on
+    /// Postgres (the consumable ledger) use it.
+    #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+    postgres: Option<rda_postgres::PostgresStore>,
     clock: Arc<dyn Clock>,
     /// The cache TTL in nanoseconds, shared by every clone.
     ttl: AtomicU64,
@@ -144,6 +149,8 @@ impl Store {
                 leases: backend.clone(),
                 queues: backend,
                 identify,
+                #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+                postgres: None,
                 clock,
                 ttl: AtomicU64::new(nanos(DEFAULT_CACHE_TTL)),
                 cache: Mutex::default(),
@@ -346,9 +353,21 @@ impl Store {
     ///
     /// Like [`postgres`](Self::postgres), the client paces IDENTIFY
     /// through the database
-    /// ([`PostgresIdentifyQueue`](rda_postgres::PostgresIdentifyQueue)).
-    /// [`Store::new`] on a `PostgresStore` shares the state but not the
-    /// identify pacing.
+    /// ([`PostgresIdentifyQueue`](rda_postgres::PostgresIdentifyQueue)),
+    /// and a [`ConsumableLedger`] on the store credits each purchase in
+    /// one transaction with its record
+    /// ([`PostgresLedger`](rda_postgres::PostgresLedger)).
+    /// [`Store::new`] on a `PostgresStore` shares the state but neither
+    /// the identify pacing nor the transactional ledger.
+    ///
+    #[cfg_attr(
+        feature = "framework",
+        doc = "[`ConsumableLedger`]: crate::monetization::ConsumableLedger"
+    )]
+    #[cfg_attr(
+        not(feature = "framework"),
+        doc = "[`ConsumableLedger`]: crate#feature-flags"
+    )]
     #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
     pub fn from_postgres(store: rda_postgres::PostgresStore, clock: Arc<dyn Clock>) -> Self {
         let shared = store.clone();
@@ -359,7 +378,22 @@ impl Store {
                 max_concurrency,
             ))
         });
-        Self::with_identify(store, clock, Some(identify))
+        let postgres = store.clone();
+        let mut made = Self::with_identify(store, clock, Some(identify));
+        // Just made, so not shared yet.
+        if let Some(inner) = Arc::get_mut(&mut made.inner) {
+            inner.postgres = Some(postgres);
+        }
+        made
+    }
+
+    /// The Postgres backend, when the store was made with
+    /// [`postgres`](Self::postgres) or [`from_postgres`](Self::from_postgres)
+    /// (feature `postgres`); `None` for other backends, and for a
+    /// `PostgresStore` given to [`Store::new`].
+    #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+    pub fn as_postgres(&self) -> Option<&rda_postgres::PostgresStore> {
+        self.inner.postgres.as_ref()
     }
 
     /// The identify queue the backend shares between processes, for a bot
@@ -444,6 +478,8 @@ impl Store {
                 leases: Arc::clone(&self.inner.leases),
                 queues,
                 identify: self.inner.identify.clone(),
+                #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+                postgres: self.inner.postgres.clone(),
                 clock: Arc::clone(&self.inner.clock),
                 ttl: AtomicU64::new(self.inner.ttl.load(Ordering::Relaxed)),
                 cache: Mutex::default(),
@@ -461,6 +497,8 @@ impl Store {
                 leases,
                 queues: Arc::clone(&self.inner.queues),
                 identify: self.inner.identify.clone(),
+                #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+                postgres: self.inner.postgres.clone(),
                 clock: Arc::clone(&self.inner.clock),
                 ttl: AtomicU64::new(self.inner.ttl.load(Ordering::Relaxed)),
                 cache: Mutex::default(),

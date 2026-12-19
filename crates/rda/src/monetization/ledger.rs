@@ -25,6 +25,18 @@ const RECORD_RETRY_MAX: Duration = Duration::from_secs(5);
 
 use rda_http::error::codes::UNKNOWN_ENTITLEMENT;
 
+#[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+mod postgres;
+
+/// How a credited entitlement finished on Discord.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Finish {
+    /// Consumed now, or already consumed.
+    Consumed,
+    /// Deleted by Discord (a refund) before it was consumed.
+    Deleted,
+}
+
 /// What the ledger has recorded for an entitlement.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -112,6 +124,27 @@ pub enum Redemption {
 /// for one process; `Store::redis` or `Store::postgres` for several,
 /// where the compare-and-set of step 1 is atomic across processes).
 ///
+/// # On Postgres: one transaction
+///
+/// On a store made with `Store::postgres` or `Store::from_postgres`
+/// (feature `postgres`), the ledger is transactional instead
+/// (`rda_postgres::PostgresLedger`; records in the table
+/// `consumable_ledger`, not the key-value role): a redeem opens a
+/// transaction that holds the entitlement and writes its record, the
+/// credit runs, and both commit together. With
+/// `redeem_transactional`, whose credit runs **in** that transaction
+/// (adding to a balance in the `balances` table, or your own
+/// statements with the `tokio-postgres-07` feature), a purchase is
+/// credited exactly when its record exists: no crash, store failure or
+/// second process can credit it twice, and the window described below
+/// does not exist. A plain [`redeem`](Self::redeem) on Postgres still
+/// runs your credit outside the transaction, so a crash between your
+/// credit and the commit credits again, as below; there is no claim TTL
+/// (a stopped process releases the entitlement at once), and a credit
+/// transaction idle for longer than the [claim TTL](Self::claim_ttl) is
+/// ended by the server. A credit committed but not consumed (the
+/// process stopped in between) is consumed by the next sighting.
+///
 /// # How a purchase is redeemed, and what a crash leaves behind
 ///
 /// 1. **Claim**: write `Crediting` if the entitlement has no record
@@ -153,7 +186,8 @@ pub enum Redemption {
 ///   the claim TTL. Make the credit idempotent by entitlement ID, or
 ///   commit it in the same database transaction as a row keyed by the
 ///   entitlement ID, to close that window too. The entitlement is passed
-///   to the credit for this purpose.
+///   to the credit for this purpose. On Postgres, `redeem_transactional`
+///   does exactly that (see above).
 /// - [`Redemption::InProgress`] is the only outcome that is not final:
 ///   another delivery holds the claim, and its credit may still fail.
 /// - The records never expire: a ledger that forgot a consumed purchase
@@ -196,12 +230,22 @@ pub enum Redemption {
 pub struct ConsumableLedger {
     store: Store,
     claim_ttl: Duration,
+    /// The transactional ledger, on a Postgres store.
+    #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+    postgres: Option<rda_postgres::PostgresLedger>,
 }
 
 impl ConsumableLedger {
-    /// A ledger keeping its records in `store`.
+    /// A ledger keeping its records in `store`: transactional on a store
+    /// made with `Store::postgres` or `Store::from_postgres` (see the
+    /// [type docs](Self#on-postgres-one-transaction)), in the key-value
+    /// role otherwise.
     pub fn new(store: Store) -> Self {
         Self {
+            #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+            postgres: store
+                .as_postgres()
+                .map(|postgres| postgres.ledger().idle_timeout(DEFAULT_CLAIM_TTL)),
             store,
             claim_ttl: DEFAULT_CLAIM_TTL,
         }
@@ -212,20 +256,40 @@ impl ConsumableLedger {
     /// a credit still running when its claim lapses can be started a
     /// second time by another delivery. Shorter means a purchase
     /// interrupted by a crash is retried sooner.
+    ///
+    /// On Postgres it is the longest a credit transaction may sit idle,
+    /// waiting for your credit, before the server ends it (see
+    /// `PostgresLedger::idle_timeout`); a stopped process releases the
+    /// entitlement at once there.
     #[must_use]
     pub fn claim_ttl(mut self, ttl: Duration) -> Self {
         self.claim_ttl = ttl;
+        #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+        {
+            self.postgres = self.postgres.map(|ledger| ledger.idle_timeout(ttl));
+        }
         self
     }
 
     /// What the ledger has recorded for `entitlement`; `None` when it was
-    /// never credited (or a claim lapsed).
+    /// never credited (or a claim lapsed). On Postgres a credit running
+    /// now is not visible (`None`), and a finished one reads `Consumed`.
     ///
     /// # Errors
     ///
     /// The store's error, or an internal error for a record this version
     /// does not understand.
     pub async fn status(&self, entitlement: EntitlementId) -> Result<Option<LedgerStatus>> {
+        #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+        if let Some(ledger) = &self.postgres {
+            return Ok(ledger.entry(entitlement.get()).await?.map(|entry| {
+                if entry.finished.is_some() {
+                    LedgerStatus::Consumed
+                } else {
+                    LedgerStatus::Credited
+                }
+            }));
+        }
         let key = key(entitlement);
         match self.store.kv().get(&key).await? {
             Some(entry) => Ok(Some(LedgerStatus::decode(&entry.value, &key)?)),
@@ -264,6 +328,14 @@ impl ConsumableLedger {
         credit: impl AsyncFnOnce(&Entitlement) -> Result,
     ) -> Result<Redemption> {
         let http = via.as_http().clone();
+        #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+        if let Some(ledger) = &self.postgres {
+            return self
+                .redeem_postgres(ledger, &http, entitlement, async move |entitlement, _| {
+                    credit(entitlement).await
+                })
+                .await;
+        }
         let kv = self.store.kv();
         let key = key(entitlement.id);
         // Two rounds are enough: a lost compare-and-set means another
@@ -437,40 +509,15 @@ impl ConsumableLedger {
         }
     }
 
-    /// Consumes `entitlement` on Discord, unless its payload says it is
-    /// consumed or deleted, and records `Consumed` over the record at
-    /// `version`. An entitlement Discord no longer knows (deleted since the
-    /// payload was sent) counts as done.
+    /// Consumes `entitlement` on Discord (see [`consume_on_discord`]) and
+    /// records `Consumed` over the record at `version`.
     async fn consume(
         &self,
         http: &rda_http::client::Http,
         entitlement: &Entitlement,
         version: u64,
     ) -> Result {
-        if entitlement.consumed != Some(true) && !entitlement.deleted {
-            // discord: developers/resources/entitlement.mdx, "Consume an
-            // Entitlement" (204 No Content; a repeat changes nothing).
-            match http
-                .api()
-                .consume_entitlement(entitlement.application_id, entitlement.id.cast())
-                .await
-            {
-                Ok(()) => {}
-                Err(error) if error.code() == Some(UNKNOWN_ENTITLEMENT) => {
-                    tracing::info!(
-                        entitlement = entitlement.id.get(),
-                        "a credited entitlement was deleted before it was consumed"
-                    );
-                }
-                Err(error) => {
-                    return Err(Error::from(error).context(format!(
-                        "consuming entitlement {} after crediting it (the credit is recorded \
-                         and is not repeated; redeem it again to retry the consume)",
-                        entitlement.id
-                    )));
-                }
-            }
-        }
+        consume_on_discord(http, entitlement).await?;
         let consumed = LedgerStatus::Consumed.encode().to_vec();
         match self
             .store
@@ -487,6 +534,42 @@ impl ConsumableLedger {
             Err(error) if !error.is_conflict() => Err(error.into()),
             _ => Ok(()),
         }
+    }
+}
+
+/// Consumes `entitlement` on Discord, unless its payload says it is
+/// consumed or deleted; returns how it finished. An entitlement Discord no
+/// longer knows (deleted since the payload was sent) counts as deleted.
+async fn consume_on_discord(
+    http: &rda_http::client::Http,
+    entitlement: &Entitlement,
+) -> Result<Finish> {
+    if entitlement.deleted {
+        return Ok(Finish::Deleted);
+    }
+    if entitlement.consumed == Some(true) {
+        return Ok(Finish::Consumed);
+    }
+    // discord: developers/resources/entitlement.mdx, "Consume an
+    // Entitlement" (204 No Content).
+    match http
+        .api()
+        .consume_entitlement(entitlement.application_id, entitlement.id.cast())
+        .await
+    {
+        Ok(()) => Ok(Finish::Consumed),
+        Err(error) if error.code() == Some(UNKNOWN_ENTITLEMENT) => {
+            tracing::info!(
+                entitlement = entitlement.id.get(),
+                "a credited entitlement was deleted before it was consumed"
+            );
+            Ok(Finish::Deleted)
+        }
+        Err(error) => Err(Error::from(error).context(format!(
+            "consuming entitlement {} after crediting it (the credit is recorded and is not \
+             repeated; redeem it again to retry the consume)",
+            entitlement.id
+        ))),
     }
 }
 
