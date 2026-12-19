@@ -20,6 +20,10 @@
 
 use std::fmt;
 
+mod clean;
+
+pub use self::clean::{ContentSafe, MentionNames, content_safe, strip_markdown};
+
 use crate::id::{ChannelId, CommandId, EmojiId, GuildId, MessageId, RoleId, UserId};
 use crate::timestamp::Timestamp;
 

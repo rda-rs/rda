@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_model::format::strip_markdown(text)` removes Discord's markdown
+  markers (emphasis, spoilers, code fences and a block's language line,
+  quotes, headings, subtext, list bullets, masked links, escapes) and
+  keeps the text; code is kept exactly, and `10 * 5` or `snake_case`
+  stay as typed. `format::content_safe(text, &ContentSafe, &names)`
+  writes user, role and channel mentions as `@name` / `#name` from a
+  `MentionNames` lookup (unknown IDs become `@unknown-user`,
+  `@unknown-role`, `#unknown-channel`) and breaks `@everyone` and
+  `@here`; names put in cannot ping either.
 - Parsing mentions and invites: `Mention::parse(text)` reads `<@id>`,
   `<@!id>`, `<@&id>` and `<#id>`; `UserId::from_mention`,
   `RoleId::from_mention` and `ChannelId::from_mention` read one kind.
