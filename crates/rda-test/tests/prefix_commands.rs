@@ -1784,3 +1784,29 @@ async fn pairs_and_code_blocks_are_read_from_the_text() {
     );
     running.stop_within(LIMIT).await;
 }
+
+#[test]
+fn prefix_forms_describe_how_their_parameters_are_typed() {
+    use rda::interaction::command::Command;
+    use rda::interaction::prefix::PrefixArgKind;
+
+    let usage = |command: &dyn Command| command.prefix().unwrap().usage().unwrap();
+    assert_eq!(usage(&tag), "tag <users...> [--silent] [text...]");
+    assert_eq!(usage(&ping), "ping [--loud]");
+    assert_eq!(usage(&make_embed), "make_embed <fields (key=value ...)>");
+    assert_eq!(usage(&count_lines), "count_lines <code (code block)>");
+    assert_eq!(usage(&roll), "roll [sides]");
+    assert_eq!(usage(&echo), "echo <times> <text...>");
+    assert_eq!(usage(&secret), "secret");
+    let args = tag.prefix().unwrap().args.unwrap();
+    let kinds: Vec<_> = args.iter().map(|arg| arg.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            PrefixArgKind::Greedy,
+            PrefixArgKind::Flag,
+            PrefixArgKind::Rest
+        ]
+    );
+    assert!(args[0].required && !args[1].required && !args[2].required);
+}

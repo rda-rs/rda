@@ -910,6 +910,10 @@ fn prefix_methods(
             let (__text, __flags) = #private::prefix_flags(&__text, &[#(#flag_names),*])?;
         }
     });
+    let usage = options
+        .iter()
+        .filter(|option| !option.extractor_only)
+        .map(|option| prefix_arg(option, &private));
     let rules = args.top.prefix_rules(&private);
     let run_checks = args.top.run_checks(&private);
     let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
@@ -960,6 +964,7 @@ fn prefix_methods(
             ::core::option::Option::Some(
                 #private::PrefixSpec::new(#name)
                     .aliases::<&str>([#(#aliases),*])
+                    .args([#(#usage),*])
                     #rules
             )
         }
@@ -982,6 +987,37 @@ fn prefix_methods(
             })
         }
     })
+}
+
+/// The `PrefixArg` of an option: how the help shows it in the usage line.
+fn prefix_arg(option: &OptionParam, private: &TokenStream) -> TokenStream {
+    let OptionParam { name, desc, .. } = option;
+    let ty = option.read_ty();
+    let (kind, hint) = if option.rest {
+        (
+            quote!(Rest),
+            quote!(<#ty as #private::PrefixRest<_>>::USAGE_HINT),
+        )
+    } else if option.greedy {
+        (
+            quote!(Greedy),
+            quote!(<#ty as #private::PrefixGreedy<_>>::USAGE_HINT),
+        )
+    } else if option.flag {
+        (quote!(Flag), quote!(::core::option::Option::None))
+    } else {
+        (
+            quote!(One),
+            quote!(<#ty as #private::PrefixParam<_>>::USAGE_HINT),
+        )
+    };
+    let required = !option.optional && option.default.is_none();
+    quote! {
+        #private::PrefixArg::new(#name, #private::PrefixArgKind::#kind)
+            .description(#desc)
+            .required_if(#required)
+            .hint_if(#hint)
+    }
 }
 
 /// A check of the option's `min`, `max`, `min_length` and `max_length`,
@@ -1527,6 +1563,12 @@ mod tests {
         assert!(!output.contains("compile_error"), "{output}");
         assert!(output.contains("prefix_greedy"), "{output}");
         assert!(output.contains("prefix_flags"), "{output}");
+        assert!(output.contains("PrefixArgKind :: Greedy"), "{output}");
+        assert!(output.contains("PrefixArgKind :: Flag"), "{output}");
+        assert!(
+            output.contains("PrefixGreedy < _ >> :: USAGE_HINT"),
+            "{output}"
+        );
         let failures = [
             (
                 quote!(prefix),

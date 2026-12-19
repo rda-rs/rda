@@ -74,6 +74,7 @@ impl From<args::CodeBlock<'_>> for CodeBlock {
 
 impl FromArg for CodeBlock {
     const EXPECTED: &'static str = "a code block";
+    const USAGE_HINT: Option<&'static str> = Some("code block");
 
     fn from_arg(text: &str) -> Result<Self, ArgErrorKind> {
         args::CodeBlock::parse(text.trim())
@@ -189,6 +190,7 @@ impl KeyValueArgs {
 
 impl FromArg for KeyValueArgs {
     const EXPECTED: &'static str = "key=value pairs";
+    const USAGE_HINT: Option<&'static str> = Some("key=value ...");
 
     fn from_arg(text: &str) -> Result<Self, ArgErrorKind> {
         Self::parse(text)

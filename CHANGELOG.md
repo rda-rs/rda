@@ -17,6 +17,13 @@ All crates in the workspace share one version and one changelog.
   `tasks.of::<my_task>()` from `ctx.tasks()` (every handler context) or
   `client.tasks()`. Control is local to the process; cluster tasks
   refuse it with `TaskControlError::Cluster`.
+- `PrefixSpec::args` lists how a prefix command's parameters are typed
+  (`PrefixArg`: one value, the rest of the text, a greedy list or a
+  `--flag`, required or not, with a description and a hint), and
+  `PrefixSpec::usage()` renders it (`ban <user> [reason...]`).
+  `#[command(prefix)]` fills it in. `FromArg::USAGE_HINT` gives a type's
+  hint: `CodeBlock` shows as `<code (code block)>`, `KeyValueArgs` as
+  `<fields (key=value ...)>`.
 - `#[task(count = n)]` (`TaskOptions::count`) stops a task after `n`
   runs in the process, and `before = path` / `after = path`
   (`TaskOptions::before`, `TaskOptions::after`) run once before its first

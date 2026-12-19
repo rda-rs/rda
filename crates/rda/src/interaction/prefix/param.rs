@@ -33,6 +33,10 @@ pub struct ObjectMarker;
             interaction"
 )]
 pub trait PrefixParam<M>: Sized {
+    /// How the parameter is typed, for the usage line of the help (see
+    /// [`FromArg::USAGE_HINT`]).
+    const USAGE_HINT: Option<&'static str> = None;
+
     /// Reads the parameter for one use.
     ///
     /// # Errors
@@ -42,6 +46,8 @@ pub trait PrefixParam<M>: Sized {
 }
 
 impl<T: FromArg + MaybeSend + 'static> PrefixParam<ArgMarker> for T {
+    const USAGE_HINT: Option<&'static str> = T::USAGE_HINT;
+
     fn prefix_read<'a>(_: &'a Ctx, args: &'a mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
         let value = args.parse::<T>().map_err(arg_error);
         Box::pin(async move { value })
@@ -49,6 +55,8 @@ impl<T: FromArg + MaybeSend + 'static> PrefixParam<ArgMarker> for T {
 }
 
 impl<T: FromArg + MaybeSend + 'static> PrefixParam<OptionalMarker> for Option<T> {
+    const USAGE_HINT: Option<&'static str> = T::USAGE_HINT;
+
     fn prefix_read<'a>(_: &'a Ctx, args: &'a mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
         let value = args.optional::<T>().map_err(arg_error);
         Box::pin(async move { value })
@@ -69,6 +77,10 @@ impl<T: HybridExtract + MaybeSend + 'static> PrefixParam<ExtractMarker> for T {
             of one"
 )]
 pub trait PrefixRest<M>: Sized {
+    /// How the parameter is typed, for the usage line of the help (see
+    /// [`FromArg::USAGE_HINT`]).
+    const USAGE_HINT: Option<&'static str> = None;
+
     /// Reads all the text that is left.
     ///
     /// # Errors
@@ -79,12 +91,16 @@ pub trait PrefixRest<M>: Sized {
 }
 
 impl<T: FromArg> PrefixRest<ArgMarker> for T {
+    const USAGE_HINT: Option<&'static str> = T::USAGE_HINT;
+
     fn prefix_rest(args: &mut Args<'_>) -> Result<Self> {
         args.rest_as::<T>().map_err(arg_error)
     }
 }
 
 impl<T: FromArg> PrefixRest<OptionalMarker> for Option<T> {
+    const USAGE_HINT: Option<&'static str> = T::USAGE_HINT;
+
     fn prefix_rest(args: &mut Args<'_>) -> Result<Self> {
         if args.is_empty() {
             return Ok(None);
@@ -102,6 +118,10 @@ impl<T: FromArg> PrefixRest<OptionalMarker> for Option<T> {
             as, such as `Vec<UserId>` or `Vec<Member>`"
 )]
 pub trait PrefixGreedy<M>: Sized {
+    /// How the parameter is typed, for the usage line of the help (see
+    /// [`FromArg::USAGE_HINT`]).
+    const USAGE_HINT: Option<&'static str> = None;
+
     /// Reads one value or more, stopping before the first argument that
     /// does not parse.
     ///
@@ -116,6 +136,8 @@ where
     T: PrefixParam<M1> + MaybeSend,
     Option<T>: PrefixParam<M2>,
 {
+    const USAGE_HINT: Option<&'static str> = <T as PrefixParam<M1>>::USAGE_HINT;
+
     fn prefix_greedy<'a>(ctx: &'a Ctx, args: &'a mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
         Box::pin(async move {
             // The first value is required: its error says what was
