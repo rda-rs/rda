@@ -429,6 +429,67 @@ async fn automod_rules_are_created_for_each_trigger() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn member_profile_rules_check_profiles_and_block_interactions() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, RULES, MockResponse::json(200, rule_json()));
+    discord.respond_always(Method::Patch, RULE, MockResponse::json(200, rule_json()));
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let log = ChannelId::new(40).unwrap();
+    let rule = AutoModerationRuleId::new(30).unwrap();
+
+    guild
+        .create_automod_rule(
+            &http,
+            "Profiles",
+            AutoModTrigger::member_profile(["*discord.gg*"])
+                .regex([r"free\s+nitro"])
+                .allow(["discord.gg/rda"]),
+        )
+        .action(AutoModAction::block_interactions())
+        .action(AutoModAction::alert(log))
+        .await
+        .unwrap();
+    guild
+        .edit_automod_rule(&http, rule)
+        .trigger(AutoModTrigger::member_profile(["spam*"]))
+        .await
+        .unwrap();
+    let timeout = guild
+        .create_automod_rule(&http, "Profiles", AutoModTrigger::member_profile(["a"]))
+        .action(AutoModAction::timeout(Duration::from_secs(60)))
+        .await
+        .unwrap_err();
+    let allow = guild
+        .create_automod_rule(
+            &http,
+            "Profiles",
+            AutoModTrigger::member_profile(["a"]).allow(vec!["b"; 101]),
+        )
+        .action(AutoModAction::block_interactions())
+        .await
+        .unwrap_err();
+
+    assert!(timeout.is_user(), "{timeout}");
+    assert!(allow.is_user(), "{allow}");
+    let posts = discord.calls_to(Method::Post, RULES);
+    assert_eq!(posts.len(), 1);
+    assert_eq!(
+        body(&posts[0]),
+        json!({
+            "name": "Profiles", "event_type": 2, "trigger_type": 6,
+            "trigger_metadata": {"keyword_filter": ["*discord.gg*"],
+                "regex_patterns": [r"free\s+nitro"], "allow_list": ["discord.gg/rda"]},
+            "actions": [{"type": 4}, {"type": 2, "metadata": {"channel_id": "40"}}]
+        })
+    );
+    assert_eq!(
+        body(&discord.calls_to(Method::Patch, RULE)[0]),
+        json!({"trigger_metadata": {"keyword_filter": ["spam*"]}})
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn automod_rules_are_listed_edited_and_deleted() {
     let discord = MockDiscord::new();
     discord.respond(

@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `AutoModTrigger::member_profile(keywords)` creates auto moderation
+  rules that check member profiles (with `regex` and `allow` like keyword
+  rules), and `AutoModAction::block_interactions()` keeps a flagged
+  member from using text, voice and other interactions.
 - `rda::playback::PlaybackControl` (features `voice` or `lavalink`): the
   playback commands a voice `TrackHandle` and a Lavalink `Player` share
   (`pause`, `resume`, `stop`, `seek`, `set_volume` in percent with 100

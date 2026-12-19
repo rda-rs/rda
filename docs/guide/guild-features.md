@@ -117,6 +117,7 @@ Discord creates rules **disabled** unless `.enabled(true)` is set.
 | `AutoModTrigger::spam()` | Messages Discord considers spam | none |
 | `AutoModTrigger::presets([..])` | Discord's word lists: profanity, sexual content, slurs | `.allow([..])` (1000 words) |
 | `AutoModTrigger::mention_spam(limit)` | More than `limit` (up to 50) distinct mentions | `.raid_protection(true)` |
+| `AutoModTrigger::member_profile([..])` | Member profiles (names and the like) with those words, checked when a member joins or edits their profile | `.regex([..])`, `.allow([..])` (100 words) |
 
 A guild can have up to six keyword rules and one rule of each other
 kind.
@@ -126,6 +127,7 @@ kind.
 | `AutoModAction::block()`, `block_with(text)` | Blocks the message, optionally telling the author why (150 characters) |
 | `AutoModAction::alert(channel)` | Posts the flagged content to a channel |
 | `AutoModAction::timeout(duration)` | Times the author out, up to 28 days; only on keyword and mention spam rules, and the bot needs Moderate Members |
+| `AutoModAction::block_interactions()` | Keeps the member from using text, voice and other interactions; the usual action of a member profile rule |
 
 `edit_automod_rule(rule)` changes the name, the trigger's settings (the
 kind of trigger cannot change), the actions, the exempt roles and
