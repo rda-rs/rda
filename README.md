@@ -26,6 +26,66 @@ restart-safe components and a test kit for bots.
 Bot tokens and OAuth2 bearer tokens only: RDA does not support user-account
 automation (self-bots).
 
+## A first bot
+
+```toml
+[dependencies]
+rda = { git = "https://github.com/rda-rs/rda" }
+```
+
+```rust,no_run
+use rda::prelude::*;
+
+/// Says hello
+#[command]
+async fn hello(ctx: Ctx) -> Result {
+    ctx.reply(format!("Hello, {}!", ctx.user_id().mention()))
+        .await?;
+    Ok(())
+}
+
+#[rda::main]
+async fn main() -> Result {
+    Client::from_env()?
+        .commands(hello)
+        .on(async |ready: Ready| {
+            println!("Logged in as {}", ready.user.username);
+            Ok(())
+        })
+        .run()
+        .await
+}
+```
+
+Run it with the bot token in `RDA_TOKEN` and type `/hello` in a server the
+bot is in. The doc comment becomes the command's description, commands are
+synced to Discord at startup (only changes are sent), and Ctrl-C shuts the
+bot down cleanly. [Getting started](docs/guide/getting-started.md) walks
+through creating the application and inviting the bot; `rda new` sets up a
+project for you.
+
+## What's included
+
+- **Commands:** slash commands with typed options, choices, autocomplete,
+  subcommand groups and context menus; prefix commands from the same
+  function (`!roll 20`); checks, cooldowns and a built-in help.
+- **Components and modals:** buttons, select menus and forms routed by
+  custom ID, Views with typed actions that keep working after a restart,
+  Components V2 layouts, pagination and confirmation prompts.
+- **Messages and servers:** embeds, files, polls, stickers and voice
+  messages; moderation helpers that check permissions and the role
+  hierarchy before a request is sent; threads, webhooks, scheduled events,
+  auto moderation, onboarding and more.
+- **Background work:** recurring tasks (fixed rate, cron with time zones),
+  retried background jobs and multi-step flows that survive restarts.
+- **Voice:** music through Lavalink, or voice without Lavalink with DAVE
+  end-to-end encryption.
+- **Production:** a cache with per-resource policies, per-server settings,
+  Redis or Postgres stores for several processes, a REST and gateway proxy,
+  metrics, zero-downtime deploys and HTTP-mode bots (Cloudflare Workers).
+- **Testing:** a test kit that runs bots against a fake Discord, with a
+  controllable clock, recording and replay.
+
 ## Crates
 
 | Crate | Purpose |
@@ -72,22 +132,30 @@ automation (self-bots).
 | Discord API | v10 (REST and gateway) |
 | Runtime | Tokio |
 
-Feature flags of the `rda` crate:
+Commonly used feature flags of the `rda` crate:
 
 | Feature | Default | Enables |
 |---|---|---|
-| `gateway` | yes | The gateway client, events, commands, components and modals |
+| `gateway` | yes | The gateway client, events, prefix commands, tasks and jobs |
+| `framework` | yes | Commands, components, modals and middleware (shared with HTTP-mode bots) |
 | `cache` | yes | The in-memory cache |
 | `compress-zlib` | yes | Gateway traffic compression (pure Rust) |
-| `compress-zstd` | no | zstd gateway compression (compiles C) |
+| `tls-aws-lc` | yes | TLS through aws-lc-rs (needs a C toolchain) |
+| `tls-ring` | no | TLS through ring instead (use with `default-features = false`) |
+| `http-mode` | no | Receive interactions on an Interactions Endpoint URL |
+| `voice` | no | Voice without Lavalink, with DAVE encryption (builds libopus: CMake and a C compiler) |
+| `lavalink` | no | Music through Lavalink v4 |
+| `cron` | no | Cron schedules with time zones for recurring tasks |
+| `flows` | no | Multi-step interactions that survive restarts |
+| `redis`, `postgres` | no | Shared stores for bots that run in several processes |
 | `i18n` | no | Command and reply translations from Fluent files |
 | `telemetry` | no | `rda::telemetry::init()`: one-call log setup (RUST_LOG, text or JSON lines) |
-| `test-util` | no | Test helpers (never in production builds) |
+| `full` | no | Every stable feature with the preferred backends |
 
-Details, including build requirements and the features of the lower-level
-crates: [docs/guide/compatibility.md](docs/guide/compatibility.md). What the
-semver promise covers, how Discord's deprecations reach you and which
-releases receive fixes: [docs/guide/stability.md](docs/guide/stability.md).
+The full list, including build requirements and the features of the
+lower-level crates: [docs/guide/compatibility.md](docs/guide/compatibility.md).
+What the semver promise covers, how Discord's deprecations reach you and
+which releases receive fixes: [docs/guide/stability.md](docs/guide/stability.md).
 
 ## Security
 
