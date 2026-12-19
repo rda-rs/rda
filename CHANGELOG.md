@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Workers on `Broker::redis` take each interaction's claim in Redis
+  before the initial response. When the gateway proxy deferred the
+  interaction first, the responder continues on the deferred path (a
+  `reply` fills in the placeholder, an `update` edits the message, a
+  modal returns `ModalTooLate`) and counts
+  `rda_interaction_claims_lost_total`. The worker also publishes which
+  commands, components and modals the proxy may defer, from their
+  `defer` and `ephemeral` settings.
+- `CommandSpec::has_subcommands()` tells whether a command is a group.
 - `rda_redis::broker::claims` (feature `unstable-broker`): a claim key
   per interaction (`InteractionClaims::claim`, `SET NX`, kept 15
   minutes) that decides whether a worker or the gateway proxy sends the

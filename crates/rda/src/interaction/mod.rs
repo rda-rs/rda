@@ -29,7 +29,7 @@ pub mod prefix;
 pub mod prompt;
 pub mod reply;
 pub mod resolved;
-mod responder;
+pub(crate) mod responder;
 pub mod router;
 pub mod scope;
 pub mod view;

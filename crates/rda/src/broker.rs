@@ -57,6 +57,31 @@
 //! and member requests. A partition the worker gives up is dropped from its
 //! cache.
 //!
+//! # Interactions deferred by the gateway proxy
+//!
+//! A worker that falls behind may read an interaction too late to answer
+//! it within Discord's 3 seconds. `rda-proxy gateway --auto-defer-after 2s`
+//! (Redis broker only) then defers interactions that no worker has read
+//! that long after they were published. A worker on [`Broker::redis`]
+//! takes part on its own, nothing to configure:
+//!
+//! - Before its initial response, each interaction's responder takes the
+//!   interaction's claim in Redis. Whoever claims first answers first; a
+//!   worker that finds the proxy's claim continues as if it had deferred
+//!   itself: a `reply` fills in the "thinking..." placeholder, a component
+//!   `update` edits the message, and a modal fails with
+//!   [`ResponseError::ModalTooLate`](crate::interaction::ResponseError::ModalTooLate).
+//!   Such a lost claim is counted as `rda_interaction_claims_lost_total`.
+//!   When Redis does not answer the claim within half a second, the worker
+//!   answers anyway (the proxy cannot claim without Redis either).
+//! - The worker publishes which commands, components and modals the proxy
+//!   may defer, and how: the automatic defer each would get on the worker
+//!   (`defer` and `ephemeral` of `#[command]` and `#[component]`, falling
+//!   back to the client's defaults). Commands and components with
+//!   `defer = off`, groups whose subcommands set their own settings,
+//!   autocomplete, in-memory Views and handlers that are not a router are
+//!   never deferred by the proxy.
+//!
 //! See [`rda_gateway::source::log`] and, with `unstable-broker`, the Redis broker
 //! module of `rda-redis` for how delivery, failover and deduplication work.
 
@@ -83,7 +108,9 @@ use rda_http::proxy::{ProxySecret, ProxyTls};
 #[cfg(feature = "unstable-broker")]
 use rda_redis::RedisStore;
 #[cfg(feature = "unstable-broker")]
-use rda_redis::broker::{DEFAULT_PARTITIONS, EnvelopeKeys, RedisBroker};
+use rda_redis::broker::claims::{ClaimHolder, DeferRegistry};
+#[cfg(feature = "unstable-broker")]
+use rda_redis::broker::{DEFAULT_PARTITIONS, EnvelopeKeys, InteractionClaims, RedisBroker};
 #[cfg(feature = "unstable-broker")]
 use rda_rt::tokio::{Cancellation, RealClock};
 
@@ -117,6 +144,7 @@ impl Broker {
             snapshots: Vec::new(),
             snapshot_secret: None,
             snapshot_tls: None,
+            link: ClaimLink::default(),
             #[cfg(feature = "cache")]
             cache: None,
         }
@@ -142,6 +170,9 @@ pub struct RedisSource {
     snapshots: Vec<String>,
     snapshot_secret: Option<ProxySecret>,
     snapshot_tls: Option<ProxyTls>,
+    /// The interaction claims and defer registry shared with the client's
+    /// interaction worker.
+    link: ClaimLink,
     /// The client's cache, given by the client before the run.
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
@@ -149,6 +180,12 @@ pub struct RedisSource {
 
 #[cfg(feature = "unstable-broker")]
 impl RedisSource {
+    /// The link the client's interaction worker takes interaction claims
+    /// through and hands its defer registry over.
+    pub(crate) fn claim_link(&self) -> ClaimLink {
+        self.link.clone()
+    }
+
     /// The consumer group (default `bot`). The workers of one bot use one
     /// group; a second group receives every event again, for a separate
     /// application on the same events.
@@ -299,6 +336,7 @@ impl EventSource for RedisSource {
             if let Some(keys) = self.keys {
                 broker = broker.keys(keys);
             }
+            self.link.connected(broker.interaction_claims());
             let partitions = self.partitions;
             let mut consumer = broker.consumer(&self.group).clock(Arc::clone(&clock));
             if let Some(ttl) = self.lease_ttl {
@@ -312,7 +350,7 @@ impl EventSource for RedisSource {
                     self.snapshot_secret.clone(),
                     self.snapshot_tls.clone(),
                     partitions,
-                    clock,
+                    Arc::clone(&clock),
                 ) {
                     Ok(warmup) => consumer = consumer.hooks(Arc::new(warmup)),
                     Err(error) => {
@@ -324,10 +362,18 @@ impl EventSource for RedisSource {
                 }
             }
             #[cfg(not(feature = "cache"))]
-            let _ = (partitions, clock);
+            let _ = partitions;
             *self.commands.lock().unwrap_or_else(PoisonError::into_inner) =
                 Some(Arc::new(consumer.commands()));
-            let result = Box::new(consumer).run(deliveries, cancel).await;
+            // The registry is republished for as long as the consumer runs;
+            // that branch never completes on its own.
+            let registry = self
+                .link
+                .publish_registry(Arc::clone(&clock), cancel.clone());
+            let result = tokio::select! {
+                result = Box::new(consumer).run(deliveries, cancel) => result,
+                () = registry => unreachable!("the registry loop never ends"),
+            };
             self.commands
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -522,6 +568,107 @@ mod warm {
             "reading the partition without a gateway proxy's guilds; they fill in as their events arrive"
         );
         None
+    }
+}
+
+/// How long the published defer registry lasts without being published
+/// again.
+#[cfg(feature = "unstable-broker")]
+const REGISTRY_TTL: Duration = Duration::from_secs(5 * 60);
+/// How often a running worker publishes its defer registry again.
+#[cfg(feature = "unstable-broker")]
+const REGISTRY_REFRESH: Duration = Duration::from_secs(60);
+
+/// What a worker's Redis source shares with the client's interaction
+/// worker: the interaction claims once connected, taken before each
+/// initial response so a gateway proxy that defers interactions itself
+/// (`rda-proxy gateway --auto-defer-after`) never answers next to the
+/// worker, and the defer registry that tells the proxy which interactions
+/// it may defer. Cheap to clone: clones share the state.
+#[cfg(feature = "unstable-broker")]
+#[derive(Clone, Default)]
+pub(crate) struct ClaimLink(Arc<LinkState>);
+
+#[cfg(feature = "unstable-broker")]
+#[derive(Default)]
+struct LinkState {
+    claims: Mutex<Option<InteractionClaims>>,
+    registry: Mutex<Option<DeferRegistry>>,
+}
+
+#[cfg(feature = "unstable-broker")]
+impl ClaimLink {
+    /// The claim hook for the worker's responders. Until the source is
+    /// connected, and when Redis fails, it lets the worker answer: the
+    /// proxy cannot claim without Redis either.
+    pub(crate) fn hook(&self) -> crate::interaction::responder::ClaimHook {
+        use crate::interaction::responder::ClaimedBy;
+        let link = self.clone();
+        Arc::new(move |interaction| {
+            let claims = link
+                .0
+                .claims
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            Box::pin(async move {
+                let claims = claims?;
+                match claims.claim(interaction.get(), ClaimHolder::Worker).await {
+                    Ok(None) => None,
+                    Ok(Some(ClaimHolder::Deferred { ephemeral })) => {
+                        Some(ClaimedBy::Deferred { ephemeral })
+                    }
+                    Ok(Some(ClaimHolder::DeferredUpdate)) => Some(ClaimedBy::DeferredUpdate),
+                    Ok(Some(_)) => Some(ClaimedBy::Worker),
+                    Err(error) => {
+                        tracing::debug!(%error, "cannot take the interaction's claim; answering anyway");
+                        None
+                    }
+                }
+            })
+        })
+    }
+
+    /// Sets the defer registry to publish; `None` publishes none (the
+    /// handler is not a router, so nothing is known about it).
+    pub(crate) fn set_registry(&self, registry: Option<DeferRegistry>) {
+        *self
+            .0
+            .registry
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = registry;
+    }
+
+    fn connected(&self, claims: InteractionClaims) {
+        *self.0.claims.lock().unwrap_or_else(PoisonError::into_inner) = Some(claims);
+    }
+
+    /// Publishes the registry every [`REGISTRY_REFRESH`]; once `cancel`
+    /// fires it stops publishing but never returns.
+    async fn publish_registry(&self, clock: Arc<dyn Clock>, cancel: Cancellation) {
+        loop {
+            let registry = self
+                .0
+                .registry
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            let claims = self
+                .0
+                .claims
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            if let (Some(registry), Some(claims)) = (registry, claims)
+                && let Err(error) = claims.publish_registry(&registry, REGISTRY_TTL).await
+            {
+                tracing::warn!(%error, "cannot publish the defer registry for the gateway proxy; retrying");
+            }
+            tokio::select! {
+                () = cancel.cancelled() => std::future::pending::<()>().await,
+                () = clock.sleep(REGISTRY_REFRESH) => {}
+            }
+        }
     }
 }
 

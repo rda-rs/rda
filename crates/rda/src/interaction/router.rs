@@ -607,6 +607,23 @@ pub struct Router {
     current_scope: Option<usize>,
     /// The commands that also run from messages.
     prefix_routes: Vec<Arc<super::prefix::PrefixRoute>>,
+    /// Every route with the settings all of its uses share, or `None`
+    /// when they may differ (a group whose subcommands set their own):
+    /// what a gateway proxy may defer for the workers.
+    #[cfg_attr(not(feature = "unstable-broker"), allow(dead_code))]
+    defer_hints: Vec<(DeferTarget, Option<ResponseSettings>)>,
+}
+
+/// The interactions a route answers, for [`Router::defer_hints`].
+#[derive(Clone, Debug)]
+#[cfg_attr(not(feature = "unstable-broker"), allow(dead_code))]
+enum DeferTarget {
+    /// The command of this name, of this command type or of all.
+    Command(Option<u8>, String),
+    /// Components whose custom ID starts with this prefix.
+    Component(String),
+    /// Modals whose custom ID starts with this prefix.
+    Modal(String),
 }
 
 impl fmt::Debug for Router {
@@ -642,6 +659,7 @@ impl Router {
             plugin_scopes: Vec::new(),
             current_scope: None,
             prefix_routes: Vec::new(),
+            defer_hints: Vec::new(),
             states: {
                 let mut states = States::default();
                 states.insert(super::cooldown::CommandCooldowns::default());
@@ -740,6 +758,9 @@ impl Router {
         let spec = command.spec();
         let name = spec.name().to_owned();
         let kind = i64::from(spec.kind().value());
+        // A group's subcommands may each set their own.
+        let fixed = (!spec.has_subcommands()).then(|| command.settings());
+        let target = DeferTarget::Command(Some(spec.kind().value()), name.clone());
         let slash = spec.kind() == CommandKind::Slash;
         self.bot_permissions |= command.all_bot_permissions();
         let command = Arc::new(command);
@@ -769,6 +790,7 @@ impl Router {
             // Discord never sends an interaction for it.
             return self;
         }
+        self.defer_hints.push((target, fixed));
         let for_autocomplete = Arc::clone(&command);
         let for_settings = Arc::clone(&command);
         let for_scopes = Arc::clone(&command);
@@ -824,6 +846,8 @@ impl Router {
     pub fn register_component(mut self, component: impl Component) -> Self {
         let prefix = component.prefix();
         let settings = component.settings();
+        self.defer_hints
+            .push((DeferTarget::Component(prefix.into()), Some(settings)));
         let mut route =
             self.route(move |interaction: IncomingInteraction| component.call(interaction));
         route.settings = Some(Box::new(move |_: &IncomingInteraction| settings));
@@ -836,6 +860,8 @@ impl Router {
     pub fn register_modal(mut self, handler: impl Component) -> Self {
         let prefix = handler.prefix();
         let settings = handler.settings();
+        self.defer_hints
+            .push((DeferTarget::Modal(prefix.into()), Some(settings)));
         let mut route =
             self.route(move |interaction: IncomingInteraction| handler.call(interaction));
         route.settings = Some(Box::new(move |_: &IncomingInteraction| settings));
@@ -858,6 +884,40 @@ impl Router {
                 listed.spec = spec.clone();
             }
         }
+    }
+
+    /// What a gateway proxy may defer for the workers running this router,
+    /// with `fallback` for the settings no route sets: each route's
+    /// automatic defer, as the worker would send it. A group whose
+    /// subcommands may set their own is never deferred by the proxy.
+    #[cfg(feature = "unstable-broker")]
+    pub(crate) fn defer_registry(
+        &self,
+        fallback: ResponseSettings,
+    ) -> rda_redis::broker::claims::DeferRegistry {
+        use super::command::Defer;
+        use rda_redis::broker::claims::{DeferMode, DeferRegistry};
+        let mut registry = DeferRegistry::new();
+        for (target, settings) in &self.defer_hints {
+            let mode = match settings.map(|settings| settings.or(fallback)) {
+                None => DeferMode::Off,
+                Some(settings) => {
+                    let ephemeral = settings.ephemeral == Some(true);
+                    match settings.defer {
+                        Some(Defer::Auto) => DeferMode::Auto { ephemeral },
+                        Some(Defer::Ephemeral) => DeferMode::Auto { ephemeral: true },
+                        Some(Defer::Reply) => DeferMode::Reply { ephemeral },
+                        _ => DeferMode::Off,
+                    }
+                }
+            };
+            match target {
+                DeferTarget::Command(kind, name) => registry.command(*kind, name, mode),
+                DeferTarget::Component(prefix) => registry.component(prefix, mode),
+                DeferTarget::Modal(prefix) => registry.modal(prefix, mode),
+            }
+        }
+        registry
     }
 
     /// The custom ID prefixes of the component and modal routes, each
@@ -904,7 +964,12 @@ impl Router {
     /// takes the uses of its own kind instead.
     pub fn command(mut self, name: impl Into<String>, handler: impl RouteHandler) -> Self {
         let route = Arc::new(self.route(handler));
-        self.commands.insert((None, name.into()), route);
+        let name = name.into();
+        self.defer_hints.push((
+            DeferTarget::Command(None, name.clone()),
+            Some(ResponseSettings::new()),
+        ));
+        self.commands.insert((None, name), route);
         self
     }
 
@@ -919,7 +984,12 @@ impl Router {
     /// longest matching prefix wins.
     pub fn component(mut self, prefix: impl Into<String>, handler: impl RouteHandler) -> Self {
         let route = Arc::new(self.route(handler));
-        self.components.push((prefix.into(), route));
+        let prefix = prefix.into();
+        self.defer_hints.push((
+            DeferTarget::Component(prefix.clone()),
+            Some(ResponseSettings::new()),
+        ));
+        self.components.push((prefix, route));
         self
     }
 
@@ -927,7 +997,12 @@ impl Router {
     /// longest matching prefix wins.
     pub fn modal(mut self, prefix: impl Into<String>, handler: impl RouteHandler) -> Self {
         let route = Arc::new(self.route(handler));
-        self.modals.push((prefix.into(), route));
+        let prefix = prefix.into();
+        self.defer_hints.push((
+            DeferTarget::Modal(prefix.clone()),
+            Some(ResponseSettings::new()),
+        ));
+        self.modals.push((prefix, route));
         self
     }
 
@@ -1518,6 +1593,66 @@ mod tests {
 
     fn at(secs: u64) -> Mono {
         Mono::from_nanos(secs * 1_000_000_000)
+    }
+
+    #[cfg(feature = "unstable-broker")]
+    #[test]
+    fn the_defer_registry_mirrors_each_routes_automatic_defer() {
+        use super::super::builder::{CommandBuilder, GroupBuilder};
+        use super::super::command::Defer;
+        use super::super::ctx::Ctx;
+        use rda_redis::broker::claims::{ClaimHolder, InteractionFacts};
+
+        let handler = async |_: Ctx| Ok(());
+        let raw = |_: IncomingInteraction| async { Ok(()) };
+        let router = Router::new(Arc::new(rda_rt::tokio::RealClock::new()))
+            .register(CommandBuilder::slash("stats", "Shows the stats").handler(handler))
+            .register(
+                CommandBuilder::slash("secret", "Tells a secret")
+                    .ephemeral()
+                    .handler(handler),
+            )
+            .register(
+                CommandBuilder::slash("form", "Opens a form")
+                    .defer(Defer::Off)
+                    .handler(handler),
+            )
+            .register(
+                GroupBuilder::new("config", "Changes the settings")
+                    .subcommand(CommandBuilder::slash("show", "Shows them").handler(handler))
+                    .build(),
+            )
+            .component("vote:", raw);
+        let registry = router.defer_registry(ResponseSettings::new().defer(Defer::Auto));
+        let decide = |kind: u8, name: Option<&str>, custom_id: Option<&str>| {
+            let mut facts = InteractionFacts::default();
+            facts.kind = kind;
+            facts.command_type = Some(1);
+            facts.name = name;
+            facts.custom_id = custom_id;
+            facts.has_message = kind == 3;
+            registry.defer_for(&facts)
+        };
+        let public = Some(ClaimHolder::Deferred { ephemeral: false });
+        assert_eq!(decide(2, Some("stats"), None), public);
+        assert_eq!(
+            decide(2, Some("secret"), None),
+            Some(ClaimHolder::Deferred { ephemeral: true })
+        );
+        assert_eq!(decide(2, Some("form"), None), None);
+        // A group's subcommands may each set their own.
+        assert_eq!(decide(2, Some("config"), None), None);
+        assert_eq!(
+            decide(3, None, Some("vote:1")),
+            Some(ClaimHolder::DeferredUpdate)
+        );
+
+        // With the worker's automatic defer off, nothing is deferred.
+        let off = router.defer_registry(ResponseSettings::new().defer(Defer::Off));
+        let mut facts = InteractionFacts::default();
+        facts.kind = 2;
+        facts.name = Some("stats");
+        assert_eq!(off.defer_for(&facts), None);
     }
 
     #[test]

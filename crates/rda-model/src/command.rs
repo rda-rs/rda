@@ -504,6 +504,25 @@ impl CommandSpec {
         &self.name.default
     }
 
+    /// Whether the command is a group: its options are subcommands or
+    /// subcommand groups, so every use runs one of those rather than the
+    /// command itself.
+    ///
+    /// ```
+    /// use rda_model::command::CommandSpec;
+    ///
+    /// let ping = CommandSpec::slash("ping", "Checks the latency");
+    /// assert!(!ping.has_subcommands());
+    /// let show = CommandSpec::slash("show", "Shows the settings");
+    /// let config = CommandSpec::slash("config", "Changes the settings").option(show.into_option());
+    /// assert!(config.has_subcommands());
+    /// ```
+    pub fn has_subcommands(&self) -> bool {
+        self.options
+            .iter()
+            .any(|option| option.kind.is_subcommand())
+    }
+
     /// Adds an option (at most 25).
     pub fn option(mut self, option: CommandOption) -> Self {
         self.options.push(option);

@@ -383,6 +383,10 @@ metrics! {
     /// Interactions RDA deferred because the handler had not answered in
     /// time.
     INTERACTIONS_AUTODEFERRED_TOTAL = "interactions_autodeferred_total", Counter, [];
+    /// Interactions a worker found already deferred by the gateway proxy
+    /// when it went to send their initial response: it lost the
+    /// interaction's claim and continued on the deferred path.
+    INTERACTION_CLAIMS_LOST_TOTAL = "interaction_claims_lost_total", Counter, [];
     /// Interactions whose response window passed before they were answered.
     INTERACTIONS_EXPIRED_TOTAL = "interactions_expired_total", Counter, [];
     /// Interaction callbacks Discord rejected.
