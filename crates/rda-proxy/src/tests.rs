@@ -697,3 +697,59 @@ async fn mutual_tls_admits_only_clients_with_a_certificate_from_the_ca() {
         "refused clients never reach Discord"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn snapshots_over_tls_need_a_client_certificate_but_health_checks_do_not() {
+    use rda_http::proxy::{Identity, ProxyTls, TrustRoots};
+    use rda_http::transport::ReqwestTransport;
+
+    use crate::gateway::{GatewayManagement, GatewayStats, health::Snapshots};
+
+    let value = |flag: &str| {
+        let file = match flag {
+            "--tls-cert-file" => "server.pem",
+            "--tls-key-file" => "server-key.pem",
+            "--tls-client-ca-file" => "ca.pem",
+            _ => return None,
+        };
+        Some((flag.to_owned(), file.to_owned()))
+    };
+    let read = |_: &str, file: &str| Ok(tls_fixture_text(file));
+    let tls = crate::tls::load(&value, &read, crate::tls::ClientCa::Optional)
+        .unwrap()
+        .unwrap();
+    let management = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("https://{}", management.local_addr().unwrap());
+    let tracker = TaskTracker::new();
+    let handler = GatewayManagement::new(Arc::new(GatewayStats::default())).snapshots(Snapshots {
+        cache: Arc::new(rda_cache::Cache::new()),
+        partitions: 4,
+        secret: None,
+        client_certificates: true,
+    });
+    tokio::spawn(serve(
+        management,
+        Arc::new(handler),
+        1 << 16,
+        tracker.clone(),
+        tracker.cancellation().child(),
+        Arc::new(RealClock::new()),
+        Some(tls),
+    ));
+    let pem = |file: &str| tls_fixture_text(file).into_bytes();
+    let ca = ProxyTls::new().trust(TrustRoots::from_pem(&pem("ca.pem")).unwrap());
+    let worker = ca
+        .clone()
+        .identity(Identity::from_pem(&pem("client.pem"), &pem("client-key.pem")).unwrap());
+    let status = |tls: ProxyTls, path: &str| {
+        let url = format!("{base}{path}");
+        async move {
+            let transport = ReqwestTransport::with_proxy_tls(&Default::default(), &tls).unwrap();
+            let request = Request::get(url).body(Bytes::new()).unwrap();
+            transport.send(request).await.unwrap().status().as_u16()
+        }
+    };
+    assert_eq!(status(ca.clone(), "/healthz").await, 200);
+    assert_eq!(status(ca, "/snapshot/0").await, 407);
+    assert_eq!(status(worker, "/snapshot/0").await, 200);
+}

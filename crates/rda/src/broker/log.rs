@@ -11,7 +11,7 @@ use rda_gateway::source::command::CommandSink;
 use rda_gateway::source::log::{LogBroker, PartitionLog};
 use rda_gateway::source::partition::DEFAULT_PARTITIONS;
 use rda_gateway::source::{Deliveries, EnvelopeKeys, EventSource, SourceError};
-use rda_http::proxy::ProxySecret;
+use rda_http::proxy::{ProxySecret, ProxyTls};
 use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::StoreError;
 
@@ -125,6 +125,7 @@ pub struct LogSource {
     commands: Shared,
     snapshots: Vec<String>,
     snapshot_secret: Option<ProxySecret>,
+    snapshot_tls: Option<ProxyTls>,
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
 }
@@ -143,6 +144,7 @@ impl LogSource {
             commands: Shared::default(),
             snapshots: Vec::new(),
             snapshot_secret: None,
+            snapshot_tls: None,
             #[cfg(feature = "cache")]
             cache: None,
         }
@@ -221,6 +223,16 @@ impl LogSource {
         self.snapshot_secret = Some(secret);
         self
     }
+
+    /// Connects to the gateway proxies' management ports with `tls`: the
+    /// private CA their certificates come from and the client certificate
+    /// to present. A proxy started with `--tls-client-ca-file` serves
+    /// snapshots only to clients with a certificate from that CA. Use
+    /// `https://` URLs in [`snapshots`](Self::snapshots).
+    pub fn snapshot_tls(mut self, tls: ProxyTls) -> Self {
+        self.snapshot_tls = Some(tls);
+        self
+    }
 }
 
 impl fmt::Debug for LogSource {
@@ -231,6 +243,7 @@ impl fmt::Debug for LogSource {
             .field("partitions", &self.partitions)
             .field("signed", &self.keys.is_some())
             .field("snapshots", &self.snapshots.len())
+            .field("snapshot_tls", &self.snapshot_tls.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -281,6 +294,7 @@ impl EventSource for LogSource {
                     cache,
                     self.snapshots.clone(),
                     self.snapshot_secret.clone(),
+                    self.snapshot_tls.clone(),
                     self.partitions,
                     clock,
                 ) {

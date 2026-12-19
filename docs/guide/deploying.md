@@ -807,7 +807,10 @@ How it works:
   work as for the REST proxy, but on the management port, and a client
   certificate is required for `/snapshot/{partition}` only: health
   checks and metric scrapes still connect without one (over HTTPS).
-  With both a secret and a client CA, a snapshot needs both. A proxy that cannot be
+  With both a secret and a client CA, a snapshot needs both. Give the
+  workers `https://` snapshot URLs and the CA and certificate with
+  `.snapshot_tls(ProxyTls::new().trust(ca).identity(certificate))`
+  (`rda_http::proxy::ProxyTls`, as for the REST proxy). A proxy that cannot be
   reached is asked three times over about two seconds, then the worker
   reads the partition without that proxy's guilds. A partition a worker
   gives up is dropped from its cache. On a graceful stop the proxy

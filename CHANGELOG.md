@@ -28,6 +28,9 @@ All crates in the workspace share one version and one changelog.
   certificates count as authentication off loopback, like a proxy
   secret; the gateway proxy requires them for `/snapshot/{partition}`
   only, so health checks need none.
+- `RedisSource::snapshot_tls(..)` and `LogSource::snapshot_tls(..)`: broker
+  workers download partition snapshots from gateway proxies over TLS
+  with a private CA and a client certificate.
 
 - `rda::helpers::content_safe(&cache, guild, text, &options)` writes
   mentions as names from the cache (nickname in the guild, else display
