@@ -179,6 +179,11 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
         "`on` also projects the voice states of users in voice channels (needs --project-cache) [default: off]",
     ),
     (
+        "--auto-defer-after",
+        "RDA_PROXY_AUTO_DEFER_AFTER",
+        "Defer interactions no worker has read this long after publishing, such as 2s or 1500ms (500ms to 2500ms; Redis broker only) [default: off]",
+    ),
+    (
         "--projection-ttl",
         "RDA_PROXY_PROJECTION_TTL",
         "Seconds a guild stays in the projection after its last event [default: 86400]",
@@ -312,6 +317,9 @@ pub(crate) struct GatewayConfig {
     pub(crate) allow_mass_identify: bool,
     /// The session start reserve, when set instead of the default.
     pub(crate) session_start_reserve: Option<u32>,
+    /// How long after publishing an interaction no worker has read is
+    /// deferred by the proxy; `None` when it never is.
+    pub(crate) auto_defer_after: Option<Duration>,
 }
 
 impl GatewayConfig {
@@ -346,6 +354,7 @@ impl fmt::Debug for GatewayConfig {
             .field("tls", &self.tls)
             .field("allow_mass_identify", &self.allow_mass_identify)
             .field("session_start_reserve", &self.session_start_reserve)
+            .field("auto_defer_after", &self.auto_defer_after)
             .finish_non_exhaustive()
     }
 }
@@ -596,7 +605,20 @@ impl GatewayConfig {
                  from GET /gateway/bot"
             )));
         }
+        let auto_defer_after = match value("--auto-defer-after") {
+            None => None,
+            Some((_, text)) if text == "off" => None,
+            Some((source, text)) => Some(auto_defer_after(&source, &text)?),
+        };
+        if auto_defer_after.is_some() && broker != BrokerChoice::Redis {
+            return Err(ConfigError::Invalid(
+                "`--auto-defer-after` works only with the Redis broker: the proxy can tell \
+                 whether a worker read an interaction only from a Redis consumer group"
+                    .to_owned(),
+            ));
+        }
         Ok(Self {
+            auto_defer_after,
             projection,
             allow_mass_identify,
             session_start_reserve,
@@ -620,6 +642,38 @@ impl GatewayConfig {
             tls,
         })
     }
+}
+
+/// The delay `text` of `--auto-defer-after` (named `source`): a whole
+/// number of milliseconds (`1500ms`) or seconds, decimals allowed (`2s`,
+/// `1.5s`), between 500 ms and 2.5 s.
+fn auto_defer_after(source: &str, text: &str) -> Result<Duration, ConfigError> {
+    let invalid = || {
+        ConfigError::Invalid(format!(
+            "`{source}` must be `off` or a delay between 500ms and 2500ms, such as 2s or 1500ms"
+        ))
+    };
+    let millis = if let Some(millis) = text.strip_suffix("ms") {
+        millis.trim().parse::<u64>().map_err(|_| invalid())?
+    } else if let Some(seconds) = text.strip_suffix('s') {
+        let seconds = seconds.trim().parse::<f64>().map_err(|_| invalid())?;
+        if !seconds.is_finite() || seconds < 0.0 {
+            return Err(invalid());
+        }
+        // In range below, so the cast cannot truncate anything that matters.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let millis = (seconds * 1000.0).round() as u64;
+        millis
+    } else {
+        return Err(invalid());
+    };
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Responding to an Interaction": the initial response is due within 3
+    // seconds; the defer needs a few hundred milliseconds of that.
+    if !(500..=2500).contains(&millis) {
+        return Err(invalid());
+    }
+    Ok(Duration::from_millis(millis))
 }
 
 /// The NATS or Kafka broker at `url`, with the other `--nats-*` or
@@ -823,6 +877,35 @@ mod tests {
         ("RDA_PROXY_REDIS_URL", "redis://127.0.0.1:6379/0"),
         ("RDA_PROXY_INTENTS", "513"),
     ];
+
+    #[test]
+    fn auto_defer_is_off_by_default_and_needs_the_redis_broker() {
+        assert_eq!(load(&[], BASE).unwrap().auto_defer_after, None);
+        let after =
+            |text: &str| load(&["--auto-defer-after", text], BASE).map(|c| c.auto_defer_after);
+        assert_eq!(after("2s").unwrap(), Some(Duration::from_secs(2)));
+        assert_eq!(after("1.5s").unwrap(), Some(Duration::from_millis(1500)));
+        assert_eq!(after("800ms").unwrap(), Some(Duration::from_millis(800)));
+        assert_eq!(after("off").unwrap(), None);
+        for wrong in ["3s", "100ms", "2", "soon", "-1s", "NaNs"] {
+            assert!(after(wrong).is_err(), "{wrong}");
+        }
+        let env = [
+            BASE[0],
+            BASE[1],
+            BASE[2],
+            ("RDA_PROXY_AUTO_DEFER_AFTER", "2s"),
+        ];
+        assert_eq!(
+            load(&[], &env).unwrap().auto_defer_after,
+            Some(Duration::from_secs(2))
+        );
+        let Err(ConfigError::Invalid(message)) = load(&["--broker", "nats://127.0.0.1:4222"], &env)
+        else {
+            panic!("accepted with NATS");
+        };
+        assert!(message.contains("Redis broker"), "{message}");
+    }
 
     #[test]
     fn defaults_and_overrides() {

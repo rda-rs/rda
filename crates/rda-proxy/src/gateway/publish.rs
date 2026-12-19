@@ -41,6 +41,7 @@ use tokio::sync::mpsc;
 
 use super::bus::Bus;
 use super::commands::Routes;
+use super::defer::DeferQueue;
 use super::health::GatewayStats;
 
 /// Events published in one round trip at most.
@@ -139,6 +140,9 @@ pub(crate) struct Caches {
 /// The answers to member requests of workers go to the partition `routes`
 /// names for their nonce.
 ///
+/// Every stored `INTERACTION_CREATE` is handed to `defer`, when the proxy
+/// defers interactions (`--auto-defer-after`).
+///
 /// When `stop` fires, the publisher gives up: what is still unpublished is
 /// dropped unfinished, so the watermark stays before it and the next start
 /// resumes from there.
@@ -152,6 +156,7 @@ pub(crate) async fn run(
     clock: Arc<dyn Clock>,
     stats: Arc<GatewayStats>,
     routes: Arc<Routes>,
+    defer: Option<DeferQueue>,
     stop: Cancellation,
 ) {
     let mut envelopes = Vec::with_capacity(BATCH);
@@ -236,6 +241,13 @@ pub(crate) async fn run(
             break;
         };
         for ((envelope, id), apply) in envelopes.iter().zip(ids).zip(&apply) {
+            if let Some(defer) = &defer
+                && &*envelope.t == "INTERACTION_CREATE"
+                && let Ok(peeked) = peek(&envelope.raw)
+                && let Some(data) = peeked.data(&envelope.raw)
+            {
+                defer.offer(envelope.partition, id, data);
+            }
             if *apply
                 && let Some(event) = apply_to(&caches, envelope, id)
                 && caches.projection.is_some()

@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-proxy gateway --auto-defer-after 2s` (or
+  `RDA_PROXY_AUTO_DEFER_AFTER`; 500ms to 2500ms, off by default, Redis
+  broker only): the proxy defers an interaction that no worker has read
+  that long after it was published, with the defer the worker would
+  send (type 5, ephemeral for ephemeral commands, or type 6 for a
+  component), after taking the interaction's claim so it never answers
+  next to a worker. Only interactions the workers' registry allows are
+  deferred; autocomplete and `defer = off` commands never are. Counted
+  in `rda_proxy_gateway_auto_defer_total{outcome}`.
 - Workers on `Broker::redis` take each interaction's claim in Redis
   before the initial response. When the gateway proxy deferred the
   interaction first, the responder continues on the deferred path (a
