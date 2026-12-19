@@ -66,7 +66,12 @@
 //! commands get no autocomplete suggestions. Its event handlers are not gated, and
 //! its commands stay registered with Discord. Plugins cannot be unloaded
 //! at run time; this is how a feature is switched off without a restart.
+//!
+//! # Ready-made plugins
+//!
+//! [`ReactionRoles`] hands out roles for reactions on messages.
 
+mod reaction_roles;
 mod toggle;
 
 use std::any::TypeId;
@@ -80,6 +85,7 @@ use crate::event::{Event, EventFn};
 use crate::interaction::router::ErrorHandler;
 use crate::middleware::{Invocation, Middleware, point};
 
+pub use reaction_roles::{ReactionRoleMode, ReactionRoles};
 pub use toggle::{PluginToggles, Toggle};
 
 /// A feature that registers itself on a client: commands, components,

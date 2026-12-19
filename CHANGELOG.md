@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::plugin::ReactionRoles`, a plugin that gives members roles for
+  reacting to a message: `ReactionRoles::new().message(id).bind(emoji,
+  role)`, per message in `ReactionRoleMode::Toggle` (removing the
+  reaction removes the role), `AddOnly` or `Unique` (one role of the
+  message at a time). It works from the raw reaction events, without the
+  message in the cache, ignores bots and uses the role preflight.
 - Scheduled event recurrence rules are checked before sending against
   the shapes Discord accepts from bots (weekday sets of daily events, one
   weekday for weekly and monthly events, one date for yearly events,
