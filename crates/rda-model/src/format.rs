@@ -20,8 +20,10 @@
 
 use std::fmt;
 
+mod builder;
 mod clean;
 
+pub use self::builder::{Mentionable, MessageBuilder};
 pub use self::clean::{ContentSafe, MentionNames, content_safe, strip_markdown};
 
 use crate::id::{ChannelId, CommandId, EmojiId, GuildId, MessageId, RoleId, UserId};

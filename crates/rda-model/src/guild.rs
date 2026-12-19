@@ -10,7 +10,7 @@ use std::fmt;
 use rda_base::time::Wall;
 
 use crate::cdn::CdnUrl;
-use crate::format::Mention;
+use crate::format::{Mention, Mentionable};
 use crate::id::{GuildId, RoleId, UserId};
 use crate::timestamp::Timestamp;
 
@@ -605,6 +605,24 @@ macro_rules! member_data {
 pub(crate) use member_data;
 
 member_data!(GuildMember);
+
+impl Mentionable for GuildMember {
+    fn to_mention(&self) -> Mention {
+        self.mention()
+    }
+}
+
+impl Mentionable for GuildRole {
+    fn to_mention(&self) -> Mention {
+        self.mention()
+    }
+}
+
+impl Mentionable for GuildChannel {
+    fn to_mention(&self) -> Mention {
+        self.mention()
+    }
+}
 
 #[cfg(test)]
 mod role_color_tests {

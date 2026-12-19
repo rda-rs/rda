@@ -2,7 +2,7 @@
 //!
 //! The types here are generated from Discord's OpenAPI schema.
 
-use crate::format::Mention;
+use crate::format::{Mention, Mentionable};
 pub use crate::generated::channel::*;
 use crate::id::ChannelId;
 
@@ -69,5 +69,11 @@ impl Channel {
     /// ```
     pub fn mention(&self) -> Option<Mention> {
         self.id().map(ChannelId::mention)
+    }
+}
+
+impl Mentionable for Thread {
+    fn to_mention(&self) -> Mention {
+        self.mention()
     }
 }

@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_model::format::MessageBuilder` assembles message text: `push`,
+  `push_safe` (markdown escaped, mentions broken), `push_bold`,
+  `push_italic`, `push_underline`, `push_strike`, `push_spoiler`,
+  `push_code`, `push_codeblock(language, text)`, `mention(target)`,
+  `quote`, `newline`, then `build()`. `format::Mentionable` covers the
+  IDs, `Mention` and the model objects with a `mention()` method. Limits
+  are not checked; `split_message` cuts long results.
 - `rda_model::format::strip_markdown(text)` removes Discord's markdown
   markers (emphasis, spoilers, code fences and a block's language line,
   quotes, headings, subtext, list bullets, masked links, escapes) and

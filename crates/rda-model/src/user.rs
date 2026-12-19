@@ -5,7 +5,7 @@
 pub use crate::generated::user::*;
 
 use crate::cdn::{CdnUrl, default_avatar_index};
-use crate::format::Mention;
+use crate::format::{Mention, Mentionable};
 
 impl User {
     /// Whether the user is a bot (an application's bot user). Discord
@@ -137,5 +137,11 @@ impl User {
     /// ```
     pub fn mention(&self) -> Mention {
         self.id.mention()
+    }
+}
+
+impl Mentionable for User {
+    fn to_mention(&self) -> Mention {
+        self.mention()
     }
 }
