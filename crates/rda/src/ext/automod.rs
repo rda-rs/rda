@@ -13,8 +13,9 @@ use rda_http::api::{
     FlagToChannelActionMetadata, KeywordTriggerMetadata, KeywordUpsertRequest,
     KeywordUpsertRequestPartial, MentionSpamTriggerMetadata, MentionSpamUpsertRequest,
     MentionSpamUpsertRequestPartial, MlSpamUpsertRequest, MlSpamUpsertRequestPartial,
-    UpdateAutoModerationRuleRequest, UserCommunicationDisabledAction,
-    UserCommunicationDisabledActionMetadata,
+    QuarantineUserAction, UpdateAutoModerationRuleRequest, UserCommunicationDisabledAction,
+    UserCommunicationDisabledActionMetadata, UserProfileMetadata, UserProfileUpsertRequest,
+    UserProfileUpsertRequestPartial,
 };
 use rda_http::client::Http;
 use rda_model::automod::{
@@ -51,6 +52,10 @@ const TIMEOUT_MAX: Duration = Duration::from_secs(2_419_200);
 /// of rule. A guild can have up to 6 keyword rules and one rule of each
 /// other kind.
 ///
+/// Most rules check messages as members send or edit them; a
+/// [member profile](Self::member_profile) rule checks members' profiles
+/// instead, when they join or edit them.
+///
 /// # Examples
 ///
 /// ```
@@ -60,7 +65,8 @@ const TIMEOUT_MAX: Duration = Duration::from_secs(2_419_200);
 /// let invites = AutoModTrigger::keywords(["discord.gg/*"]).allow(["discord.gg/rda"]);
 /// let slurs = AutoModTrigger::presets([AutomodKeywordPresetType::Slurs]);
 /// let mentions = AutoModTrigger::mention_spam(10).raid_protection(true);
-/// # let _ = (invites, slurs, mentions);
+/// let profiles = AutoModTrigger::member_profile(["*discord.gg*"]);
+/// # let _ = (invites, slurs, mentions, profiles);
 /// ```
 // discord: developers/resources/auto-moderation.mdx, "Trigger Types" and
 // "Trigger Metadata".
@@ -100,6 +106,27 @@ impl AutoModTrigger {
         trigger
     }
 
+    /// A rule against member profiles containing one of `keywords` (at
+    /// most 1000, each up to 60 characters), matched like
+    /// [`keywords`](Self::keywords). It is checked when a member joins or
+    /// edits their profile, not on messages. Add [`regex`](Self::regex)
+    /// patterns and [`allow`](Self::allow)ed words (at most 100) as
+    /// needed. A guild can have one such rule.
+    ///
+    /// Its usual action is
+    /// [`block_interactions`](AutoModAction::block_interactions), which
+    /// keeps the member from talking until the profile is fixed, often
+    /// with an [`alert`](AutoModAction::alert); it cannot
+    /// [time members out](AutoModAction::timeout).
+    // discord: developers/resources/auto-moderation.mdx, "Trigger Types"
+    // (MEMBER_PROFILE = 6, one per guild), "Trigger Metadata Field
+    // Limits" and "Event Types" (MEMBER_UPDATE = 2).
+    pub fn member_profile(keywords: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        let mut trigger = Self::of(AutomodTriggerType::UserProfile);
+        trigger.keywords = keywords.into_iter().map(Into::into).collect();
+        trigger
+    }
+
     /// A rule against messages Discord considers generic spam. It has no
     /// settings.
     pub fn spam() -> Self {
@@ -128,8 +155,15 @@ impl AutoModTrigger {
     }
 
     /// Adds regular expressions (at most 10, each up to 260 characters,
-    /// in Rust regex syntax) to a [keyword](Self::keywords) rule. Other
-    /// kinds of rules have no patterns; awaiting one with patterns fails.
+    /// in Rust regex syntax) to a [keyword](Self::keywords) or
+    /// [member profile](Self::member_profile) rule. Other kinds of rules
+    /// have no patterns; awaiting one with patterns fails.
+    ///
+    /// Awaiting the builder checks the number of patterns and the length
+    /// of each before anything is sent, but not their syntax: Discord
+    /// compiles the patterns and refuses the rule with an HTTP error if
+    /// one does not compile. Test a pattern against Rust's `regex` crate
+    /// syntax first to avoid that round trip.
     pub fn regex(mut self, patterns: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.regex.extend(patterns.into_iter().map(Into::into));
         self
@@ -137,8 +171,8 @@ impl AutoModTrigger {
 
     /// Adds words and phrases that never trigger the rule, written like
     /// keywords (each up to 60 characters): at most 100 for a
-    /// [keyword](Self::keywords) rule, 1000 for a [preset](Self::presets)
-    /// rule. Other kinds of rules have no allow list; awaiting one with
+    /// [keyword](Self::keywords) or [member profile](Self::member_profile)
+    /// rule, 1000 for a [preset](Self::presets) rule. Other kinds of rules have no allow list; awaiting one with
     /// allowed words fails.
     pub fn allow(mut self, words: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.allow.extend(words.into_iter().map(Into::into));
@@ -161,17 +195,21 @@ impl AutoModTrigger {
     /// Fails with a user error for a setting outside its limits or one
     /// this kind of rule does not have.
     fn check(&self) -> Result {
-        let keyword = self.kind == AutomodTriggerType::Keyword;
+        let keyword = matches!(
+            self.kind,
+            AutomodTriggerType::Keyword | AutomodTriggerType::UserProfile
+        );
         let preset = self.kind == AutomodTriggerType::DefaultKeywordList;
         let mention = self.kind == AutomodTriggerType::MentionSpam;
         if !self.regex.is_empty() && !keyword {
             return Err(Error::user(
-                "Only keyword auto moderation rules have regex patterns.",
+                "Only keyword and member profile auto moderation rules have regex patterns.",
             ));
         }
         if !self.allow.is_empty() && !keyword && !preset {
             return Err(Error::user(
-                "Only keyword and preset auto moderation rules have an allow list.",
+                "Only keyword, member profile and preset auto moderation rules have an allow \
+                 list.",
             ));
         }
         if self.raid_protection.is_some() && !mention {
@@ -202,6 +240,17 @@ impl AutoModTrigger {
     fn keyword_metadata(&self) -> KeywordTriggerMetadata {
         let mut metadata =
             KeywordTriggerMetadata::new().keyword_filter(Self::strings(&self.keywords));
+        if !self.regex.is_empty() {
+            metadata = metadata.regex_patterns(Self::strings(&self.regex));
+        }
+        if !self.allow.is_empty() {
+            metadata = metadata.allow_list(Self::strings(&self.allow));
+        }
+        metadata
+    }
+
+    fn profile_metadata(&self) -> UserProfileMetadata {
+        let mut metadata = UserProfileMetadata::new().keyword_filter(Self::strings(&self.keywords));
         if !self.regex.is_empty() {
             metadata = metadata.regex_patterns(Self::strings(&self.regex));
         }
@@ -265,6 +314,11 @@ pub enum AutoModAction {
     /// Times the author out for up to 28 days. Only keyword and mention
     /// spam rules can time out, and the bot needs Moderate Members.
     Timeout(Duration),
+    /// Keeps the member from using text, voice or other interactions in
+    /// the guild until a moderator steps in or the member fixes what
+    /// triggered the rule; meant for
+    /// [member profile](AutoModTrigger::member_profile) rules.
+    BlockInteractions,
 }
 
 impl AutoModAction {
@@ -292,6 +346,15 @@ impl AutoModAction {
     /// days).
     pub fn timeout(duration: Duration) -> Self {
         Self::Timeout(duration)
+    }
+
+    /// Keeps the member from using text, voice or other interactions, the
+    /// usual action of a [member profile](AutoModTrigger::member_profile)
+    /// rule.
+    // discord: developers/resources/auto-moderation.mdx, "Action Types"
+    // (BLOCK_MEMBER_INTERACTION = 4, no metadata).
+    pub fn block_interactions() -> Self {
+        Self::BlockInteractions
     }
 
     fn request(&self) -> Result<AutoModerationActionRequest> {
@@ -327,6 +390,9 @@ impl AutoModAction {
                     AutomodActionType::UserCommunicationDisabled,
                 )
                 .into()
+            }
+            Self::BlockInteractions => {
+                QuarantineUserAction::new(AutomodActionType::QuarantineUser).into()
             }
         })
     }
@@ -372,7 +438,7 @@ impl Settings {
                     }) {
                         return Err(Error::user(
                             "Only keyword and mention spam auto moderation rules can time \
-                             members out.",
+                             members out; member profile, spam and preset rules cannot.",
                         ));
                     }
                     extra |= Permissions::MODERATE_MEMBERS;
@@ -551,7 +617,7 @@ impl IntoFuture for CreateAutoModRule {
     /// A user error, before anything is sent, for a name outside 1 to 100
     /// characters, no action or more than 5, a trigger or action setting
     /// outside its limits or one its kind of rule does not have, a
-    /// timeout on a spam or preset rule, or more than 20 exempt roles or
+    /// timeout on a member profile, spam or preset rule, or more than 20 exempt roles or
     /// 50 exempt channels; a `MissingPermissions` user error when the
     /// preflight knows the bot lacks Manage Guild (and Moderate Members
     /// for a timeout); otherwise when Discord rejects it, for example
@@ -571,7 +637,14 @@ impl IntoFuture for CreateAutoModRule {
             // Moderation Permission Requirements" (MANAGE_GUILD).
             self.gate
                 .guild(self.guild, Permissions::MANAGE_GUILD | extra)?;
-            let event = AutomodEventType::MessageSend;
+            // discord: developers/resources/auto-moderation.mdx, "Event
+            // Types": member profiles are checked on MEMBER_UPDATE (2),
+            // everything else on MESSAGE_SEND (1).
+            let event = if trigger.kind == AutomodTriggerType::UserProfile {
+                AutomodEventType::GuildMemberJoinOrUpdate
+            } else {
+                AutomodEventType::MessageSend
+            };
             let name = self.name;
             let body: CreateAutoModerationRuleRequest = match trigger.kind {
                 AutomodTriggerType::Keyword => apply!(
@@ -593,6 +666,16 @@ impl IntoFuture for CreateAutoModRule {
                 AutomodTriggerType::MentionSpam => apply!(
                     MentionSpamUpsertRequest::new(event, name, trigger.kind)
                         .trigger_metadata(trigger.mention_metadata()),
+                    checked
+                )
+                .into(),
+                AutomodTriggerType::UserProfile => apply!(
+                    UserProfileUpsertRequest::new(
+                        event,
+                        name,
+                        trigger.profile_metadata(),
+                        trigger.kind
+                    ),
                     checked
                 )
                 .into(),
@@ -748,6 +831,11 @@ impl IntoFuture for EditAutoModRule {
                 Some(trigger) if trigger.kind == AutomodTriggerType::MentionSpam => partial!(
                     MentionSpamUpsertRequestPartial::new()
                         .trigger_metadata(trigger.mention_metadata())
+                )
+                .into(),
+                Some(trigger) if trigger.kind == AutomodTriggerType::UserProfile => partial!(
+                    UserProfileUpsertRequestPartial::new()
+                        .trigger_metadata(trigger.profile_metadata())
                 )
                 .into(),
                 Some(trigger) if trigger.kind == AutomodTriggerType::MlSpam => {

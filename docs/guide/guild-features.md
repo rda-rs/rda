@@ -68,6 +68,27 @@ Moving an event to an external place needs an end time in the same edit;
 RDA sends the fields Discord requires for the new place (an empty
 channel, the location) by itself.
 
+A repeating event takes a `RecurrenceRule` (`rda::http::api`). Discord
+accepts only a few shapes of rule from bots, and RDA checks them before
+sending: every day on one of the sets Monday to Friday, Tuesday to
+Saturday, Sunday to Thursday, Friday and Saturday, Saturday and Sunday,
+or Sunday and Monday; every week (or every other week, `interval(2)`) on
+one weekday; every month on one weekday of one week; every year on one
+date. `count`, `end` and `by_year_day` cannot be set by bots.
+
+```rust
+use rda::http::api::RecurrenceRule;
+use rda::model::scheduled_event::{RecurrenceRuleFrequency, RecurrenceRuleWeekday};
+
+guild
+    .create_scheduled_event(&ctx, "Game night", start, EventLocation::Voice(lounge))
+    .recurrence(
+        RecurrenceRule::new(RecurrenceRuleFrequency::Weekly, start)
+            .by_weekday([RecurrenceRuleWeekday::Friday]),
+    )
+    .await?;
+```
+
 `fetch_scheduled_events` and `fetch_scheduled_event` read events (add
 `.with_user_count()` for the number of subscribers), and
 `delete_scheduled_event` removes one. `scheduled_event_users(event)` is a
@@ -85,6 +106,10 @@ A guild has at most 100 events that are scheduled or active. Creating an
 event needs Create Events, plus Manage Channels, Mute Members and Move
 Members for a stage channel, or View Channel and Connect for a voice
 channel.
+Changing or deleting an event needs Manage Events, or Create Events for
+an event the bot created, plus the same channel permissions. The
+preflight checks this for events in the cache; it takes Create Events as
+enough unless the cached event shows that someone else created it.
 
 ## Auto moderation
 
@@ -117,6 +142,7 @@ Discord creates rules **disabled** unless `.enabled(true)` is set.
 | `AutoModTrigger::spam()` | Messages Discord considers spam | none |
 | `AutoModTrigger::presets([..])` | Discord's word lists: profanity, sexual content, slurs | `.allow([..])` (1000 words) |
 | `AutoModTrigger::mention_spam(limit)` | More than `limit` (up to 50) distinct mentions | `.raid_protection(true)` |
+| `AutoModTrigger::member_profile([..])` | Member profiles (names and the like) with those words, checked when a member joins or edits their profile | `.regex([..])`, `.allow([..])` (100 words) |
 
 A guild can have up to six keyword rules and one rule of each other
 kind.
@@ -126,6 +152,7 @@ kind.
 | `AutoModAction::block()`, `block_with(text)` | Blocks the message, optionally telling the author why (150 characters) |
 | `AutoModAction::alert(channel)` | Posts the flagged content to a channel |
 | `AutoModAction::timeout(duration)` | Times the author out, up to 28 days; only on keyword and mention spam rules, and the bot needs Moderate Members |
+| `AutoModAction::block_interactions()` | Keeps the member from using text, voice and other interactions; the usual action of a member profile rule |
 
 `edit_automod_rule(rule)` changes the name, the trigger's settings (the
 kind of trigger cannot change), the actions, the exempt roles and
@@ -167,7 +194,9 @@ let sound = guild
 `edit_soundboard_sound(sound)` renames a sound, changes its volume or
 emoji (`clear_emoji` removes it), and `delete_soundboard_sound` removes
 it. Uploading needs Create Expressions; changing or deleting another
-member's sound needs Manage Expressions.
+member's sound needs Manage Expressions. The preflight tells the two
+apart when the cache keeps soundboard sounds
+(`CachePolicy::soundboard_sounds`); otherwise either permission passes.
 
 To play a sound, the bot must be connected to the voice channel (see
 [Voice without Lavalink](voice.md)), not muted, deafened or suppressed,

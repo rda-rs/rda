@@ -1280,6 +1280,10 @@ A closure is a plugin too, added with `plugin_fn`:
 - Middleware a plugin adds runs around every call of its point, not only
   around the plugin's own commands.
 
+RDA ships one ready-made plugin: `rda::plugin::ReactionRoles` gives
+members roles for reacting to a message (see the
+[cookbook](cookbook.md#reaction-roles)).
+
 ## Testing commands
 
 `rda-test` (a dev-dependency) runs commands without Discord: `TestBot`

@@ -16,7 +16,7 @@ use rda_model::permissions::preflight::ChannelAction;
 use rda_model::raw::RawValue;
 use rda_model::scheduled_event::{
     AnyScheduledEvent, GuildScheduledEventEntityType, GuildScheduledEventPrivacyLevel,
-    GuildScheduledEventStatus,
+    GuildScheduledEventStatus, RecurrenceRuleFrequency,
 };
 use rda_model::str::Str;
 use rda_model::timestamp::Timestamp;
@@ -39,6 +39,123 @@ fn check_length(text: &str, max: usize, what: &str) -> Result {
         return Err(Error::user(format!(
             "A scheduled event {what} has 1 to {max} characters; shorten it."
         )));
+    }
+    Ok(())
+}
+
+// discord: developers/resources/guild-scheduled-event.mdx, "Guild
+// Scheduled Event Recurrence Rule - Weekday" (Monday 0 to Sunday 6) and
+// "System limitations" (`by_weekday`: the sets a daily event accepts).
+const DAILY_WEEKDAY_SETS: [&[i64]; 6] = [
+    &[0, 1, 2, 3, 4],
+    &[1, 2, 3, 4, 5],
+    &[0, 1, 2, 3, 6],
+    &[4, 5],
+    &[5, 6],
+    &[0, 6],
+];
+
+/// Fails with a user error for a recurrence rule outside the subset
+/// Discord accepts from bots.
+///
+/// The rule's fields are private, so it is read back from its JSON form.
+// discord: developers/resources/guild-scheduled-event.mdx, "Guild
+// Scheduled Event Recurrence Rule Object", "System limitations". The
+// prose there gives some frequency values that disagree with the
+// "Frequency" table (YEARLY 0, MONTHLY 1, WEEKLY 2, DAILY 3) and its own
+// examples; the table is used.
+fn check_recurrence(rule: &RecurrenceRule) -> Result {
+    let raw = to_raw(rule)?;
+    let field = |key: &str| raw.get(key).filter(|value| !value.is_null());
+    let list = |key: &str| -> Option<Vec<i64>> {
+        match field(key)? {
+            RawValue::Array(items) => Some(items.iter().filter_map(RawValue::as_i64).collect()),
+            _ => Some(Vec::new()),
+        }
+    };
+    let fail = |message: &str| Err(Error::user(format!("Invalid event recurrence: {message}")));
+    for key in ["count", "end", "by_year_day"] {
+        if field(key).is_some() {
+            return fail(&format!(
+                "Discord does not let bots set `{key}`; leave it out."
+            ));
+        }
+    }
+    let frequency = field("frequency")
+        .and_then(RawValue::as_i64)
+        .map(RecurrenceRuleFrequency::from_value);
+    let weekday = list("by_weekday");
+    let n_weekday = match field("by_n_weekday") {
+        Some(RawValue::Array(items)) => Some(items.clone()),
+        Some(_) => Some(Vec::new()),
+        None => None,
+    };
+    let month = list("by_month");
+    let month_day = list("by_month_day");
+    let groups = usize::from(weekday.is_some())
+        + usize::from(n_weekday.is_some())
+        + usize::from(month.is_some() || month_day.is_some());
+    if groups > 1 {
+        return fail(
+            "use only one of `by_weekday`, `by_n_weekday`, or `by_month` with `by_month_day`.",
+        );
+    }
+    if let Some(days) = weekday {
+        match frequency {
+            Some(RecurrenceRuleFrequency::Daily) => {
+                let mut sorted = days.clone();
+                sorted.sort_unstable();
+                sorted.dedup();
+                if sorted.len() != days.len() || !DAILY_WEEKDAY_SETS.contains(&sorted.as_slice()) {
+                    return fail(
+                        "a daily event repeats on Monday to Friday, Tuesday to Saturday, \
+                         Sunday to Thursday, Friday and Saturday, Saturday and Sunday, or \
+                         Sunday and Monday.",
+                    );
+                }
+            }
+            Some(RecurrenceRuleFrequency::Weekly) => {
+                if days.len() != 1 {
+                    return fail(
+                        "a weekly event repeats on exactly one weekday; for several days a \
+                         week, use a daily rule.",
+                    );
+                }
+            }
+            _ => return fail("`by_weekday` is only for daily and weekly events."),
+        }
+    }
+    if let Some(entries) = n_weekday {
+        if frequency != Some(RecurrenceRuleFrequency::Monthly) {
+            return fail("`by_n_weekday` is only for monthly events.");
+        }
+        let week = entries
+            .first()
+            .and_then(|entry| entry.get("n"))
+            .and_then(RawValue::as_i64);
+        if entries.len() != 1 || !week.is_some_and(|week| (1..=5).contains(&week)) {
+            return fail(
+                "a monthly event repeats on exactly one weekday of one week (1 to 5) of the \
+                 month.",
+            );
+        }
+    }
+    if month.is_some() || month_day.is_some() {
+        if frequency != Some(RecurrenceRuleFrequency::Yearly) {
+            return fail("`by_month` and `by_month_day` are only for yearly events.");
+        }
+        if month.is_none_or(|month| month.len() != 1)
+            || month_day.is_none_or(|days| days.len() != 1)
+        {
+            return fail(
+                "a yearly event needs both `by_month` and `by_month_day`, with one entry each.",
+            );
+        }
+    }
+    let interval = field("interval").and_then(RawValue::as_i64).unwrap_or(1);
+    let weekly = frequency == Some(RecurrenceRuleFrequency::Weekly);
+    if !(interval == 1 || weekly && interval == 2) {
+        return fail("the interval is 1, or 2 for a weekly event that repeats every other week.");
     }
     Ok(())
 }
@@ -239,8 +356,36 @@ impl CreateScheduledEvent {
     }
 
     /// Makes the event repeat. Discord accepts only a subset of
-    /// recurrence rules (see its scheduled event documentation); the rule
-    /// is sent as it is.
+    /// recurrence rules, which awaiting the builder checks before
+    /// anything is sent:
+    ///
+    /// - `count`, `end` and `by_year_day` cannot be set by bots;
+    /// - only one of `by_weekday`, `by_n_weekday`, or `by_month` with
+    ///   `by_month_day`;
+    /// - a daily event takes `by_weekday` as one of the sets Monday to
+    ///   Friday, Tuesday to Saturday, Sunday to Thursday, Friday and
+    ///   Saturday, Saturday and Sunday, or Sunday and Monday;
+    /// - a weekly event takes `by_weekday` with exactly one day;
+    /// - a monthly event takes `by_n_weekday` with exactly one entry
+    ///   (week 1 to 5);
+    /// - a yearly event takes `by_month` and `by_month_day`, one entry
+    ///   each;
+    /// - the interval is 1, or 2 for a weekly event (every other week).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::http::api::RecurrenceRule;
+    /// use rda::model::scheduled_event::{RecurrenceRuleFrequency, RecurrenceRuleWeekday};
+    /// use rda::model::timestamp::Timestamp;
+    ///
+    /// let start = Timestamp::parse("2027-01-06T18:00:00Z").unwrap();
+    /// // Every other Wednesday.
+    /// let rule = RecurrenceRule::new(RecurrenceRuleFrequency::Weekly, start)
+    ///     .interval(2)
+    ///     .by_weekday([RecurrenceRuleWeekday::Wednesday]);
+    /// # let _ = rule;
+    /// ```
     pub fn recurrence(mut self, rule: RecurrenceRule) -> Self {
         self.recurrence = Some(rule);
         self
@@ -266,6 +411,9 @@ impl CreateScheduledEvent {
             check_length(description, DESCRIPTION_MAX, "description")?;
         }
         self.location.check()?;
+        if let Some(rule) = &self.recurrence {
+            check_recurrence(rule)?;
+        }
         let image = match &self.image {
             Some(image) => Some(data_uri(image, usize::MAX, "event cover image")?),
             None => None,
@@ -378,8 +526,9 @@ impl IntoFuture for CreateScheduledEvent {
     ///
     /// A user error, before anything is sent, for a name outside 1 to 100
     /// characters, a description outside 1 to 1000, a location outside 1
-    /// to 100, an external event without an end time or a cover image that
-    /// is not a PNG, JPEG, GIF, WebP or AVIF file; a `MissingPermissions`
+    /// to 100, an external event without an end time, a cover image that
+    /// is not a PNG, JPEG, GIF, WebP or AVIF file or a recurrence rule
+    /// Discord does not accept from bots; a `MissingPermissions`
     /// user error when the preflight knows the bot lacks the permissions
     /// for the event's location; otherwise when Discord rejects it, for
     /// example when the guild already has 100 upcoming or active events.
@@ -401,6 +550,7 @@ impl IntoFuture for CreateScheduledEvent {
 #[must_use = "nothing changes until it is awaited"]
 pub struct EditScheduledEvent {
     http: Http,
+    gate: Gate,
     guild: GuildId,
     event: ScheduledEventId,
     name: Option<String>,
@@ -417,9 +567,10 @@ pub struct EditScheduledEvent {
 }
 
 impl EditScheduledEvent {
-    pub(super) fn new(http: Http, guild: GuildId, event: ScheduledEventId) -> Self {
+    pub(super) fn new(http: Http, gate: Gate, guild: GuildId, event: ScheduledEventId) -> Self {
         Self {
             http,
+            gate,
             guild,
             event,
             name: None,
@@ -500,7 +651,8 @@ impl EditScheduledEvent {
         self
     }
 
-    /// Replaces how the event repeats. Overrides an earlier
+    /// Replaces how the event repeats, checked like
+    /// [`CreateScheduledEvent::recurrence`]. Overrides an earlier
     /// [`clear_recurrence`](Self::clear_recurrence).
     pub fn recurrence(mut self, rule: RecurrenceRule) -> Self {
         self.recurrence = Some(Some(rule));
@@ -595,7 +747,10 @@ impl EditScheduledEvent {
             );
         }
         match &self.recurrence {
-            Some(Some(rule)) => put("recurrence_rule", to_raw(rule)?),
+            Some(Some(rule)) => {
+                check_recurrence(rule)?;
+                put("recurrence_rule", to_raw(rule)?);
+            }
             Some(None) => put("recurrence_rule", RawValue::Null),
             None => {}
         }
@@ -641,13 +796,18 @@ impl IntoFuture for EditScheduledEvent {
     ///
     /// A user error, before anything is sent, for a name, description or
     /// location outside its length limits, a move to an external place
-    /// without an end time or a cover image of an unsupported type;
+    /// without an end time, a cover image of an unsupported type or a
+    /// recurrence rule Discord does not accept from bots; a
+    /// `MissingPermissions` user error when the preflight knows the bot
+    /// lacks the permissions to change the event (see
+    /// [`GuildIdExt::edit_scheduled_event`](super::GuildIdExt::edit_scheduled_event));
     /// otherwise when Discord rejects it, for example for missing
     /// permissions or a status change the event's current status does
     /// not allow (a completed or canceled event cannot change status).
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let body = self.body()?;
+            self.gate.edit_event(self.guild, self.event)?;
             let mut request =
                 self.http
                     .api()

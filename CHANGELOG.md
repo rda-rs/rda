@@ -10,6 +10,25 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::plugin::ReactionRoles`, a plugin that gives members roles for
+  reacting to a message: `ReactionRoles::new().message(id).bind(emoji,
+  role)`, per message in `ReactionRoleMode::Toggle` (removing the
+  reaction removes the role), `AddOnly` or `Unique` (one role of the
+  message at a time). It works from the raw reaction events, without the
+  message in the cache, ignores bots and uses the role preflight.
+- Scheduled event recurrence rules are checked before sending against
+  the shapes Discord accepts from bots (weekday sets of daily events, one
+  weekday for weekly and monthly events, one date for yearly events,
+  `interval` 2 only for weekly events, no `count`, `end` or
+  `by_year_day`); a rule outside them is a user error.
+- The permission preflight covers editing and deleting scheduled events
+  and soundboard sounds: Manage Events or Manage Expressions, or the
+  matching Create permission for the bot's own event or sound, plus the
+  event channel's permissions.
+- `AutoModTrigger::member_profile(keywords)` creates auto moderation
+  rules that check member profiles (with `regex` and `allow` like keyword
+  rules), and `AutoModAction::block_interactions()` keeps a flagged
+  member from using text, voice and other interactions.
 - `rda::playback::PlaybackControl` (features `voice` or `lavalink`): the
   playback commands a voice `TrackHandle` and a Lavalink `Player` share
   (`pause`, `resume`, `stop`, `seek`, `set_volume` in percent with 100

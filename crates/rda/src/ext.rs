@@ -493,6 +493,111 @@ impl Gate {
         Ok(())
     }
 
+    /// Fails with a `MissingPermissions` user error when the bot is known
+    /// to be unable to edit or delete scheduled event `event` of `guild`.
+    /// Checks only an event the cache has: Manage Events, or Create
+    /// Events when the bot created it (or the cache cannot tell who did),
+    /// in the event's channel together with that channel's permissions,
+    /// or guild-wide for an external event.
+    pub(crate) fn edit_event(&self, guild: GuildId, event: ScheduledEventId) -> Result {
+        #[cfg(feature = "cache")]
+        if let Some(preflighter) = &self.preflighter {
+            use rda_model::permissions::preflight::{GuildAction, Preflight};
+            use rda_model::scheduled_event::AnyScheduledEvent;
+            let cache = preflighter.cache();
+            let Some((channel, creator, base)) = cache
+                .guild(guild)
+                .filter(|cached| cached.state().has_structure())
+                .and_then(|cached| {
+                    // discord: developers/resources/guild-scheduled-event.mdx,
+                    // "Guild Scheduled Event Permissions Requirements",
+                    // "Modify/Delete Permissions" of each entity type.
+                    let structure = cached.structure();
+                    Some(match &**structure.scheduled_event(event)? {
+                        AnyScheduledEvent::StageInstance(event) => (
+                            event.channel_id,
+                            event.creator_id,
+                            Permissions::MANAGE_CHANNELS
+                                | Permissions::MUTE_MEMBERS
+                                | Permissions::MOVE_MEMBERS,
+                        ),
+                        AnyScheduledEvent::Voice(event) => (
+                            event.channel_id,
+                            event.creator_id,
+                            Permissions::VIEW_CHANNEL | Permissions::CONNECT,
+                        ),
+                        AnyScheduledEvent::External(event) => {
+                            (None, event.creator_id, Permissions::empty())
+                        }
+                        _ => return None,
+                    })
+                })
+            else {
+                return Ok(());
+            };
+            let created_by_bot = Self::created_by_bot(cache, creator);
+            let Some(channel) = channel else {
+                return crate::helpers::preflight::enforce(
+                    preflighter.guild(guild, GuildAction::EditEvent { created_by_bot }),
+                );
+            };
+            // Event permissions of a channel event are computed in its
+            // channel, so overwrites count: try Manage Events, then
+            // Create Events for the bot's own event.
+            let check = |event: Permissions| {
+                preflighter.guild_channel(guild, channel, ChannelAction::Require(base | event))
+            };
+            let manage = check(Permissions::MANAGE_EVENTS);
+            if created_by_bot && matches!(manage, Preflight::Denied(_)) {
+                let create = check(Permissions::CREATE_EVENTS);
+                if !matches!(create, Preflight::Denied(_)) {
+                    return crate::helpers::preflight::enforce(create);
+                }
+            }
+            return crate::helpers::preflight::enforce(manage);
+        }
+        let _ = (guild, event);
+        Ok(())
+    }
+
+    /// Fails with a `MissingPermissions` user error when the bot is known
+    /// to be unable to edit or delete soundboard sound `sound` of `guild`:
+    /// it needs Manage Expressions, or Create Expressions for a sound it
+    /// created. The creator comes from the cached sound; without it,
+    /// either permission passes.
+    pub(crate) fn edit_sound(&self, guild: GuildId, sound: SoundboardSoundId) -> Result {
+        // discord: developers/resources/soundboard.mdx, "Modify Guild
+        // Soundboard Sound" and "Delete Guild Soundboard Sound".
+        #[cfg(feature = "cache")]
+        if let Some(preflighter) = &self.preflighter {
+            let cache = preflighter.cache();
+            let creator = cache.guild(guild).and_then(|cached| {
+                cached
+                    .structure()
+                    .soundboard_sound(sound)
+                    .and_then(|sound| sound.user.as_ref().map(|user| user.id))
+            });
+            let created_by_bot = Self::created_by_bot(cache, creator);
+            return crate::helpers::preflight::enforce(preflighter.guild(
+                guild,
+                rda_model::permissions::preflight::GuildAction::EditExpression { created_by_bot },
+            ));
+        }
+        let _ = (guild, sound);
+        Ok(())
+    }
+
+    /// Whether the bot may have created something made by `creator`:
+    /// `false` only when both the creator and the bot's own user are
+    /// known and differ.
+    #[cfg(feature = "cache")]
+    fn created_by_bot(cache: &rda_cache::Cache, creator: Option<UserId>) -> bool {
+        match (creator, cache.current_user_id()) {
+            (Some(creator), Some(me)) => creator == me,
+            _ => true,
+        }
+    }
+
     /// Like [`channel`](Self::channel) with `required` for a message by
     /// `author`, only when the bot did not write it (its own messages need
     /// no extra permission). An unknown bot user checks `required`.
@@ -2939,8 +3044,9 @@ pub trait GuildIdExt {
     /// Needs Manage Events, or Create Events for an event the bot
     /// created, plus the channel permissions of
     /// [`create_scheduled_event`](Self::create_scheduled_event) for an
-    /// event in a channel. There is no preflight, as the cache cannot tell
-    /// who created the event.
+    /// event in a channel. The preflight checks these for an event the
+    /// cache has; it counts Create Events as enough unless the cache knows
+    /// that someone else created the event.
     ///
     /// Low-level equivalent: [`Api::update_guild_scheduled_event`](rda_http::client::Api::update_guild_scheduled_event).
     ///
@@ -2962,14 +3068,16 @@ pub trait GuildIdExt {
     /// Deletes the scheduled event `event`. Needs Manage Events, or Create
     /// Events for an event the bot created, plus the channel permissions
     /// of [`create_scheduled_event`](Self::create_scheduled_event) for an
-    /// event in a channel.
+    /// event in a channel, preflighted like
+    /// [`edit_scheduled_event`](Self::edit_scheduled_event).
     ///
     /// Low-level equivalent: [`Api::delete_guild_scheduled_event`](rda_http::client::Api::delete_guild_scheduled_event).
     ///
     /// # Errors
     ///
-    /// When Discord rejects the request, for example for missing
-    /// permissions or an unknown event.
+    /// A `MissingPermissions` user error when the preflight knows the bot
+    /// lacks these permissions; otherwise when Discord rejects the
+    /// request, for example for an unknown event.
     // discord: developers/resources/guild-scheduled-event.mdx, "Delete
     // Guild Scheduled Event".
     fn delete_scheduled_event(
@@ -3193,7 +3301,9 @@ pub trait GuildIdExt {
     /// Set the changes and an audit log reason on the returned
     /// [`EditSoundboardSound`], then await it for the sound as it is
     /// afterwards. Needs the Manage Expressions permission, or Create
-    /// Expressions for a sound the bot uploaded itself.
+    /// Expressions for a sound the bot uploaded itself. The preflight
+    /// counts Create Expressions as enough unless the cached sound shows
+    /// that someone else uploaded it.
     ///
     /// Low-level equivalent: [`Api::update_guild_soundboard_sound`](rda_http::client::Api::update_guild_soundboard_sound).
     ///
@@ -3217,7 +3327,8 @@ pub trait GuildIdExt {
     /// Deletes the soundboard sound `sound`. Set an audit log reason on
     /// the returned [`DeleteSoundboardSound`], then await it. Needs the
     /// Manage Expressions permission, or Create Expressions for a sound
-    /// the bot uploaded itself.
+    /// the bot uploaded itself, preflighted like
+    /// [`edit_soundboard_sound`](Self::edit_soundboard_sound).
     ///
     /// Low-level equivalent: [`Api::delete_guild_soundboard_sound`](rda_http::client::Api::delete_guild_soundboard_sound).
     // discord: developers/resources/soundboard.mdx, "Delete Guild
@@ -3564,7 +3675,7 @@ impl GuildIdExt for GuildId {
         via: &impl AsHttp,
         event: ScheduledEventId,
     ) -> EditScheduledEvent {
-        EditScheduledEvent::new(via.as_http().clone(), self, event)
+        EditScheduledEvent::new(via.as_http().clone(), Gate::of(via), self, event)
     }
 
     fn delete_scheduled_event(
@@ -3573,7 +3684,9 @@ impl GuildIdExt for GuildId {
         event: ScheduledEventId,
     ) -> BoxFuture<'static, Result> {
         let http = via.as_http().clone();
+        let gate = Gate::of(via);
         Box::pin(async move {
+            gate.edit_event(self, event)?;
             http.api().delete_guild_scheduled_event(self, event).await?;
             Ok(())
         })
@@ -3674,7 +3787,7 @@ impl GuildIdExt for GuildId {
         via: &impl AsHttp,
         sound: SoundboardSoundId,
     ) -> EditSoundboardSound {
-        EditSoundboardSound::new(via.as_http().clone(), self, sound)
+        EditSoundboardSound::new(via.as_http().clone(), Gate::of(via), self, sound)
     }
 
     fn delete_soundboard_sound(
@@ -3682,7 +3795,7 @@ impl GuildIdExt for GuildId {
         via: &impl AsHttp,
         sound: SoundboardSoundId,
     ) -> DeleteSoundboardSound {
-        DeleteSoundboardSound::new(via.as_http().clone(), self, sound)
+        DeleteSoundboardSound::new(via.as_http().clone(), Gate::of(via), self, sound)
     }
 
     fn fetch_onboarding(
