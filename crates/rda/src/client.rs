@@ -2991,6 +2991,22 @@ impl Client {
                 if let Some(reserve) = inner.session_start_reserve {
                     starts = starts.fixed_reserve(reserve);
                 }
+                // A store the bot's processes share (Redis, Postgres) holds
+                // one session start count for all of them.
+                if let Some(store) = inner
+                    .router
+                    .states()
+                    .get::<crate::store::Store>()
+                    .ok()
+                    .filter(|store| store.is_shared())
+                {
+                    starts = starts.ledger(rda_store::identify::SessionStartLedger::new(
+                        Arc::clone(store.kv()),
+                    ));
+                    // Discord's answer just read counts every process's
+                    // starts so far.
+                    starts.publish(&limit).await;
+                }
                 (
                     range,
                     total,

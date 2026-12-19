@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The processes of a bot that share a store (Redis or PostgreSQL) share
+  one daily session start count: `rda_store::identify::SessionStartLedger`
+  keeps it, and `SessionStartGate::ledger` makes the gate record every
+  answer of `GET /gateway/bot`, read the shared count before a shard
+  takes a start or a mass identify is checked, and spend each start
+  there too. The client attaches it when its store is shared, and
+  `rda-proxy gateway` always does. A process now sees the starts of the
+  others at once; when the store is unreachable it counts locally as
+  before.
+
 - `rda_store::generation`: the shard generation record through which the
   processes of a bot agree on its shard count. `GenerationStore` requests
   the next generation (one compare-and-set wins when several processes

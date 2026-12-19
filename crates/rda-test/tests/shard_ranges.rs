@@ -58,6 +58,18 @@ fn builder() -> ClientBuilder {
 /// Starts `client` against a mock Discord that reports `total` shards and
 /// `max_concurrency`.
 async fn start(client: Client, total: u32, max_concurrency: u32) -> Process {
+    start_with_starts(client, total, max_concurrency, 999, 0).await
+}
+
+/// Like [`start`], with `remaining` session starts that reset in
+/// `reset_after_ms`.
+async fn start_with_starts(
+    client: Client,
+    total: u32,
+    max_concurrency: u32,
+    remaining: u32,
+    reset_after_ms: u64,
+) -> Process {
     let gateway = FakeGateway::start().await.unwrap();
     let discord = MockDiscord::new();
     discord.respond_always(
@@ -70,7 +82,7 @@ async fn start(client: Client, total: u32, max_concurrency: u32) -> Process {
     // discord: topics/gateway.mdx, "Get Gateway Bot" response shape.
     let bot_gateway = format!(
         r#"{{"url": "{}", "shards": {total}, "session_start_limit":
-            {{"total": 1000, "remaining": 999, "reset_after": 0,
+            {{"total": 1000, "remaining": {remaining}, "reset_after": {reset_after_ms},
               "max_concurrency": {max_concurrency}}}}}"#,
         gateway.url()
     );
@@ -229,6 +241,97 @@ async fn processes_with_a_redis_store_share_the_identify_pacing() {
         builder().store(store().await),
     )
     .await;
+    delete_keys(&url, &prefix).await;
+}
+
+/// With a Redis store the processes share one session start count: a
+/// process sees the starts of the others, not only its own. Runs only when
+/// `RDA_TEST_REDIS_URL` names a Redis server.
+#[tokio::test]
+async fn processes_with_a_redis_store_share_the_session_start_count() {
+    use rda::metrics::GATEWAY_SESSION_STARTS_REMAINING;
+    use rda::redis::RedisStore;
+    use rda::store::Store;
+
+    let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        return;
+    };
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let prefix = format!(
+        "rda-test:starts:{}:{}:",
+        std::process::id(),
+        clock.wall().as_unix_millis()
+    );
+    let store = || async {
+        let redis = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        Store::from_redis(redis, Arc::clone(&clock))
+    };
+    let remaining = |process: &Process| {
+        process
+            .client
+            .metrics()
+            .value(GATEWAY_SESSION_STARTS_REMAINING, &[])
+    };
+    let reaches = |process: &Process, value: f64| {
+        let process = process.client.clone();
+        async move {
+            timeout(LIMIT, async {
+                while process
+                    .metrics()
+                    .value(GATEWAY_SESSION_STARTS_REMAINING, &[])
+                    != Some(value)
+                {
+                    RealClock::new().sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("expected {value} session starts left"));
+        }
+    };
+    const HOUR_MS: u64 = 3_600_000;
+    let one = start_with_starts(
+        builder()
+            .store(store().await)
+            .shards(ShardRange::new(0, 1, 2).unwrap())
+            .build()
+            .unwrap(),
+        2,
+        1,
+        100,
+        HOUR_MS,
+    )
+    .await;
+    let (mut one_connections, _, _) = identified(&one, 1).await;
+    reaches(&one, 99.0).await;
+    // Discord has seen the first process's identify when the second starts.
+    let two = start_with_starts(
+        builder()
+            .store(store().await)
+            .shards(ShardRange::new(1, 2, 2).unwrap())
+            .build()
+            .unwrap(),
+        2,
+        1,
+        99,
+        HOUR_MS,
+    )
+    .await;
+    let (_two_connections, shards, _) = identified(&two, 1).await;
+    assert_eq!(shards, [1]);
+    reaches(&two, 98.0).await;
+    // The first process's shard identifies again and counts the second
+    // process's start as well: 97, not the 98 its own count would say.
+    one_connections[0].invalid_session(false).await.unwrap();
+    let (_again, shards, _) = identified(&one, 1).await;
+    assert_eq!(shards, [0]);
+    reaches(&one, 97.0).await;
+    assert_eq!(remaining(&two), Some(98.0));
+    assert!(one.stop().await.is_ok());
+    assert!(two.stop().await.is_ok());
     delete_keys(&url, &prefix).await;
 }
 

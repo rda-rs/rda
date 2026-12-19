@@ -414,6 +414,17 @@ impl Store {
             .map(|make| make(clock, max_concurrency))
     }
 
+    /// Whether the backend is shared between processes (Redis, Postgres):
+    /// the bot's processes then coordinate through it (identify queue,
+    /// session start count, shard generations).
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn is_shared(&self) -> bool {
+        self.inner.identify.is_some()
+    }
+
     /// How long a cached value is trusted (default
     /// [`DEFAULT_CACHE_TTL`]); [`Duration::ZERO`] reads the backend every
     /// time.

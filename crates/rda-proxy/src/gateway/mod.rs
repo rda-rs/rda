@@ -60,6 +60,7 @@ use rda_redis::broker::RedisBroker;
 use rda_redis::{RedisCacheProjection, RedisIdentifyQueue, RedisStore};
 use rda_rt::tokio::{Cancellation, TaskTracker, TokioRuntime};
 use rda_store::Lease;
+use rda_store::identify::SessionStartLedger;
 use rda_store::session::{SessionStore, SnapshotStore};
 use tokio::sync::mpsc;
 
@@ -173,16 +174,24 @@ pub(crate) async fn run(
         held.push((shard, stored, SessionPark::new()));
     }
     // Without GET /gateway/bot (`--gateway-url`) there is no limit to count.
-    let session_starts = limit.map(|(http, limit)| {
-        Arc::new(starts::gate(
-            &limit,
-            http,
-            Arc::clone(&clock),
-            shards.total,
-            &config,
-            stats.shard_metrics.clone(),
-        ))
-    });
+    let session_starts = match limit {
+        Some((http, limit)) => {
+            let gate = starts::gate(
+                &limit,
+                http,
+                Arc::clone(&clock),
+                shards.total,
+                &config,
+                stats.shard_metrics.clone(),
+            )
+            // Every proxy of the bot counts its starts in Redis.
+            .ledger(SessionStartLedger::new(Arc::new(store.clone())));
+            // Discord's answer just read counts every process's starts so far.
+            gate.publish(&limit).await;
+            Some(Arc::new(gate))
+        }
+        None => None,
+    };
     if let Some(gate) = &session_starts {
         // Resumed sessions take no start.
         let identifying = held

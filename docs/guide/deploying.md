@@ -1045,11 +1045,25 @@ anyway, down to the last start; use it only when you know the limit
 will last, for example right after it reset. `rda_gateway_session_starts_remaining`
 shows the count; alert well before it reaches the reserve.
 
-Raise the reserve with `ClientBuilder::session_start_reserve(n)` when
-several processes run shard ranges of one bot and may start at the same
-moment: each counts only its own starts until it reads the limit again,
-so they can see the full count at once. A reserve of 0 lets every start
-be used, like `allow_mass_identify()`. The size stays when the client
+With a store that several processes share (Redis or PostgreSQL), the
+processes of one bot share one count too. Each process writes every
+answer of `GET /gateway/bot` it reads into the store, reads the shared
+count before one of its shards takes a start and before it checks a
+start-up or a new generation, and takes every start of its own from the
+shared count as well. A process therefore sees the starts of the other
+processes at once, not only when it next reads the limit. The shared
+count is one entry (`rda:session-starts`) that expires a day after the
+limit resets. When the store cannot be reached, each process goes on
+with its own count and logs a warning; the store never keeps a shard
+from identifying. Two processes may still read the same count a moment
+before both take a start from it, which the reserve covers.
+
+Without a shared store, raise the reserve with
+`ClientBuilder::session_start_reserve(n)` when several processes run
+shard ranges of one bot and may start at the same moment: each counts
+only its own starts until it reads the limit again, so they can see the
+full count at once. A reserve of 0 lets every start be used, like
+`allow_mass_identify()`. The size stays when the client
 [reshards](#resharding).
 
 A bot whose `#[rda::main]` returns this error exits with code 75
@@ -1059,8 +1073,10 @@ again; let it back off, or alert on the exit code.
 
 `rda-proxy gateway` counts the starts of its shards the same way (from
 its own `GET /gateway/bot`; not with `--gateway-url`, which skips that
-request), refuses to start a shard range whose identifies would use the
-reserve, and stops when a shard does. It then exits with code 75. Its
+request), shares the count with the bot's other processes through its
+Redis store like a client with a shared store, refuses to start a shard
+range whose identifies would use the reserve, and stops when a shard
+does. It then exits with code 75. Its
 `--allow-mass-identify on` (`RDA_PROXY_ALLOW_MASS_IDENTIFY`) and
 `--session-start-reserve <N>` (`RDA_PROXY_SESSION_START_RESERVE`) do what
 the two builder methods do, and its `/metrics` shows
