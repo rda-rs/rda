@@ -57,6 +57,7 @@ mod dave;
 pub mod error;
 mod gateway;
 pub mod input;
+mod metrics;
 mod mixer;
 mod pacer;
 mod player;

@@ -40,6 +40,7 @@ use crate::crypto::{Cipher, Mode};
 #[cfg(feature = "dave")]
 use crate::dave::Dave;
 use crate::error::DisconnectReason;
+use crate::metrics::Metrics;
 use crate::udp;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -187,18 +188,23 @@ impl Drop for Connection {
 }
 
 /// Starts a connection task for `target`.
-pub(crate) fn start(target: Target, clock: Arc<dyn Clock>) -> Connection {
+pub(crate) fn start(target: Target, clock: Arc<dyn Clock>, metrics: Arc<Metrics>) -> Connection {
     let (commands, command_receiver) = mpsc::unbounded_channel();
     let (event_sender, events) = mpsc::unbounded_channel();
     let cancel = Cancellation::new();
     #[cfg(feature = "dave")]
     let dave = {
         let user_id = target.credentials.user_id.parse().unwrap_or(0);
-        Arc::new(Mutex::new(Dave::new(user_id, target.channel_id)))
+        Arc::new(Mutex::new(Dave::new(
+            user_id,
+            target.channel_id,
+            Arc::clone(&metrics),
+        )))
     };
     let task = Task {
         #[cfg(feature = "dave")]
         dave,
+        metrics,
         waiting: None,
         target,
         clock,
@@ -229,6 +235,7 @@ enum Outcome {
 
 struct Task {
     target: Target,
+    metrics: Arc<Metrics>,
     clock: Arc<dyn Clock>,
     events: mpsc::UnboundedSender<Event>,
     commands: mpsc::UnboundedReceiver<Command>,
@@ -287,7 +294,16 @@ impl Task {
             let action = match outcome {
                 Outcome::Cancelled => return,
                 Outcome::Fatal(reason) => CloseAction::End(reason),
-                Outcome::Closed(code) => classify(code),
+                Outcome::Closed(code) => {
+                    // discord: opcodes-and-status-codes.mdx, voice close
+                    // event codes: 4017 means the E2EE/DAVE protocol is
+                    // required.
+                    if code == Some(4017) {
+                        self.metrics
+                            .increment(rda_base::metrics::VOICE_DAVE_REQUIRED_TOTAL, &[]);
+                    }
+                    classify(code)
+                }
             };
             if action != CloseAction::Resume {
                 tracing::debug!(?action, "the voice connection closed");
@@ -731,7 +747,7 @@ mod tests {
     }
 
     async fn ready(fake: &FakeVoice) -> (Connection, Session) {
-        let mut connection = start(target(fake), Arc::new(RealClock::new()));
+        let mut connection = start(target(fake), Arc::new(RealClock::new()), Arc::default());
         match next(&mut connection).await {
             Event::Ready(session) => (connection, session),
             event => panic!("expected Ready, got {event:?}"),
@@ -853,7 +869,7 @@ mod tests {
         assert_eq!(fake.state().connections, 1, "no reconnect");
 
         fake.state().on_identify = Some(4017);
-        let mut connection = start(target(&fake), Arc::new(RealClock::new()));
+        let mut connection = start(target(&fake), Arc::new(RealClock::new()), Arc::default());
         assert!(matches!(
             next(&mut connection).await,
             Event::Closed(CloseAction::End(DisconnectReason::DaveRequired))
@@ -871,7 +887,7 @@ mod tests {
         fake.state().dave = Some(Peer::new());
         let mut target = target(&fake);
         target.channel_id = DAVE_CHANNEL;
-        let mut connection = start(target, Arc::new(RealClock::new()));
+        let mut connection = start(target, Arc::new(RealClock::new()), Arc::default());
         let Event::Ready(session) = next(&mut connection).await else {
             panic!("expected Ready");
         };
@@ -910,7 +926,7 @@ mod tests {
         target.channel_id = DAVE_CHANNEL;
         let clock = RealClock::new();
         let started = clock.mono();
-        let mut connection = start(target, Arc::new(RealClock::new()));
+        let mut connection = start(target, Arc::new(RealClock::new()), Arc::default());
         let Event::Ready(session) = next(&mut connection).await else {
             panic!("expected Ready");
         };

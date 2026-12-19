@@ -19,6 +19,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU16;
+use std::sync::Arc;
 
 use davey::errors::GetPairwiseFingerprintError;
 use davey::{Codec, DaveSession, MediaType, ProposalsOperationType};
@@ -26,6 +27,7 @@ use davey::{Codec, DaveSession, MediaType, ProposalsOperationType};
 use crate::error::VerificationError;
 pub(crate) use crate::gateway::payload::Reply;
 use crate::gateway::payload::{self, op};
+use crate::metrics::Metrics;
 
 /// The highest DAVE protocol version this crate speaks.
 pub(crate) const MAX_PROTOCOL_VERSION: u16 = davey::DAVE_PROTOCOL_VERSION;
@@ -98,6 +100,8 @@ pub(crate) struct Dave {
     pending: HashMap<u16, u16>,
     /// The other users connected to the channel.
     clients: HashSet<u64>,
+    /// Where transitions and failures are counted.
+    metrics: Arc<Metrics>,
     /// The last transition executed, which a recovery declares invalid.
     #[cfg(feature = "receive")]
     last_transition: Option<u16>,
@@ -123,7 +127,7 @@ impl std::fmt::Debug for Dave {
 impl Dave {
     /// The DAVE state of the bot `user_id` in the voice channel
     /// `channel_id` (the MLS group ID), before Session Description.
-    pub(crate) fn new(user_id: u64, channel_id: u64) -> Self {
+    pub(crate) fn new(user_id: u64, channel_id: u64, metrics: Arc<Metrics>) -> Self {
         Self {
             user_id,
             channel_id,
@@ -133,6 +137,7 @@ impl Dave {
             external_sender: None,
             pending: HashMap::new(),
             clients: HashSet::new(),
+            metrics,
             #[cfg(feature = "receive")]
             last_transition: None,
             #[cfg(feature = "receive")]
@@ -220,6 +225,7 @@ impl Dave {
             && let Err(error) = session.prepare_transition(transition_id, protocol_version)
         {
             tracing::warn!(%error, transition_id, "could not prepare a DAVE transition");
+            self.failed("transition");
             return;
         }
         self.pending.insert(transition_id, protocol_version);
@@ -250,12 +256,14 @@ impl Dave {
                 }
                 Err(error) => {
                     tracing::warn!(%error, transition_id, "could not execute a DAVE transition");
+                    self.failed("transition");
                     return;
                 }
             }
         }
         self.protocol_version = protocol_version;
         self.encrypting = protocol_version > 0;
+        self.transitioned();
         #[cfg(feature = "receive")]
         {
             self.last_transition = Some(transition_id);
@@ -321,6 +329,7 @@ impl Dave {
             Ok(()) => Frame::Encrypted,
             Err(error) => {
                 tracing::debug!(%error, "could not encrypt a voice frame");
+                self.failed("encrypt");
                 Frame::Drop
             }
         }
@@ -367,6 +376,7 @@ impl Dave {
                     return Received::Drop;
                 }
                 self.failures += 1;
+                self.failed("decrypt");
                 tracing::debug!(%error, failures = self.failures, "could not decrypt a voice frame");
                 if self.failures > DECRYPTION_FAILURE_TOLERANCE {
                     Received::Recover
@@ -391,12 +401,25 @@ impl Dave {
         );
         self.recovering = true;
         self.failures = 0;
+        self.failed("recovery");
         if let Some(transition_id) = self.last_transition {
             replies.push(Reply::Text(payload::dave_invalid_commit_welcome(
                 transition_id,
             )));
         }
         self.reinit(replies);
+    }
+
+    /// Counts an executed transition.
+    fn transitioned(&self) {
+        self.metrics
+            .increment(rda_base::metrics::VOICE_DAVE_TRANSITIONS_TOTAL, &[]);
+    }
+
+    /// Counts a failure of `kind` (see `VOICE_DAVE_FAILURES_TOTAL`).
+    fn failed(&self, kind: &str) {
+        self.metrics
+            .increment(rda_base::metrics::VOICE_DAVE_FAILURES_TOTAL, &[kind]);
     }
 
     /// Creates or resets the MLS session for the current protocol version
@@ -515,6 +538,7 @@ impl Dave {
         };
         if let Err(error) = prepared {
             tracing::warn!(%error, opcode, transition_id, "invalid DAVE commit or welcome, asking to be re-added");
+            self.failed("commit");
             replies.push(Reply::Text(payload::dave_invalid_commit_welcome(
                 transition_id,
             )));
@@ -529,6 +553,7 @@ impl Dave {
             // Applied at once.
             self.protocol_version = version;
             self.encrypting = true;
+            self.transitioned();
             #[cfg(feature = "receive")]
             {
                 self.last_transition = Some(0);
@@ -594,7 +619,7 @@ mod tests {
 
     /// A bot that was welcomed into a group with transition 5 executed.
     fn joined(gateway: &GatewaySender) -> (Dave, DaveSession) {
-        let mut dave = Dave::new(BOT, CHANNEL);
+        let mut dave = Dave::new(BOT, CHANNEL, Arc::default());
         let mut replies = Vec::new();
         dave.on_binary(
             op::DAVE_MLS_EXTERNAL_SENDER,
@@ -623,7 +648,7 @@ mod tests {
     #[test]
     fn joins_by_welcome_and_sends_frames_the_peer_decrypts() {
         let gateway = GatewaySender::new(CHANNEL);
-        let mut dave = Dave::new(BOT, CHANNEL);
+        let mut dave = Dave::new(BOT, CHANNEL, Arc::default());
         let mut replies = Vec::new();
         dave.start(1, &mut replies);
         assert_eq!(replies.len(), 1);
@@ -655,7 +680,7 @@ mod tests {
     #[test]
     fn commits_proposals_and_welcomes_a_peer() {
         let gateway = GatewaySender::new(CHANNEL);
-        let mut dave = Dave::new(BOT, CHANNEL);
+        let mut dave = Dave::new(BOT, CHANNEL, Arc::default());
         let mut replies = Vec::new();
         dave.start(1, &mut replies);
         dave.on_binary(
@@ -703,7 +728,7 @@ mod tests {
     #[test]
     fn an_invalid_welcome_asks_to_be_added_again() {
         let gateway = GatewaySender::new(CHANNEL);
-        let mut dave = Dave::new(BOT, CHANNEL);
+        let mut dave = Dave::new(BOT, CHANNEL, Arc::default());
         let mut replies = Vec::new();
         dave.start(1, &mut replies);
         dave.on_binary(
@@ -751,7 +776,7 @@ mod tests {
     #[test]
     fn upgrades_and_downgrades_on_execution() {
         let gateway = GatewaySender::new(CHANNEL);
-        let mut dave = Dave::new(BOT, CHANNEL);
+        let mut dave = Dave::new(BOT, CHANNEL, Arc::default());
         let mut replies = Vec::new();
         dave.start(0, &mut replies);
         assert!(replies.is_empty(), "no MLS without DAVE");
@@ -801,7 +826,7 @@ mod tests {
     #[test]
     fn a_client_leaving_is_no_longer_recognized() {
         let gateway = GatewaySender::new(CHANNEL);
-        let mut dave = Dave::new(BOT, CHANNEL);
+        let mut dave = Dave::new(BOT, CHANNEL, Arc::default());
         let mut replies = Vec::new();
         dave.on_binary(
             op::DAVE_MLS_EXTERNAL_SENDER,

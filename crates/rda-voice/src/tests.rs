@@ -238,6 +238,9 @@ async fn a_channel_that_requires_dave_ends_the_join() {
         gateway,
         voice,
     } = setup(Duration::from_secs(5)).await;
+    let registry = Arc::new(rda_base::metrics::Registry::new());
+    assert!(voice.attach_metrics(registry.clone()));
+    assert!(!voice.attach_metrics(Arc::new(rda_base::metrics::Registry::new())));
     fake.state().on_identify = Some(4017);
     assert_eq!(
         voice.join(guild(), channel(CHANNEL)).await.unwrap_err(),
@@ -249,6 +252,10 @@ async fn a_channel_that_requires_dave_ends_the_join() {
     // The bot does not stay in the channel without a connection.
     assert_eq!(gateway.sent.lock().unwrap().last(), Some(&None));
     assert!(voice.call(guild()).is_none());
+    assert_eq!(
+        registry.value(rda_base::metrics::VOICE_DAVE_REQUIRED_TOTAL, &[]),
+        Some(1.0)
+    );
 }
 
 #[tokio::test]
@@ -582,7 +589,14 @@ async fn plays_end_to_end_encrypted_frames_in_a_dave_call() {
     use crate::fake::dave::Peer;
     use crate::fake::{DAVE_CHANNEL, WELCOME_TRANSITION};
 
-    let Setup { fake, voice, .. } = setup(Duration::from_secs(5)).await;
+    let registry = Arc::new(rda_base::metrics::Registry::new());
+    let Setup { fake, voice, .. } = setup_with(
+        Voice::builder()
+            .join_timeout(Duration::from_secs(5))
+            .metrics(registry.clone()),
+        false,
+    )
+    .await;
     fake.state().dave = Some(Peer::new());
     // The join completes once the bot is in the MLS group and the
     // welcome's transition was executed.
@@ -621,6 +635,10 @@ async fn plays_end_to_end_encrypted_frames_in_a_dave_call() {
         }
     }
     assert_eq!(call.stats().frames_sent, 8);
+    assert_eq!(
+        registry.value(rda_base::metrics::VOICE_DAVE_TRANSITIONS_TOTAL, &[]),
+        Some(1.0)
+    );
 
     // Both members see the same privacy code and verification code.
     let peer_code = fake.state().dave.as_ref().unwrap().privacy_code();

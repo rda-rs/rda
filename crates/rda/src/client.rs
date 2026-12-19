@@ -1075,7 +1075,10 @@ impl ClientBuilder {
     /// (feature `voice`): connects `voice` as the
     /// [voice backend](Self::voice_connector) and provides it to handlers
     /// as `State<Voice>`. See [`Voice`](crate::voice::Voice) for joining a
-    /// channel and playing tracks.
+    /// channel and playing tracks. When the client runs, the manager's
+    /// metrics (`rda_voice_*`) go to the client's registry and its
+    /// `/metrics` endpoint, unless the manager was built with a sink of its
+    /// own.
     ///
     /// Lower-level equivalent:
     /// `.voice_connector(Arc::new(voice.clone())).state(voice)`.
@@ -2614,6 +2617,12 @@ impl Client {
             background.attach(tracker.clone());
         }
         let registry: Arc<dyn rda_base::metrics::MetricsSink> = self.inner.metrics.registry.clone();
+        // A voice manager given with `ClientBuilder::voice` reports to the
+        // bot's registry too, unless it has a sink of its own.
+        #[cfg(feature = "voice")]
+        if let Ok(voice) = self.inner.router.states().get::<crate::voice::Voice>() {
+            voice.attach_metrics(Arc::clone(&registry));
+        }
         http.attach_metrics(registry);
         self.inner.metrics.start(&http);
         // Per run, unlike the sweepers: it needs this run's REST client.

@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Voice metrics: `rda_voice_dave_transitions_total`,
+  `rda_voice_dave_failures_total{kind}` and `rda_voice_dave_required_total`.
+  `VoiceBuilder::metrics(sink)` and `Voice::attach_metrics(sink)` choose
+  the sink; a voice manager given to `ClientBuilder::voice` reports to
+  the bot's registry.
 - While every running voice recording is limited to certain users, the
   call asks the voice server (Media Sink Wants) to send only their audio;
   other members' audio no longer reaches the bot.

@@ -25,6 +25,7 @@ use crate::gateway::close::CloseAction;
 use crate::gateway::connection::{self, Command, Connection, Event, Target};
 use crate::gateway::payload::{Credentials, SPEAKING_MICROPHONE};
 use crate::input::Input;
+use crate::metrics::Metrics;
 use crate::mixer::{self, Track};
 use crate::player::{self, Counters};
 #[cfg(feature = "receive")]
@@ -165,6 +166,8 @@ pub(crate) struct Settings {
     pub(crate) join_timeout: Duration,
     /// Connect with `ws://` (tests).
     pub(crate) plain: bool,
+    /// The manager's metrics sink.
+    pub(crate) metrics: Arc<Metrics>,
     pub(crate) sender: SenderSource,
     /// Called once when the driver stops.
     pub(crate) on_end: Box<dyn FnOnce() + Send>,
@@ -747,7 +750,11 @@ impl Driver {
             receive.clear();
         }
         self.reconnecting();
-        self.connection = Some(connection::start(target, Arc::clone(&self.settings.clock)));
+        self.connection = Some(connection::start(
+            target,
+            Arc::clone(&self.settings.clock),
+            Arc::clone(&self.settings.metrics),
+        ));
     }
 
     fn on_connection(&mut self, event: Event) -> bool {

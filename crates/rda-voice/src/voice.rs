@@ -6,6 +6,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
+use rda_base::metrics::MetricsSink;
 use rda_base::time::Clock;
 use rda_model::gateway::VoiceServerUpdate;
 use rda_model::gateway::voice::{ShardSessionChange, VoiceConnector, VoiceShardSender};
@@ -15,6 +16,7 @@ use tokio::sync::oneshot;
 
 use crate::call::{self, Call, CallState, Control, Settings};
 use crate::error::VoiceError;
+use crate::metrics::Metrics;
 
 #[derive(Default)]
 struct State {
@@ -32,6 +34,7 @@ struct Inner {
     plain: bool,
     #[cfg(feature = "receive")]
     receive: bool,
+    metrics: Arc<Metrics>,
     state: Mutex<State>,
 }
 
@@ -91,6 +94,7 @@ pub struct VoiceBuilder {
     plain: bool,
     #[cfg(feature = "receive")]
     receive: bool,
+    metrics: Option<Arc<dyn MetricsSink>>,
 }
 
 impl fmt::Debug for VoiceBuilder {
@@ -148,6 +152,16 @@ impl VoiceBuilder {
         self
     }
 
+    /// Reports the manager's metrics (`rda_voice_*`, see
+    /// [`rda_base::metrics`]) to `sink`. Default: none, unless the `rda`
+    /// client the manager is given to attaches its own registry (see
+    /// [`Voice::attach_metrics`]).
+    #[must_use]
+    pub fn metrics(mut self, sink: Arc<dyn MetricsSink>) -> Self {
+        self.metrics = Some(sink);
+        self
+    }
+
     #[cfg(test)]
     pub(crate) fn plain(mut self) -> Self {
         self.plain = true;
@@ -156,6 +170,10 @@ impl VoiceBuilder {
 
     /// Builds the manager.
     pub fn build(self) -> Voice {
+        let metrics = Arc::new(Metrics::default());
+        if let Some(sink) = self.metrics {
+            metrics.attach(sink);
+        }
         Voice {
             inner: Arc::new(Inner {
                 custom_clock: self.clock.is_some(),
@@ -166,6 +184,7 @@ impl VoiceBuilder {
                 plain: self.plain,
                 #[cfg(feature = "receive")]
                 receive: self.receive,
+                metrics,
                 state: Mutex::new(State::default()),
             }),
         }
@@ -186,7 +205,21 @@ impl Voice {
             plain: false,
             #[cfg(feature = "receive")]
             receive: false,
+            metrics: None,
         }
+    }
+
+    /// Reports the manager's metrics (`rda_voice_*`, see
+    /// [`rda_base::metrics`]) to `sink` if it has no sink yet; returns
+    /// whether `sink` is now the manager's. A sink, once set, stays for the
+    /// life of the manager and covers its calls, also those already
+    /// running.
+    ///
+    /// The `rda` client calls this with its own registry when it is
+    /// built, so a manager given to it reports to the bot's `/metrics`
+    /// endpoint unless [`VoiceBuilder::metrics`] set a sink of its own.
+    pub fn attach_metrics(&self, sink: Arc<dyn MetricsSink>) -> bool {
+        self.inner.metrics.attach(sink)
     }
 
     /// The call in `guild`, if the bot joined voice there through this
@@ -292,6 +325,7 @@ impl Voice {
                 .and_then(Result::ok),
             join_timeout: self.inner.join_timeout,
             plain: self.inner.plain,
+            metrics: Arc::clone(&self.inner.metrics),
             sender: Arc::new(move || weak.upgrade()?.state().sender.clone()),
             on_end: Box::new(move || {
                 if let Some(inner) = ended.upgrade() {

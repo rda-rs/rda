@@ -442,6 +442,23 @@ metrics! {
     /// set.
     JOB_ATTEMPTS = "job_attempts", Histogram, ["kind"];
 
+    // Voice.
+    /// DAVE (end-to-end encryption) transitions executed in voice calls:
+    /// protocol version changes and new MLS epochs, which happen when
+    /// members join or leave.
+    VOICE_DAVE_TRANSITIONS_TOTAL = "voice_dave_transitions_total", Counter, [];
+    /// DAVE failures in voice calls, by kind: `encrypt` (an outgoing frame
+    /// could not be encrypted), `decrypt` (a received frame could not be
+    /// decrypted outside a key change), `commit` (a group change from
+    /// the voice server could not be applied, and the bot asked to be
+    /// added again), `transition` (a transition could not be prepared or
+    /// executed) or `recovery` (received frames kept failing, and the bot
+    /// rejoined the group).
+    VOICE_DAVE_FAILURES_TOTAL = "voice_dave_failures_total", Counter, ["kind"];
+    /// Voice connections refused because the channel requires DAVE and the
+    /// bot was built without it (close code 4017).
+    VOICE_DAVE_REQUIRED_TOTAL = "voice_dave_required_total", Counter, [];
+
     // Monetization.
     /// Entitlement changes not delivered again because another source
     /// (the gateway or webhook events) or an earlier delivery already
