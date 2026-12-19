@@ -37,7 +37,7 @@ use rda_base::time::{Clock, Mono};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot, watch};
 
 use crate::dispatch::Payload;
-use crate::pipeline::process::parse;
+use crate::pipeline::process::parse_reported;
 
 /// The frame size, in bytes, from which the processing task parses a frame
 /// on its [`ParsePool`] instead of on itself: 256 KiB.
@@ -53,7 +53,7 @@ pub const MAX_THREADS: usize = 4;
 type Job = Box<dyn FnOnce() + Send>;
 
 /// The result of a pooled parse: `None` if parsing panicked.
-pub(crate) type Parsed = Option<Payload>;
+pub(crate) type Parsed = Option<(Payload, rda_model::decode::DecodeReport)>;
 
 /// Counters of a [`ParsePool`], from [`ParsePool::stats`].
 ///
@@ -240,8 +240,12 @@ impl ParsePool {
                 .wait_total_nanos
                 .fetch_add(nanos, Ordering::Relaxed);
             counters.wait_max_nanos.fetch_max(nanos, Ordering::Relaxed);
-            let parsed =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| parse(job_frame))).ok();
+            let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let mut report = rda_model::decode::DecodeReport::new();
+                let payload = parse_reported(job_frame, &mut report);
+                (payload, report)
+            }))
+            .ok();
             if parsed.is_none() {
                 counters.panics.fetch_add(1, Ordering::Relaxed);
             }
@@ -350,8 +354,9 @@ mod tests {
         let parsed = result.await.unwrap();
         assert!(matches!(
             parsed,
-            Some(Payload::Event(
-                rda_model::gateway::DispatchEvent::GuildDelete(_)
+            Some((
+                Payload::Event(rda_model::gateway::DispatchEvent::GuildDelete(_)),
+                _
             ))
         ));
         let stats = pool.stats();

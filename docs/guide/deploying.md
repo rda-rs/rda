@@ -1258,6 +1258,8 @@ What the bot exports, and where each value comes from:
 | Tooling | `rda_dry_run`, `rda_recording_active`, `rda_recording_dropped_total` | at start-up and on each scrape |
 | Handlers | `rda_handler_duration_seconds{handler}`, `rda_handler_errors_total{handler,kind}`, `rda_handler_panics_total{handler}`, `rda_events_unknown_total`, `rda_events_parse_failed_total{event}` | per handler run or event |
 | | `rda_handler_circuit_open{handler}` | `1` when an interaction handler's panic breaker opens (20 panics within a minute), `0` once its cooldown is over; read again on each scrape. Only handlers whose breaker opened have a series |
+| Payload drift | `rda_model_missing_field_total{type,field}` | per field a received message, guild, channel, member, user, role, emoji or sticker lacked although RDA expects it; the object was kept with the field at its default (empty, zero, `false`) |
+| | `rda_model_elements_degraded_total{type,reason}` | per list element that did not parse and was left out, keeping the rest of the payload (`dropped`), per enum value this version does not know (`unknown_value`) and per object shape it does not know (`unknown_variant`). Counted for every gateway event and REST response the bot parses; `type` is the model type's Rust name. Rising counts mean Discord changed something: update RDA |
 | Interactions | `rda_interaction_ack_latency_seconds{kind}`, `rda_interactions_expired_total`, `rda_interaction_callback_failures_total`, `rda_interactions_autodeferred_total`, `rda_interaction_claims_lost_total` | per interaction |
 | Jobs | `rda_jobs_enqueued_total{kind}` | per enqueue that saved a job |
 | | `rda_jobs_claimed_total{queue}`, `rda_jobs_finished_total{kind,outcome}`, `rda_job_lease_lost_total{kind}` | as workers run jobs |

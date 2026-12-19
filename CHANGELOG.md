@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The bot reports payload drift: every gateway event and REST response
+  it parses adds what the parse tolerated to
+  `rda_model_missing_field_total{type,field}` and
+  `rda_model_elements_degraded_total{type,reason}` on `/metrics`
+  (`rda_gateway::pipeline::process::parse_reported` and
+  `RawResponse::model` with the REST client's sink). The gateway
+  pipeline also no longer copies each event before parsing it with the
+  default JSON backend.
 - An element of a list of messages, channels, threads, members, roles,
   users, emojis or stickers that does not parse is left out instead of
   failing the whole payload, and counted as
