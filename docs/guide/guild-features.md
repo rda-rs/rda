@@ -106,6 +106,10 @@ A guild has at most 100 events that are scheduled or active. Creating an
 event needs Create Events, plus Manage Channels, Mute Members and Move
 Members for a stage channel, or View Channel and Connect for a voice
 channel.
+Changing or deleting an event needs Manage Events, or Create Events for
+an event the bot created, plus the same channel permissions. The
+preflight checks this for events in the cache; it takes Create Events as
+enough unless the cached event shows that someone else created it.
 
 ## Auto moderation
 
@@ -190,7 +194,9 @@ let sound = guild
 `edit_soundboard_sound(sound)` renames a sound, changes its volume or
 emoji (`clear_emoji` removes it), and `delete_soundboard_sound` removes
 it. Uploading needs Create Expressions; changing or deleting another
-member's sound needs Manage Expressions.
+member's sound needs Manage Expressions. The preflight tells the two
+apart when the cache keeps soundboard sounds
+(`CachePolicy::soundboard_sounds`); otherwise either permission passes.
 
 To play a sound, the bot must be connected to the voice channel (see
 [Voice without Lavalink](voice.md)), not muted, deafened or suppressed,

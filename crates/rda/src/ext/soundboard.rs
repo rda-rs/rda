@@ -183,6 +183,7 @@ impl IntoFuture for CreateSoundboardSound {
 #[must_use = "nothing changes until it is awaited"]
 pub struct EditSoundboardSound {
     http: Http,
+    gate: Gate,
     guild: GuildId,
     sound: SoundboardSoundId,
     name: Option<String>,
@@ -193,9 +194,10 @@ pub struct EditSoundboardSound {
 }
 
 impl EditSoundboardSound {
-    pub(super) fn new(http: Http, guild: GuildId, sound: SoundboardSoundId) -> Self {
+    pub(super) fn new(http: Http, gate: Gate, guild: GuildId, sound: SoundboardSoundId) -> Self {
         Self {
             http,
+            gate,
             guild,
             sound,
             name: None,
@@ -265,9 +267,10 @@ impl IntoFuture for EditSoundboardSound {
     /// # Errors
     ///
     /// A user error, before anything is sent, for a name outside 2 to 32
-    /// characters or a volume outside 0 to 1; otherwise when Discord
-    /// rejects it, for example for missing permissions or an unknown
-    /// sound.
+    /// characters or a volume outside 0 to 1; a `MissingPermissions` user
+    /// error when the preflight knows the bot lacks Manage Expressions
+    /// (or Create Expressions for a sound it created); otherwise when
+    /// Discord rejects it, for example for an unknown sound.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let mut body = SoundboardPatchRequestPartial::new();
@@ -291,6 +294,7 @@ impl IntoFuture for EditSoundboardSound {
                 Some(None) => body = body.clear_emoji_id().clear_emoji_name(),
                 None => {}
             }
+            self.gate.edit_sound(self.guild, self.sound)?;
             let mut request = self
                 .http
                 .api()
@@ -309,15 +313,17 @@ impl IntoFuture for EditSoundboardSound {
 #[must_use = "nothing is deleted until it is awaited"]
 pub struct DeleteSoundboardSound {
     http: Http,
+    gate: Gate,
     guild: GuildId,
     sound: SoundboardSoundId,
     reason: Option<String>,
 }
 
 impl DeleteSoundboardSound {
-    pub(super) fn new(http: Http, guild: GuildId, sound: SoundboardSoundId) -> Self {
+    pub(super) fn new(http: Http, gate: Gate, guild: GuildId, sound: SoundboardSoundId) -> Self {
         Self {
             http,
+            gate,
             guild,
             sound,
             reason: None,
@@ -349,10 +355,13 @@ impl IntoFuture for DeleteSoundboardSound {
     ///
     /// # Errors
     ///
-    /// When Discord rejects it, for example for missing permissions or an
+    /// A `MissingPermissions` user error when the preflight knows the bot
+    /// lacks Manage Expressions (or Create Expressions for a sound it
+    /// created); otherwise when Discord rejects it, for example for an
     /// unknown sound.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
+            self.gate.edit_sound(self.guild, self.sound)?;
             let mut request = self
                 .http
                 .api()

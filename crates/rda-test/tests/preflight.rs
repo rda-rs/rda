@@ -53,7 +53,12 @@ fn cache() -> Arc<Cache> {
 /// Like [`cache`], with the guild's `features` list replaced by `features`
 /// (JSON strings, comma-separated).
 fn cache_with_features(features: &str) -> Arc<Cache> {
-    let cache = Cache::new();
+    build_cache(Cache::new(), features, Permissions::BAN_MEMBERS)
+}
+
+/// Like [`cache_with_features`] on `cache`, with `bot` as the
+/// permissions of the bot's role.
+fn build_cache(cache: Cache, features: &str, bot: Permissions) -> Arc<Cache> {
     cache.apply(&event(
         EventKind::Ready,
         &format!(
@@ -67,7 +72,7 @@ fn cache_with_features(features: &str) -> Arc<Cache> {
             "@everyone",
             Permissions::VIEW_CHANNEL | Permissions::SEND_MESSAGES,
         ),
-        role(BOT_ROLE, 1, "Bot", Permissions::BAN_MEMBERS),
+        role(BOT_ROLE, 1, "Bot", bot),
         role(MOD, 2, "Mod", Permissions::empty()),
     ];
     let guild = FIXTURE
@@ -605,4 +610,118 @@ async fn onboarding_and_the_welcome_screen_need_manage_guild() {
         error.user_message()
     );
     assert!(discord.calls().is_empty(), "nothing reached Discord");
+}
+
+const VOICE: u64 = 41_771_983_423_143_938;
+const EVENT: &str = "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}";
+const SOUND: &str = "/guilds/{guild_id}/soundboard-sounds/{sound_id}";
+
+/// A cache like [`cache`] that also keeps soundboard sounds, with `bot`
+/// as the bot role's permissions, holding an external event (10) and a
+/// voice event (11) by `creator`, and a sound (60) uploaded by `creator`.
+fn cache_with_creations(bot: Permissions, creator: u64) -> Arc<Cache> {
+    let policy = rda::cache::CachePolicy::default().soundboard_sounds(true);
+    let cache = build_cache(Cache::with_policy(policy), r#""COMMUNITY""#, bot);
+    let scheduled = |id: u64, kind: u8, channel: &str, metadata: &str| {
+        format!(
+            r#"{{"id": "{id}", "guild_id": "{GUILD}", "channel_id": {channel},
+            "creator_id": "{creator}", "name": "Meetup", "description": null,
+            "scheduled_start_time": "2027-01-01T18:00:00+00:00",
+            "scheduled_end_time": "2027-01-01T20:00:00+00:00", "privacy_level": 2,
+            "status": 1, "entity_type": {kind}, "entity_id": null,
+            "entity_metadata": {metadata}, "image": null, "recurrence_rule": null,
+            "guild_scheduled_event_exceptions": []}}"#
+        )
+    };
+    cache.apply(&event(
+        EventKind::GuildScheduledEventCreate,
+        &scheduled(10, 3, "null", r#"{"location": "Town hall"}"#),
+    ));
+    cache.apply(&event(
+        EventKind::GuildScheduledEventCreate,
+        &scheduled(11, 2, &format!(r#""{VOICE}""#), "null"),
+    ));
+    cache.apply(&event(
+        EventKind::GuildSoundboardSoundCreate,
+        &format!(
+            r#"{{"name": "fanfare", "sound_id": "60", "volume": 1.0, "emoji_id": null,
+            "emoji_name": null, "guild_id": "{GUILD}", "available": true,
+            "user": {{"id": "{creator}", "username": "u", "discriminator": "0",
+            "global_name": null, "avatar": null}}}}"#
+        ),
+    ));
+    cache
+}
+
+#[tokio::test(start_paused = true)]
+async fn editing_events_and_sounds_needs_manage_or_create_for_own_ones() {
+    use rda_model::id::{ScheduledEventId, SoundboardSoundId};
+
+    let guild = GuildId::new(GUILD).unwrap();
+    let external = ScheduledEventId::new(10).unwrap();
+    let voice = ScheduledEventId::new(11).unwrap();
+    let sound = SoundboardSoundId::new(60).unwrap();
+    let create = Permissions::CREATE_EVENTS | Permissions::CREATE_GUILD_EXPRESSIONS;
+
+    // Someone else created them: Create permissions are not enough.
+    let discord = MockDiscord::new();
+    let via = checked_with(&discord, cache_with_creations(create, 1));
+    let error = guild
+        .edit_scheduled_event(&via, external)
+        .name("Party")
+        .await
+        .unwrap_err();
+    assert!(
+        error.user_message().unwrap().contains("Manage Events"),
+        "{:?}",
+        error.user_message()
+    );
+    let error = guild.delete_scheduled_event(&via, voice).await.unwrap_err();
+    let missing = error.user_message().unwrap();
+    assert!(missing.contains("Manage Events"), "{missing}");
+    let error = guild
+        .delete_soundboard_sound(&via, sound)
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .user_message()
+            .unwrap()
+            .contains("Manage Guild Expressions"),
+        "{:?}",
+        error.user_message()
+    );
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+
+    // The bot created them: Create Events (with View Channel and Connect
+    // in the voice channel) and Create Expressions are enough.
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Delete, EVENT, MockResponse::no_content());
+    discord.respond_always(Method::Delete, SOUND, MockResponse::no_content());
+    let bot = create | Permissions::CONNECT;
+    let via = checked_with(&discord, cache_with_creations(bot, BOT));
+    guild.delete_scheduled_event(&via, external).await.unwrap();
+    guild.delete_scheduled_event(&via, voice).await.unwrap();
+    guild.delete_soundboard_sound(&via, sound).await.unwrap();
+    assert_eq!(discord.calls().len(), 3);
+
+    // Without Connect, the voice event's channel permissions are missing.
+    let discord = MockDiscord::new();
+    let via = checked_with(&discord, cache_with_creations(create, BOT));
+    let error = guild.delete_scheduled_event(&via, voice).await.unwrap_err();
+    let missing = error.user_message().unwrap();
+    assert!(missing.contains("Connect"), "{missing}");
+
+    // An event the cache does not have is left to Discord; a sound it
+    // does not have needs one of the two expression permissions.
+    discord.respond_always(Method::Delete, EVENT, MockResponse::no_content());
+    let unknown = ScheduledEventId::new(99).unwrap();
+    guild.delete_scheduled_event(&via, unknown).await.unwrap();
+    let via = checked(&discord);
+    let error = guild
+        .delete_soundboard_sound(&via, SoundboardSoundId::new(99).unwrap())
+        .await
+        .unwrap_err();
+    assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
+    assert_eq!(discord.calls().len(), 1);
 }

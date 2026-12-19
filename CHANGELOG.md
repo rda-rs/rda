@@ -15,6 +15,10 @@ All crates in the workspace share one version and one changelog.
   weekday for weekly and monthly events, one date for yearly events,
   `interval` 2 only for weekly events, no `count`, `end` or
   `by_year_day`); a rule outside them is a user error.
+- The permission preflight covers editing and deleting scheduled events
+  and soundboard sounds: Manage Events or Manage Expressions, or the
+  matching Create permission for the bot's own event or sound, plus the
+  event channel's permissions.
 - `AutoModTrigger::member_profile(keywords)` creates auto moderation
   rules that check member profiles (with `regex` and `allow` like keyword
   rules), and `AutoModAction::block_interactions()` keeps a flagged

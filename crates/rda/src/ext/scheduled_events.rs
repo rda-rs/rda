@@ -550,6 +550,7 @@ impl IntoFuture for CreateScheduledEvent {
 #[must_use = "nothing changes until it is awaited"]
 pub struct EditScheduledEvent {
     http: Http,
+    gate: Gate,
     guild: GuildId,
     event: ScheduledEventId,
     name: Option<String>,
@@ -566,9 +567,10 @@ pub struct EditScheduledEvent {
 }
 
 impl EditScheduledEvent {
-    pub(super) fn new(http: Http, guild: GuildId, event: ScheduledEventId) -> Self {
+    pub(super) fn new(http: Http, gate: Gate, guild: GuildId, event: ScheduledEventId) -> Self {
         Self {
             http,
+            gate,
             guild,
             event,
             name: None,
@@ -795,13 +797,17 @@ impl IntoFuture for EditScheduledEvent {
     /// A user error, before anything is sent, for a name, description or
     /// location outside its length limits, a move to an external place
     /// without an end time, a cover image of an unsupported type or a
-    /// recurrence rule Discord does not accept from bots;
+    /// recurrence rule Discord does not accept from bots; a
+    /// `MissingPermissions` user error when the preflight knows the bot
+    /// lacks the permissions to change the event (see
+    /// [`GuildIdExt::edit_scheduled_event`](super::GuildIdExt::edit_scheduled_event));
     /// otherwise when Discord rejects it, for example for missing
     /// permissions or a status change the event's current status does
     /// not allow (a completed or canceled event cannot change status).
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let body = self.body()?;
+            self.gate.edit_event(self.guild, self.event)?;
             let mut request =
                 self.http
                     .api()
