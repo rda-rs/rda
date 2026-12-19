@@ -494,6 +494,17 @@ metrics! {
     /// bot was built without it (close code 4017).
     VOICE_DAVE_REQUIRED_TOTAL = "voice_dave_required_total", Counter, [];
 
+    // Proxy.
+    /// Interactions the gateway proxy's automatic defer
+    /// (`rda-proxy gateway --auto-defer-after`) decided on, by outcome:
+    /// `sent` (deferred by the proxy), `failed` (Discord refused the defer
+    /// or it could not be sent; the claim was released so a worker can
+    /// still answer), `read` (a worker read it in time), `answered` (a
+    /// worker answered first), `late` (no decision in time, or Redis
+    /// failed), `skipped` (the workers' registry does not allow it) or
+    /// `dropped` (too many waiting). Served by the proxy's own `/metrics`.
+    PROXY_GATEWAY_AUTO_DEFER_TOTAL = "proxy_gateway_auto_defer_total", Counter, ["outcome"];
+
     // Monetization.
     /// Entitlement changes not delivered again because another source
     /// (the gateway or webhook events) or an earlier delivery already

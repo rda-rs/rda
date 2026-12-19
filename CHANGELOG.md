@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_base::metrics::PROXY_GATEWAY_AUTO_DEFER_TOTAL`: the proxy's
+  `rda_proxy_gateway_auto_defer_total{outcome}` is now in the metrics
+  catalog.
+
 - While the bot is gateway-only (the REST host's circuit breaker, or all
   five route groups', is open), message sends, edits and the bot's own
   reactions with the bot token wait for the breakers to close instead of

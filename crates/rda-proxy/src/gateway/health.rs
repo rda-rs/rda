@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use bytes::Bytes;
 use http::header::CONTENT_TYPE;
 use http::{Request, Response, StatusCode};
-use rda_base::metrics::{MetricKind, Registry, text};
+use rda_base::metrics::{self, MetricKind, Registry, text};
 use rda_base::rt::BoxFuture;
 use rda_cache::Cache;
 use rda_gateway::source::partition::PartitionKey;
@@ -136,16 +136,9 @@ impl GatewayStats {
                 as_f64(value.load(Ordering::Relaxed)),
             );
         }
-        let name = "rda_proxy_gateway_auto_defer_total";
-        text::header(
-            &mut out,
-            name,
-            MetricKind::Counter,
-            "Interactions handled by --auto-defer-after, by outcome: sent (deferred by the \
-             proxy), failed, read (a worker read it in time), answered (a worker answered \
-             first), late (no decision in time, or Redis failed), skipped (the workers' \
-             registry does not allow it), dropped (too many waiting).",
-        );
+        let name = metrics::PROXY_GATEWAY_AUTO_DEFER_TOTAL;
+        let help = metrics::find(name).map_or("", |info| info.help);
+        text::header(&mut out, name, MetricKind::Counter, help);
         let defer = &self.defer;
         for (outcome, value) in [
             ("sent", &defer.sent),
