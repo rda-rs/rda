@@ -211,28 +211,95 @@ impl SessionRecord {
 pub struct SessionStore {
     kv: Arc<dyn Kv>,
     leases: Arc<dyn LeaseStore>,
+    /// The shard generation whose sessions this store reads and writes.
+    generation: u64,
 }
 
 impl std::fmt::Debug for SessionStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SessionStore").finish_non_exhaustive()
+        f.debug_struct("SessionStore")
+            .field("generation", &self.generation)
+            .finish_non_exhaustive()
     }
 }
 
 impl SessionStore {
     /// Session records in `kv`, guarded by leases in `leases`. Both are
-    /// usually the same backend.
+    /// usually the same backend. The store reads and writes the sessions
+    /// of shard generation 0; see [`generation`](Self::generation).
     pub fn new(kv: Arc<dyn Kv>, leases: Arc<dyn LeaseStore>) -> Self {
-        Self { kv, leases }
+        Self {
+            kv,
+            leases,
+            generation: 0,
+        }
     }
 
-    fn record_key(shard: u32) -> String {
-        format!("rda:session:{shard}")
+    /// The same store for the sessions of shard generation `generation`.
+    ///
+    /// When a bot reshards, its new shards (a new *shard generation*, with
+    /// another shard count) run next to the old ones for a while, and shard
+    /// 0 of the new generation is a different session than shard 0 of the
+    /// old one. Each generation therefore has records and leases of its
+    /// own: a lease of one generation never blocks a shard of another, and
+    /// a record of one is never resumed by another.
+    ///
+    /// Generation 0, the generation of a bot that never resharded, uses the
+    /// keys [`new`](Self::new) uses (`rda:session:{shard}` and
+    /// [`lease_key`](Self::lease_key)); generation `g > 0` uses
+    /// `rda:session:g{g}:{shard}` and `rda:session-lease:g{g}:{shard}`.
+    /// Cache snapshots ([`SnapshotStore`]) need no scoping: a record names
+    /// its snapshot by ID.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # async fn run(store: rda_store::Memory) -> Result<(), rda_store::StoreError> {
+    /// use std::sync::Arc;
+    /// use std::time::Duration;
+    /// use rda_store::session::SessionStore;
+    ///
+    /// let store = Arc::new(store);
+    /// let old = SessionStore::new(store.clone(), store);
+    /// let new = old.clone().generation(1);
+    /// let ttl = Duration::from_secs(15);
+    /// assert!(old.acquire(0, "old-process", ttl).await?.is_some());
+    /// // Shard 0 of the next generation has a lease of its own.
+    /// assert!(new.acquire(0, "new-process", ttl).await?.is_some());
+    /// # Ok(()) }
+    /// ```
+    #[must_use]
+    pub fn generation(mut self, generation: u64) -> Self {
+        self.generation = generation;
+        self
     }
 
-    /// The lease key of shard `shard`.
+    /// The shard generation this store reads and writes.
+    pub fn shard_generation(&self) -> u64 {
+        self.generation
+    }
+
+    fn record_key(&self, shard: u32) -> String {
+        match self.generation {
+            0 => format!("rda:session:{shard}"),
+            generation => format!("rda:session:g{generation}:{shard}"),
+        }
+    }
+
+    /// The lease key of shard `shard` in shard generation 0. Use
+    /// [`shard_lease_key`](Self::shard_lease_key) for the generation of a
+    /// store.
     pub fn lease_key(shard: u32) -> String {
         format!("rda:session-lease:{shard}")
+    }
+
+    /// The lease key of shard `shard` in this store's
+    /// [generation](Self::generation).
+    pub fn shard_lease_key(&self, shard: u32) -> String {
+        match self.generation {
+            0 => Self::lease_key(shard),
+            generation => format!("rda:session-lease:g{generation}:{shard}"),
+        }
     }
 
     /// Tries to take the lease of shard `shard` for `owner` for `ttl`;
@@ -248,7 +315,7 @@ impl SessionStore {
         ttl: Duration,
     ) -> Result<Option<Lease>, StoreError> {
         self.leases
-            .acquire(&Self::lease_key(shard), owner, ttl)
+            .acquire(&self.shard_lease_key(shard), owner, ttl)
             .await
     }
 
@@ -285,7 +352,7 @@ impl SessionStore {
     /// read (damaged, or written by a newer version of RDA); treat that
     /// like no record.
     pub async fn load(&self, shard: u32) -> Result<Option<SessionRecord>, StoreError> {
-        let Some(entry) = self.kv.get(&Self::record_key(shard)).await? else {
+        let Some(entry) = self.kv.get(&self.record_key(shard)).await? else {
             return Ok(None);
         };
         let record = SessionRecord::decode(&entry.value)?;
@@ -304,7 +371,7 @@ impl SessionStore {
         let live = self.leases.current(&lease.key).await?;
         if live.as_ref().is_none_or(|live| {
             live.fence != lease.fence || live.owner != lease.owner || *live.key != *lease.key
-        }) || *lease.key != *Self::lease_key(shard)
+        }) || *lease.key != *self.shard_lease_key(shard)
         {
             return Err(StoreError::conflict(format!(
                 "the session lease of shard {shard} (fence {}) has expired or been taken over; \
@@ -312,7 +379,7 @@ impl SessionStore {
                 lease.fence
             )));
         }
-        match self.kv.get(&Self::record_key(shard)).await? {
+        match self.kv.get(&self.record_key(shard)).await? {
             None => Ok(Expect::Absent),
             Some(entry) => {
                 // An unreadable record is overwritten; only a newer fence wins.
@@ -351,7 +418,7 @@ impl SessionStore {
         record.fence = lease.fence;
         self.kv
             .put(
-                &Self::record_key(record.shard),
+                &self.record_key(record.shard),
                 record.encode(),
                 Some(ttl),
                 expect,
@@ -369,7 +436,7 @@ impl SessionStore {
     pub async fn delete(&self, shard: u32, lease: &Lease) -> Result<bool, StoreError> {
         match self.fenced(shard, lease).await? {
             Expect::Absent => Ok(false),
-            expect => self.kv.delete(&Self::record_key(shard), expect).await,
+            expect => self.kv.delete(&self.record_key(shard), expect).await,
         }
     }
 }

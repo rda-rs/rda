@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_store::generation`: the shard generation record through which the
+  processes of a bot agree on its shard count. `GenerationStore` requests
+  the next generation (one compare-and-set wins when several processes
+  ask at once), collects ready reports from the processes running its
+  shards, cuts over in the write that makes every shard ready, and gives
+  up a preparation after its deadline. It works on every `Kv` backend.
+  `SessionStore::generation(g)` scopes session records and leases to one
+  generation, so the shards of an old and a new generation never share a
+  lease; generation 0 keeps the existing keys.
+
 - Downloads from Discord's CDN (`Http::download` and the attachment
   helpers built on it) pass a circuit breaker of their own,
   `CircuitClass::CdnHost` (`class="cdn"` in `rda_rest_circuit_state`),
