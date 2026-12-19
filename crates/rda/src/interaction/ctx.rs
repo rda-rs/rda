@@ -203,9 +203,12 @@ impl<'a> Origin<'a> {
 /// [`followup`](Self::followup) posts in its channel,
 /// [`defer`](Self::defer) shows the typing indicator, ephemeral answers
 /// follow [`PrefixConfig::ephemeral`](super::prefix::PrefixConfig::ephemeral),
-/// and what needs an interaction (modals, Views, waiting for a component,
-/// Activities) fails with
+/// and what must answer the invocation itself with an interaction
+/// (modals, Activities) fails with
 /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction).
+/// Components on the messages it sends work as for a slash command: a
+/// click is an interaction, so Views, waits for a component, paginators
+/// and confirmations answer it, and a click can open a modal.
 #[derive(Clone)]
 pub struct Ctx {
     source: Source,
@@ -389,6 +392,91 @@ impl Ctx {
         match &self.source {
             Source::Interaction(interaction) => interaction.core.name.as_deref(),
             Source::Message(source) => Some(&source.command),
+        }
+    }
+
+    /// The prefix a prefix command was invoked with, as typed: `"!"` for
+    /// `!roll 20`, `"bot "` for a prefix with a space, or the bot's
+    /// mention followed by a space (`"<@80351110224678912> "`) for
+    /// `@Bot roll 20`, so that `format!("{prefix}roll")` reads as the user
+    /// would type it. `None` for an interaction.
+    ///
+    /// Use it to show commands the way the user writes them, such as in a
+    /// usage message; with several prefixes (or a per-server one) it is
+    /// the one this user just used.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Shows how to roll
+    /// #[command(prefix)]
+    /// async fn how(ctx: Ctx) -> Result {
+    ///     let prefix = ctx.prefix().unwrap_or("/");
+    ///     ctx.reply(format!("Type `{prefix}roll 20` to roll a d20.")).await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn prefix(&self) -> Option<&str> {
+        match &self.source {
+            Source::Interaction(_) => None,
+            Source::Message(source) => Some(&source.trigger),
+        }
+    }
+
+    /// What the user typed to invoke the command, without its options:
+    /// the prefix and the command's (and subcommands') names as typed,
+    /// aliases included (`"!r"`, `"!cfg put"`, `"<@80351110224678912> roll"`),
+    /// or for a slash command its full name (`"/config set"`). For a
+    /// context menu command it is the command's name.
+    ///
+    /// Use it in usage and error messages, so they show the form the user
+    /// knows:
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Rolls a die
+    /// #[command(prefix, aliases = ["r"])]
+    /// async fn roll(ctx: Ctx, sides: Option<i64>) -> Result {
+    ///     let Some(sides) = sides else {
+    ///         ctx.reply(format!("Usage: `{} <sides>`", ctx.invocation())).await?;
+    ///         return Ok(());
+    ///     };
+    ///     ctx.reply(format!("You rolled a {}.", sides / 2)).await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn invocation(&self) -> String {
+        use rda_model::interaction::ApplicationCommandType;
+
+        match &self.source {
+            Source::Interaction(interaction) => {
+                let name = interaction.core.name.as_deref().unwrap_or_default();
+                if matches!(
+                    interaction.core.command_type,
+                    Some(ApplicationCommandType::User | ApplicationCommandType::Message)
+                ) {
+                    return name.to_owned();
+                }
+                let mut invocation = format!("/{name}");
+                for part in Options::of(interaction).subcommand() {
+                    invocation.push(' ');
+                    invocation.push_str(part);
+                }
+                invocation
+            }
+            Source::Message(source) => {
+                let content = source.message.content.as_str();
+                // The arguments are what is left of the text after the
+                // trigger and the names, so the text before them is the
+                // invocation as typed.
+                match content.strip_suffix(source.arguments.as_str()) {
+                    Some(typed) if !typed.trim().is_empty() => typed.trim().to_owned(),
+                    _ => format!("{}{}", source.trigger, source.command),
+                }
+            }
         }
     }
 
@@ -1119,18 +1207,21 @@ impl Ctx {
     /// # Errors
     ///
     /// An internal [`Error`] when the interaction did not come through an
-    /// interaction worker (every [`Client`] has
-    /// one); [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
-    /// for a prefix command, since View clicks answer the View's own
-    /// interaction.
+    /// interaction worker (every [`Client`] has one), or for a prefix
+    /// command when no client is running. A prefix command's View works
+    /// like a slash command's: each click is an interaction of its own,
+    /// which the View's action answers.
     ///
     #[cfg_attr(feature = "gateway", doc = "[`Client`]: crate::client::Client")]
     #[cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
     pub fn views(&self) -> Result<super::view::Views> {
-        let Source::Interaction(interaction) = &self.source else {
-            return Err(Error::needs_interaction());
+        let views = match &self.source {
+            Source::Interaction(interaction) => interaction.views.clone(),
+            Source::Message(source) => {
+                super::background::components_of(&source.states).map(|found| found.views)
+            }
         };
-        interaction.views.clone().ok_or_else(|| {
+        views.ok_or_else(|| {
             Error::internal(
                 "Views need the interaction worker's View store; run the bot with `Client`",
             )

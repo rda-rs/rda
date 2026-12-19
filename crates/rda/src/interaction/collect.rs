@@ -372,12 +372,16 @@ fn subscribe(
 
 /// Starts a wait for clicks on `source`, counted against the invoking
 /// user's cap once it is registered.
+///
+/// A prefix command has no interaction of its own, but a click on a
+/// message it sent is one: its wait goes to the running client's
+/// collectors, reached through the router.
 pub(crate) fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
-    // A prefix command has no interaction to answer a click with.
-    let Some(interaction) = ctx.origin().interaction() else {
-        return Err(Error::needs_interaction());
+    let waiters = match ctx.origin().interaction() {
+        Some(interaction) => interaction.waiters.clone(),
+        None => super::background::components_of(ctx.states()).map(|found| found.waiters),
     };
-    let waiters = interaction.waiters.as_ref().ok_or_else(|| {
+    let waiters = waiters.ok_or_else(|| {
         Error::internal(
             "waiting for a component needs the gateway client's collectors; handle the click \
              with a `#[component]` handler instead",
@@ -385,13 +389,13 @@ pub(crate) fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
     })?;
     let clock = Arc::clone(waiters.clock());
     Ok(Pending {
-        waiters: waiters.clone(),
+        waiters,
         source,
         criteria: Criteria::default(),
         invoker: ctx.user_id(),
         started: clock.mono(),
         clock,
-        states: interaction.states.clone(),
+        states: ctx.states().clone(),
     })
 }
 

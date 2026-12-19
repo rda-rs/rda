@@ -17,10 +17,27 @@ use rda_http::client::Priority;
 use super::ctx::States;
 use crate::sync::TaskTracker;
 
-/// The tracker for the tasks of contexts without an interaction: the
-/// running client's once it started, until then the router's own.
+/// What contexts without an interaction of their own reach through the
+/// router: the tracker for their tasks (the running client's once it
+/// started, until then the router's own), and the running client's
+/// collectors and View store, so a prefix command can wait for clicks on
+/// the messages it sent.
 #[derive(Debug, Default)]
-pub(crate) struct Background(Mutex<TaskTracker>);
+pub(crate) struct Background {
+    tracker: Mutex<TaskTracker>,
+    components: Mutex<Option<Components>>,
+}
+
+/// The collectors and the View store of a running client's interaction
+/// worker.
+#[derive(Clone, Debug)]
+pub(crate) struct Components {
+    /// The registry the worker feeds clicks to before its handlers.
+    #[cfg(feature = "gateway")]
+    pub(crate) waiters: rda_gateway::waiter::Registry<super::IncomingInteraction>,
+    /// The open in-memory Views.
+    pub(crate) views: super::view::Views,
+}
 
 impl Background {
     /// Puts later tasks into `tracker`, the tracker of a client that is
@@ -30,16 +47,47 @@ impl Background {
         allow(dead_code)
     )]
     pub(crate) fn attach(&self, tracker: TaskTracker) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = tracker;
+        *self.tracker.lock().unwrap_or_else(PoisonError::into_inner) = tracker;
     }
 
     /// The tracker tasks go into now.
     pub(crate) fn tracker(&self) -> TaskTracker {
-        self.0
+        self.tracker
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+
+    /// Hands later prefix uses the collectors and View store of a client
+    /// run that is starting.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn attach_components(&self, components: Components) {
+        *self
+            .components
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(components);
+    }
+
+    /// The collectors and View store of the running client, if one
+    /// started.
+    pub(crate) fn components(&self) -> Option<Components> {
+        self.components
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// The collectors and View store of the client `states` belong to, once
+/// it runs.
+pub(crate) fn components_of(states: &States) -> Option<Components> {
+    states
+        .get::<Background>()
+        .ok()
+        .and_then(|background| background.components())
 }
 
 /// The tracker of `states`, if they belong to a router.

@@ -259,6 +259,10 @@ impl<T: ConfigSection> Extract for GuildConfig<T> {
     }
 }
 
+/// A prefix command reads the settings of the server its message was sent
+/// in, the same way.
+impl<T: ConfigSection> crate::interaction::ctx::HybridExtract for GuildConfig<T> {}
+
 impl crate::event::EventCtx {
     /// The settings of type `T` for guild `guild`, read from the client's
     /// [`Store`]: what a [`GuildConfig<T>`] command parameter gives, for

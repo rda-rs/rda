@@ -3027,18 +3027,34 @@ impl Client {
         );
         // Asked again for the shard count when Discord requires more shards.
         let reshard_http = http.clone();
+        // Collectors and awaited modals need the registry. Prefix commands
+        // reach it and the View store through the router, to wait for
+        // clicks on the messages they send.
+        let components = crate::interaction::background::Components {
+            waiters: rda_gateway::waiter::Registry::new(Arc::clone(&inner.clock)),
+            views: crate::interaction::view::Views::new(
+                Arc::clone(&inner.clock),
+                tracker.clone(),
+                crate::interaction::view::DEFAULT_VIEW_TIMEOUT,
+            ),
+        };
+        if let Ok(background) = inner
+            .router
+            .states()
+            .get::<crate::interaction::background::Background>()
+        {
+            background.attach_components(components.clone());
+        }
         let worker = InteractionWorker::new(
             http,
             Arc::clone(&inner.router),
             Arc::clone(&inner.clock),
             tracker.clone(),
-            {
-                // Collectors and awaited modals need the registry.
-                WorkerConfig {
-                    waiters: Some(rda_gateway::waiter::Registry::new(Arc::clone(&inner.clock))),
-                    clock_skew: Some(inner.clock_skew.clone()),
-                    ..WorkerConfig::default()
-                }
+            WorkerConfig {
+                waiters: Some(components.waiters),
+                views: Some(components.views),
+                clock_skew: Some(inner.clock_skew.clone()),
+                ..WorkerConfig::default()
             },
         );
         let worker_cancel = cancel.clone();

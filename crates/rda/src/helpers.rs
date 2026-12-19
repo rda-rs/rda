@@ -1,8 +1,9 @@
 //! Helpers on top of the lower-level crates: planning
 //! [role and channel moves](positions), merging
 //! [permission overwrite edits](overwrites) and, with the `cache` feature,
-//! refreshing a cached guild over REST, the [permission preflight] and
-//! the [moderation predicates] (`bannable`, `kickable`, ...).
+//! refreshing a cached guild over REST, the [permission preflight],
+//! the [moderation predicates] (`bannable`, `kickable`, ...) and a
+//! [lasting typing indicator].
 //!
 #![cfg_attr(feature = "cache", doc = "[permission preflight]: preflight")]
 #![cfg_attr(
@@ -17,6 +18,11 @@
     not(all(feature = "cache", feature = "framework")),
     doc = "[moderation predicates]: crate#feature-flags"
 )]
+#![cfg_attr(feature = "framework", doc = "[lasting typing indicator]: typing")]
+#![cfg_attr(
+    not(feature = "framework"),
+    doc = "[lasting typing indicator]: crate#feature-flags"
+)]
 
 #[cfg(all(feature = "cache", feature = "framework"))]
 pub mod moderation;
@@ -24,6 +30,8 @@ pub mod overwrites;
 pub mod positions;
 #[cfg(feature = "cache")]
 pub mod preflight;
+#[cfg(feature = "framework")]
+pub mod typing;
 
 #[cfg(feature = "cache")]
 pub use self::refresh::{RefreshError, refresh_guild};

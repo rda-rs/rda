@@ -293,6 +293,7 @@ pub mod prelude {
     pub use crate::cache::Cache;
     #[cfg(all(feature = "cache", feature = "framework"))]
     pub use crate::helpers::moderation::ModerationExt;
+    pub use crate::helpers::typing::{TypingExt, TypingGuard};
     pub use rda_http::builders::component::{
         Button, Component, Container, Section, Select, SelectOption,
     };
@@ -1270,7 +1271,8 @@ pub mod __private {
     #[cfg(feature = "gateway")]
     pub use crate::interaction::persistent::PersistentView;
     pub use crate::interaction::prefix::param::{
-        PrefixParam, PrefixRest, check_bounds, prefix_args, prefix_finish, prefix_text,
+        PrefixGreedy, PrefixParam, PrefixRest, check_bounds, prefix_args, prefix_finish,
+        prefix_flags, prefix_only_option, prefix_text,
     };
     pub use crate::interaction::prefix::{PrefixSpec, prefix_subcommand_at};
     pub use crate::interaction::resolved::sealed::FileTypesImpl;

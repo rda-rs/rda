@@ -265,6 +265,19 @@ impl PersistentViews {
 
     /// The handle for clicks and replies of an interaction.
     fn from_interaction(states: &States, interaction: &IncomingInteraction) -> Result<Self> {
+        Self::from_parts(
+            states,
+            interaction.core.application_id,
+            interaction.core.guild_id,
+        )
+    }
+
+    /// The renderer for `application`'s Views in `guild` (`None`: a DM).
+    fn from_parts(
+        states: &States,
+        application: rda_model::id::ApplicationId,
+        guild: Option<rda_model::id::GuildId>,
+    ) -> Result<Self> {
         let signer = states.get::<CustomIdSigner>().map_err(|_| {
             Error::internal(
                 "persistent Views need a custom ID signer: give the client one with \
@@ -283,8 +296,8 @@ impl PersistentViews {
             signer: signer.0.as_ref().clone(),
             store,
             jobs,
-            application: interaction.core.application_id,
-            guild: interaction.core.guild_id,
+            application,
+            guild,
         })
     }
 
@@ -785,12 +798,20 @@ impl Ctx {
     ///
     /// # Errors
     ///
-    /// An internal [`Error`] when the client has no custom ID signer;
-    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
-    /// for a prefix command.
+    /// An internal [`Error`] when the client has no custom ID signer, and
+    /// for a prefix command used before the client learned its
+    /// application ID (before `READY`, which no message can precede).
     pub fn persistent_views(&self) -> Result<PersistentViews> {
-        let interaction = self.interaction().ok_or_else(Error::needs_interaction)?;
-        PersistentViews::from_interaction(&interaction.states, interaction)
+        if let Some(interaction) = self.interaction() {
+            return PersistentViews::from_interaction(&interaction.states, interaction);
+        }
+        let source = self
+            .message_source()
+            .ok_or_else(|| Error::internal("the context answers no use"))?;
+        let application = source.application.ok_or_else(|| {
+            Error::internal("persistent Views need the application ID, which `READY` gives")
+        })?;
+        PersistentViews::from_parts(&source.states, application, source.message.guild_id)
     }
 
     /// Renders `view` as a persistent View owned by the invoking user, to

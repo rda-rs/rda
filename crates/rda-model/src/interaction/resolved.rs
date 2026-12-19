@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use super::read::{Fields, Reader};
-use crate::channel::{ChannelType, ThreadMetadata};
+use crate::channel::{ChannelType, Thread, ThreadMetadata};
+use crate::guild::GuildChannel;
 use crate::guild::{BasicGuildMember, GuildRole};
 use crate::id::{AttachmentId, ChannelId, GuildId, MessageId, RoleId, UserId};
 use crate::message::{Attachment, Message};
@@ -187,6 +188,54 @@ impl ResolvedChannel {
             last_pin_timestamp: r.typed(fields.take("last_pin_timestamp")),
             thread_metadata: r.typed(fields.take("thread_metadata")),
         })
+    }
+
+    /// The partial channel Discord would send for `channel`: its fields
+    /// that the resolved form has, without permissions (set
+    /// [`permissions`](Self::permissions) and
+    /// [`app_permissions`](Self::app_permissions) when known). For
+    /// channels named some other way than by an interaction, such as in
+    /// the text of a prefix command, so both read as the same type.
+    pub fn from_guild_channel(channel: &GuildChannel) -> Self {
+        Self {
+            id: channel.id,
+            kind: channel.kind,
+            name: channel.name.to_string(),
+            guild_id: Some(channel.guild_id),
+            parent_id: channel.parent_id,
+            permissions: None,
+            app_permissions: None,
+            topic: channel.topic.as_ref().map(ToString::to_string),
+            nsfw: channel.nsfw.unwrap_or(false),
+            position: Some(channel.position),
+            rate_limit_per_user: channel.rate_limit_per_user,
+            flags: channel.flags,
+            last_message_id: channel.last_message_id,
+            last_pin_timestamp: channel.last_pin_timestamp,
+            thread_metadata: None,
+        }
+    }
+
+    /// The partial channel Discord would send for `thread`; see
+    /// [`from_guild_channel`](Self::from_guild_channel).
+    pub fn from_thread(thread: &Thread) -> Self {
+        Self {
+            id: thread.id,
+            kind: thread.kind,
+            name: thread.name.to_string(),
+            guild_id: Some(thread.guild_id),
+            parent_id: thread.parent_id,
+            permissions: None,
+            app_permissions: None,
+            topic: None,
+            nsfw: false,
+            position: None,
+            rate_limit_per_user: thread.rate_limit_per_user,
+            flags: thread.flags,
+            last_message_id: thread.last_message_id,
+            last_pin_timestamp: thread.last_pin_timestamp,
+            thread_metadata: Some(thread.thread_metadata.clone()),
+        }
     }
 }
 

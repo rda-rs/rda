@@ -39,7 +39,7 @@
 //! they wait for clicks inside the handler, on the message they sent, so
 //! no `#[component]` handler is needed and nothing outlives the handler.
 //! Their buttons have custom IDs unique to the use (`rda:confirm:..` and
-//! `rda:page:..`, with the interaction's ID), so two uses at the same time
+//! `rda:page:..`, with the interaction's or invoking message's ID), so two uses at the same time
 //! never take each other's clicks, and clicks on other components of the
 //! same message go on to the handlers as usual.
 //!
@@ -55,11 +55,14 @@
 //!
 //! # Limits
 //!
-//! - Both need an interaction: a prefix command gets
-//!   [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction),
-//!   since clicks on a prefix command's answer cannot be waited for.
+//! - Both work for prefix commands too: the clicks on their message are
+//!   interactions, answered as for a slash command. Only
+//!   [`Confirm::in_place`] needs the use to be a component click.
 //! - Both wait inside the handler, so they end before the handler's own
-//!   time limit (14 minutes by default), whatever timeout is set.
+//!   time limit (14 minutes by default for an interaction, the event
+//!   handler limit of 60 seconds for a prefix command), whatever timeout
+//!   is set. A prefix command also holds its channel's turn while it
+//!   waits: later messages in that channel wait for it.
 //! - A click that arrives in the moment between sending the message and
 //!   starting the wait goes to the handlers; in practice the wait starts
 //!   before anyone can click.
@@ -97,6 +100,10 @@ pub const DEFAULT_PAGINATE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// that it can still disable its buttons.
 const DEADLINE_MARGIN: Duration = Duration::from_secs(15);
 
+/// The time kept free before a prefix command's deadline, which is
+/// shorter than an interaction's: enough to disable the buttons.
+const PREFIX_DEADLINE_MARGIN: Duration = Duration::from_secs(5);
+
 const NOT_YOURS: &str = "This menu isn't yours.";
 
 /// The answer to a [`Ctx::confirm`] question, from [`Confirm::answer`].
@@ -132,7 +139,7 @@ pub struct Confirm<'a> {
     no: Option<String>,
     danger: bool,
     timeout: Duration,
-    ephemeral: bool,
+    ephemeral: Option<bool>,
     in_place: bool,
 }
 
@@ -167,7 +174,7 @@ impl<'a> Confirm<'a> {
             no: None,
             danger: false,
             timeout: DEFAULT_CONFIRM_TIMEOUT,
-            ephemeral: true,
+            ephemeral: None,
             in_place: false,
         }
     }
@@ -203,12 +210,18 @@ impl<'a> Confirm<'a> {
         self
     }
 
-    /// Whether only the invoking user sees the question; default `true`.
-    /// When the command was already answered or deferred, the question is
-    /// a followup with this visibility; a deferred "thinking..." answer is
-    /// filled in instead and keeps the visibility of the defer.
+    /// Whether only the invoking user sees the question; default `true`
+    /// for an interaction. When the command was already answered or
+    /// deferred, the question is a followup with this visibility; a
+    /// deferred "thinking..." answer is filled in instead and keeps the
+    /// visibility of the defer.
+    ///
+    /// A prefix command's question is a channel message, public by
+    /// default; set to `true` it follows
+    /// [`PrefixConfig::ephemeral`](super::prefix::PrefixConfig::ephemeral)
+    /// like any ephemeral answer.
     pub fn ephemeral(mut self, ephemeral: bool) -> Self {
-        self.ephemeral = ephemeral;
+        self.ephemeral = Some(ephemeral);
         self
     }
 
@@ -300,7 +313,8 @@ impl<'a> Confirm<'a> {
     /// # Errors
     ///
     /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
-    /// for a prefix command; as for [`Ctx::reply`] when the question cannot
+    /// with [`in_place`](Self::in_place) for a prefix command (it has no
+    /// click to update); as for [`Ctx::reply`] when the question cannot
     /// be sent (such as a label over 80 characters), and with
     /// [`in_place`](Self::in_place) as for [`ComponentCtx::update`] (an
     /// interaction that is not a component click, or one answered with a
@@ -311,8 +325,10 @@ impl<'a> Confirm<'a> {
     /// logged, not returned: the answer is known by then.
     pub async fn answer(self) -> Result<Answer> {
         let ctx = self.ctx;
-        let interaction = ctx.interaction().ok_or_else(Error::needs_interaction)?;
-        let prefix = format!("rda:confirm:{}:", interaction.core.id);
+        if self.in_place && ctx.interaction().is_none() {
+            return Err(Error::needs_interaction());
+        }
+        let prefix = format!("rda:confirm:{}:", ctx.id());
         let yes_id = format!("{prefix}yes");
         let translator = translator(ctx);
         let looks = ConfirmLooks {
@@ -334,7 +350,8 @@ impl<'a> Confirm<'a> {
         let handle = if self.in_place {
             ReplyBuilder::ctx(ctx, ReplyKind::Update, open).await?
         } else {
-            ctx.reply(open).ephemeral_if(self.ephemeral).await?
+            let ephemeral = self.ephemeral.unwrap_or(ctx.interaction().is_some());
+            ctx.reply(open).ephemeral_if(ephemeral).await?
         };
         let message = message_id(&handle).await?;
         let timeout = limit(ctx, self.timeout);
@@ -730,7 +747,6 @@ impl Navigation {
 
 /// Shows `paginator`'s pages; see [`Ctx::paginate`].
 async fn paginate(ctx: &Ctx, paginator: Paginator) -> Result {
-    let interaction = ctx.interaction().ok_or_else(Error::needs_interaction)?;
     let count = paginator.len();
     if count == 0 {
         return Err(Error::internal(
@@ -746,7 +762,7 @@ async fn paginate(ctx: &Ctx, paginator: Paginator) -> Result {
     }
     let translator = translator(ctx);
     let navigation = Navigation {
-        prefix: format!("rda:page:{}:", interaction.core.id),
+        prefix: format!("rda:page:{}:", ctx.id()),
         first: translator.show_key(texts::PAGE_FIRST, "First"),
         previous: translator.show_key(texts::PAGE_PREVIOUS, "Back"),
         next: translator.show_key(texts::PAGE_NEXT, "Next"),
@@ -873,9 +889,7 @@ impl Ctx {
     ///
     /// # Errors
     ///
-    /// At the `.await`: as for [`Confirm::answer`], including
-    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
-    /// for a prefix command.
+    /// At the `.await`: as for [`Confirm::answer`].
     pub fn confirm(&self, question: impl Into<String>) -> Confirm<'_> {
         Confirm::new(self, question.into())
     }
@@ -928,8 +942,7 @@ impl Ctx {
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
-    /// for a prefix command; an internal error for no pages at all; as for
+    /// An internal error for no pages at all; as for
     /// [`Ctx::reply`] when the first page cannot be sent (such as a page
     /// over Discord's limits, or six rows of components with the
     /// navigation row); as for [`Ctx::collect_components`] outside a
@@ -974,17 +987,35 @@ fn has_prefix(prefix: String) -> impl Fn(&IncomingInteraction) -> bool + MaybeSe
 /// limit, with time left to disable the buttons.
 fn limit(ctx: &Ctx, wanted: Duration) -> Duration {
     let wanted = wanted.min(MAX_TIMEOUT);
-    let Some(interaction) = ctx.interaction() else {
-        return wanted;
-    };
-    let (Some(deadline), Some(waiters)) = (&interaction.deadline, &interaction.waiters) else {
+    let Some((deadline, clock)) = handler_deadline(ctx) else {
         return wanted;
     };
     let left = deadline
-        .at
-        .saturating_duration_since(waiters.clock().mono())
-        .saturating_sub(DEADLINE_MARGIN);
+        .saturating_duration_since(clock.mono())
+        .saturating_sub(margin(ctx));
     wanted.min(left)
+}
+
+/// When `ctx`'s handler must be done, with the clock that tells; `None`
+/// outside a worker or a prefix dispatch.
+fn handler_deadline(ctx: &Ctx) -> Option<(rda_base::time::Mono, Arc<dyn rda_base::time::Clock>)> {
+    if let Some(interaction) = ctx.interaction() {
+        let (Some(deadline), Some(waiters)) = (&interaction.deadline, &interaction.waiters) else {
+            return None;
+        };
+        return Some((deadline.at, Arc::clone(waiters.clock())));
+    }
+    ctx.message_source()?.deadline.clone()
+}
+
+/// The time kept free before the handler's deadline: a quarter of a
+/// prefix command's shorter limit, [`DEADLINE_MARGIN`] otherwise.
+fn margin(ctx: &Ctx) -> Duration {
+    if ctx.interaction().is_some() {
+        DEADLINE_MARGIN
+    } else {
+        PREFIX_DEADLINE_MARGIN
+    }
 }
 
 /// Answers someone else's click with the ephemeral "not yours" note.

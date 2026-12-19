@@ -152,7 +152,10 @@ translations of the `rda-help-*` keys (German is built in).
 | Method | Meaning |
 |---|---|
 | `.prefix("!")`, `.prefixes(["!", "?"])` | Static prefixes. The longest match wins, so `!` and `!!` can coexist |
-| `.dynamic(\|message\| ..)` | A function returning more `Prefixes` per message, for example a prefix per server from your settings. It runs for every message, so read from memory only |
+| `.dynamic(\|message\| ..)` | A function returning more `Prefixes` per message, read from memory. It runs for every message |
+| `.guild_config(\|settings: &T\| ..)` | Prefixes from each server's `GuildConfig<T>` settings (needs a store); DMs use the others |
+| `.dynamic_async(\|message, ctx\| async { .. })` | An async function returning more `Prefixes`, for prefixes kept elsewhere (a database) |
+| `.lookup_timeout(duration)` | How long the two above may take per message (two seconds by default) |
 | `.mention(true)` | Mentioning the bot first (`@YourBot roll`). On by default |
 | `.case_insensitive(true)` | Whether command names ignore case. On by default |
 
@@ -164,6 +167,45 @@ not the intent, the client logs a warning at start-up.
 
 Messages from bots (your own bot included), webhooks and system messages
 never invoke a command.
+
+### A prefix per server
+
+Keep the prefix in the server's settings and let the config read it:
+
+```rust
+use rda::config::{ConfigSection, GuildConfig};
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+struct PrefixSettings {
+    prefix: Option<String>,
+}
+
+impl ConfigSection for PrefixSettings {
+    const NAME: &'static str = "prefix";
+}
+
+/// Sets this server's prefix
+#[command(prefix, guild_only, default_permissions = MANAGE_GUILD)]
+async fn setprefix(ctx: Ctx, mut stored: GuildConfig<PrefixSettings>, prefix: String) -> Result {
+    stored.update(|stored| stored.prefix = Some(prefix.clone())).await?;
+    ctx.reply(format!("The prefix is now `{prefix}`.")).await?;
+    Ok(())
+}
+
+let config = PrefixConfig::new().guild_config(|stored: &PrefixSettings| {
+    Prefixes::from(stored.prefix.as_deref().unwrap_or("!"))
+});
+```
+
+The settings are read for each message in a server, from the store's
+cache, so most messages cost no request; a change through
+`GuildConfig::update` applies to the next message. With prefixes kept
+somewhere else, `dynamic_async` runs your own async function instead;
+cache what it reads yourself, since it runs for every message. Either
+lookup gets two seconds (`lookup_timeout`): one that fails or takes
+longer is logged and the message is matched against the static prefixes
+and the mention only, so `@YourBot` keeps working when the store is
+down.
 
 ## Options from text
 
@@ -180,6 +222,58 @@ with RDA's argument reader (`rda_model::utils::args`):
   #[command(prefix)]
   async fn echo(ctx: Ctx, times: u8, #[option(rest)] text: String) -> Result {
       ctx.reply(text.repeat(usize::from(times))).await?;
+      Ok(())
+  }
+  ```
+
+- `#[option(greedy)]` on a `Vec<T>` takes as many arguments as parse as
+  `T` (at least one), and leaves the first one that does not for the
+  next option: `!tag @alex @sam release notes`. `T` is any type a prefix
+  option can be, `Member` and `Role` included. Discord has no list
+  options, so the command must be `prefix_only` (a hybrid command gets a
+  compile error; take a `String` and split it there).
+- `#[option(flag)]` on a `bool` is `true` when the text has `--name`
+  (the option's name, any case) anywhere, and `false` otherwise; the flag
+  is taken out before the other options are read. `—name` counts too,
+  since phone keyboards turn `--` into an em dash, and a quoted
+  `"--name"` is plain text. In the slash form a flag is an optional
+  boolean option.
+
+  ```rust
+  /// Tags users
+  #[command(prefix_only)]
+  async fn tag(
+      ctx: Ctx,
+      #[option(greedy)] users: Vec<Member>,
+      #[option(flag)] silent: bool,
+      #[option(rest)] note: Option<String>,
+  ) -> Result {
+      // `!tag @alex @sam --silent release notes`
+      Ok(())
+  }
+  ```
+
+  `rest`, `greedy` and `flag` exclude each other, and none of them works
+  in a `#[derive(Args)]` group. The built-in prefix help lists the slash
+  form of the options, so it shows a flag as an optional option and
+  leaves `greedy` lists out.
+- `CodeBlock` and `KeyValueArgs` (from `rda::interaction::prefix`) read
+  text with structure; take them with `#[option(rest)]` so they get all
+  of it. A `CodeBlock` must be a code span or fenced block (with its
+  language, if named on the first line); `KeyValueArgs` reads
+  `color=red title="Release notes"` (values quoted like any argument, a
+  repeated key keeps its last value). In the slash form both are string
+  options; there a `CodeBlock` also takes plain text as code, since
+  backticks are awkward to type in an option.
+
+  ```rust
+  use rda::interaction::prefix::KeyValueArgs;
+
+  /// Creates an embed
+  #[command(prefix)]
+  async fn embed(ctx: Ctx, #[option(rest)] fields: KeyValueArgs) -> Result {
+      let title = fields.get("title").unwrap_or("Untitled");
+      ctx.reply(format!("{title} ({} fields)", fields.len())).await?;
       Ok(())
   }
   ```
@@ -217,10 +311,33 @@ a `User` name matches only the author. An optional parameter whose name
 matches nothing reads as `None` and leaves the word for the next option,
 like other optional options.
 
-Channel objects (`ResolvedChannel`, `TextChannel`, ...), `Attachment`
-and `#[derive(Args)]` groups don't compile in a `prefix` command; take a
-`ChannelId` (a mention or an ID) instead of a channel. Extractors must implement `HybridExtract` (`State<T>`,
-`Http` and the cache do); an interaction-only extractor such as
+Channels work the same way: `ResolvedChannel` (any channel or thread),
+`TextChannel`, `VoiceChannel`, `Thread` and `ForumChannel` (and
+`Option` of them). A mention (`<#id>`) or an ID is looked up in the
+cache, else fetched from Discord; a name (with or without `#`, compared
+without case) is searched among the server's cached channels and
+threads, or its channels from Discord when the cache does not have the
+server. Only channels of the server the command was used in count, and
+channels the cache knows the user cannot see count as missing, as in the
+slash command's channel picker. A channel of the wrong type is refused
+("<#id> is not a voice channel"); a name is matched against the
+channels of the right type only.
+
+A `Message` parameter (and `Option<Message>`) takes a message link
+(**Copy Message Link**), `channel-message` (the client's
+**Copy ID** with Shift held) or a message ID in the channel the command
+was used in, and fetches the message from Discord. The message must be in
+the same server (or DM); one in another channel needs a channel the user
+can read (View Channel and Read Message History, from the cache; when
+the cache cannot tell, the command asks for a message from the current
+channel). When the bot lacks access the user is told which permissions
+it needs there; an unknown message is "there is no message with the ID
+`..` in <#channel>". In the slash form a `Message` is a string option
+read the same way.
+
+`Attachment` and `#[derive(Args)]` groups don't compile in a `prefix`
+command. Extractors must implement `HybridExtract` (`State<T>`,
+`Http`, the cache and `GuildConfig<T>` do); an interaction-only extractor such as
 `Target<User>` is a compile error, and the first parameter must be `Ctx`.
 
 ## Answering
@@ -245,6 +362,16 @@ both. A slash-only helper that does need the interaction can turn the
 let interaction = ctx.interaction().ok_or_else(Error::needs_interaction)?;
 ```
 
+`ctx.prefix()` is the prefix the user typed (`"!"`, or the bot's mention
+followed by a space), `None` for a slash use. `ctx.invocation()` is the
+whole invocation as typed, without the options: `"!cfg put"` when an
+alias was used, `"/config set"` for the slash command. Use it in usage
+messages, so they show the form the user knows:
+
+```rust
+ctx.reply(format!("Usage: `{} <key> <value>`", ctx.invocation())).await?;
+```
+
 For a message, the answers become channel messages:
 
 | Call | From a message |
@@ -254,7 +381,9 @@ For a message, the answers become channel messages:
 | `ctx.defer()` | The typing indicator (up to 10 seconds, or until the bot sends a message) |
 | `handle.edit(..)` / `handle.delete()` on the `ReplyHandle` an answer returns | Edits or deletes the channel message, with the same code as for a slash command |
 | `.ephemeral()` / `#[command(ephemeral)]` | Follows `PrefixConfig::ephemeral`: `EphemeralFallback::Error` (the default) refuses with "This only works with the slash command.", `Dm` sends it as a DM, `Public` posts it normally |
-| `ctx.show_modal(..)`, `ctx.modal::<M>()`, Views, persistent Views, `wait_for_component`, Activities | Fail with `ErrorKind::NeedsInteraction` |
+| Views (`ctx.reply_view`, `ctx.open_view`), persistent Views, `ctx.wait_for_component`, `ctx.collect_components`, `handle.wait_for_click()` | Work as for a slash command: a click on the bot's message is an interaction, answered by the View, the wait or the `#[component]` handler. Owner and `only_invoker` checks use the message's author |
+| `ctx.paginate(..)`, `ctx.confirm(..)` | Work as for a slash command (see the note on time limits below); `confirm(..).in_place()` fails with `ErrorKind::NeedsInteraction`, there is no click to update |
+| `ctx.show_modal(..)`, `ctx.modal::<M>()`, Activities | Fail with `ErrorKind::NeedsInteraction`: Discord opens a modal or an Activity only as the answer to an interaction. Put a button on the reply and open the modal from its click (`click.modal::<M>()`), which is one |
 
 A prefix use passes the same middleware and error handlers as a slash
 use of the command: the global ones, its plugin's (including the
@@ -269,9 +398,55 @@ Errors no handler takes are answered as a reply to the invoking
 message: `❌` and the message for user errors, the generic text with a
 reference for internal ones.
 
+### Commands that take a while
+
+`ctx.defer()` shows the typing indicator once, for up to ten seconds.
+For longer work, keep it on with a guard: `ctx.typing_guard()` sends the
+indicator again every eight seconds until the guard is dropped (or the
+bot shuts down). `#[command(typing)]` does this for the whole run of a
+prefix command, from the moment its options are read:
+
+```rust
+/// Builds the monthly report
+#[command(prefix, typing)]
+async fn report(ctx: Ctx) -> Result {
+    let text = build_report().await?; // the indicator is on meanwhile
+    ctx.reply(text).await?;
+    Ok(())
+}
+```
+
+Outside a command, `channel.typing_guard(&ctx)?` (from the prelude's
+`TypingExt`) does the same in any channel with any context. Discord
+stops showing the indicator when the bot sends a message, and some
+clients keep it a few seconds after the guard is dropped.
+
 A prefix command runs like an event handler: in its channel's turn and
 with the event handler time limit (60 seconds by default). Spawn work that
 takes longer.
+
+This matters for answers with components. A wait for a click, a View's
+own clicks aside, runs inside the handler: while it waits, later
+messages in the same channel wait too, and `paginate` and `confirm` stop
+taking clicks a few seconds before the 60 seconds are up (they then
+remove or disable their buttons). A View opened with `ctx.reply_view`
+does not wait in the handler, so it is not limited this way: its clicks
+are handled for five minutes after the last one. For a long wait, run it
+in a task:
+
+```rust
+/// Asks before wiping
+#[command(prefix)]
+async fn wipe(ctx: Ctx) -> Result {
+    let task = ctx.clone();
+    let _ = ctx.spawn(async move {
+        if let Ok(true) = task.confirm("Wipe every note?").await {
+            let _ = task.followup("Wiped.").await;
+        }
+    });
+    Ok(())
+}
+```
 
 ## Permissions and checks
 

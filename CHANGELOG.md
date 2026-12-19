@@ -51,6 +51,55 @@ All crates in the workspace share one version and one changelog.
   Connect and Move Members in the destination, Moderate Members and the
   hierarchy for a timeout. `set_nickname` and `timeout` now run through
   the same code.
+- `CodeBlock` and `KeyValueArgs` parameter types
+  (`rda::interaction::prefix`): a code span or fenced block with its
+  language, and `key=value` pairs with quoted values. They read the same
+  text from a prefix command and from a slash command's string option.
+  `Args::key_value` in `rda-model` reads one pair.
+
+- `#[option(greedy)]` and `#[option(flag)]` for prefix commands: a
+  greedy `Vec<T>` takes one argument or more while they parse (in
+  `prefix_only` commands, since Discord has no list options), and a
+  flag `bool` is set by `--name` anywhere in the text and is an
+  optional boolean option in the slash form.
+
+- A `Message` parameter: in prefix commands it reads a message link, a
+  `channel-message` pair or a message ID in the current channel, in
+  slash commands a string option with the same text, and fetches the
+  message. Only messages of the server (or DM) the command was used in
+  are found, in another channel only when the cache shows the user may
+  read it; missing bot access is answered with the permissions it needs.
+
+- Prefix commands take channels: `ResolvedChannel`, `TextChannel`,
+  `VoiceChannel`, `Thread` and `ForumChannel` parameters read a mention,
+  ID or name (cache first, then Discord), limited to the server the
+  command was used in and to channels the user can see.
+  `ResolvedChannel::from_guild_channel` and
+  `ResolvedChannel::from_thread` build the resolved form of a channel.
+
+- Per-server prefixes read asynchronously: `PrefixConfig::guild_config`
+  takes the prefixes from each server's `GuildConfig<T>` settings
+  (served from the store's cache, so a change through `update` applies
+  to the next message), and `PrefixConfig::dynamic_async` runs an async
+  function per message. Each lookup is bounded by
+  `PrefixConfig::lookup_timeout` (two seconds by default); a lookup that
+  fails or takes longer is logged and the message is matched against the
+  static prefixes and the mention only. `GuildConfig<T>` is now a
+  `HybridExtract`, usable in prefix commands.
+
+- A lasting typing indicator: `ctx.typing_guard()` and
+  `channel.typing_guard(&ctx)?` (`TypingExt`, in the prelude) return a
+  `TypingGuard` that sends Trigger Typing Indicator every eight seconds
+  (Discord shows it for ten) in a tracked task until it is dropped, the
+  bot shuts down or Discord refuses the request for good.
+  `#[command(prefix, typing)]` keeps it on while a prefix command runs.
+
+- `Ctx::prefix()` (the prefix a prefix command was invoked with, as
+  typed; `None` for an interaction) and `Ctx::invocation()` (the
+  command as the user typed it, without options: `"!cfg put"`,
+  `"<@id> roll"`, or `"/config set"` for a slash command), for usage and
+  help messages.
+
 - Moderation predicates for every member type (`ModerationExt`, in the
   prelude with `ModerationAction` and `ModerationBlock`):
   `member.bannable(&ctx, &cache)`, `kickable`, `moderatable` (timeouts)
@@ -3773,6 +3822,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Components on the answers of prefix commands now work: `ctx.reply_view`,
+  `ctx.open_view`, `ctx.views()`, persistent Views,
+  `ctx.wait_for_component`, `ctx.collect_components`,
+  `handle.wait_for_click()`, `ctx.paginate` and `ctx.confirm` no longer
+  fail with `ErrorKind::NeedsInteraction` for a use from a message. The
+  clicks on the bot's message are interactions and are answered as for a
+  slash command; View owners and `only_invoker` are the message's author.
+  Waits end shortly before the event handler time limit, and the custom
+  IDs of `paginate` and `confirm` carry the invoking message's ID.
+  `confirm(..).in_place()`, modals and Activities still need an
+  interaction.
 - The permission preflight (`check_member` with `MemberAction::Timeout`,
   and so `guild_id.timeout(&ctx, user, duration)`) now applies the role
   hierarchy to timeouts as it does to kicks and bans: a member whose

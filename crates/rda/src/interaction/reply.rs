@@ -678,10 +678,9 @@ impl ReplyHandle {
     ///
     /// # Errors
     ///
-    /// At the `.await`: as for [`Ctx::wait_for_component`];
-    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
-    /// for a prefix command's answer, whose clicks no wait can take; and an
-    /// internal error when the handle did not come from a handler's
+    /// At the `.await`: as for [`Ctx::wait_for_component`] (which works
+    /// for a prefix command's answer too: the click is an interaction);
+    /// and an internal error when the handle did not come from a handler's
     /// context (an answer sent through a bare [`Responder`] or
     /// [`ErrorCtx`](super::router::ErrorCtx)) or the message's ID is
     /// unknown (an answer in the body of an HTTP-mode response, where
@@ -831,9 +830,6 @@ impl ReplyHandle {
                  `update`; use `ctx.wait_for_component(..)` with the message instead",
             ));
         };
-        if ctx.shared_interaction().is_none() {
-            return Err(Error::needs_interaction());
-        }
         let Some(message) = self.message_id() else {
             return Err(Error::internal(
                 "the message's ID is unknown, so its clicks cannot be told apart; fetch it with \

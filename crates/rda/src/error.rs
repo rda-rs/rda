@@ -702,6 +702,12 @@ impl Error {
             .is_some_and(|error| error.status() == Some(404))
     }
 
+    /// The HTTP status of the REST error this error came from, if any.
+    #[cfg(feature = "cache")]
+    pub(crate) fn http_status(&self) -> Option<u16> {
+        self.http_error()?.status()
+    }
+
     /// The REST error this error came from, directly or through a failed
     /// interaction response.
     fn http_error(&self) -> Option<&HttpError> {

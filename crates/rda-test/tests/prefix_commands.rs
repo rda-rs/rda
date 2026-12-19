@@ -1296,3 +1296,491 @@ async fn prefix_help_lists_and_explains_prefix_commands() {
     assert_eq!(embed("103")["description"], "There is no such command.");
     running.stop_within(LIMIT).await;
 }
+
+/// Shows how it was invoked
+#[command(name = "how", prefix, aliases = ["h"])]
+async fn info_how(ctx: Ctx, #[option(desc = "Anything", rest)] _text: Option<String>) -> Result {
+    ctx.reply(format!("{} via {:?}", ctx.invocation(), ctx.prefix()))
+        .await?;
+    Ok(())
+}
+
+/// Tells things
+#[group(name = "info", prefix, aliases = ["i"], subcommands(info_how))]
+pub struct info;
+
+#[tokio::test]
+async fn the_invocation_is_shown_as_typed() {
+    let client = builder(PrefixConfig::new().prefixes(["!", "bot "]))
+        .commands(info)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!info how", "").await;
+    send(&mut running, 101, 40, "bot I  H  some text", "").await;
+    send(&mut running, 102, 40, "<@1> info how", "").await;
+    let bodies = posted(&running, 3).await;
+    assert_eq!(reply_to(&bodies, "100"), r#"!info how via Some("!")"#);
+    assert_eq!(reply_to(&bodies, "101"), r#"bot I  H via Some("bot ")"#);
+    assert_eq!(
+        reply_to(&bodies, "102"),
+        r#"<@1> info how via Some("<@1> ")"#
+    );
+
+    running.interaction(&info_slash(50, 40)).await;
+    let callbacks = running.callbacks(1).await;
+    assert!(
+        callbacks[0].contains("/info how via None"),
+        "{}",
+        callbacks[0]
+    );
+    running.stop_within(LIMIT).await;
+}
+
+/// `/info how` used by `user` (interaction `id`).
+fn info_slash(id: u64, user: u64) -> String {
+    format!(
+        r#"{{"id": "{id}", "application_id": "3", "type": 2, "token": "tok-{id}", "version": 1,
+        "channel_id": "20", "user": {{"id": "{user}", "username": "tester", "discriminator": "0"}},
+        "data": {{"id": "11", "name": "info", "type": 1,
+            "options": [{{"name": "how", "type": 1, "options": []}}]}}}}"#
+    )
+}
+
+/// Lets a command go on when the test says so.
+struct Gate(Arc<tokio::sync::Notify>);
+
+/// Works for a while
+#[command(prefix_only, typing)]
+async fn report(ctx: Ctx, State(gate): State<Gate>) -> Result {
+    gate.0.notified().await;
+    ctx.reply("report ready").await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_typing_command_shows_the_indicator_while_it_runs() {
+    const TYPING: &str = "/channels/{channel_id}/typing";
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(report)
+        .state(Gate(Arc::clone(&gate)))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    running
+        .discord
+        .respond_always(Method::Post, TYPING, MockResponse::no_content());
+    send(&mut running, 100, 40, "!report extra", "").await;
+    assert!(
+        posted(&running, 1).await[0]["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("❌")
+    );
+    send(&mut running, 101, 40, "!report", "").await;
+    let clock = RealClock::new();
+    timeout(LIMIT, async {
+        while running.discord.calls_to(Method::Post, TYPING).is_empty() {
+            clock.sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the indicator is shown");
+    gate.notify_one();
+    let bodies = posted(&running, 2).await;
+    assert_eq!(reply_to(&bodies, "101"), "report ready");
+    let typing = running.discord.calls_to(Method::Post, TYPING);
+    assert_eq!(
+        typing.len(),
+        1,
+        "once, and not for the use refused for its text"
+    );
+    assert!(
+        typing[0]
+            .path_and_query
+            .contains(&format!("/channels/{TEXT}/typing"))
+    );
+    running.stop_within(LIMIT).await;
+}
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+struct PrefixSettings {
+    prefix: Option<String>,
+}
+
+impl rda::config::ConfigSection for PrefixSettings {
+    const NAME: &'static str = "prefix";
+}
+
+/// Sets the prefix
+#[command(prefix, guild_only)]
+async fn setprefix(
+    ctx: Ctx,
+    mut stored: rda::config::GuildConfig<PrefixSettings>,
+    #[option(desc = "The new prefix")] prefix: String,
+) -> Result {
+    stored
+        .update(|stored| stored.prefix = Some(prefix.clone()))
+        .await?;
+    ctx.reply(format!("prefix {prefix}")).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_servers_prefix_comes_from_its_settings() {
+    let config = PrefixConfig::new().guild_config(|stored: &PrefixSettings| {
+        Prefixes::from(stored.prefix.as_deref().unwrap_or("!"))
+    });
+    let client = builder(config)
+        .commands(setprefix)
+        .store(rda::store::Store::memory(Arc::new(RealClock::new())))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    let guild = in_guild(&[]);
+    send(&mut running, 100, 40, "?roll 3", &guild).await;
+    send(&mut running, 101, 40, "!setprefix ?", &guild).await;
+    assert_eq!(posted(&running, 1).await[0]["content"], "prefix ?");
+    send(&mut running, 102, 40, "!roll 4", &guild).await;
+    send(&mut running, 103, 40, "?roll 5", &guild).await;
+    // DMs keep the static prefixes and the mention only.
+    send(&mut running, 104, 40, "<@1> roll 6", "").await;
+    let bodies = posted(&running, 3).await;
+    assert_eq!(bodies.len(), 3, "{bodies:?}");
+    assert_eq!(reply_to(&bodies, "103"), "message 103: d5");
+    assert_eq!(reply_to(&bodies, "104"), "message 104: d6");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn a_slow_prefix_lookup_leaves_the_other_triggers() {
+    let config = PrefixConfig::new()
+        .prefix("!")
+        .dynamic_async(
+            |_message: Arc<rda_model::gateway::MessageCreate>, _ctx: EventCtx| async {
+                std::future::pending::<()>().await;
+                Ok(Prefixes::from("?"))
+            },
+        )
+        .lookup_timeout(std::time::Duration::from_millis(50));
+    let mut running = start(config).await;
+    send(&mut running, 100, 40, "?roll 3", "").await;
+    send(&mut running, 101, 40, "!roll 4", "").await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(bodies.len(), 1, "{bodies:?}");
+    assert_eq!(bodies[0]["content"], "message 101: d4");
+    running.stop_within(LIMIT).await;
+}
+
+/// Shows a channel
+#[command(prefix)]
+async fn channel_info(ctx: Ctx, channel: ResolvedChannel) -> Result {
+    ctx.reply(format!("channel {} {}", channel.id, channel.name))
+        .await?;
+    Ok(())
+}
+
+/// Shows a voice channel
+#[command(prefix)]
+async fn voice_info(ctx: Ctx, channel: rda::interaction::resolved::VoiceChannel) -> Result {
+    ctx.reply(format!("voice {}", channel.name)).await?;
+    Ok(())
+}
+
+/// Quotes a message
+#[command(prefix)]
+async fn quote(ctx: Ctx, message: Message) -> Result {
+    ctx.reply(format!("quote {} {}", message.id, message.content))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn channels_are_read_by_mention_id_or_name() {
+    const CHANNEL: &str = "/channels/{channel_id}";
+    const VOICE: u64 = 41_771_983_423_143_938;
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands((channel_info, voice_info))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    // Everyone may view channels.
+    // discord: developers/topics/permissions.mdx (VIEW_CHANNEL 1 << 10)
+    let everyone = format!(
+        r#"
+  "roles": [{{"id":"{GUILD}","name":"@everyone","color":0,
+    "colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,
+    "position":0,"permissions":"1024","managed":false,"mentionable":false,"flags":0}}],"#
+    );
+    let guild = FIXTURE.replacen("\n  \"roles\": [],", &everyone, 1);
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild)
+        .await
+        .unwrap();
+    running.discord.respond_always(
+        Method::Get,
+        CHANNEL,
+        MockResponse::json(404, r#"{"message": "Unknown Channel", "code": 10003}"#),
+    );
+    let here = in_guild(&[]);
+    let script = [
+        format!("!channel_info <#{TEXT}>"),
+        "!channel_info #general".to_owned(),
+        "!channel_info VOICE".to_owned(),
+        "!channel_info \\\"a thread\\\"".to_owned(),
+        "!channel_info 41771983423143999".to_owned(),
+        format!("!voice_info {TEXT}"),
+        "!voice_info voice".to_owned(),
+    ];
+    for (offset, content) in script.iter().enumerate() {
+        send(&mut running, 100 + offset as u64, 40, content, &here).await;
+    }
+    send(&mut running, 120, 40, "!channel_info general", "").await;
+    let bodies = posted(&running, script.len() + 1).await;
+    let expected = [
+        format!("channel {TEXT} general"),
+        format!("channel {TEXT} general"),
+        format!("channel {VOICE} Voice"),
+        "channel 41771983423143939 a thread".to_owned(),
+        "❌ Argument 1: there is no channel with the ID `41771983423143999` here.".to_owned(),
+        format!("❌ Argument 1: <#{TEXT}> is not a voice channel."),
+        "voice Voice".to_owned(),
+    ];
+    for (offset, expected) in expected.iter().enumerate() {
+        let id = (100 + offset).to_string();
+        assert_eq!(&reply_to(&bodies, &id), expected, "message {id}");
+    }
+    assert_eq!(reply_to(&bodies, "120"), "❌ This only works in a server.");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn messages_are_read_by_link_or_id() {
+    const VOICE: u64 = 41_771_983_423_143_938;
+    const QUOTED: u64 = 80_351_110_224_678_955;
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(quote)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    // Everyone may view channels and read their history.
+    // discord: developers/topics/permissions.mdx (VIEW_CHANNEL 1 << 10,
+    // READ_MESSAGE_HISTORY 1 << 16)
+    let everyone = format!(
+        r#"
+  "roles": [{{"id":"{GUILD}","name":"@everyone","color":0,
+    "colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,
+    "position":0,"permissions":"66560","managed":false,"mentionable":false,"flags":0}}],"#
+    );
+    let guild = FIXTURE.replacen("\n  \"roles\": [],", &everyone, 1);
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild)
+        .await
+        .unwrap();
+    let found = || MockResponse::json(200, message(QUOTED, &user(41), "quoted", ""));
+    running.discord.respond(Method::Get, MESSAGE, found());
+    running.discord.respond(Method::Get, MESSAGE, found());
+    // discord: developers/topics/opcodes-and-status-codes.mdx (10008
+    // Unknown message, 50001 Missing access)
+    running.discord.respond(
+        Method::Get,
+        MESSAGE,
+        MockResponse::error(404, 10008, "Unknown Message"),
+    );
+    running.discord.respond(
+        Method::Get,
+        MESSAGE,
+        MockResponse::error(403, 50001, "Missing Access"),
+    );
+    let here = in_guild(&[]);
+    let link = format!("https://discord.com/channels/{GUILD}/{VOICE}/{QUOTED}");
+    let elsewhere = format!("https://discord.com/channels/{}/{TEXT}/{QUOTED}", GUILD + 1);
+    let script = [
+        format!("!quote {QUOTED}"),
+        format!("!quote {link}"),
+        format!("!quote {elsewhere}"),
+        format!("!quote {TEXT}-{QUOTED}"),
+        format!("!quote {QUOTED}"),
+    ];
+    for (offset, content) in script.iter().enumerate() {
+        send(&mut running, 100 + offset as u64, 40, content, &here).await;
+    }
+    send(&mut running, 120, 40, &format!("!quote {link}"), "").await;
+    let bodies = posted(&running, script.len() + 1).await;
+    let expected = [
+        format!("quote {QUOTED} quoted"),
+        format!("quote {QUOTED} quoted"),
+        "❌ Argument 1: that message is not in this server; link a message from here.".to_owned(),
+        format!("❌ Argument 1: there is no message with the ID `{QUOTED}` in <#{TEXT}>."),
+        format!(
+            "❌ Argument 1: I can't read messages in <#{TEXT}>; I need the View Channel and \
+             Read Message History permissions there."
+        ),
+    ];
+    for (offset, expected) in expected.iter().enumerate() {
+        let id = (100 + offset).to_string();
+        assert_eq!(&reply_to(&bodies, &id), expected, "message {id}");
+    }
+    assert!(
+        reply_to(&bodies, "120").contains("not in this server"),
+        "a DM cannot name a server's message: {}",
+        reply_to(&bodies, "120")
+    );
+    let fetched: Vec<_> = running
+        .discord
+        .calls_to(Method::Get, MESSAGE)
+        .iter()
+        .map(|call| call.path_and_query.clone())
+        .collect();
+    assert_eq!(fetched.len(), 4, "{fetched:?}");
+    assert!(fetched[1].contains(&format!("/channels/{VOICE}/messages/{QUOTED}")));
+
+    // The slash form reads the same text from a string option.
+    running
+        .discord
+        .respond_always(Method::Get, MESSAGE, found());
+    let interaction = format!(
+        r#"{{"id": "60", "application_id": "3", "type": 2, "token": "tok-60", "version": 1,
+        "channel_id": "20", "user": {{"id": "40", "username": "tester", "discriminator": "0"}},
+        "data": {{"id": "11", "name": "quote", "type": 1,
+            "options": [{{"name": "message", "type": 3, "value": "{QUOTED}"}}]}}}}"#
+    );
+    running.interaction(&interaction).await;
+    let callbacks = running.callbacks(1).await;
+    assert!(
+        callbacks[0].contains(&format!("quote {QUOTED} quoted")),
+        "{}",
+        callbacks[0]
+    );
+    running.stop_within(LIMIT).await;
+}
+
+/// Tags users
+#[command(prefix_only)]
+async fn tag(
+    ctx: Ctx,
+    #[option(greedy)] users: Vec<UserId>,
+    #[option(flag)] silent: bool,
+    #[option(rest)] text: Option<String>,
+) -> Result {
+    let text = text.unwrap_or_default();
+    ctx.reply(format!("{} users, silent {silent}: {text}", users.len()))
+        .await?;
+    Ok(())
+}
+
+/// Pings
+#[command(prefix)]
+async fn ping(ctx: Ctx, #[option(flag)] loud: bool) -> Result {
+    ctx.reply(format!("pong, loud {loud}")).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn greedy_lists_and_flags_are_read_from_the_text() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands((tag, ping))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    let script = [
+        "!tag <@80351110224678912> 41771983423143937 hello there --silent",
+        "!tag --SILENT <@80351110224678912> hi",
+        "!tag hello",
+        "!tag <@80351110224678912> \\\"--silent\\\"",
+        "!ping",
+        "!ping —loud",
+    ];
+    for (offset, content) in script.iter().enumerate() {
+        send(&mut running, 100 + offset as u64, 40, content, "").await;
+    }
+    let bodies = posted(&running, script.len()).await;
+    assert_eq!(
+        reply_to(&bodies, "100"),
+        "2 users, silent true: hello there"
+    );
+    assert_eq!(reply_to(&bodies, "101"), "1 users, silent true: hi");
+    let error = reply_to(&bodies, "102");
+    assert!(error.starts_with("❌ Argument 1: "), "{error}");
+    assert_eq!(
+        reply_to(&bodies, "103"),
+        "1 users, silent false: \"--silent\"",
+        "a quoted flag is text"
+    );
+    assert_eq!(reply_to(&bodies, "104"), "pong, loud false");
+    assert_eq!(reply_to(&bodies, "105"), "pong, loud true");
+
+    // The slash form of a flag is an optional boolean option.
+    let interaction = r#"{"id": "60", "application_id": "3", "type": 2, "token": "tok-60",
+        "version": 1, "channel_id": "20",
+        "user": {"id": "40", "username": "tester", "discriminator": "0"},
+        "data": {"id": "11", "name": "ping", "type": 1,
+            "options": [{"name": "loud", "type": 5, "value": true}]}}"#;
+    running.interaction(interaction).await;
+    let callbacks = running.callbacks(1).await;
+    assert!(callbacks[0].contains("pong, loud true"), "{}", callbacks[0]);
+    running.stop_within(LIMIT).await;
+}
+
+/// Creates an embed
+#[command(prefix)]
+async fn make_embed(
+    ctx: Ctx,
+    #[option(rest)] fields: rda::interaction::prefix::KeyValueArgs,
+) -> Result {
+    let title = fields.get("title").unwrap_or("Untitled");
+    ctx.reply(format!("{title} ({} fields)", fields.len()))
+        .await?;
+    Ok(())
+}
+
+/// Counts lines of code
+#[command(prefix)]
+async fn count_lines(
+    ctx: Ctx,
+    #[option(rest)] code: rda::interaction::prefix::CodeBlock,
+) -> Result {
+    let language = code.language().unwrap_or("plain text");
+    ctx.reply(format!(
+        "{} lines of {language}",
+        code.code().lines().count()
+    ))
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn pairs_and_code_blocks_are_read_from_the_text() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands((make_embed, count_lines))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    // Escaped for the JSON of the message.
+    let script = [
+        r#"!make_embed title=\"Release notes\" color=blue"#,
+        "!make_embed title",
+        r"!count_lines ```rust\nfn a() {}\nfn b() {}\n```",
+        "!count_lines plain",
+    ];
+    for (offset, content) in script.iter().enumerate() {
+        send(&mut running, 100 + offset as u64, 40, content, "").await;
+    }
+    let bodies = posted(&running, script.len()).await;
+    assert_eq!(reply_to(&bodies, "100"), "Release notes (2 fields)");
+    let error = reply_to(&bodies, "101");
+    assert!(
+        error.starts_with("❌ Argument 1: expected a key=value pair"),
+        "{error}"
+    );
+    assert_eq!(reply_to(&bodies, "102"), "2 lines of rust");
+    let error = reply_to(&bodies, "103");
+    assert!(
+        error.starts_with("❌ Argument 1: expected a code block"),
+        "{error}"
+    );
+    running.stop_within(LIMIT).await;
+}
