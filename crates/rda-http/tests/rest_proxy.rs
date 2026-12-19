@@ -228,3 +228,33 @@ async fn discord_answers_forwarded_by_the_proxy_are_handled_as_usual() {
         .unwrap_err();
     assert_eq!(error.status(), Some(404));
 }
+
+#[tokio::test]
+async fn tls_settings_need_an_https_proxy() {
+    use rda_http::proxy::{Identity, ProxyTls, TrustRoots};
+
+    let fixture = |name: &str| {
+        std::fs::read(format!(
+            "{}/../rda-rt/tests/fixtures/tls/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    };
+    let tls = ProxyTls::new()
+        .trust(TrustRoots::from_pem(&fixture("ca.pem")).unwrap())
+        .identity(Identity::from_pem(&fixture("client.pem"), &fixture("client-key.pem")).unwrap());
+    assert!(!format!("{tls:?}").contains("PRIVATE"));
+    let build = |url: &str| {
+        let runtime = TokioRuntime::new(TaskTracker::new());
+        Http::builder(Token::new("abc.def").unwrap())
+            .rest_proxy(RestProxy::new(url).tls(tls.clone()))
+            .build(
+                &runtime,
+                Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+            )
+            .map(|(http, _task)| http)
+    };
+    let error = build("http://10.0.0.5:8080/api/v10").unwrap_err();
+    assert!(error.to_string().contains("https://"), "{error}");
+    assert!(build("https://rest-proxy:8443/api/v10").is_ok());
+}

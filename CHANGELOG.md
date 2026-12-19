@@ -14,6 +14,13 @@ All crates in the workspace share one version and one changelog.
   `rda_rt::tls::TrustRoots` (private CA certificates), both read from
   PEM, for connections inside a deployment that use a private CA and
   client certificates (mutual TLS).
+- `rda_http::proxy::ProxyTls` and `RestProxy::tls(..)`: reach an
+  `https://` REST proxy whose certificate comes from a private CA
+  (`trust`) and that requires a client certificate (`identity`). Only
+  requests to the proxy use these settings; requests straight to
+  Discord keep the operating system's store.
+  `ReqwestTransport::with_proxy_tls` builds such a transport for other
+  requests to a proxy.
 
 - `rda::helpers::content_safe(&cache, guild, text, &options)` writes
   mentions as names from the cache (nickname in the guild, else display

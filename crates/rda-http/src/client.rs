@@ -452,7 +452,10 @@ impl HttpBuilder {
     /// makes itself are [`HttpError::Proxy`],
     /// [`HttpError::RateLimited`] or [`HttpError::InvalidRequestBrake`];
     /// when the proxy cannot reach Discord the request fails or is retried
-    /// like after a network error. See [`crate::proxy`].
+    /// like after a network error. For a proxy whose certificate comes
+    /// from a private CA, or that requires client certificates, see
+    /// [`RestProxy::tls`](crate::proxy::RestProxy::tls) (not on wasm32).
+    /// See [`crate::proxy`].
     ///
     /// ```no_run
     /// # fn run(token: rda_model::secret::Token) -> Result<(), Box<dyn std::error::Error>> {
@@ -645,9 +648,15 @@ impl HttpBuilder {
                     }
                     None => None,
                 };
+                // Proxies have no TLS settings of their own on wasm32.
+                #[cfg(target_arch = "wasm32")]
+                let transport = None;
+                #[cfg(not(target_arch = "wasm32"))]
+                let transport = proxy_transport(&proxy)?;
                 Some(ProxyTarget {
                     url: proxy.url().to_owned(),
                     authorization,
+                    transport,
                 })
             }
             None => None,
@@ -770,6 +779,32 @@ struct ProxyTarget {
     url: String,
     /// `Proxy-Authorization`, marked sensitive.
     authorization: Option<HeaderValue>,
+    /// The transport for requests to the proxy when it has TLS settings of
+    /// its own; otherwise they share the client's transport.
+    transport: Option<Arc<dyn Transport>>,
+}
+
+/// The transport of a REST proxy with TLS settings, if it has them.
+#[cfg(not(target_arch = "wasm32"))]
+fn proxy_transport(proxy: &RestProxy) -> Result<Option<Arc<dyn Transport>>, TransportError> {
+    let Some(tls) = proxy.proxy_tls() else {
+        return Ok(None);
+    };
+    if !proxy.url().starts_with("https://") {
+        return Err(TransportError::new(
+            TransportErrorKind::Other,
+            Some(
+                "the REST proxy has TLS settings but its URL is not https://; use an https:// \
+                 URL or drop the TLS settings"
+                    .into(),
+            ),
+        ));
+    }
+    let transport = crate::transport::ReqwestTransport::with_proxy_tls(
+        &crate::transport::TransportConfig::default(),
+        tls,
+    )?;
+    Ok(Some(Arc::new(transport)))
 }
 
 /// What a proxy's own answer means for the request.
@@ -1439,7 +1474,7 @@ impl Http {
             let request = inner.build(route, query, body.as_ref(), &headers, priority)?;
             stats.attempts += 1;
             let started = inner.clock.mono();
-            let sent = match inner.transport.send(request).await {
+            let sent = match inner.transport_for(route).send(request).await {
                 Ok(response) if inner.proxied(route) => match proxy_outcome(route, &response) {
                     None => Ok(response),
                     Some(ProxyOutcome::Fail(error)) => {
@@ -2042,7 +2077,7 @@ impl Inner {
                 Priority::Interaction,
             )
             .ok()?;
-        let response = self.transport.send(request).await.ok()?;
+        let response = self.transport_for(route).send(request).await.ok()?;
         let lookup = |name: &str| {
             response
                 .headers()
@@ -2061,6 +2096,18 @@ impl Inner {
     /// the bot token, when there is one.
     fn proxied(&self, route: &Route) -> bool {
         self.proxy.is_some() && route.kind() == RouteKind::Standard
+    }
+
+    /// The transport that carries `route`: the proxy's own when the
+    /// request goes to a proxy with TLS settings, else the client's.
+    fn transport_for(&self, route: &Route) -> &dyn Transport {
+        match &self.proxy {
+            Some(ProxyTarget {
+                transport: Some(transport),
+                ..
+            }) if self.proxied(route) => &**transport,
+            _ => &*self.transport,
+        }
     }
 
     fn build(
