@@ -146,6 +146,45 @@ a server where the bot is not in voice get no player:
 let player = lavalink.player(ctx.guild_id()?).or_user("Nothing is playing.")?;
 ```
 
+## Commands for both backends
+
+`rda::playback::PlaybackControl` is the playback control a Lavalink
+`Player` and a `TrackHandle` of RDA's own voice client (see
+[Voice without Lavalink](voice.md#commands-for-both-backends)) share:
+`pause()`, `resume()`, `stop()`, `seek(position)`, `set_volume(percent)`
+and `state()`. A command written against it works with either backend:
+
+```rust
+use rda::playback::PlaybackControl;
+
+/// Skips ahead 30 seconds
+#[command(guild_only)]
+async fn forward(ctx: Ctx, State(lavalink): State<Lavalink>) -> Result {
+    let player = lavalink.player(ctx.guild_id()?).or_user("Nothing is playing.")?;
+    ctx.reply(skip_ahead(&player, secs(30)).await?).await?;
+    Ok(())
+}
+
+/// Works the same on a voice `TrackHandle`.
+async fn skip_ahead<P: PlaybackControl>(player: &P, by: Duration) -> Result<String, P::Error> {
+    let Some(state) = player.state() else {
+        return Ok("Nothing is playing.".to_owned());
+    };
+    player.seek(state.position + by).await?;
+    Ok(format!("Now at {}s.", (state.position + by).as_secs()))
+}
+```
+
+- Each command is one request to the node, like the `Player` methods it
+  calls. `stop()` also empties the player's queue, as `player.stop()`
+  does; the bot stays in the channel.
+- `set_volume(percent)` takes 0 to 1000 (100 is normal); higher values
+  are lowered to 1000, Lavalink's maximum.
+- `state()` reads `player.snapshot()`: `None` when no track plays or the
+  player was destroyed. A seek on a track that cannot seek (a live
+  stream) is ignored by Lavalink and does not fail.
+- Queue, filters, search and nodes stay Lavalink-only.
+
 ## The queue
 
 Every player has a queue. `enqueue(track)` adds a track (`enqueue_all`

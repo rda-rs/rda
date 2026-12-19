@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::playback::PlaybackControl` (features `voice` or `lavalink`): the
+  playback commands a voice `TrackHandle` and a Lavalink `Player` share
+  (`pause`, `resume`, `stop`, `seek`, `set_volume` in percent with 100
+  unchanged and 1000 the maximum, and `state()`), so a command can be
+  written once for both backends.
 - `VoiceBuilder::calls_per_mixer_thread(n)` sets how many calls share a
   mixer thread (default 16).
 - Voice metrics: `rda_voice_dave_transitions_total`,

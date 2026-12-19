@@ -56,8 +56,8 @@
 //! | `flows` | Flows: one `async fn` that spans several interactions |
 //! | `config-file` | Reading `rda.toml` with typed user sections |
 //! | `persist` | Saving gateway sessions on shutdown and resuming them at the next start |
-//! | `lavalink` | Music through Lavalink v4 servers |
-//! | `voice` | Voice channels without Lavalink: `voice::Voice`, `ClientBuilder::voice` (builds libopus: needs CMake) |
+//! | `lavalink` | Music through Lavalink v4 servers; `playback::PlaybackControl` |
+//! | `voice` | Voice channels without Lavalink: `voice::Voice`, `ClientBuilder::voice`, `playback::PlaybackControl` (builds libopus: needs CMake) |
 //! | `voice-receive` | Receiving other members' audio, with their consent |
 //! | `cron` | Cron schedules for recurring tasks |
 //! | `local-store` | `Store::local`: the bot's store in one file on disk |
@@ -169,6 +169,11 @@ pub mod monetization;
 mod observe;
 #[cfg(all(feature = "persist", not(target_arch = "wasm32")))]
 pub mod persist;
+#[cfg(all(
+    any(feature = "voice", feature = "lavalink"),
+    not(target_arch = "wasm32")
+))]
+pub mod playback;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod plugin;
 #[cfg(all(feature = "record", not(target_arch = "wasm32")))]

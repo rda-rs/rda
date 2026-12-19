@@ -106,6 +106,45 @@ music.set_volume(1.0);
   feature, only Opus input plays, one track at a time, and the volume is
   ignored.
 
+## Commands for both backends
+
+`rda::playback::PlaybackControl` is the playback control a voice
+`TrackHandle` and a Lavalink `Player` share: `pause()`, `resume()`,
+`stop()`, `seek(position)`, `set_volume(percent)` and `state()`. Write a
+command once against it and it works with either backend, for example
+when a bot moves from its own voice client to Lavalink:
+
+```rust
+use rda::playback::PlaybackControl;
+
+/// Pauses what plays, or resumes it.
+async fn toggle_pause<P: PlaybackControl>(player: &P) -> Result<&'static str, P::Error> {
+    match player.state() {
+        None => Ok("Nothing is playing."),
+        Some(state) if state.paused => {
+            player.resume().await?;
+            Ok("Resumed.")
+        }
+        Some(_) => {
+            player.pause().await?;
+            Ok("Paused.")
+        }
+    }
+}
+```
+
+- On a `TrackHandle` the commands act on that one track (the call's other
+  tracks go on) and never wait: the change takes effect at the next 20 ms
+  frame. Only `seek` fails, with `SeekError` (the input cannot seek, or
+  the track ended).
+- The volume is a percentage here: 100 is unchanged (gain 1.0), 50 half,
+  up to 1000 (gain 10.0); higher values are lowered to 1000.
+- `state()` gives `paused`, `position` and `volume`, or `None` once the
+  track ended.
+- Starting tracks, inputs, mixing and the call itself stay on the voice
+  client's own types; the trait has no call-wide seek because a call
+  mixes tracks with their own positions.
+
 ## Audio inputs
 
 `Input::bytes(data)` reads a file from memory and picks the reader by its
