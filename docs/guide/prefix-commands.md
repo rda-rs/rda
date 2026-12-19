@@ -152,7 +152,10 @@ translations of the `rda-help-*` keys (German is built in).
 | Method | Meaning |
 |---|---|
 | `.prefix("!")`, `.prefixes(["!", "?"])` | Static prefixes. The longest match wins, so `!` and `!!` can coexist |
-| `.dynamic(\|message\| ..)` | A function returning more `Prefixes` per message, for example a prefix per server from your settings. It runs for every message, so read from memory only |
+| `.dynamic(\|message\| ..)` | A function returning more `Prefixes` per message, read from memory. It runs for every message |
+| `.guild_config(\|settings: &T\| ..)` | Prefixes from each server's `GuildConfig<T>` settings (needs a store); DMs use the others |
+| `.dynamic_async(\|message, ctx\| async { .. })` | An async function returning more `Prefixes`, for prefixes kept elsewhere (a database) |
+| `.lookup_timeout(duration)` | How long the two above may take per message (two seconds by default) |
 | `.mention(true)` | Mentioning the bot first (`@YourBot roll`). On by default |
 | `.case_insensitive(true)` | Whether command names ignore case. On by default |
 
@@ -164,6 +167,45 @@ not the intent, the client logs a warning at start-up.
 
 Messages from bots (your own bot included), webhooks and system messages
 never invoke a command.
+
+### A prefix per server
+
+Keep the prefix in the server's settings and let the config read it:
+
+```rust
+use rda::config::{ConfigSection, GuildConfig};
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+struct PrefixSettings {
+    prefix: Option<String>,
+}
+
+impl ConfigSection for PrefixSettings {
+    const NAME: &'static str = "prefix";
+}
+
+/// Sets this server's prefix
+#[command(prefix, guild_only, default_permissions = MANAGE_GUILD)]
+async fn setprefix(ctx: Ctx, mut stored: GuildConfig<PrefixSettings>, prefix: String) -> Result {
+    stored.update(|stored| stored.prefix = Some(prefix.clone())).await?;
+    ctx.reply(format!("The prefix is now `{prefix}`.")).await?;
+    Ok(())
+}
+
+let config = PrefixConfig::new().guild_config(|stored: &PrefixSettings| {
+    Prefixes::from(stored.prefix.as_deref().unwrap_or("!"))
+});
+```
+
+The settings are read for each message in a server, from the store's
+cache, so most messages cost no request; a change through
+`GuildConfig::update` applies to the next message. With prefixes kept
+somewhere else, `dynamic_async` runs your own async function instead;
+cache what it reads yourself, since it runs for every message. Either
+lookup gets two seconds (`lookup_timeout`): one that fails or takes
+longer is logged and the message is matched against the static prefixes
+and the mention only, so `@YourBot` keeps working when the store is
+down.
 
 ## Options from text
 

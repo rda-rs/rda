@@ -331,6 +331,24 @@ pub enum EphemeralFallback {
 /// The dynamic prefix function of [`PrefixConfig::dynamic`].
 type DynamicPrefixes = Arc<dyn for<'a> SharedFn<&'a MessageCreate, Prefixes>>;
 
+/// The asynchronous prefix lookup of [`PrefixConfig::dynamic_async`] and
+/// [`PrefixConfig::guild_config`].
+#[cfg(feature = "gateway")]
+pub(crate) type AsyncPrefixes = Arc<
+    dyn crate::sync::SharedFn2<
+            Arc<MessageCreate>,
+            crate::event::EventCtx,
+            rda_base::rt::BoxFuture<'static, Result<Prefixes>>,
+        >,
+>;
+
+/// How long [`PrefixConfig::dynamic_async`] and
+/// [`PrefixConfig::guild_config`] may take per message unless set with
+/// [`PrefixConfig::lookup_timeout`]: two seconds. A lookup that takes
+/// longer is given up, and the message is matched against the static
+/// prefixes and the mention only.
+pub const DEFAULT_PREFIX_LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// How messages invoke prefix commands: the prefixes, the bot mention and
 /// what ephemeral answers do. Set it with
 /// [`ClientBuilder::prefix`].
@@ -367,6 +385,9 @@ type DynamicPrefixes = Arc<dyn for<'a> SharedFn<&'a MessageCreate, Prefixes>>;
 pub struct PrefixConfig {
     pub(crate) prefixes: Prefixes,
     pub(crate) dynamic: Option<DynamicPrefixes>,
+    #[cfg(feature = "gateway")]
+    pub(crate) lookup: Option<AsyncPrefixes>,
+    pub(crate) lookup_timeout: std::time::Duration,
     pub(crate) mention: bool,
     pub(crate) case_insensitive: bool,
     pub(crate) command_permissions: bool,
@@ -385,6 +406,8 @@ impl fmt::Debug for PrefixConfig {
         f.debug_struct("PrefixConfig")
             .field("prefixes", &self.prefixes)
             .field("dynamic", &self.dynamic.is_some())
+            .field("lookup", &self.has_lookup())
+            .field("lookup_timeout", &self.lookup_timeout)
             .field("mention", &self.mention)
             .field("case_insensitive", &self.case_insensitive)
             .field("command_permissions", &self.command_permissions)
@@ -402,6 +425,9 @@ impl PrefixConfig {
         Self {
             prefixes: Prefixes::none(),
             dynamic: None,
+            #[cfg(feature = "gateway")]
+            lookup: None,
+            lookup_timeout: DEFAULT_PREFIX_LOOKUP_TIMEOUT,
             mention: true,
             case_insensitive: true,
             command_permissions: true,
@@ -437,6 +463,153 @@ impl PrefixConfig {
     ) -> Self {
         self.dynamic = Some(Arc::new(prefixes));
         self
+    }
+
+    /// Sets an asynchronous function that picks more prefixes for each
+    /// message, for prefixes kept where reading takes a request, such as
+    /// a database. It gets the message and an [`EventCtx`] (for shared
+    /// state) and runs for every message from a user, before the message
+    /// is matched; its prefixes are tried together with the static and
+    /// [dynamic](Self::dynamic) ones. A later call, or
+    /// [`guild_config`](Self::guild_config), replaces it.
+    ///
+    /// It runs for every message, so keep it cheap: cache what you read
+    /// and drop the cached value when the setting changes. Prefixes kept
+    /// in the bot's per-server settings need no code of their own; use
+    /// [`guild_config`](Self::guild_config).
+    ///
+    /// A lookup that fails, or takes longer than
+    /// [`lookup_timeout`](Self::lookup_timeout) (two seconds by default),
+    /// is logged and the message is matched without its prefixes, so a
+    /// slow source delays a message by at most that long and the mention
+    /// keeps working.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    ///
+    /// use rda::interaction::prefix::{PrefixConfig, Prefixes};
+    /// use rda::model::gateway::MessageCreate;
+    /// use rda::prelude::{EventCtx, GuildId, Result};
+    ///
+    /// # async fn prefix_of(_db: &Db, _guild: GuildId) -> Result<String> { Ok("?".into()) }
+    /// # struct Db;
+    /// let config = PrefixConfig::new().prefix("!").dynamic_async(
+    ///     |message: Arc<MessageCreate>, ctx: EventCtx| async move {
+    ///         let Some(guild) = message.guild_id else {
+    ///             return Ok(Prefixes::none());
+    ///         };
+    ///         let db = ctx.state::<Db>()?;
+    ///         Ok(Prefixes::from(prefix_of(&db, guild).await?))
+    ///     },
+    /// );
+    /// # let _ = config;
+    /// ```
+    ///
+    /// [`EventCtx`]: crate::event::EventCtx
+    #[cfg(feature = "gateway")]
+    #[must_use]
+    pub fn dynamic_async<F, Fut>(mut self, prefixes: F) -> Self
+    where
+        F: Fn(Arc<rda_model::gateway::MessageCreate>, crate::event::EventCtx) -> Fut
+            + MaybeSend
+            + MaybeSync
+            + 'static,
+        Fut: std::future::Future<Output = Result<Prefixes>> + MaybeSend + 'static,
+    {
+        self.lookup = Some(Arc::new(
+            move |message: Arc<MessageCreate>, ctx: crate::event::EventCtx| {
+                Box::pin(prefixes(message, ctx)) as rda_base::rt::BoxFuture<'static, _>
+            },
+        ));
+        self
+    }
+
+    /// Reads more prefixes from each server's settings: the
+    /// [`GuildConfig<T>`](crate::config::GuildConfig) of the server a
+    /// message was sent in, turned into prefixes by `prefixes`. DMs use the
+    /// other prefixes only. Replaces a [`dynamic_async`](Self::dynamic_async)
+    /// lookup.
+    ///
+    /// Reads come from the store's cache (see
+    /// [`Store::cache_for`](crate::store::Store::cache_for)), so most
+    /// messages cost no request; a server whose settings change through
+    /// [`GuildConfig::update`](crate::config::GuildConfig::update) in this
+    /// process uses its new prefix with the next message, one changed by
+    /// another process within the cache time. Like
+    /// [`dynamic_async`](Self::dynamic_async), a read that fails or takes
+    /// longer than [`lookup_timeout`](Self::lookup_timeout) leaves the
+    /// message to the other prefixes. The client needs a store
+    /// ([`ClientBuilder::store`](crate::client::ClientBuilder::store)).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::config::{ConfigSection, GuildConfig};
+    /// use rda::interaction::prefix::{PrefixConfig, Prefixes};
+    /// use rda::prelude::*;
+    ///
+    /// #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+    /// struct PrefixSettings {
+    ///     prefix: Option<String>,
+    /// }
+    ///
+    /// impl ConfigSection for PrefixSettings {
+    ///     const NAME: &'static str = "prefix";
+    /// }
+    ///
+    /// /// Sets this server's prefix
+    /// #[command(prefix, guild_only, default_permissions = MANAGE_GUILD)]
+    /// async fn setprefix(ctx: Ctx, mut settings: GuildConfig<PrefixSettings>, prefix: String) -> Result {
+    ///     settings.update(|settings| settings.prefix = Some(prefix.clone())).await?;
+    ///     ctx.reply(format!("The prefix is now `{prefix}`.")).await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// // `!` everywhere, or the server's own prefix instead where it set one.
+    /// let config = PrefixConfig::new().guild_config(|settings: &PrefixSettings| {
+    ///     Prefixes::from(settings.prefix.as_deref().unwrap_or("!"))
+    /// });
+    /// # let _ = config;
+    /// ```
+    #[cfg(feature = "gateway")]
+    #[must_use]
+    pub fn guild_config<T: crate::config::ConfigSection>(
+        self,
+        prefixes: impl Fn(&T) -> Prefixes + MaybeSend + MaybeSync + 'static,
+    ) -> Self {
+        let prefixes = Arc::new(prefixes);
+        self.dynamic_async(
+            move |message: Arc<MessageCreate>, ctx: crate::event::EventCtx| {
+                let prefixes = Arc::clone(&prefixes);
+                async move {
+                    let Some(guild) = message.guild_id else {
+                        return Ok(Prefixes::none());
+                    };
+                    let settings = ctx.guild_config::<T>(guild).await?;
+                    Ok(prefixes(&settings))
+                }
+            },
+        )
+    }
+
+    /// How long a [`dynamic_async`](Self::dynamic_async) or
+    /// [`guild_config`](Self::guild_config) lookup may take per message
+    /// before the message is matched without its prefixes; default
+    /// [`DEFAULT_PREFIX_LOOKUP_TIMEOUT`] (two seconds).
+    #[must_use]
+    pub fn lookup_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.lookup_timeout = timeout;
+        self
+    }
+
+    /// Whether an asynchronous prefix lookup is set.
+    pub(crate) fn has_lookup(&self) -> bool {
+        #[cfg(feature = "gateway")]
+        return self.lookup.is_some();
+        #[cfg(not(feature = "gateway"))]
+        false
     }
 
     /// Whether mentioning the bot at the start of a message

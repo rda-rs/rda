@@ -1403,3 +1403,72 @@ async fn a_typing_command_shows_the_indicator_while_it_runs() {
     );
     running.stop_within(LIMIT).await;
 }
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+struct PrefixSettings {
+    prefix: Option<String>,
+}
+
+impl rda::config::ConfigSection for PrefixSettings {
+    const NAME: &'static str = "prefix";
+}
+
+/// Sets the prefix
+#[command(prefix, guild_only)]
+async fn setprefix(
+    ctx: Ctx,
+    mut stored: rda::config::GuildConfig<PrefixSettings>,
+    #[option(desc = "The new prefix")] prefix: String,
+) -> Result {
+    stored
+        .update(|stored| stored.prefix = Some(prefix.clone()))
+        .await?;
+    ctx.reply(format!("prefix {prefix}")).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_servers_prefix_comes_from_its_settings() {
+    let config = PrefixConfig::new().guild_config(|stored: &PrefixSettings| {
+        Prefixes::from(stored.prefix.as_deref().unwrap_or("!"))
+    });
+    let client = builder(config)
+        .commands(setprefix)
+        .store(rda::store::Store::memory(Arc::new(RealClock::new())))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    let guild = in_guild(&[]);
+    send(&mut running, 100, 40, "?roll 3", &guild).await;
+    send(&mut running, 101, 40, "!setprefix ?", &guild).await;
+    assert_eq!(posted(&running, 1).await[0]["content"], "prefix ?");
+    send(&mut running, 102, 40, "!roll 4", &guild).await;
+    send(&mut running, 103, 40, "?roll 5", &guild).await;
+    // DMs keep the static prefixes and the mention only.
+    send(&mut running, 104, 40, "<@1> roll 6", "").await;
+    let bodies = posted(&running, 3).await;
+    assert_eq!(bodies.len(), 3, "{bodies:?}");
+    assert_eq!(reply_to(&bodies, "103"), "message 103: d5");
+    assert_eq!(reply_to(&bodies, "104"), "message 104: d6");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn a_slow_prefix_lookup_leaves_the_other_triggers() {
+    let config = PrefixConfig::new()
+        .prefix("!")
+        .dynamic_async(
+            |_message: Arc<rda_model::gateway::MessageCreate>, _ctx: EventCtx| async {
+                std::future::pending::<()>().await;
+                Ok(Prefixes::from("?"))
+            },
+        )
+        .lookup_timeout(std::time::Duration::from_millis(50));
+    let mut running = start(config).await;
+    send(&mut running, 100, 40, "?roll 3", "").await;
+    send(&mut running, 101, 40, "!roll 4", "").await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(bodies.len(), 1, "{bodies:?}");
+    assert_eq!(bodies[0]["content"], "message 101: d4");
+    running.stop_within(LIMIT).await;
+}

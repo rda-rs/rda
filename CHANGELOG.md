@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Per-server prefixes read asynchronously: `PrefixConfig::guild_config`
+  takes the prefixes from each server's `GuildConfig<T>` settings
+  (served from the store's cache, so a change through `update` applies
+  to the next message), and `PrefixConfig::dynamic_async` runs an async
+  function per message. Each lookup is bounded by
+  `PrefixConfig::lookup_timeout` (two seconds by default); a lookup that
+  fails or takes longer is logged and the message is matched against the
+  static prefixes and the mention only. `GuildConfig<T>` is now a
+  `HybridExtract`, usable in prefix commands.
+
 - A lasting typing indicator: `ctx.typing_guard()` and
   `channel.typing_guard(&ctx)?` (`TypingExt`, in the prelude) return a
   `TypingGuard` that sends Trigger Typing Indicator every eight seconds

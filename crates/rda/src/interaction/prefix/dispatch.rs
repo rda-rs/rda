@@ -271,7 +271,9 @@ impl PrefixDispatch {
     /// Whether messages can invoke commands only through text Discord
     /// hides without the Message Content intent (prefixes, not mentions).
     pub(crate) fn uses_prefixes(&self) -> bool {
-        !self.config.prefixes.as_slice().is_empty() || self.config.dynamic.is_some()
+        !self.config.prefixes.as_slice().is_empty()
+            || self.config.dynamic.is_some()
+            || self.config.has_lookup()
     }
 
     /// Learns the bot's user and application IDs from `READY`.
@@ -299,7 +301,7 @@ impl PrefixDispatch {
     /// always succeeds.
     #[cfg(feature = "gateway")]
     pub(crate) fn handle(
-        &self,
+        self: &Arc<Self>,
         message: crate::event::MessageCreate,
         event: &EventCtx,
     ) -> BoxFuture<'static, Result> {
@@ -316,7 +318,7 @@ impl PrefixDispatch {
     /// tracking remembers it and its text changed.
     #[cfg(feature = "gateway")]
     pub(crate) fn edited(
-        &self,
+        self: &Arc<Self>,
         update: crate::event::MessageUpdate,
         event: &EventCtx,
     ) -> BoxFuture<'static, Result> {
@@ -361,16 +363,74 @@ impl PrefixDispatch {
     }
 
     /// Runs the command `message` invokes, if any; `tracked` is the
-    /// remembered invocation for a re-run after an edit.
+    /// remembered invocation for a re-run after an edit. With an
+    /// asynchronous prefix lookup, its prefixes are read first.
     #[cfg(feature = "gateway")]
     fn run(
-        &self,
+        self: &Arc<Self>,
         message: Arc<MessageCreate>,
         event: &EventCtx,
         tracked: Option<Arc<Tracked>>,
     ) -> BoxFuture<'static, Result> {
         let bot = UserId::new(self.bot_id.load(Ordering::Relaxed));
-        let Some((trigger, name, arguments)) = self.trigger(&message, bot) else {
+        if !typed_by_user(&message, bot) {
+            return Box::pin(async { Ok(()) });
+        }
+        let Some(lookup) = self.config.lookup.clone() else {
+            return self.run_matched(message, event, tracked, Vec::new());
+        };
+        let this = Arc::clone(self);
+        let event = event.clone();
+        Box::pin(async move {
+            let extra = this.look_up(&lookup, &message, &event).await;
+            this.run_matched(message, &event, tracked, extra).await
+        })
+    }
+
+    /// The prefixes `lookup` gives for `message`, or none when it fails
+    /// or does not answer within the configured time.
+    #[cfg(feature = "gateway")]
+    async fn look_up(
+        &self,
+        lookup: &super::AsyncPrefixes,
+        message: &Arc<MessageCreate>,
+        event: &EventCtx,
+    ) -> Vec<String> {
+        let work = lookup(Arc::clone(message), event.clone());
+        let timeout = self.clock.sleep(self.config.lookup_timeout);
+        match first(work, timeout).await {
+            Some(Ok(prefixes)) => prefixes.0,
+            Some(Err(error)) => {
+                tracing::warn!(
+                    %error,
+                    guild = ?message.guild_id,
+                    "the prefix lookup failed; only the other prefixes apply to this message"
+                );
+                Vec::new()
+            }
+            None => {
+                tracing::warn!(
+                    guild = ?message.guild_id,
+                    timeout = ?self.config.lookup_timeout,
+                    "the prefix lookup took too long; only the other prefixes apply to this message"
+                );
+                Vec::new()
+            }
+        }
+    }
+
+    /// Runs the command `message` invokes, if any, with `extra` prefixes
+    /// besides the configured ones.
+    #[cfg(feature = "gateway")]
+    fn run_matched(
+        &self,
+        message: Arc<MessageCreate>,
+        event: &EventCtx,
+        tracked: Option<Arc<Tracked>>,
+        extra: Vec<String>,
+    ) -> BoxFuture<'static, Result> {
+        let bot = UserId::new(self.bot_id.load(Ordering::Relaxed));
+        let Some((trigger, name, arguments)) = self.trigger(&message, bot, extra) else {
             return Box::pin(async { Ok(()) });
         };
         let tracked = match (&self.tracker, tracked) {
@@ -481,19 +541,13 @@ impl PrefixDispatch {
         &self,
         message: &MessageCreate,
         bot: Option<UserId>,
+        extra: Vec<String>,
     ) -> Option<(String, String, String)> {
-        // Only what a user typed: not bots (the bot itself included), not
-        // webhooks, not system messages such as pins or joins.
-        // discord: developers/resources/message.mdx, "Message Types": only
-        // DEFAULT (0) and REPLY (19) are user-written text messages.
-        let typed = matches!(message.kind, MessageType::Default | MessageType::Reply);
-        if message.author.is_bot() || message.webhook_id.is_some() || !typed {
-            return None;
-        }
-        if bot.is_some_and(|bot| message.author.id == bot) {
+        if !typed_by_user(message, bot) {
             return None;
         }
         let mut prefixes = self.config.prefixes.as_slice().to_vec();
+        prefixes.extend(extra);
         if let Some(dynamic) = &self.config.dynamic {
             prefixes.extend(dynamic(message).0);
         }
@@ -507,6 +561,37 @@ impl PrefixDispatch {
         };
         Some((typed, name.to_owned(), arguments.to_owned()))
     }
+}
+
+/// Whether `message` is text a user typed: not from a bot (the bot
+/// itself included), not from a webhook, not a system message such as a
+/// pin or a join.
+#[cfg(feature = "gateway")]
+fn typed_by_user(message: &MessageCreate, bot: Option<UserId>) -> bool {
+    // discord: developers/resources/message.mdx, "Message Types": only
+    // DEFAULT (0) and REPLY (19) are user-written text messages.
+    let typed = matches!(message.kind, MessageType::Default | MessageType::Reply);
+    typed
+        && !message.author.is_bot()
+        && message.webhook_id.is_none()
+        && bot.is_none_or(|bot| message.author.id != bot)
+}
+
+/// The output of `work`, or `None` when `timeout` completes first.
+#[cfg(feature = "gateway")]
+async fn first<T>(
+    work: impl std::future::Future<Output = T>,
+    timeout: impl std::future::Future<Output = ()>,
+) -> Option<T> {
+    let mut work = std::pin::pin!(work);
+    let mut timeout = std::pin::pin!(timeout);
+    std::future::poll_fn(|cx| {
+        if let std::task::Poll::Ready(value) = work.as_mut().poll(cx) {
+            return std::task::Poll::Ready(Some(value));
+        }
+        timeout.as_mut().poll(cx).map(|()| None)
+    })
+    .await
 }
 
 /// Follows `arguments` down `tree`: the registered names of the
