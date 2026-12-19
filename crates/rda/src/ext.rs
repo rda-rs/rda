@@ -86,6 +86,7 @@ use crate::interaction::modal::ModalCtx;
 use crate::middleware::{Chain, OutgoingKind, point};
 use crate::setup::IntoCommands;
 
+mod attachments;
 mod audit_log;
 mod automod;
 mod channels;
@@ -102,6 +103,9 @@ mod soundboard;
 mod stage;
 mod webhooks;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use attachments::SaveAttachment;
+pub use attachments::{AttachmentExt, DownloadAttachment};
 pub use audit_log::AuditLog;
 pub use automod::{
     AutoModAction, AutoModTrigger, CreateAutoModRule, DeleteAutoModRule, EditAutoModRule,

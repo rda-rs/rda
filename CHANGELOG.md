@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `AttachmentExt` (in the prelude) for interaction attachments and
+  message attachments: `file.bytes(&ctx).await` downloads the file and
+  `file.save(&ctx, path).await` writes it to disk (not on wasm32). The
+  download accepts at most the attachment's declared size unless
+  `.max_size(..)` says otherwise; a larger file is a user error.
 - `Http::download(url, max_size)` fetches a file from Discord's CDN
   (`cdn.discordapp.com`, `media.discordapp.net`) through the client's
   transport, without the bot token and outside the API rate limiter;

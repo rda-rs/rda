@@ -240,7 +240,7 @@ pub mod prelude {
     #[cfg(feature = "gateway")]
     pub use crate::event::*;
     pub use crate::ext::{
-        AsHttp as _, ChannelIdExt, GuildIdExt, MessageExt, PermissionsExt, UserIdExt,
+        AsHttp as _, AttachmentExt, ChannelIdExt, GuildIdExt, MessageExt, PermissionsExt, UserIdExt,
     };
     #[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
     pub use crate::flow::Flow;
