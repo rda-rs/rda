@@ -66,6 +66,18 @@ impl<'de> serde_core::Deserialize<'de> for AutomodActionType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for AutomodActionType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "AutomodActionType");
+        }
+        Ok(value)
+    }
+}
 /// When an auto moderation rule is checked: on messages, or when a member joins or changes their profile.
 ///
 /// Values this version of RDA does not know are kept in
@@ -116,6 +128,18 @@ impl<'de> serde_core::Deserialize<'de> for AutomodEventType {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for AutomodEventType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "AutomodEventType");
+        }
+        Ok(value)
     }
 }
 /// A predefined word list of Discord an auto moderation rule can use.
@@ -174,6 +198,18 @@ impl<'de> serde_core::Deserialize<'de> for AutomodKeywordPresetType {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for AutomodKeywordPresetType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "AutomodKeywordPresetType");
+        }
+        Ok(value)
     }
 }
 /// What an auto moderation rule checks for, such as keywords, spam or too many mentions.
@@ -246,6 +282,18 @@ impl<'de> serde_core::Deserialize<'de> for AutomodTriggerType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for AutomodTriggerType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "AutomodTriggerType");
+        }
+        Ok(value)
+    }
+}
 /// An auto moderation action that blocks a member's message, optionally with an explanation.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -281,6 +329,16 @@ impl<'de> serde_core::Deserialize<'de> for BlockMessageAction {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for BlockMessageAction {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "metadata" => 0u16,
@@ -288,8 +346,8 @@ impl<'de> serde_core::Deserialize<'de> for BlockMessageAction {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = BlockMessageAction;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord BlockMessageAction object")
@@ -298,6 +356,7 @@ impl<'de> serde_core::Deserialize<'de> for BlockMessageAction {
                 self,
                 mut map: A,
             ) -> Result<BlockMessageAction, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::automod::BlockMessageActionMetadata> = None;
                 let mut field_1: Option<crate::automod::AutomodActionType> = None;
                 let mut extra = crate::de::Extra::default();
@@ -305,8 +364,8 @@ impl<'de> serde_core::Deserialize<'de> for BlockMessageAction {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -321,7 +380,7 @@ impl<'de> serde_core::Deserialize<'de> for BlockMessageAction {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The settings of an auto moderation action that blocks messages.
@@ -359,14 +418,24 @@ impl<'de> serde_core::Deserialize<'de> for BlockMessageActionMetadata {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for BlockMessageActionMetadata {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "custom_message" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = BlockMessageActionMetadata;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord BlockMessageActionMetadata object")
@@ -375,13 +444,14 @@ impl<'de> serde_core::Deserialize<'de> for BlockMessageActionMetadata {
                 self,
                 mut map: A,
             ) -> Result<BlockMessageActionMetadata, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -391,7 +461,7 @@ impl<'de> serde_core::Deserialize<'de> for BlockMessageActionMetadata {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The trigger settings of an auto moderation rule that uses Discord's predefined word lists.
@@ -429,6 +499,16 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordListTriggerMetadata {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for DefaultKeywordListTriggerMetadata {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "allow_list" => 0u16,
@@ -436,8 +516,8 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordListTriggerMetadata {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = DefaultKeywordListTriggerMetadata;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord DefaultKeywordListTriggerMetadata object")
@@ -446,6 +526,7 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordListTriggerMetadata {
                 self,
                 mut map: A,
             ) -> Result<DefaultKeywordListTriggerMetadata, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::str::Str>> = None;
                 let mut field_1: Option<Vec<crate::automod::AutomodKeywordPresetType>> = None;
                 let mut extra = crate::de::Extra::default();
@@ -453,8 +534,8 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordListTriggerMetadata {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -469,7 +550,7 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordListTriggerMetadata {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// An auto moderation rule that checks messages against Discord's predefined word lists. A guild can have one.
@@ -535,6 +616,16 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordRule {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for DefaultKeywordRule {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "actions" => 0u16,
@@ -551,8 +642,8 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordRule {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = DefaultKeywordRule;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord DefaultKeywordRule object")
@@ -561,6 +652,7 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordRule {
                 self,
                 mut map: A,
             ) -> Result<DefaultKeywordRule, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::automod::AutoModerationAction>> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_2: Option<bool> = None;
@@ -585,17 +677,17 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordRule {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = Some(map.next_value()?),
-                        10u16 => field_10 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
+                        10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -640,7 +732,7 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordRule {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// An auto moderation action that posts an alert with the member's content to a channel.
@@ -678,6 +770,16 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelAction {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for FlagToChannelAction {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "metadata" => 0u16,
@@ -685,8 +787,8 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelAction {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = FlagToChannelAction;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord FlagToChannelAction object")
@@ -695,6 +797,7 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelAction {
                 self,
                 mut map: A,
             ) -> Result<FlagToChannelAction, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::automod::FlagToChannelActionMetadata> = None;
                 let mut field_1: Option<crate::automod::AutomodActionType> = None;
                 let mut extra = crate::de::Extra::default();
@@ -702,8 +805,8 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelAction {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -718,7 +821,7 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelAction {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The settings of an auto moderation action that posts alerts to a channel.
@@ -753,14 +856,24 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelActionMetadata {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for FlagToChannelActionMetadata {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "channel_id" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = FlagToChannelActionMetadata;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord FlagToChannelActionMetadata object")
@@ -769,6 +882,7 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelActionMetadata {
                 self,
                 mut map: A,
             ) -> Result<FlagToChannelActionMetadata, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -777,7 +891,7 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelActionMetadata {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -790,7 +904,7 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelActionMetadata {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// An auto moderation rule that checks messages against its own keywords and regular expressions. A guild can have six.
@@ -856,6 +970,16 @@ impl<'de> serde_core::Deserialize<'de> for KeywordRule {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for KeywordRule {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "actions" => 0u16,
@@ -872,8 +996,8 @@ impl<'de> serde_core::Deserialize<'de> for KeywordRule {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = KeywordRule;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord KeywordRule object")
@@ -882,6 +1006,7 @@ impl<'de> serde_core::Deserialize<'de> for KeywordRule {
                 self,
                 mut map: A,
             ) -> Result<KeywordRule, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::automod::AutoModerationAction>> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_2: Option<bool> = None;
@@ -904,17 +1029,17 @@ impl<'de> serde_core::Deserialize<'de> for KeywordRule {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = Some(map.next_value()?),
-                        10u16 => field_10 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
+                        10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -959,7 +1084,7 @@ impl<'de> serde_core::Deserialize<'de> for KeywordRule {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The trigger settings of an auto moderation rule with its own keywords and regular expressions.
@@ -1003,6 +1128,16 @@ impl<'de> serde_core::Deserialize<'de> for KeywordTriggerMetadata {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for KeywordTriggerMetadata {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "allow_list" => 0u16,
@@ -1011,8 +1146,8 @@ impl<'de> serde_core::Deserialize<'de> for KeywordTriggerMetadata {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = KeywordTriggerMetadata;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord KeywordTriggerMetadata object")
@@ -1021,6 +1156,7 @@ impl<'de> serde_core::Deserialize<'de> for KeywordTriggerMetadata {
                 self,
                 mut map: A,
             ) -> Result<KeywordTriggerMetadata, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::str::Str>> = None;
                 let mut field_1: Option<Vec<crate::str::Str>> = None;
                 let mut field_2: Option<Vec<crate::str::Str>> = None;
@@ -1029,9 +1165,9 @@ impl<'de> serde_core::Deserialize<'de> for KeywordTriggerMetadata {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1052,7 +1188,7 @@ impl<'de> serde_core::Deserialize<'de> for KeywordTriggerMetadata {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// An auto moderation rule that checks messages for too many mentions. A guild can have one.
@@ -1118,6 +1254,16 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamRule {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MentionSpamRule {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "actions" => 0u16,
@@ -1134,8 +1280,8 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamRule {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MentionSpamRule;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MentionSpamRule object")
@@ -1144,6 +1290,7 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamRule {
                 self,
                 mut map: A,
             ) -> Result<MentionSpamRule, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::automod::AutoModerationAction>> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_2: Option<bool> = None;
@@ -1166,17 +1313,17 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamRule {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = Some(map.next_value()?),
-                        10u16 => field_10 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
+                        10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1221,7 +1368,7 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamRule {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The trigger settings of an auto moderation rule that checks for too many mentions.
@@ -1263,6 +1410,16 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamTriggerMetadata {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MentionSpamTriggerMetadata {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "mention_raid_protection_enabled" => 0u16,
@@ -1270,8 +1427,8 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamTriggerMetadata {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MentionSpamTriggerMetadata;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MentionSpamTriggerMetadata object")
@@ -1280,6 +1437,7 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamTriggerMetadata {
                 self,
                 mut map: A,
             ) -> Result<MentionSpamTriggerMetadata, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<bool> = None;
                 let mut field_1: Option<i64> = None;
                 let mut extra = crate::de::Extra::default();
@@ -1287,8 +1445,8 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamTriggerMetadata {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1305,7 +1463,7 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamTriggerMetadata {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// An auto moderation rule that checks messages with Discord's spam detection. A guild can have one.
@@ -1371,6 +1529,16 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamRule {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MlSpamRule {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "actions" => 0u16,
@@ -1387,8 +1555,8 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamRule {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MlSpamRule;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MlSpamRule object")
@@ -1397,6 +1565,7 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamRule {
                 self,
                 mut map: A,
             ) -> Result<MlSpamRule, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::automod::AutoModerationAction>> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_2: Option<bool> = None;
@@ -1419,17 +1588,17 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamRule {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = Some(map.next_value()?),
-                        10u16 => field_10 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
+                        10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1474,7 +1643,7 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamRule {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The trigger settings of an auto moderation rule that checks for spam; Discord defines no fields for it.
@@ -1506,11 +1675,21 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamTriggerMetadata {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MlSpamTriggerMetadata {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(_: &str) -> u16 {
             crate::de::OTHER_FIELD
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MlSpamTriggerMetadata;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MlSpamTriggerMetadata object")
@@ -1519,6 +1698,7 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamTriggerMetadata {
                 self,
                 mut map: A,
             ) -> Result<MlSpamTriggerMetadata, A::Error> {
+                let _ = self.0;
                 let mut extra = crate::de::Extra::default();
                 while map.next_key_seed(crate::de::Key(field, &mut extra))?.is_some() {
                     extra.value(&mut map)?;
@@ -1528,7 +1708,7 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamTriggerMetadata {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// An auto moderation action that keeps a member from sending messages, joining voice and other interactions.
@@ -1566,6 +1746,16 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserAction {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for QuarantineUserAction {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "metadata" => 0u16,
@@ -1573,8 +1763,8 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserAction {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = QuarantineUserAction;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord QuarantineUserAction object")
@@ -1583,6 +1773,7 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserAction {
                 self,
                 mut map: A,
             ) -> Result<QuarantineUserAction, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::automod::QuarantineUserActionMetadata> = None;
                 let mut field_1: Option<crate::automod::AutomodActionType> = None;
                 let mut extra = crate::de::Extra::default();
@@ -1590,8 +1781,8 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserAction {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1606,7 +1797,7 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserAction {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The settings of an auto moderation action that blocks a member's interactions; Discord defines no fields for it.
@@ -1638,11 +1829,21 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserActionMetadata {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for QuarantineUserActionMetadata {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(_: &str) -> u16 {
             crate::de::OTHER_FIELD
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = QuarantineUserActionMetadata;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord QuarantineUserActionMetadata object")
@@ -1651,6 +1852,7 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserActionMetadata {
                 self,
                 mut map: A,
             ) -> Result<QuarantineUserActionMetadata, A::Error> {
+                let _ = self.0;
                 let mut extra = crate::de::Extra::default();
                 while map.next_key_seed(crate::de::Key(field, &mut extra))?.is_some() {
                     extra.value(&mut map)?;
@@ -1660,7 +1862,7 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserActionMetadata {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// An auto moderation action that times the member out for a set duration.
@@ -1698,6 +1900,16 @@ impl<'de> serde_core::Deserialize<'de> for UserCommunicationDisabledAction {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for UserCommunicationDisabledAction {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "metadata" => 0u16,
@@ -1705,8 +1917,8 @@ impl<'de> serde_core::Deserialize<'de> for UserCommunicationDisabledAction {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = UserCommunicationDisabledAction;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord UserCommunicationDisabledAction object")
@@ -1715,6 +1927,7 @@ impl<'de> serde_core::Deserialize<'de> for UserCommunicationDisabledAction {
                 self,
                 mut map: A,
             ) -> Result<UserCommunicationDisabledAction, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::user::UserCommunicationDisabledActionMetadata,
                 > = None;
@@ -1724,8 +1937,8 @@ impl<'de> serde_core::Deserialize<'de> for UserCommunicationDisabledAction {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1740,7 +1953,7 @@ impl<'de> serde_core::Deserialize<'de> for UserCommunicationDisabledAction {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// An auto moderation rule that checks member profiles against its own keywords and regular expressions. A guild can have one.
@@ -1806,6 +2019,16 @@ impl<'de> serde_core::Deserialize<'de> for UserProfileRule {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for UserProfileRule {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "actions" => 0u16,
@@ -1822,8 +2045,8 @@ impl<'de> serde_core::Deserialize<'de> for UserProfileRule {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = UserProfileRule;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord UserProfileRule object")
@@ -1832,6 +2055,7 @@ impl<'de> serde_core::Deserialize<'de> for UserProfileRule {
                 self,
                 mut map: A,
             ) -> Result<UserProfileRule, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::automod::AutoModerationAction>> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_2: Option<bool> = None;
@@ -1854,17 +2078,17 @@ impl<'de> serde_core::Deserialize<'de> for UserProfileRule {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = Some(map.next_value()?),
-                        10u16 => field_10 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
+                        10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1909,7 +2133,7 @@ impl<'de> serde_core::Deserialize<'de> for UserProfileRule {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// An action an auto moderation rule takes, chosen by its `type`: block the
@@ -1959,6 +2183,16 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for AutoModerationAction {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "metadata" => 0u16,
@@ -1966,8 +2200,8 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = AutoModerationAction;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord AutoModerationAction object")
@@ -1976,6 +2210,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
                 self,
                 mut map: A,
             ) -> Result<AutoModerationAction, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::raw::RawValue> = None;
                 let mut field_1: Option<crate::automod::AutomodActionType> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
@@ -1986,8 +2221,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
                             field_0 = map.next_value::<Option<crate::raw::RawValue>>()?;
                         }
                         crate::de::UnionKey::Field(1u16) => {
-                            field_1 = map
-                                .next_value::<Option<crate::automod::AutomodActionType>>()?;
+                            field_1 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(_) => {
                             map.next_value::<serde_core::de::IgnoredAny>()?;
@@ -2010,10 +2244,10 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
                     match variant {
                         0u16 => {
                             AutoModerationAction::BlockMessage(crate::automod::BlockMessageAction {
-                                metadata: crate::de::from_raw::<
+                                metadata: crate::de::from_raw_in::<
                                     crate::automod::BlockMessageActionMetadata,
                                     A::Error,
-                                >(field_0)?
+                                >(field_0, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "metadata",
                                     ))?,
@@ -2023,10 +2257,10 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
                         }
                         1u16 => {
                             AutoModerationAction::FlagToChannel(crate::automod::FlagToChannelAction {
-                                metadata: crate::de::from_raw::<
+                                metadata: crate::de::from_raw_in::<
                                     crate::automod::FlagToChannelActionMetadata,
                                     A::Error,
-                                >(field_0)?
+                                >(field_0, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "metadata",
                                     ))?,
@@ -2036,10 +2270,10 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
                         }
                         2u16 => {
                             AutoModerationAction::QuarantineUser(crate::automod::QuarantineUserAction {
-                                metadata: crate::de::from_raw::<
+                                metadata: crate::de::from_raw_in::<
                                     crate::automod::QuarantineUserActionMetadata,
                                     A::Error,
-                                >(field_0)?
+                                >(field_0, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "metadata",
                                     ))?,
@@ -2049,10 +2283,10 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
                         }
                         3u16 => {
                             AutoModerationAction::UserCommunicationDisabled(crate::automod::UserCommunicationDisabledAction {
-                                metadata: crate::de::from_raw::<
+                                metadata: crate::de::from_raw_in::<
                                     crate::user::UserCommunicationDisabledActionMetadata,
                                     A::Error,
-                                >(field_0)?
+                                >(field_0, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "metadata",
                                     ))?,
@@ -2075,6 +2309,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
                                     ));
                             }
                             entries.extend(other);
+                            crate::de::unknown_variant(cx, "AutoModerationAction");
                             AutoModerationAction::Unknown {
                                 kind: tag,
                                 raw: crate::raw::RawValue::Object(entries),
@@ -2084,7 +2319,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
                 )
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// An auto moderation rule of a guild, chosen by its `trigger_type`: custom
@@ -2137,6 +2372,16 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for AutoModerationRule {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "actions" => 0u16,
@@ -2153,8 +2398,8 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = AutoModerationRule;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord AutoModerationRule object")
@@ -2163,6 +2408,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                 self,
                 mut map: A,
             ) -> Result<AutoModerationRule, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::automod::AutoModerationAction>> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_2: Option<bool> = None;
@@ -2183,54 +2429,37 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                 {
                     match key {
                         crate::de::UnionKey::Field(0u16) => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<Vec<crate::automod::AutoModerationAction>>,
-                                >()?;
+                            field_0 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(1u16) => {
-                            field_1 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
-                                >()?;
+                            field_1 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(2u16) => {
-                            field_2 = map.next_value::<Option<bool>>()?;
+                            field_2 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(3u16) => {
-                            field_3 = map
-                                .next_value::<Option<crate::automod::AutomodEventType>>()?;
+                            field_3 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(4u16) => {
-                            field_4 = map
-                                .next_value::<
-                                    Option<Vec<crate::id::Id<crate::id::marker::ChannelMarker>>>,
-                                >()?;
+                            field_4 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(5u16) => {
-                            field_5 = map
-                                .next_value::<
-                                    Option<Vec<crate::id::Id<crate::id::marker::RoleMarker>>>,
-                                >()?;
+                            field_5 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(6u16) => {
-                            field_6 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-                                >()?;
+                            field_6 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(7u16) => {
                             field_7 = map.next_value::<Option<crate::raw::RawValue>>()?;
                         }
                         crate::de::UnionKey::Field(8u16) => {
-                            field_8 = map.next_value::<Option<crate::str::Str>>()?;
+                            field_8 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(9u16) => {
                             field_9 = map.next_value::<Option<crate::raw::RawValue>>()?;
                         }
                         crate::de::UnionKey::Field(10u16) => {
-                            field_10 = map
-                                .next_value::<Option<crate::automod::AutomodTriggerType>>()?;
+                            field_10 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(_) => {
                             map.next_value::<serde_core::de::IgnoredAny>()?;
@@ -2284,19 +2513,19 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "guild_id",
                                     ))?,
-                                id: crate::de::from_raw::<
+                                id: crate::de::from_raw_in::<
                                     crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
                                     A::Error,
-                                >(field_7)?
+                                >(field_7, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_8
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "name",
                                     ))?,
-                                trigger_metadata: crate::de::from_raw::<
+                                trigger_metadata: crate::de::from_raw_in::<
                                     crate::automod::DefaultKeywordListTriggerMetadata,
                                     A::Error,
-                                >(field_9)?
+                                >(field_9, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "trigger_metadata",
                                     ))?,
@@ -2334,19 +2563,19 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "guild_id",
                                     ))?,
-                                id: crate::de::from_raw::<
+                                id: crate::de::from_raw_in::<
                                     crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
                                     A::Error,
-                                >(field_7)?
+                                >(field_7, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_8
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "name",
                                     ))?,
-                                trigger_metadata: crate::de::from_raw::<
+                                trigger_metadata: crate::de::from_raw_in::<
                                     crate::automod::KeywordTriggerMetadata,
                                     A::Error,
-                                >(field_9)?
+                                >(field_9, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "trigger_metadata",
                                     ))?,
@@ -2384,19 +2613,19 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "guild_id",
                                     ))?,
-                                id: crate::de::from_raw::<
+                                id: crate::de::from_raw_in::<
                                     crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
                                     A::Error,
-                                >(field_7)?
+                                >(field_7, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_8
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "name",
                                     ))?,
-                                trigger_metadata: crate::de::from_raw::<
+                                trigger_metadata: crate::de::from_raw_in::<
                                     crate::automod::MlSpamTriggerMetadata,
                                     A::Error,
-                                >(field_9)?
+                                >(field_9, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "trigger_metadata",
                                     ))?,
@@ -2434,19 +2663,19 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "guild_id",
                                     ))?,
-                                id: crate::de::from_raw::<
+                                id: crate::de::from_raw_in::<
                                     crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
                                     A::Error,
-                                >(field_7)?
+                                >(field_7, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_8
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "name",
                                     ))?,
-                                trigger_metadata: crate::de::from_raw::<
+                                trigger_metadata: crate::de::from_raw_in::<
                                     crate::automod::MentionSpamTriggerMetadata,
                                     A::Error,
-                                >(field_9)?
+                                >(field_9, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "trigger_metadata",
                                     ))?,
@@ -2484,19 +2713,19 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "guild_id",
                                     ))?,
-                                id: crate::de::from_raw::<
+                                id: crate::de::from_raw_in::<
                                     crate::id::Id<crate::id::marker::GenericMarker>,
                                     A::Error,
-                                >(field_7)?
+                                >(field_7, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                                 name: field_8
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "name",
                                     ))?,
-                                trigger_metadata: crate::de::from_raw::<
+                                trigger_metadata: crate::de::from_raw_in::<
                                     crate::user::UserProfileMetadata,
                                     A::Error,
-                                >(field_9)?
+                                >(field_9, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "trigger_metadata",
                                     ))?,
@@ -2582,6 +2811,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                                     ));
                             }
                             entries.extend(other);
+                            crate::de::unknown_variant(cx, "AutoModerationRule");
                             AutoModerationRule::Unknown {
                                 kind: tag,
                                 raw: crate::raw::RawValue::Object(entries),
@@ -2591,6 +2821,6 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                 )
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }

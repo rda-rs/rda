@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_model::decode`: `DecodeReport` counts what a parse tolerated
+  instead of failing (`Degradation::MissingField` for a field a
+  frequently received type lacked and read as its default,
+  `UnknownValue` for an enum value and `UnknownVariant` for an object
+  shape this version does not know), with the static type and field
+  names involved. `FromJson::from_json_reported` and
+  `DispatchEvent::from_json_reported` fill it without changing the
+  buffer, and `DecodeReport::record` adds it to a metrics sink as
+  `rda_model_missing_field_total{type,field}` and
+  `rda_model_elements_degraded_total{type,reason}`.
 - `rda::plugin::ReactionRoles`, a plugin that gives members roles for
   reacting to a message: `ReactionRoles::new().message(id).bind(emoji,
   role)`, per message in `ReactionRoleMode::Toggle` (removing the

@@ -422,7 +422,14 @@ fn emit_from_json(roots: &Roots) -> proc_macro2::TokenStream {
         quote! {
             impl crate::json::FromJson for #ty {
                 fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-                    crate::json::parse(json, #target)
+                    crate::json::decode(json, #target)
+                }
+
+                fn from_json_reported(
+                    json: &[u8],
+                    report: &mut crate::decode::DecodeReport,
+                ) -> Result<Self, crate::json::JsonError> {
+                    crate::json::decode_reported(json, #target, report)
                 }
             }
         }

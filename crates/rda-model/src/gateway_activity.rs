@@ -113,6 +113,9 @@ impl<'de> serde_core::Deserialize<'de> for ActivityButton {
     }
 }
 
+// Parsed by its `Deserialize` impl inside generated types.
+crate::de::plain!(ActivityButton);
+
 #[cfg(test)]
 mod tests {
     use super::*;

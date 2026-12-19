@@ -146,21 +146,36 @@ pub(crate) fn plain_string(raw: &[u8]) -> Option<&str> {
     std::str::from_utf8(inner).ok()
 }
 
-/// Parses a `T` and fills the context into the listed fields.
-pub(crate) struct ContextSeed<'a, T> {
-    pub(crate) fill: Fill<'a>,
-    pub(crate) target: PhantomData<T>,
+/// Parses a `T` and fills the context into the listed fields, noting what
+/// the parse tolerated in a decode context.
+pub(crate) struct ContextSeed<'a, 'c, T> {
+    fill: Fill<'a>,
+    cx: &'c mut crate::decode::Context,
+    target: PhantomData<fn() -> T>,
 }
 
-impl<'de, T: de::Deserialize<'de>> DeserializeSeed<'de> for ContextSeed<'_, T> {
+impl<'a, 'c, T> ContextSeed<'a, 'c, T> {
+    pub(crate) fn new(fill: Fill<'a>, cx: &'c mut crate::decode::Context) -> Self {
+        Self {
+            fill,
+            cx,
+            target: PhantomData,
+        }
+    }
+}
+
+impl<'de, T: crate::de::Decode<'de>> DeserializeSeed<'de> for ContextSeed<'_, '_, T> {
     type Value = T;
 
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<T, D::Error> {
-        T::deserialize(Wrap {
-            inner: deserializer,
-            fill: self.fill,
-            level: Level::Top,
-        })
+        T::decode(
+            Wrap {
+                inner: deserializer,
+                fill: self.fill,
+                level: Level::Top,
+            },
+            self.cx,
+        )
     }
 }
 
@@ -491,10 +506,8 @@ mod tests {
             value: "5",
         };
         let mut deserializer = serde_json::Deserializer::from_str(json);
-        let seed = ContextSeed::<crate::raw::RawValue> {
-            fill,
-            target: PhantomData,
-        };
+        let mut cx = crate::decode::Context::default();
+        let seed = ContextSeed::<crate::raw::RawValue>::new(fill, &mut cx);
         let value = seed.deserialize(&mut deserializer).unwrap();
         let text = serde_json::to_string(&value).unwrap();
         assert_eq!(

@@ -3,742 +3,1634 @@
 
 impl crate::json::FromJson for crate::application::ActivitiesAttachment {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ActivitiesAttachment")
+        crate::json::decode(json, "ActivitiesAttachment")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ActivitiesAttachment", report)
     }
 }
 impl crate::json::FromJson
 for Vec<crate::application::ApplicationRoleConnectionsMetadataItem> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of ApplicationRoleConnectionsMetadataItem")
+        crate::json::decode(json, "list of ApplicationRoleConnectionsMetadataItem")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(
+            json,
+            "list of ApplicationRoleConnectionsMetadataItem",
+            report,
+        )
     }
 }
 impl crate::json::FromJson for crate::application::ApplicationUserRoleConnection {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ApplicationUserRoleConnection")
+        crate::json::decode(json, "ApplicationUserRoleConnection")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ApplicationUserRoleConnection", report)
     }
 }
 impl crate::json::FromJson for crate::application::ListApplicationEmojis {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ListApplicationEmojis")
+        crate::json::decode(json, "ListApplicationEmojis")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ListApplicationEmojis", report)
     }
 }
 impl crate::json::FromJson for crate::application::PrivateApplication {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "PrivateApplication")
+        crate::json::decode(json, "PrivateApplication")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "PrivateApplication", report)
     }
 }
 impl crate::json::FromJson for crate::audit_log::GuildAuditLog {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildAuditLog")
+        crate::json::decode(json, "GuildAuditLog")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildAuditLog", report)
     }
 }
 impl crate::json::FromJson for crate::automod::AutoModerationRule {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "AutoModerationRule")
+        crate::json::decode(json, "AutoModerationRule")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "AutoModerationRule", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::automod::AutoModerationRule> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of AutoModerationRule")
+        crate::json::decode(json, "list of AutoModerationRule")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of AutoModerationRule", report)
     }
 }
 impl crate::json::FromJson for crate::channel::Channel {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Channel")
+        crate::json::decode(json, "Channel")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Channel", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::channel::Channel> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of Channel")
+        crate::json::decode(json, "list of Channel")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of Channel", report)
     }
 }
 impl crate::json::FromJson for crate::channel::ChannelFollower {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ChannelFollower")
+        crate::json::decode(json, "ChannelFollower")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ChannelFollower", report)
     }
 }
 impl crate::json::FromJson for crate::channel::CreatedThread {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "CreatedThread")
+        crate::json::decode(json, "CreatedThread")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "CreatedThread", report)
     }
 }
 impl crate::json::FromJson for crate::channel::DmChannel {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "DmChannel")
+        crate::json::decode(json, "DmChannel")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "DmChannel", report)
     }
 }
 impl crate::json::FromJson for crate::channel::StageInstance {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "StageInstance")
+        crate::json::decode(json, "StageInstance")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "StageInstance", report)
     }
 }
 impl crate::json::FromJson for crate::channel::Thread {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Thread")
+        crate::json::decode(json, "Thread")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Thread", report)
     }
 }
 impl crate::json::FromJson for crate::channel::ThreadMember {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ThreadMember")
+        crate::json::decode(json, "ThreadMember")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ThreadMember", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::channel::ThreadMember> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of ThreadMember")
+        crate::json::decode(json, "list of ThreadMember")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of ThreadMember", report)
     }
 }
 impl crate::json::FromJson for crate::channel::ThreadSearch {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ThreadSearch")
+        crate::json::decode(json, "ThreadSearch")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ThreadSearch", report)
     }
 }
 impl crate::json::FromJson for crate::channel::Threads {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Threads")
+        crate::json::decode(json, "Threads")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Threads", report)
     }
 }
 impl crate::json::FromJson for crate::channel::TypingIndicator {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "TypingIndicator")
+        crate::json::decode(json, "TypingIndicator")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "TypingIndicator", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::AutoModerationActionExecution {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "AutoModerationActionExecution")
+        crate::json::decode(json, "AutoModerationActionExecution")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "AutoModerationActionExecution", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::AvailableGuild {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "AvailableGuild")
+        crate::json::decode(json, "AvailableGuild")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "AvailableGuild", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::ChannelInfo {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ChannelInfo")
+        crate::json::decode(json, "ChannelInfo")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ChannelInfo", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::ChannelPinsUpdate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ChannelPinsUpdate")
+        crate::json::decode(json, "ChannelPinsUpdate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ChannelPinsUpdate", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::Gateway {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Gateway")
+        crate::json::decode(json, "Gateway")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Gateway", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GatewayBot {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GatewayBot")
+        crate::json::decode(json, "GatewayBot")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GatewayBot", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GatewayIntegration {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GatewayIntegration")
+        crate::json::decode(json, "GatewayIntegration")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GatewayIntegration", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildAuditLogEntryCreate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildAuditLogEntryCreate")
+        crate::json::decode(json, "GuildAuditLogEntryCreate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildAuditLogEntryCreate", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildBanEvent {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildBanEvent")
+        crate::json::decode(json, "GuildBanEvent")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildBanEvent", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildEmojisUpdate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildEmojisUpdate")
+        crate::json::decode(json, "GuildEmojisUpdate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildEmojisUpdate", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildIntegrationsUpdate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildIntegrationsUpdate")
+        crate::json::decode(json, "GuildIntegrationsUpdate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildIntegrationsUpdate", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildMemberAdd {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildMemberAdd")
+        crate::json::decode(json, "GuildMemberAdd")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildMemberAdd", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildMemberRemove {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildMemberRemove")
+        crate::json::decode(json, "GuildMemberRemove")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildMemberRemove", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildMemberUpdate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildMemberUpdate")
+        crate::json::decode(json, "GuildMemberUpdate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildMemberUpdate", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildMembersChunk {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildMembersChunk")
+        crate::json::decode(json, "GuildMembersChunk")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildMembersChunk", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildRoleDelete {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildRoleDelete")
+        crate::json::decode(json, "GuildRoleDelete")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildRoleDelete", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildRoleEvent {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildRoleEvent")
+        crate::json::decode(json, "GuildRoleEvent")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildRoleEvent", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildScheduledEventUser {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildScheduledEventUser")
+        crate::json::decode(json, "GuildScheduledEventUser")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildScheduledEventUser", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildSoundboardSoundDelete {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildSoundboardSoundDelete")
+        crate::json::decode(json, "GuildSoundboardSoundDelete")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildSoundboardSoundDelete", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildSoundboardSounds {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildSoundboardSounds")
+        crate::json::decode(json, "GuildSoundboardSounds")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildSoundboardSounds", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildStickersUpdate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildStickersUpdate")
+        crate::json::decode(json, "GuildStickersUpdate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildStickersUpdate", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::IntegrationDelete {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "IntegrationDelete")
+        crate::json::decode(json, "IntegrationDelete")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "IntegrationDelete", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::InviteCreate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "InviteCreate")
+        crate::json::decode(json, "InviteCreate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "InviteCreate", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::InviteDelete {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "InviteDelete")
+        crate::json::decode(json, "InviteDelete")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "InviteDelete", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::MessageCreate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "MessageCreate")
+        crate::json::decode(json, "MessageCreate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "MessageCreate", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::MessageDelete {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "MessageDelete")
+        crate::json::decode(json, "MessageDelete")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "MessageDelete", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::MessageDeleteBulk {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "MessageDeleteBulk")
+        crate::json::decode(json, "MessageDeleteBulk")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "MessageDeleteBulk", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::MessagePollVote {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "MessagePollVote")
+        crate::json::decode(json, "MessagePollVote")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "MessagePollVote", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::MessageReactionAdd {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "MessageReactionAdd")
+        crate::json::decode(json, "MessageReactionAdd")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "MessageReactionAdd", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::MessageReactionRemove {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "MessageReactionRemove")
+        crate::json::decode(json, "MessageReactionRemove")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "MessageReactionRemove", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::MessageReactionRemoveAll {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "MessageReactionRemoveAll")
+        crate::json::decode(json, "MessageReactionRemoveAll")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "MessageReactionRemoveAll", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::MessageReactionRemoveEmoji {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "MessageReactionRemoveEmoji")
+        crate::json::decode(json, "MessageReactionRemoveEmoji")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "MessageReactionRemoveEmoji", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::Presence {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Presence")
+        crate::json::decode(json, "Presence")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Presence", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::RateLimited {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "RateLimited")
+        crate::json::decode(json, "RateLimited")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "RateLimited", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::Ready {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Ready")
+        crate::json::decode(json, "Ready")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Ready", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::ThreadCreate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ThreadCreate")
+        crate::json::decode(json, "ThreadCreate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ThreadCreate", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::ThreadDelete {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ThreadDelete")
+        crate::json::decode(json, "ThreadDelete")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ThreadDelete", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::ThreadListSync {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ThreadListSync")
+        crate::json::decode(json, "ThreadListSync")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ThreadListSync", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::ThreadMemberUpdate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ThreadMemberUpdate")
+        crate::json::decode(json, "ThreadMemberUpdate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ThreadMemberUpdate", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::ThreadMembersUpdate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ThreadMembersUpdate")
+        crate::json::decode(json, "ThreadMembersUpdate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ThreadMembersUpdate", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::TypingStart {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "TypingStart")
+        crate::json::decode(json, "TypingStart")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "TypingStart", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::UnavailableGuild {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "UnavailableGuild")
+        crate::json::decode(json, "UnavailableGuild")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "UnavailableGuild", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::VoiceChannelEffectSend {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "VoiceChannelEffectSend")
+        crate::json::decode(json, "VoiceChannelEffectSend")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "VoiceChannelEffectSend", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::VoiceChannelStartTimeUpdate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "VoiceChannelStartTimeUpdate")
+        crate::json::decode(json, "VoiceChannelStartTimeUpdate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "VoiceChannelStartTimeUpdate", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::VoiceChannelStatusUpdate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "VoiceChannelStatusUpdate")
+        crate::json::decode(json, "VoiceChannelStatusUpdate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "VoiceChannelStatusUpdate", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::VoiceServerUpdate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "VoiceServerUpdate")
+        crate::json::decode(json, "VoiceServerUpdate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "VoiceServerUpdate", report)
     }
 }
 impl crate::json::FromJson for crate::gateway::WebhooksUpdate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "WebhooksUpdate")
+        crate::json::decode(json, "WebhooksUpdate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "WebhooksUpdate", report)
     }
 }
 impl crate::json::FromJson for crate::guild::BulkBanUsers {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "BulkBanUsers")
+        crate::json::decode(json, "BulkBanUsers")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "BulkBanUsers", report)
     }
 }
 impl crate::json::FromJson for crate::guild::Emoji {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Emoji")
+        crate::json::decode(json, "Emoji")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Emoji", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::guild::Emoji> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of Emoji")
+        crate::json::decode(json, "list of Emoji")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of Emoji", report)
     }
 }
 impl crate::json::FromJson for crate::guild::Guild {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Guild")
+        crate::json::decode(json, "Guild")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Guild", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildBan {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildBan")
+        crate::json::decode(json, "GuildBan")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildBan", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::guild::GuildBan> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of GuildBan")
+        crate::json::decode(json, "list of GuildBan")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of GuildBan", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildChannel {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildChannel")
+        crate::json::decode(json, "GuildChannel")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildChannel", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildHomeSettings {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildHomeSettings")
+        crate::json::decode(json, "GuildHomeSettings")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildHomeSettings", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildIncidentsData {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildIncidentsData")
+        crate::json::decode(json, "GuildIncidentsData")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildIncidentsData", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildJoinRequest {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildJoinRequest")
+        crate::json::decode(json, "GuildJoinRequest")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildJoinRequest", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildJoinRequestsList {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildJoinRequestsList")
+        crate::json::decode(json, "GuildJoinRequestsList")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildJoinRequestsList", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildMember {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildMember")
+        crate::json::decode(json, "GuildMember")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildMember", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::guild::GuildMember> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of GuildMember")
+        crate::json::decode(json, "list of GuildMember")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of GuildMember", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildOnboarding {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildOnboarding")
+        crate::json::decode(json, "GuildOnboarding")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildOnboarding", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildPreview {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildPreview")
+        crate::json::decode(json, "GuildPreview")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildPreview", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildPrune {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildPrune")
+        crate::json::decode(json, "GuildPrune")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildPrune", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildRole {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildRole")
+        crate::json::decode(json, "GuildRole")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildRole", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::guild::GuildRole> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of GuildRole")
+        crate::json::decode(json, "list of GuildRole")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of GuildRole", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildSearch {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildSearch")
+        crate::json::decode(json, "GuildSearch")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildSearch", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildSticker {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildSticker")
+        crate::json::decode(json, "GuildSticker")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildSticker", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::guild::GuildSticker> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of GuildSticker")
+        crate::json::decode(json, "list of GuildSticker")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of GuildSticker", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildTemplate {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildTemplate")
+        crate::json::decode(json, "GuildTemplate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildTemplate", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::guild::GuildTemplate> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of GuildTemplate")
+        crate::json::decode(json, "list of GuildTemplate")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of GuildTemplate", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildWelcomeScreen {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildWelcomeScreen")
+        crate::json::decode(json, "GuildWelcomeScreen")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildWelcomeScreen", report)
     }
 }
 impl crate::json::FromJson for crate::guild::GuildWithCounts {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildWithCounts")
+        crate::json::decode(json, "GuildWithCounts")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildWithCounts", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::guild::Integration> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of Integration")
+        crate::json::decode(json, "list of Integration")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of Integration", report)
     }
 }
 impl crate::json::FromJson for crate::guild::ListGuildSoundboardSounds {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ListGuildSoundboardSounds")
+        crate::json::decode(json, "ListGuildSoundboardSounds")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ListGuildSoundboardSounds", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::guild::MyGuild> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of MyGuild")
+        crate::json::decode(json, "list of MyGuild")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of MyGuild", report)
     }
 }
 impl crate::json::FromJson for crate::guild::PermissionsResponse {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "PermissionsResponse")
+        crate::json::decode(json, "PermissionsResponse")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "PermissionsResponse", report)
     }
 }
 impl crate::json::FromJson for crate::guild::PrivateGuildMember {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "PrivateGuildMember")
+        crate::json::decode(json, "PrivateGuildMember")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "PrivateGuildMember", report)
     }
 }
 impl crate::json::FromJson for crate::guild::SoundboardSound {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "SoundboardSound")
+        crate::json::decode(json, "SoundboardSound")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "SoundboardSound", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::guild::SoundboardSound> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of SoundboardSound")
+        crate::json::decode(json, "list of SoundboardSound")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of SoundboardSound", report)
     }
 }
 impl crate::json::FromJson for crate::guild::Sticker {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Sticker")
+        crate::json::decode(json, "Sticker")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Sticker", report)
     }
 }
 impl crate::json::FromJson for crate::guild::VanityUrl {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "VanityUrl")
+        crate::json::decode(json, "VanityUrl")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "VanityUrl", report)
     }
 }
 impl crate::json::FromJson for crate::guild::Widget {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Widget")
+        crate::json::decode(json, "Widget")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Widget", report)
     }
 }
 impl crate::json::FromJson for crate::guild::WidgetSettings {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "WidgetSettings")
+        crate::json::decode(json, "WidgetSettings")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "WidgetSettings", report)
     }
 }
 impl crate::json::FromJson for crate::interaction::ApplicationCommand {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ApplicationCommand")
+        crate::json::decode(json, "ApplicationCommand")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ApplicationCommand", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::interaction::ApplicationCommand> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of ApplicationCommand")
+        crate::json::decode(json, "list of ApplicationCommand")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of ApplicationCommand", report)
     }
 }
 impl crate::json::FromJson for crate::interaction::CommandPermissions {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "CommandPermissions")
+        crate::json::decode(json, "CommandPermissions")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "CommandPermissions", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::interaction::CommandPermissions> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of CommandPermissions")
+        crate::json::decode(json, "list of CommandPermissions")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of CommandPermissions", report)
     }
 }
 impl crate::json::FromJson for crate::interaction::EmbeddedActivityInstance {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "EmbeddedActivityInstance")
+        crate::json::decode(json, "EmbeddedActivityInstance")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "EmbeddedActivityInstance", report)
     }
 }
 impl crate::json::FromJson for crate::interaction::InteractionCallback {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "InteractionCallback")
+        crate::json::decode(json, "InteractionCallback")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "InteractionCallback", report)
     }
 }
 impl crate::json::FromJson for crate::invite::Invite {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Invite")
+        crate::json::decode(json, "Invite")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Invite", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::invite::Invite> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of Invite")
+        crate::json::decode(json, "list of Invite")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of Invite", report)
     }
 }
 impl crate::json::FromJson for crate::invite::TargetUsersJobStatus {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "TargetUsersJobStatus")
+        crate::json::decode(json, "TargetUsersJobStatus")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "TargetUsersJobStatus", report)
     }
 }
 impl crate::json::FromJson for crate::lobby::Lobby {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Lobby")
+        crate::json::decode(json, "Lobby")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Lobby", report)
     }
 }
 impl crate::json::FromJson for crate::lobby::LobbyGuildInvite {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "LobbyGuildInvite")
+        crate::json::decode(json, "LobbyGuildInvite")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "LobbyGuildInvite", report)
     }
 }
 impl crate::json::FromJson for crate::lobby::LobbyMember {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "LobbyMember")
+        crate::json::decode(json, "LobbyMember")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "LobbyMember", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::lobby::LobbyMember> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of LobbyMember")
+        crate::json::decode(json, "list of LobbyMember")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of LobbyMember", report)
     }
 }
 impl crate::json::FromJson for crate::lobby::LobbyMessage {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "LobbyMessage")
+        crate::json::decode(json, "LobbyMessage")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "LobbyMessage", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::lobby::LobbyMessage> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of LobbyMessage")
+        crate::json::decode(json, "list of LobbyMessage")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of LobbyMessage", report)
     }
 }
 impl crate::json::FromJson for crate::message::Message {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Message")
+        crate::json::decode(json, "Message")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Message", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::message::Message> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of Message")
+        crate::json::decode(json, "list of Message")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of Message", report)
     }
 }
 impl crate::json::FromJson for crate::message::PinnedMessages {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "PinnedMessages")
+        crate::json::decode(json, "PinnedMessages")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "PinnedMessages", report)
     }
 }
 impl crate::json::FromJson for crate::message::PollAnswerDetails {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "PollAnswerDetails")
+        crate::json::decode(json, "PollAnswerDetails")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "PollAnswerDetails", report)
     }
 }
 impl crate::json::FromJson for crate::message::SearchIndexNotReady {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "SearchIndexNotReady")
+        crate::json::decode(json, "SearchIndexNotReady")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "SearchIndexNotReady", report)
     }
 }
 impl crate::json::FromJson for crate::message::StickerPack {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "StickerPack")
+        crate::json::decode(json, "StickerPack")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "StickerPack", report)
     }
 }
 impl crate::json::FromJson for crate::message::StickerPackCollection {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "StickerPackCollection")
+        crate::json::decode(json, "StickerPackCollection")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "StickerPackCollection", report)
     }
 }
 impl crate::json::FromJson for crate::monetization::Entitlement {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Entitlement")
+        crate::json::decode(json, "Entitlement")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Entitlement", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::monetization::Entitlement> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of Entitlement")
+        crate::json::decode(json, "list of Entitlement")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of Entitlement", report)
     }
 }
 impl crate::json::FromJson for crate::monetization::Subscription {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Subscription")
+        crate::json::decode(json, "Subscription")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Subscription", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::monetization::Subscription> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of Subscription")
+        crate::json::decode(json, "list of Subscription")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of Subscription", report)
     }
 }
 impl crate::json::FromJson for crate::oauth::OAuth2GetAuthorization {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "OAuth2GetAuthorization")
+        crate::json::decode(json, "OAuth2GetAuthorization")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "OAuth2GetAuthorization", report)
     }
 }
 impl crate::json::FromJson for crate::oauth::OAuth2GetKeys {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "OAuth2GetKeys")
+        crate::json::decode(json, "OAuth2GetKeys")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "OAuth2GetKeys", report)
     }
 }
 impl crate::json::FromJson for crate::oauth::OAuth2GetOpenIdConnectUserInfo {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "OAuth2GetOpenIdConnectUserInfo")
+        crate::json::decode(json, "OAuth2GetOpenIdConnectUserInfo")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "OAuth2GetOpenIdConnectUserInfo", report)
     }
 }
 impl crate::json::FromJson for crate::oauth::ProvisionalToken {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ProvisionalToken")
+        crate::json::decode(json, "ProvisionalToken")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ProvisionalToken", report)
     }
 }
 impl crate::json::FromJson for crate::scheduled_event::AnyScheduledEvent {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "AnyScheduledEvent")
+        crate::json::decode(json, "AnyScheduledEvent")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "AnyScheduledEvent", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::scheduled_event::AnyScheduledEvent> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of AnyScheduledEvent")
+        crate::json::decode(json, "list of AnyScheduledEvent")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of AnyScheduledEvent", report)
     }
 }
 impl crate::json::FromJson for crate::scheduled_event::GuildScheduledEventException {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildScheduledEventException")
+        crate::json::decode(json, "GuildScheduledEventException")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildScheduledEventException", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::scheduled_event::ScheduledEventUser> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of ScheduledEventUser")
+        crate::json::decode(json, "list of ScheduledEventUser")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of ScheduledEventUser", report)
     }
 }
 impl crate::json::FromJson for crate::scheduled_event::ScheduledEventUserCount {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "ScheduledEventUserCount")
+        crate::json::decode(json, "ScheduledEventUserCount")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "ScheduledEventUserCount", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::user::ConnectedAccount> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of ConnectedAccount")
+        crate::json::decode(json, "list of ConnectedAccount")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of ConnectedAccount", report)
     }
 }
 impl crate::json::FromJson for crate::user::User {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "User")
+        crate::json::decode(json, "User")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "User", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::user::User> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of User")
+        crate::json::decode(json, "list of User")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of User", report)
     }
 }
 impl crate::json::FromJson for crate::user::UserGuildOnboarding {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "UserGuildOnboarding")
+        crate::json::decode(json, "UserGuildOnboarding")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "UserGuildOnboarding", report)
     }
 }
 impl crate::json::FromJson for crate::user::UserPii {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "UserPii")
+        crate::json::decode(json, "UserPii")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "UserPii", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::voice::VoiceRegion> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of VoiceRegion")
+        crate::json::decode(json, "list of VoiceRegion")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of VoiceRegion", report)
     }
 }
 impl crate::json::FromJson for crate::voice::VoiceState {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "VoiceState")
+        crate::json::decode(json, "VoiceState")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "VoiceState", report)
     }
 }
 impl crate::json::FromJson for crate::webhook::GuildIncomingWebhook {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildIncomingWebhook")
+        crate::json::decode(json, "GuildIncomingWebhook")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "GuildIncomingWebhook", report)
     }
 }
 impl crate::json::FromJson for crate::webhook::Webhook {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Webhook")
+        crate::json::decode(json, "Webhook")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "Webhook", report)
     }
 }
 impl crate::json::FromJson for Vec<crate::webhook::Webhook> {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of Webhook")
+        crate::json::decode(json, "list of Webhook")
+    }
+    fn from_json_reported(
+        json: &[u8],
+        report: &mut crate::decode::DecodeReport,
+    ) -> Result<Self, crate::json::JsonError> {
+        crate::json::decode_reported(json, "list of Webhook", report)
     }
 }

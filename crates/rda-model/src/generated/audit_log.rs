@@ -510,6 +510,18 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogActionType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for AuditLogActionType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "AuditLogActionType");
+        }
+        Ok(value)
+    }
+}
 /// One entry of a guild's audit log: an administrative action, who took it, what it changed and why.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -577,6 +589,16 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogEntry {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for AuditLogEntry {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "action_type" => 0u16,
@@ -589,8 +611,8 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogEntry {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = AuditLogEntry;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord AuditLogEntry object")
@@ -599,6 +621,7 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogEntry {
                 self,
                 mut map: A,
             ) -> Result<AuditLogEntry, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::audit_log::AuditLogActionType> = None;
                 let mut field_1: Option<Vec<crate::audit_log::AuditLogObjectChange>> = None;
                 let mut field_2: Option<
@@ -617,40 +640,13 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogEntry {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::audit_log::AuditLogActionType>,
-                                >()?;
-                        }
-                        1u16 => {
-                            field_1 = map
-                                .next_value::<
-                                    Option<Vec<crate::audit_log::AuditLogObjectChange>>,
-                                >()?;
-                        }
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<
-                                    Option<
-                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
-                                    >,
-                                >()?;
-                        }
-                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
-                        5u16 => {
-                            field_5 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-                                >()?;
-                        }
-                        6u16 => {
-                            field_6 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
-                                >()?;
-                        }
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -667,7 +663,7 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogEntry {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// One changed field of an audit log entry, with its value before and after the change.
@@ -738,6 +734,16 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogObjectChange {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for AuditLogObjectChange {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "key" => 0u16,
@@ -746,8 +752,8 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogObjectChange {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = AuditLogObjectChange;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord AuditLogObjectChange object")
@@ -756,6 +762,7 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogObjectChange {
                 self,
                 mut map: A,
             ) -> Result<AuditLogObjectChange, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::raw::RawValue> = None;
                 let mut field_2: Option<crate::raw::RawValue> = None;
@@ -764,13 +771,9 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogObjectChange {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
-                        1u16 => {
-                            field_1 = map.next_value::<Option<crate::raw::RawValue>>()?;
-                        }
-                        2u16 => {
-                            field_2 = map.next_value::<Option<crate::raw::RawValue>>()?;
-                        }
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -782,7 +785,7 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogObjectChange {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A page of a guild's audit log: the entries, with the users, webhooks, threads and other objects they refer to.
@@ -841,6 +844,16 @@ impl<'de> serde_core::Deserialize<'de> for GuildAuditLog {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for GuildAuditLog {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_commands" => 0u16,
@@ -854,8 +867,8 @@ impl<'de> serde_core::Deserialize<'de> for GuildAuditLog {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = GuildAuditLog;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord GuildAuditLog object")
@@ -864,6 +877,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildAuditLog {
                 self,
                 mut map: A,
             ) -> Result<GuildAuditLog, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::interaction::ApplicationCommand>> = None;
                 let mut field_1: Option<Vec<crate::audit_log::AuditLogEntry>> = None;
                 let mut field_2: Option<
@@ -881,14 +895,14 @@ impl<'de> serde_core::Deserialize<'de> for GuildAuditLog {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -925,6 +939,6 @@ impl<'de> serde_core::Deserialize<'de> for GuildAuditLog {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }

@@ -8,6 +8,7 @@ use std::marker::PhantomData;
 
 use serde_core::de::{Error, Visitor};
 
+use crate::decode::{Context, Degradation};
 use crate::raw::{RawObject, RawValue};
 use crate::str::Str;
 
@@ -203,16 +204,6 @@ impl<'de> serde_core::de::DeserializeSeed<'de> for UnionKeySeed {
     }
 }
 
-/// Parses a union field that was buffered as raw JSON because its type
-/// differs between variants. `None` stays `None`.
-pub(crate) fn from_raw<T, E>(raw: Option<RawValue>) -> Result<Option<T>, E>
-where
-    T: serde_core::de::DeserializeOwned,
-    E: Error,
-{
-    raw.map(T::deserialize).transpose().map_err(E::custom)
-}
-
 /// Encodes a parsed union field back to raw JSON for an unknown variant.
 pub(crate) fn to_raw<T: serde_core::Serialize, E: Error>(value: &T) -> Result<RawValue, E> {
     crate::raw::to_raw(value).map_err(E::custom)
@@ -303,4 +294,231 @@ impl core::fmt::Debug for RedactedKeys<'_> {
         }
         map.finish()
     }
+}
+
+/// Parsing with a [`Context`] that collects what the parse tolerated.
+///
+/// Generated types implement it with their real parser (their `Deserialize`
+/// impl calls it with a context nobody reads); everything else delegates to
+/// `Deserialize` and reports nothing.
+pub(crate) trait Decode<'de>: Sized {
+    /// Parses a value, noting degradations in `cx`.
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut Context,
+    ) -> Result<Self, D::Error>;
+}
+
+/// The seed that parses a `T` through [`Decode`] with a context.
+pub(crate) struct In<'c, T>(&'c mut Context, PhantomData<fn() -> T>);
+
+impl<'c, T> In<'c, T> {
+    pub(crate) fn new(cx: &'c mut Context) -> Self {
+        Self(cx, PhantomData)
+    }
+}
+
+impl<'de, T: Decode<'de>> serde_core::de::DeserializeSeed<'de> for In<'_, T> {
+    type Value = T;
+
+    fn deserialize<D: serde_core::Deserializer<'de>>(self, deserializer: D) -> Result<T, D::Error> {
+        T::decode(deserializer, self.0)
+    }
+}
+
+/// Reads the next map value through [`Decode`]; the shorthand generated
+/// parsers use for every field.
+pub(crate) fn next<'de, T: Decode<'de>, A: serde_core::de::MapAccess<'de>>(
+    map: &mut A,
+    cx: &mut Context,
+) -> Result<T, A::Error> {
+    map.next_value_seed(In::<T>::new(cx))
+}
+
+/// Types without generated parts: parsed by their `Deserialize` impl.
+macro_rules! plain {
+    ($($ty:ty),* $(,)?) => {$(
+        impl<'de> crate::de::Decode<'de> for $ty {
+            fn decode<D: serde_core::Deserializer<'de>>(
+                deserializer: D,
+                _: &mut crate::decode::Context,
+            ) -> Result<Self, D::Error> {
+                <$ty as serde_core::Deserialize<'de>>::deserialize(deserializer)
+            }
+        }
+    )*};
+}
+
+// Hand-written types of higher modules call `plain!` where they are
+// defined.
+pub(crate) use plain;
+
+plain!(
+    bool,
+    i64,
+    f64,
+    Str,
+    RawValue,
+    crate::image_hash::ImageHash,
+    crate::permissions::Permissions,
+    crate::timestamp::Timestamp,
+);
+
+impl<'de, M> Decode<'de> for crate::id::Id<M> {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        _: &mut Context,
+    ) -> Result<Self, D::Error> {
+        serde_core::Deserialize::deserialize(deserializer)
+    }
+}
+
+impl<'de, T: Decode<'de>> Decode<'de> for Box<T> {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut Context,
+    ) -> Result<Self, D::Error> {
+        T::decode(deserializer, cx).map(Box::new)
+    }
+}
+
+impl<'de, T: Decode<'de>> Decode<'de> for Option<T> {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut Context,
+    ) -> Result<Self, D::Error> {
+        struct OptionVisitor<'c, T>(&'c mut Context, PhantomData<fn() -> T>);
+
+        impl<'de, T: Decode<'de>> Visitor<'de> for OptionVisitor<'_, T> {
+            type Value = Option<T>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a value or null")
+            }
+
+            fn visit_none<E: Error>(self) -> Result<Option<T>, E> {
+                Ok(None)
+            }
+
+            fn visit_unit<E: Error>(self) -> Result<Option<T>, E> {
+                Ok(None)
+            }
+
+            fn visit_some<D: serde_core::Deserializer<'de>>(
+                self,
+                deserializer: D,
+            ) -> Result<Option<T>, D::Error> {
+                T::decode(deserializer, self.0).map(Some)
+            }
+        }
+
+        deserializer.deserialize_option(OptionVisitor(cx, PhantomData))
+    }
+}
+
+/// The capacity to reserve for a list: the backend's hint, capped so a
+/// hostile hint cannot reserve much memory up front.
+fn capacity<T>(hint: Option<usize>) -> usize {
+    const MAX_PREALLOCATED_BYTES: usize = 64 * 1024;
+    let cap = MAX_PREALLOCATED_BYTES / std::mem::size_of::<T>().max(1);
+    hint.unwrap_or(0).min(cap)
+}
+
+impl<'de, T: Decode<'de>> Decode<'de> for Vec<T> {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut Context,
+    ) -> Result<Self, D::Error> {
+        struct VecVisitor<'c, T>(&'c mut Context, PhantomData<fn() -> T>);
+
+        impl<'de, T: Decode<'de>> Visitor<'de> for VecVisitor<'_, T> {
+            type Value = Vec<T>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a list")
+            }
+
+            fn visit_seq<A: serde_core::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Vec<T>, A::Error> {
+                let mut items = Vec::with_capacity(capacity::<T>(seq.size_hint()));
+                while let Some(item) = seq.next_element_seed(In::<T>::new(self.0))? {
+                    items.push(item);
+                }
+                Ok(items)
+            }
+        }
+
+        deserializer.deserialize_seq(VecVisitor(cx, PhantomData))
+    }
+}
+
+impl<'de, T: Decode<'de>> Decode<'de> for std::collections::BTreeMap<Str, T> {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut Context,
+    ) -> Result<Self, D::Error> {
+        struct MapVisitor<'c, T>(&'c mut Context, PhantomData<fn() -> T>);
+
+        impl<'de, T: Decode<'de>> Visitor<'de> for MapVisitor<'_, T> {
+            type Value = std::collections::BTreeMap<Str, T>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an object")
+            }
+
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut entries = std::collections::BTreeMap::new();
+                while let Some(key) = map.next_key::<Str>()? {
+                    let value = map.next_value_seed(In::<T>::new(self.0))?;
+                    entries.insert(key, value);
+                }
+                Ok(entries)
+            }
+        }
+
+        deserializer.deserialize_map(MapVisitor(cx, PhantomData))
+    }
+}
+
+/// The value of a field a tolerant type expects: the parsed value, or the
+/// default when the field did not arrive (counted as
+/// [`Degradation::MissingField`]).
+pub(crate) fn or_default<T: Default>(
+    value: Option<T>,
+    cx: &mut Context,
+    type_name: &'static str,
+    field: &'static str,
+) -> T {
+    value.unwrap_or_else(|| {
+        cx.note(Degradation::MissingField { type_name, field });
+        T::default()
+    })
+}
+
+/// Counts an enum value this version of RDA does not know.
+pub(crate) fn unknown_value(cx: &mut Context, type_name: &'static str) {
+    cx.note(Degradation::UnknownValue { type_name });
+}
+
+/// Counts a union shape this version of RDA does not know.
+pub(crate) fn unknown_variant(cx: &mut Context, type_name: &'static str) {
+    cx.note(Degradation::UnknownVariant { type_name });
+}
+
+/// Parses a union field that was buffered as raw JSON because its type
+/// differs between variants, noting degradations in `cx`. `None` stays
+/// `None`.
+pub(crate) fn from_raw_in<T, E>(raw: Option<RawValue>, cx: &mut Context) -> Result<Option<T>, E>
+where
+    T: for<'a> Decode<'a>,
+    E: Error,
+{
+    raw.map(|raw| T::decode(raw, cx))
+        .transpose()
+        .map_err(E::custom)
 }

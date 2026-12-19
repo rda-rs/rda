@@ -432,6 +432,10 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
         if !values.is_empty() {
             dispatch_arms.push(quote! { #( #values )|* => #index, });
         }
+        let label = match &variant.ty {
+            RustType::Named { name, .. } => name.clone(),
+            _ => def.name.clone(),
+        };
         let inits = variant.fields.iter().map(|field| {
             let key = keys
                 .iter()
@@ -452,12 +456,12 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
                     quote! { #var }
                 } else {
                     let inner = field.ty.tokens();
-                    quote! { crate::de::from_raw::<#inner, A::Error>(#var)? }
+                    quote! { crate::de::from_raw_in::<#inner, A::Error>(#var, cx)? }
                 };
                 if field.optional {
                     value
                 } else if variant.tolerant && field.ty.has_default() {
-                    quote! { #value.unwrap_or_default() }
+                    quote! { crate::de::or_default(#value, cx, #label, #json) }
                 } else {
                     quote! { #value.ok_or_else(|| #missing)? }
                 }
@@ -483,7 +487,11 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
         let ty = shared[index].map_or_else(|| quote! { crate::raw::RawValue }, RustType::tokens);
         locals.push(quote! { let mut #var: Option<#ty> = None; });
         lookups.push(quote! { #key => #position, });
-        read_arms.push(quote! { crate::de::UnionKey::Field(#position) => #var = map.next_value::<Option<#ty>>()?, });
+        let read = match shared[index] {
+            Some(_) => quote! { crate::de::next(&mut map, cx)? },
+            None => quote! { map.next_value::<Option<#ty>>()? },
+        };
+        read_arms.push(quote! { crate::de::UnionKey::Field(#position) => #var = #read, });
         if index != discriminator_index {
             raw_pushes.push(quote! {
                 if let Some(value) = &#var {
@@ -536,6 +544,7 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
         )
     };
 
+    let union_label = &def.name;
     Ok(quote! {
         #type_docs
         #derives
@@ -570,6 +579,12 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
 
         impl<'de> serde_core::Deserialize<'de> for #name {
             fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                <Self as crate::de::Decode<'de>>::decode(deserializer, &mut crate::decode::Context::default())
+            }
+        }
+
+        impl<'de> crate::de::Decode<'de> for #name {
+            fn decode<D: serde_core::Deserializer<'de>>(deserializer: D, cx: &mut crate::decode::Context) -> Result<Self, D::Error> {
                 fn field(key: &str) -> u16 {
                     match key {
                         #( #lookups )*
@@ -577,9 +592,9 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
                     }
                 }
 
-                struct Visitor;
+                struct Visitor<'c>(&'c mut crate::decode::Context);
 
-                impl<'de> serde_core::de::Visitor<'de> for Visitor {
+                impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
                     type Value = #name;
 
                     fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -587,6 +602,7 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
                     }
 
                     fn visit_map<A: serde_core::de::MapAccess<'de>>(self, mut map: A) -> Result<#name, A::Error> {
+                        let cx = self.0;
                         #( #locals )*
                         let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                         while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))? {
@@ -610,13 +626,14 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
                                 entries.push((crate::str::Str::new(#discriminator), crate::de::to_raw::<_, A::Error>(&tag)?));
                                 #( #raw_pushes )*
                                 entries.extend(other);
+                                crate::de::unknown_variant(cx, #union_label);
                                 #name::Unknown { kind: tag, raw: crate::raw::RawValue::Object(entries) }
                             }
                         })
                     }
                 }
 
-                deserializer.deserialize_map(Visitor)
+                deserializer.deserialize_map(Visitor(cx))
             }
         }
     })

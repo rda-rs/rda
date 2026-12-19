@@ -73,6 +73,18 @@ impl<'de> serde_core::Deserialize<'de> for ActivityActionType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for ActivityActionType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "ActivityActionType");
+        }
+        Ok(value)
+    }
+}
 /// A kind of mention that the `parse` list of allowed mentions lets Discord turn into a notification.
 ///
 /// Values this version of RDA does not know are kept in
@@ -129,6 +141,18 @@ impl<'de> serde_core::Deserialize<'de> for AllowedMentionType {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::string(deserializer, Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for AllowedMentionType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "AllowedMentionType");
+        }
+        Ok(value)
     }
 }
 /// A kind of author to include in or, with the `NO_` values, leave out of a message search.
@@ -207,6 +231,18 @@ impl<'de> serde_core::Deserialize<'de> for AuthorType {
         crate::de::string(deserializer, Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for AuthorType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "AuthorType");
+        }
+        Ok(value)
+    }
+}
 /// How a message reference is used: a plain reference such as a reply, or a forward.
 ///
 /// Values this version of RDA does not know are kept in
@@ -257,6 +293,18 @@ impl<'de> serde_core::Deserialize<'de> for MessageReferenceType {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageReferenceType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "MessageReferenceType");
+        }
+        Ok(value)
     }
 }
 /// The light or dark mode a shared client theme is built on.
@@ -327,6 +375,18 @@ impl<'de> serde_core::Deserialize<'de> for MessageShareCustomUserThemeBaseTheme 
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageShareCustomUserThemeBaseTheme {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "MessageShareCustomUserThemeBaseTheme");
+        }
+        Ok(value)
     }
 }
 /// The kind of a message: an ordinary message, a reply, a command answer, or a system message Discord posts.
@@ -591,6 +651,18 @@ impl<'de> serde_core::Deserialize<'de> for MessageType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for MessageType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "MessageType");
+        }
+        Ok(value)
+    }
+}
 /// How a poll is laid out.
 ///
 /// Values this version of RDA does not know are kept in
@@ -637,6 +709,18 @@ impl<'de> serde_core::Deserialize<'de> for PollLayoutType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for PollLayoutType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "PollLayoutType");
+        }
+        Ok(value)
+    }
+}
 /// The kind of purchase a purchase notification message announces.
 ///
 /// Values this version of RDA does not know are kept in
@@ -681,6 +765,18 @@ impl<'de> serde_core::Deserialize<'de> for PurchaseType {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for PurchaseType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "PurchaseType");
+        }
+        Ok(value)
     }
 }
 /// Whether to list the users of normal reactions or of super reactions.
@@ -733,6 +829,18 @@ impl<'de> serde_core::Deserialize<'de> for ReactionType {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for ReactionType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "ReactionType");
+        }
+        Ok(value)
     }
 }
 /// Something a message must contain or, with the `NO_` values, must not contain to match a message search.
@@ -883,6 +991,18 @@ impl<'de> serde_core::Deserialize<'de> for SearchHasOption {
         crate::de::string(deserializer, Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for SearchHasOption {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "SearchHasOption");
+        }
+        Ok(value)
+    }
+}
 /// What message search results are sorted by.
 ///
 /// Values this version of RDA does not know are kept in
@@ -935,6 +1055,18 @@ impl<'de> serde_core::Deserialize<'de> for SearchSortingMode {
         crate::de::string(deserializer, Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for SearchSortingMode {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "SearchSortingMode");
+        }
+        Ok(value)
+    }
+}
 /// The direction message search results are sorted in.
 ///
 /// Values this version of RDA does not know are kept in
@@ -985,6 +1117,18 @@ impl<'de> serde_core::Deserialize<'de> for SearchSortingOrder {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::string(deserializer, Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for SearchSortingOrder {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "SearchSortingOrder");
+        }
+        Ok(value)
     }
 }
 /// A kind of embed a message must have to match a message search.
@@ -1057,6 +1201,18 @@ impl<'de> serde_core::Deserialize<'de> for SearchableEmbedType {
         crate::de::string(deserializer, Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for SearchableEmbedType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "SearchableEmbedType");
+        }
+        Ok(value)
+    }
+}
 /// The file format of a sticker.
 ///
 /// Values this version of RDA does not know are kept in
@@ -1121,6 +1277,18 @@ impl<'de> serde_core::Deserialize<'de> for StickerFormatType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for StickerFormatType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "StickerFormatType");
+        }
+        Ok(value)
+    }
+}
 /// Whether a sticker is a standard one from a pack or one uploaded to a guild.
 ///
 /// Values this version of RDA does not know are kept in
@@ -1171,6 +1339,18 @@ impl<'de> serde_core::Deserialize<'de> for StickerType {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for StickerType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "StickerType");
+        }
+        Ok(value)
     }
 }
 /// A file attached to a message, as Discord describes it after the upload.
@@ -1296,6 +1476,16 @@ impl<'de> serde_core::Deserialize<'de> for Attachment {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for Attachment {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application" => 0u16,
@@ -1320,8 +1510,8 @@ impl<'de> serde_core::Deserialize<'de> for Attachment {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = Attachment;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord Attachment object")
@@ -1330,6 +1520,7 @@ impl<'de> serde_core::Deserialize<'de> for Attachment {
                 self,
                 mut map: A,
             ) -> Result<Attachment, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::application::Application> = None;
                 let mut field_1: Option<crate::timestamp::Timestamp> = None;
                 let mut field_2: Option<Vec<crate::user::User>> = None;
@@ -1356,33 +1547,25 @@ impl<'de> serde_core::Deserialize<'de> for Attachment {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<Option<crate::application::Application>>()?;
-                        }
-                        1u16 => {
-                            field_1 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        2u16 => {
-                            field_2 = map.next_value::<Option<Vec<crate::user::User>>>()?;
-                        }
-                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
-                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
-                        5u16 => field_5 = map.next_value::<Option<f64>>()?,
-                        6u16 => field_6 = map.next_value::<Option<bool>>()?,
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = map.next_value::<Option<i64>>()?,
-                        9u16 => field_9 = map.next_value::<Option<i64>>()?,
-                        10u16 => field_10 = Some(map.next_value()?),
-                        11u16 => field_11 = map.next_value::<Option<crate::str::Str>>()?,
-                        12u16 => field_12 = map.next_value::<Option<i64>>()?,
-                        13u16 => field_13 = Some(map.next_value()?),
-                        14u16 => field_14 = Some(map.next_value()?),
-                        15u16 => field_15 = map.next_value::<Option<crate::str::Str>>()?,
-                        16u16 => field_16 = Some(map.next_value()?),
-                        17u16 => field_17 = map.next_value::<Option<crate::str::Str>>()?,
-                        18u16 => field_18 = map.next_value::<Option<i64>>()?,
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
+                        9u16 => field_9 = crate::de::next(&mut map, cx)?,
+                        10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
+                        11u16 => field_11 = crate::de::next(&mut map, cx)?,
+                        12u16 => field_12 = crate::de::next(&mut map, cx)?,
+                        13u16 => field_13 = Some(crate::de::next(&mut map, cx)?),
+                        14u16 => field_14 = Some(crate::de::next(&mut map, cx)?),
+                        15u16 => field_15 = crate::de::next(&mut map, cx)?,
+                        16u16 => field_16 = Some(crate::de::next(&mut map, cx)?),
+                        17u16 => field_17 = crate::de::next(&mut map, cx)?,
+                        18u16 => field_18 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1419,7 +1602,7 @@ impl<'de> serde_core::Deserialize<'de> for Attachment {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A message without its reactions and its own referenced message, as Discord
@@ -1660,6 +1843,16 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for BasicMessage {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "activity" => 0u16,
@@ -1703,8 +1896,8 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = BasicMessage;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord BasicMessage object")
@@ -1713,6 +1906,7 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                 self,
                 mut map: A,
             ) -> Result<BasicMessage, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::message::MessageActivity> = None;
                 let mut field_1: Option<crate::user::User> = None;
                 let mut field_2: Option<
@@ -1768,125 +1962,44 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<Option<crate::message::MessageActivity>>()?;
-                        }
-                        1u16 => field_1 = map.next_value::<Option<crate::user::User>>()?,
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::application::BasicApplicationResponseWithBot>,
-                                >()?;
-                        }
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-                                >()?;
-                        }
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => {
-                            field_6 = map
-                                .next_value::<Option<crate::message::MessageCall>>()?;
-                        }
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = Some(map.next_value()?),
-                        10u16 => {
-                            field_10 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        11u16 => field_11 = Some(map.next_value()?),
-                        12u16 => field_12 = Some(map.next_value()?),
-                        13u16 => field_13 = Some(map.next_value()?),
-                        14u16 => {
-                            field_14 = map
-                                .next_value::<Option<crate::message::MessageInteraction>>()?;
-                        }
-                        15u16 => {
-                            field_15 = map
-                                .next_value::<
-                                    Option<crate::interaction::InteractionMetadata>,
-                                >()?;
-                        }
-                        16u16 => {
-                            field_16 = map
-                                .next_value::<Option<crate::message::MessageLobbyMember>>()?;
-                        }
-                        17u16 => {
-                            field_17 = map
-                                .next_value::<
-                                    Option<Vec<crate::message::MessageMentionChannel>>,
-                                >()?;
-                        }
-                        18u16 => field_18 = Some(map.next_value()?),
-                        19u16 => field_19 = Some(map.next_value()?),
-                        20u16 => field_20 = Some(map.next_value()?),
-                        21u16 => {
-                            field_21 = map
-                                .next_value::<Option<crate::message::MessageReference>>()?;
-                        }
-                        22u16 => {
-                            field_22 = map
-                                .next_value::<
-                                    Option<Vec<crate::message::MessageSnapshot>>,
-                                >()?;
-                        }
-                        23u16 => {
-                            field_23 = map.next_value::<Option<crate::message::Nonce>>()?;
-                        }
-                        24u16 => field_24 = Some(map.next_value()?),
-                        25u16 => {
-                            field_25 = map.next_value::<Option<crate::message::Poll>>()?;
-                        }
-                        26u16 => field_26 = map.next_value::<Option<i64>>()?,
-                        27u16 => {
-                            field_27 = map
-                                .next_value::<
-                                    Option<crate::message::PurchaseNotification>,
-                                >()?;
-                        }
-                        28u16 => {
-                            field_28 = map
-                                .next_value::<
-                                    Option<crate::interaction::ResolvedObjects>,
-                                >()?;
-                        }
-                        29u16 => {
-                            field_29 = map
-                                .next_value::<
-                                    Option<crate::message::MessageRoleSubscriptionData>,
-                                >()?;
-                        }
-                        30u16 => {
-                            field_30 = map
-                                .next_value::<Option<crate::message::CustomClientTheme>>()?;
-                        }
-                        31u16 => {
-                            field_31 = map
-                                .next_value::<
-                                    Option<Vec<crate::message::MessageStickerItem>>,
-                                >()?;
-                        }
-                        32u16 => {
-                            field_32 = map
-                                .next_value::<Option<Vec<crate::guild::Sticker>>>()?;
-                        }
-                        33u16 => {
-                            field_33 = map
-                                .next_value::<Option<crate::channel::Thread>>()?;
-                        }
-                        34u16 => field_34 = Some(map.next_value()?),
-                        35u16 => field_35 = Some(map.next_value()?),
-                        36u16 => field_36 = Some(map.next_value()?),
-                        37u16 => {
-                            field_37 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::WebhookMarker>>,
-                                >()?;
-                        }
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
+                        10u16 => field_10 = crate::de::next(&mut map, cx)?,
+                        11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
+                        12u16 => field_12 = Some(crate::de::next(&mut map, cx)?),
+                        13u16 => field_13 = Some(crate::de::next(&mut map, cx)?),
+                        14u16 => field_14 = crate::de::next(&mut map, cx)?,
+                        15u16 => field_15 = crate::de::next(&mut map, cx)?,
+                        16u16 => field_16 = crate::de::next(&mut map, cx)?,
+                        17u16 => field_17 = crate::de::next(&mut map, cx)?,
+                        18u16 => field_18 = Some(crate::de::next(&mut map, cx)?),
+                        19u16 => field_19 = Some(crate::de::next(&mut map, cx)?),
+                        20u16 => field_20 = Some(crate::de::next(&mut map, cx)?),
+                        21u16 => field_21 = crate::de::next(&mut map, cx)?,
+                        22u16 => field_22 = crate::de::next(&mut map, cx)?,
+                        23u16 => field_23 = crate::de::next(&mut map, cx)?,
+                        24u16 => field_24 = Some(crate::de::next(&mut map, cx)?),
+                        25u16 => field_25 = crate::de::next(&mut map, cx)?,
+                        26u16 => field_26 = crate::de::next(&mut map, cx)?,
+                        27u16 => field_27 = crate::de::next(&mut map, cx)?,
+                        28u16 => field_28 = crate::de::next(&mut map, cx)?,
+                        29u16 => field_29 = crate::de::next(&mut map, cx)?,
+                        30u16 => field_30 = crate::de::next(&mut map, cx)?,
+                        31u16 => field_31 = crate::de::next(&mut map, cx)?,
+                        32u16 => field_32 = crate::de::next(&mut map, cx)?,
+                        33u16 => field_33 = crate::de::next(&mut map, cx)?,
+                        34u16 => field_34 = Some(crate::de::next(&mut map, cx)?),
+                        35u16 => field_35 = Some(crate::de::next(&mut map, cx)?),
+                        36u16 => field_36 = Some(crate::de::next(&mut map, cx)?),
+                        37u16 => field_37 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1895,7 +2008,12 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                     actor: field_1,
                     application: field_2,
                     application_id: field_3,
-                    attachments: field_4.unwrap_or_default(),
+                    attachments: crate::de::or_default(
+                        field_4,
+                        cx,
+                        "BasicMessage",
+                        "attachments",
+                    ),
                     author: field_5
                         .ok_or_else(|| serde_core::de::Error::missing_field("author"))?,
                     call: field_6,
@@ -1903,24 +2021,59 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "channel_id",
                         ))?,
-                    components: field_8.unwrap_or_default(),
-                    content: field_9.unwrap_or_default(),
+                    components: crate::de::or_default(
+                        field_8,
+                        cx,
+                        "BasicMessage",
+                        "components",
+                    ),
+                    content: crate::de::or_default(
+                        field_9,
+                        cx,
+                        "BasicMessage",
+                        "content",
+                    ),
                     edited_timestamp: field_10,
-                    embeds: field_11.unwrap_or_default(),
-                    flags: field_12.unwrap_or_default(),
+                    embeds: crate::de::or_default(
+                        field_11,
+                        cx,
+                        "BasicMessage",
+                        "embeds",
+                    ),
+                    flags: crate::de::or_default(field_12, cx, "BasicMessage", "flags"),
                     id: field_13
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     interaction: field_14,
                     interaction_metadata: field_15,
                     lobby_member: field_16,
                     mention_channels: field_17,
-                    mention_everyone: field_18.unwrap_or_default(),
-                    mention_roles: field_19.unwrap_or_default(),
-                    mentions: field_20.unwrap_or_default(),
+                    mention_everyone: crate::de::or_default(
+                        field_18,
+                        cx,
+                        "BasicMessage",
+                        "mention_everyone",
+                    ),
+                    mention_roles: crate::de::or_default(
+                        field_19,
+                        cx,
+                        "BasicMessage",
+                        "mention_roles",
+                    ),
+                    mentions: crate::de::or_default(
+                        field_20,
+                        cx,
+                        "BasicMessage",
+                        "mentions",
+                    ),
                     message_reference: field_21,
                     message_snapshots: field_22,
                     nonce: field_23,
-                    pinned: field_24.unwrap_or_default(),
+                    pinned: crate::de::or_default(
+                        field_24,
+                        cx,
+                        "BasicMessage",
+                        "pinned",
+                    ),
                     poll: field_25,
                     position: field_26,
                     purchase_notification: field_27,
@@ -1934,7 +2087,7 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "timestamp",
                         ))?,
-                    tts: field_35.unwrap_or_default(),
+                    tts: crate::de::or_default(field_35, cx, "BasicMessage", "tts"),
                     kind: field_36
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     webhook_id: field_37,
@@ -1942,7 +2095,7 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The result of Discord's content scanning of a media item.
@@ -1979,14 +2132,24 @@ impl<'de> serde_core::Deserialize<'de> for ContentScanMetadata {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ContentScanMetadata {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "flags" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = ContentScanMetadata;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ContentScanMetadata object")
@@ -1995,13 +2158,14 @@ impl<'de> serde_core::Deserialize<'de> for ContentScanMetadata {
                 self,
                 mut map: A,
             ) -> Result<ContentScanMetadata, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -2012,7 +2176,7 @@ impl<'de> serde_core::Deserialize<'de> for ContentScanMetadata {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A custom client theme shared in a message: its colors, gradient and base mode.
@@ -2056,6 +2220,16 @@ impl<'de> serde_core::Deserialize<'de> for CustomClientTheme {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for CustomClientTheme {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "base_mix" => 0u16,
@@ -2065,8 +2239,8 @@ impl<'de> serde_core::Deserialize<'de> for CustomClientTheme {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = CustomClientTheme;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord CustomClientTheme object")
@@ -2075,6 +2249,7 @@ impl<'de> serde_core::Deserialize<'de> for CustomClientTheme {
                 self,
                 mut map: A,
             ) -> Result<CustomClientTheme, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut field_1: Option<
                     crate::message::MessageShareCustomUserThemeBaseTheme,
@@ -2086,10 +2261,10 @@ impl<'de> serde_core::Deserialize<'de> for CustomClientTheme {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -2112,7 +2287,7 @@ impl<'de> serde_core::Deserialize<'de> for CustomClientTheme {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A message sent in a channel, as the HTTP API returns it.
@@ -2367,6 +2542,16 @@ impl<'de> serde_core::Deserialize<'de> for Message {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for Message {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "activity" => 0u16,
@@ -2412,8 +2597,8 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = Message;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord Message object")
@@ -2422,6 +2607,7 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                 self,
                 mut map: A,
             ) -> Result<Message, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::message::MessageActivity> = None;
                 let mut field_1: Option<crate::user::User> = None;
                 let mut field_2: Option<
@@ -2479,135 +2665,46 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<Option<crate::message::MessageActivity>>()?;
-                        }
-                        1u16 => field_1 = map.next_value::<Option<crate::user::User>>()?,
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::application::BasicApplicationResponseWithBot>,
-                                >()?;
-                        }
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-                                >()?;
-                        }
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => {
-                            field_6 = map
-                                .next_value::<Option<crate::message::MessageCall>>()?;
-                        }
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = Some(map.next_value()?),
-                        10u16 => {
-                            field_10 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        11u16 => field_11 = Some(map.next_value()?),
-                        12u16 => field_12 = Some(map.next_value()?),
-                        13u16 => field_13 = Some(map.next_value()?),
-                        14u16 => {
-                            field_14 = map
-                                .next_value::<Option<crate::message::MessageInteraction>>()?;
-                        }
-                        15u16 => {
-                            field_15 = map
-                                .next_value::<
-                                    Option<crate::interaction::InteractionMetadata>,
-                                >()?;
-                        }
-                        16u16 => {
-                            field_16 = map
-                                .next_value::<Option<crate::message::MessageLobbyMember>>()?;
-                        }
-                        17u16 => {
-                            field_17 = map
-                                .next_value::<
-                                    Option<Vec<crate::message::MessageMentionChannel>>,
-                                >()?;
-                        }
-                        18u16 => field_18 = Some(map.next_value()?),
-                        19u16 => field_19 = Some(map.next_value()?),
-                        20u16 => field_20 = Some(map.next_value()?),
-                        21u16 => {
-                            field_21 = map
-                                .next_value::<Option<crate::message::MessageReference>>()?;
-                        }
-                        22u16 => {
-                            field_22 = map
-                                .next_value::<
-                                    Option<Vec<crate::message::MessageSnapshot>>,
-                                >()?;
-                        }
-                        23u16 => {
-                            field_23 = map.next_value::<Option<crate::message::Nonce>>()?;
-                        }
-                        24u16 => field_24 = Some(map.next_value()?),
-                        25u16 => {
-                            field_25 = map.next_value::<Option<crate::message::Poll>>()?;
-                        }
-                        26u16 => field_26 = map.next_value::<Option<i64>>()?,
-                        27u16 => {
-                            field_27 = map
-                                .next_value::<
-                                    Option<crate::message::PurchaseNotification>,
-                                >()?;
-                        }
-                        28u16 => {
-                            field_28 = map
-                                .next_value::<
-                                    Option<Vec<crate::message::MessageReaction>>,
-                                >()?;
-                        }
-                        29u16 => {
-                            field_29 = map
-                                .next_value::<Option<crate::message::BasicMessage>>()?;
-                        }
-                        30u16 => {
-                            field_30 = map
-                                .next_value::<
-                                    Option<crate::interaction::ResolvedObjects>,
-                                >()?;
-                        }
-                        31u16 => {
-                            field_31 = map
-                                .next_value::<
-                                    Option<crate::message::MessageRoleSubscriptionData>,
-                                >()?;
-                        }
-                        32u16 => {
-                            field_32 = map
-                                .next_value::<Option<crate::message::CustomClientTheme>>()?;
-                        }
-                        33u16 => {
-                            field_33 = map
-                                .next_value::<
-                                    Option<Vec<crate::message::MessageStickerItem>>,
-                                >()?;
-                        }
-                        34u16 => {
-                            field_34 = map
-                                .next_value::<Option<Vec<crate::guild::Sticker>>>()?;
-                        }
-                        35u16 => {
-                            field_35 = map
-                                .next_value::<Option<crate::channel::Thread>>()?;
-                        }
-                        36u16 => field_36 = Some(map.next_value()?),
-                        37u16 => field_37 = Some(map.next_value()?),
-                        38u16 => field_38 = Some(map.next_value()?),
-                        39u16 => {
-                            field_39 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::WebhookMarker>>,
-                                >()?;
-                        }
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
+                        10u16 => field_10 = crate::de::next(&mut map, cx)?,
+                        11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
+                        12u16 => field_12 = Some(crate::de::next(&mut map, cx)?),
+                        13u16 => field_13 = Some(crate::de::next(&mut map, cx)?),
+                        14u16 => field_14 = crate::de::next(&mut map, cx)?,
+                        15u16 => field_15 = crate::de::next(&mut map, cx)?,
+                        16u16 => field_16 = crate::de::next(&mut map, cx)?,
+                        17u16 => field_17 = crate::de::next(&mut map, cx)?,
+                        18u16 => field_18 = Some(crate::de::next(&mut map, cx)?),
+                        19u16 => field_19 = Some(crate::de::next(&mut map, cx)?),
+                        20u16 => field_20 = Some(crate::de::next(&mut map, cx)?),
+                        21u16 => field_21 = crate::de::next(&mut map, cx)?,
+                        22u16 => field_22 = crate::de::next(&mut map, cx)?,
+                        23u16 => field_23 = crate::de::next(&mut map, cx)?,
+                        24u16 => field_24 = Some(crate::de::next(&mut map, cx)?),
+                        25u16 => field_25 = crate::de::next(&mut map, cx)?,
+                        26u16 => field_26 = crate::de::next(&mut map, cx)?,
+                        27u16 => field_27 = crate::de::next(&mut map, cx)?,
+                        28u16 => field_28 = crate::de::next(&mut map, cx)?,
+                        29u16 => field_29 = crate::de::next(&mut map, cx)?,
+                        30u16 => field_30 = crate::de::next(&mut map, cx)?,
+                        31u16 => field_31 = crate::de::next(&mut map, cx)?,
+                        32u16 => field_32 = crate::de::next(&mut map, cx)?,
+                        33u16 => field_33 = crate::de::next(&mut map, cx)?,
+                        34u16 => field_34 = crate::de::next(&mut map, cx)?,
+                        35u16 => field_35 = crate::de::next(&mut map, cx)?,
+                        36u16 => field_36 = Some(crate::de::next(&mut map, cx)?),
+                        37u16 => field_37 = Some(crate::de::next(&mut map, cx)?),
+                        38u16 => field_38 = Some(crate::de::next(&mut map, cx)?),
+                        39u16 => field_39 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -2616,7 +2713,12 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                     actor: field_1,
                     application: field_2,
                     application_id: field_3,
-                    attachments: field_4.unwrap_or_default(),
+                    attachments: crate::de::or_default(
+                        field_4,
+                        cx,
+                        "Message",
+                        "attachments",
+                    ),
                     author: field_5
                         .ok_or_else(|| serde_core::de::Error::missing_field("author"))?,
                     call: field_6,
@@ -2624,24 +2726,39 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "channel_id",
                         ))?,
-                    components: field_8.unwrap_or_default(),
-                    content: field_9.unwrap_or_default(),
+                    components: crate::de::or_default(
+                        field_8,
+                        cx,
+                        "Message",
+                        "components",
+                    ),
+                    content: crate::de::or_default(field_9, cx, "Message", "content"),
                     edited_timestamp: field_10,
-                    embeds: field_11.unwrap_or_default(),
-                    flags: field_12.unwrap_or_default(),
+                    embeds: crate::de::or_default(field_11, cx, "Message", "embeds"),
+                    flags: crate::de::or_default(field_12, cx, "Message", "flags"),
                     id: field_13
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     interaction: field_14,
                     interaction_metadata: field_15,
                     lobby_member: field_16,
                     mention_channels: field_17,
-                    mention_everyone: field_18.unwrap_or_default(),
-                    mention_roles: field_19.unwrap_or_default(),
-                    mentions: field_20.unwrap_or_default(),
+                    mention_everyone: crate::de::or_default(
+                        field_18,
+                        cx,
+                        "Message",
+                        "mention_everyone",
+                    ),
+                    mention_roles: crate::de::or_default(
+                        field_19,
+                        cx,
+                        "Message",
+                        "mention_roles",
+                    ),
+                    mentions: crate::de::or_default(field_20, cx, "Message", "mentions"),
                     message_reference: field_21,
                     message_snapshots: field_22,
                     nonce: field_23,
-                    pinned: field_24.unwrap_or_default(),
+                    pinned: crate::de::or_default(field_24, cx, "Message", "pinned"),
                     poll: field_25,
                     position: field_26,
                     purchase_notification: field_27,
@@ -2657,7 +2774,7 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "timestamp",
                         ))?,
-                    tts: field_37.unwrap_or_default(),
+                    tts: crate::de::or_default(field_37, cx, "Message", "tts"),
                     kind: field_38
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     webhook_id: field_39,
@@ -2665,7 +2782,7 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A Rich Presence invitation in a message, such as an invite to join a game party.
@@ -2705,6 +2822,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageActivity {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageActivity {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "party_id" => 0u16,
@@ -2712,8 +2839,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageActivity {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageActivity;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageActivity object")
@@ -2722,6 +2849,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageActivity {
                 self,
                 mut map: A,
             ) -> Result<MessageActivity, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::message::ActivityActionType> = None;
                 let mut extra = crate::de::Extra::default();
@@ -2729,8 +2857,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageActivity {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -2742,7 +2870,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageActivity {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A file attached to a message.
@@ -2868,6 +2996,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageAttachment {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageAttachment {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application" => 0u16,
@@ -2892,8 +3030,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageAttachment {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageAttachment;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageAttachment object")
@@ -2902,6 +3040,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageAttachment {
                 self,
                 mut map: A,
             ) -> Result<MessageAttachment, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::application::Application> = None;
                 let mut field_1: Option<crate::timestamp::Timestamp> = None;
                 let mut field_2: Option<Vec<crate::user::User>> = None;
@@ -2928,33 +3067,25 @@ impl<'de> serde_core::Deserialize<'de> for MessageAttachment {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<Option<crate::application::Application>>()?;
-                        }
-                        1u16 => {
-                            field_1 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        2u16 => {
-                            field_2 = map.next_value::<Option<Vec<crate::user::User>>>()?;
-                        }
-                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
-                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
-                        5u16 => field_5 = map.next_value::<Option<f64>>()?,
-                        6u16 => field_6 = map.next_value::<Option<bool>>()?,
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = map.next_value::<Option<i64>>()?,
-                        9u16 => field_9 = map.next_value::<Option<i64>>()?,
-                        10u16 => field_10 = Some(map.next_value()?),
-                        11u16 => field_11 = map.next_value::<Option<crate::str::Str>>()?,
-                        12u16 => field_12 = map.next_value::<Option<i64>>()?,
-                        13u16 => field_13 = Some(map.next_value()?),
-                        14u16 => field_14 = Some(map.next_value()?),
-                        15u16 => field_15 = map.next_value::<Option<crate::str::Str>>()?,
-                        16u16 => field_16 = Some(map.next_value()?),
-                        17u16 => field_17 = map.next_value::<Option<crate::str::Str>>()?,
-                        18u16 => field_18 = map.next_value::<Option<i64>>()?,
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
+                        9u16 => field_9 = crate::de::next(&mut map, cx)?,
+                        10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
+                        11u16 => field_11 = crate::de::next(&mut map, cx)?,
+                        12u16 => field_12 = crate::de::next(&mut map, cx)?,
+                        13u16 => field_13 = Some(crate::de::next(&mut map, cx)?),
+                        14u16 => field_14 = Some(crate::de::next(&mut map, cx)?),
+                        15u16 => field_15 = crate::de::next(&mut map, cx)?,
+                        16u16 => field_16 = Some(crate::de::next(&mut map, cx)?),
+                        17u16 => field_17 = crate::de::next(&mut map, cx)?,
+                        18u16 => field_18 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -2991,7 +3122,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageAttachment {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The call a message in a direct message channel is about.
@@ -3031,6 +3162,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageCall {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageCall {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "ended_timestamp" => 0u16,
@@ -3038,8 +3179,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageCall {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageCall;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageCall object")
@@ -3048,6 +3189,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageCall {
                 self,
                 mut map: A,
             ) -> Result<MessageCall, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::timestamp::Timestamp> = None;
                 let mut field_1: Option<
                     Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
@@ -3057,11 +3199,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageCall {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -3075,7 +3214,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageCall {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// Rich content shown with a message: sent by a bot or webhook, or generated by Discord from a link.
@@ -3193,6 +3332,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbed {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageEmbed {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "audio" => 0u16,
@@ -3214,8 +3363,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbed {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageEmbed;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageEmbed object")
@@ -3224,6 +3373,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbed {
                 self,
                 mut map: A,
             ) -> Result<MessageEmbed, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::message::MessageEmbedAudio> = None;
                 let mut field_1: Option<crate::message::MessageEmbedAuthor> = None;
                 let mut field_2: Option<i64> = None;
@@ -3245,58 +3395,22 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbed {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<Option<crate::message::MessageEmbedAudio>>()?;
-                        }
-                        1u16 => {
-                            field_1 = map
-                                .next_value::<Option<crate::message::MessageEmbedAuthor>>()?;
-                        }
-                        2u16 => field_2 = map.next_value::<Option<i64>>()?,
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<
-                                    Option<Vec<crate::component::ContainerComponent>>,
-                                >()?;
-                        }
-                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
-                        5u16 => {
-                            field_5 = map
-                                .next_value::<
-                                    Option<Vec<crate::message::MessageEmbedField>>,
-                                >()?;
-                        }
-                        6u16 => field_6 = map.next_value::<Option<i64>>()?,
-                        7u16 => {
-                            field_7 = map
-                                .next_value::<Option<crate::message::MessageEmbedFooter>>()?;
-                        }
-                        8u16 => {
-                            field_8 = map
-                                .next_value::<Option<crate::message::MessageEmbedImage>>()?;
-                        }
-                        9u16 => {
-                            field_9 = map
-                                .next_value::<
-                                    Option<crate::message::MessageEmbedProvider>,
-                                >()?;
-                        }
-                        10u16 => {
-                            field_10 = map
-                                .next_value::<Option<crate::message::MessageEmbedImage>>()?;
-                        }
-                        11u16 => {
-                            field_11 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        12u16 => field_12 = map.next_value::<Option<crate::str::Str>>()?,
-                        13u16 => field_13 = map.next_value::<Option<crate::str::Str>>()?,
-                        14u16 => field_14 = map.next_value::<Option<crate::str::Str>>()?,
-                        15u16 => {
-                            field_15 = map
-                                .next_value::<Option<crate::message::MessageEmbedVideo>>()?;
-                        }
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = crate::de::next(&mut map, cx)?,
+                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
+                        9u16 => field_9 = crate::de::next(&mut map, cx)?,
+                        10u16 => field_10 = crate::de::next(&mut map, cx)?,
+                        11u16 => field_11 = crate::de::next(&mut map, cx)?,
+                        12u16 => field_12 = crate::de::next(&mut map, cx)?,
+                        13u16 => field_13 = crate::de::next(&mut map, cx)?,
+                        14u16 => field_14 = crate::de::next(&mut map, cx)?,
+                        15u16 => field_15 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -3321,7 +3435,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbed {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The audio of an embed.
@@ -3373,6 +3487,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedAudio {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageEmbedAudio {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "content_type" => 0u16,
@@ -3382,8 +3506,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedAudio {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageEmbedAudio;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageEmbedAudio object")
@@ -3392,6 +3516,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedAudio {
                 self,
                 mut map: A,
             ) -> Result<MessageEmbedAudio, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut field_2: Option<crate::str::Str> = None;
@@ -3401,10 +3526,10 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedAudio {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
-                        1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
-                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
-                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -3417,7 +3542,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedAudio {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The author line at the top of an embed.
@@ -3467,6 +3592,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedAuthor {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageEmbedAuthor {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "icon_url" => 0u16,
@@ -3476,8 +3611,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedAuthor {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageEmbedAuthor;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageEmbedAuthor object")
@@ -3486,6 +3621,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedAuthor {
                 self,
                 mut map: A,
             ) -> Result<MessageEmbedAuthor, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut field_2: Option<crate::str::Str> = None;
@@ -3495,10 +3631,10 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedAuthor {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
-                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -3512,7 +3648,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedAuthor {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// One name and value field of an embed.
@@ -3557,6 +3693,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedField {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageEmbedField {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "inline" => 0u16,
@@ -3565,8 +3711,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedField {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageEmbedField;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageEmbedField object")
@@ -3575,6 +3721,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedField {
                 self,
                 mut map: A,
             ) -> Result<MessageEmbedField, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<bool> = None;
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut field_2: Option<crate::str::Str> = None;
@@ -3583,9 +3730,9 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedField {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = map.next_value::<Option<bool>>()?,
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -3599,7 +3746,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedField {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The footer of an embed.
@@ -3644,6 +3791,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedFooter {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageEmbedFooter {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "icon_url" => 0u16,
@@ -3652,8 +3809,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedFooter {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageEmbedFooter;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageEmbedFooter object")
@@ -3662,6 +3819,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedFooter {
                 self,
                 mut map: A,
             ) -> Result<MessageEmbedFooter, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut field_2: Option<crate::str::Str> = None;
@@ -3670,9 +3828,9 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedFooter {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
-                        1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
-                        2u16 => field_2 = Some(map.next_value()?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -3685,7 +3843,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedFooter {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The image or thumbnail of an embed.
@@ -3762,6 +3920,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedImage {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageEmbedImage {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "content_type" => 0u16,
@@ -3776,8 +3944,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedImage {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageEmbedImage;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageEmbedImage object")
@@ -3786,6 +3954,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedImage {
                 self,
                 mut map: A,
             ) -> Result<MessageEmbedImage, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut field_2: Option<i64> = None;
@@ -3800,15 +3969,15 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedImage {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
-                        1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
-                        2u16 => field_2 = map.next_value::<Option<i64>>()?,
-                        3u16 => field_3 = map.next_value::<Option<i64>>()?,
-                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
-                        5u16 => field_5 = map.next_value::<Option<i64>>()?,
-                        6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
-                        7u16 => field_7 = map.next_value::<Option<crate::str::Str>>()?,
-                        8u16 => field_8 = map.next_value::<Option<i64>>()?,
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = crate::de::next(&mut map, cx)?,
+                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -3826,7 +3995,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedImage {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The site embedded content comes from.
@@ -3868,6 +4037,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedProvider {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageEmbedProvider {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "name" => 0u16,
@@ -3875,8 +4054,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedProvider {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageEmbedProvider;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageEmbedProvider object")
@@ -3885,6 +4064,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedProvider {
                 self,
                 mut map: A,
             ) -> Result<MessageEmbedProvider, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut extra = crate::de::Extra::default();
@@ -3892,8 +4072,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedProvider {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
-                        1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -3904,7 +4084,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedProvider {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The video of an embed.
@@ -3981,6 +4161,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedVideo {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageEmbedVideo {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "content_type" => 0u16,
@@ -3995,8 +4185,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedVideo {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageEmbedVideo;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageEmbedVideo object")
@@ -4005,6 +4195,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedVideo {
                 self,
                 mut map: A,
             ) -> Result<MessageEmbedVideo, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut field_2: Option<i64> = None;
@@ -4019,15 +4210,15 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedVideo {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
-                        1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
-                        2u16 => field_2 = map.next_value::<Option<i64>>()?,
-                        3u16 => field_3 = map.next_value::<Option<i64>>()?,
-                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
-                        5u16 => field_5 = map.next_value::<Option<i64>>()?,
-                        6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
-                        7u16 => field_7 = map.next_value::<Option<crate::str::Str>>()?,
-                        8u16 => field_8 = map.next_value::<Option<i64>>()?,
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = crate::de::next(&mut map, cx)?,
+                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -4045,7 +4236,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageEmbedVideo {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The interaction a message answers, in the older form Discord has
@@ -4097,6 +4288,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageInteraction {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageInteraction {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "id" => 0u16,
@@ -4107,8 +4308,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageInteraction {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageInteraction;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageInteraction object")
@@ -4117,6 +4318,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageInteraction {
                 self,
                 mut map: A,
             ) -> Result<MessageInteraction, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::InteractionMarker>,
                 > = None;
@@ -4129,11 +4331,11 @@ impl<'de> serde_core::Deserialize<'de> for MessageInteraction {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = map.next_value::<Option<crate::user::User>>()?,
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -4150,7 +4352,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageInteraction {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// Lobby member data of a message's author, captured when the message was sent.
@@ -4185,14 +4387,24 @@ impl<'de> serde_core::Deserialize<'de> for MessageLobbyMember {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageLobbyMember {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "additional_name" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageLobbyMember;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageLobbyMember object")
@@ -4201,13 +4413,14 @@ impl<'de> serde_core::Deserialize<'de> for MessageLobbyMember {
                 self,
                 mut map: A,
             ) -> Result<MessageLobbyMember, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -4220,7 +4433,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageLobbyMember {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A channel mentioned in a crossposted message.
@@ -4264,6 +4477,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageMentionChannel {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageMentionChannel {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "guild_id" => 0u16,
@@ -4273,8 +4496,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageMentionChannel {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageMentionChannel;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageMentionChannel object")
@@ -4283,6 +4506,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageMentionChannel {
                 self,
                 mut map: A,
             ) -> Result<MessageMentionChannel, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_1: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -4294,10 +4518,10 @@ impl<'de> serde_core::Deserialize<'de> for MessageMentionChannel {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -4316,7 +4540,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageMentionChannel {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The reactions with one emoji on a message.
@@ -4366,6 +4590,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageReaction {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageReaction {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "burst_colors" => 0u16,
@@ -4377,8 +4611,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageReaction {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageReaction;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageReaction object")
@@ -4387,6 +4621,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReaction {
                 self,
                 mut map: A,
             ) -> Result<MessageReaction, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::str::Str>> = None;
                 let mut field_1: Option<i64> = None;
                 let mut field_2: Option<crate::message::MessageReactionCountDetails> = None;
@@ -4398,12 +4633,12 @@ impl<'de> serde_core::Deserialize<'de> for MessageReaction {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -4430,7 +4665,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReaction {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The count of a reaction, split into normal and super reactions.
@@ -4468,6 +4703,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionCountDetails {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageReactionCountDetails {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "burst" => 0u16,
@@ -4475,8 +4720,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionCountDetails {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageReactionCountDetails;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageReactionCountDetails object")
@@ -4485,6 +4730,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionCountDetails {
                 self,
                 mut map: A,
             ) -> Result<MessageReactionCountDetails, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut field_1: Option<i64> = None;
                 let mut extra = crate::de::Extra::default();
@@ -4492,8 +4738,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionCountDetails {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -4506,7 +4752,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionCountDetails {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The emoji of a reaction or poll answer: a Unicode emoji or a custom one.
@@ -4554,6 +4800,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionEmoji {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageReactionEmoji {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "animated" => 0u16,
@@ -4562,8 +4818,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionEmoji {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageReactionEmoji;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageReactionEmoji object")
@@ -4572,6 +4828,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionEmoji {
                 self,
                 mut map: A,
             ) -> Result<MessageReactionEmoji, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<bool> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::EmojiMarker>> = None;
                 let mut field_2: Option<crate::str::Str> = None;
@@ -4580,14 +4837,9 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionEmoji {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = map.next_value::<Option<bool>>()?,
-                        1u16 => {
-                            field_1 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
-                                >()?;
-                        }
-                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -4599,7 +4851,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReactionEmoji {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// What a message points to: another message, a channel or a guild.
@@ -4653,6 +4905,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageReference {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageReference {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "channel_id" => 0u16,
@@ -4662,8 +4924,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageReference {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageReference;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageReference object")
@@ -4672,6 +4934,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReference {
                 self,
                 mut map: A,
             ) -> Result<MessageReference, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -4685,25 +4948,10 @@ impl<'de> serde_core::Deserialize<'de> for MessageReference {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => {
-                            field_1 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-                                >()?;
-                        }
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
-                                >()?;
-                        }
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<
-                                    Option<crate::message::MessageReferenceType>,
-                                >()?;
-                        }
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -4719,7 +4967,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageReference {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The role subscription purchase or renewal a message announces.
@@ -4767,6 +5015,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageRoleSubscriptionData {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageRoleSubscriptionData {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "is_renewal" => 0u16,
@@ -4776,8 +5034,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageRoleSubscriptionData {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageRoleSubscriptionData;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageRoleSubscriptionData object")
@@ -4786,6 +5044,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageRoleSubscriptionData {
                 self,
                 mut map: A,
             ) -> Result<MessageRoleSubscriptionData, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<bool> = None;
                 let mut field_1: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
@@ -4797,10 +5056,10 @@ impl<'de> serde_core::Deserialize<'de> for MessageRoleSubscriptionData {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -4825,7 +5084,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageRoleSubscriptionData {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A copy of a forwarded message, taken when it was forwarded.
@@ -4861,14 +5120,24 @@ impl<'de> serde_core::Deserialize<'de> for MessageSnapshot {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageSnapshot {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "message" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageSnapshot;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageSnapshot object")
@@ -4877,13 +5146,14 @@ impl<'de> serde_core::Deserialize<'de> for MessageSnapshot {
                 self,
                 mut map: A,
             ) -> Result<MessageSnapshot, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::message::MinimalContentMessage> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -4894,7 +5164,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageSnapshot {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A sticker sent with a message, with just what is needed to show it.
@@ -4935,6 +5205,16 @@ impl<'de> serde_core::Deserialize<'de> for MessageStickerItem {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MessageStickerItem {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "format_type" => 0u16,
@@ -4943,8 +5223,8 @@ impl<'de> serde_core::Deserialize<'de> for MessageStickerItem {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MessageStickerItem;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MessageStickerItem object")
@@ -4953,6 +5233,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageStickerItem {
                 self,
                 mut map: A,
             ) -> Result<MessageStickerItem, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::message::StickerFormatType> = None;
                 let mut field_1: Option<
                     crate::id::Id<crate::id::marker::StickerMarker>,
@@ -4963,9 +5244,9 @@ impl<'de> serde_core::Deserialize<'de> for MessageStickerItem {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -4982,7 +5263,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageStickerItem {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The fields of a forwarded message that its snapshot keeps.
@@ -5056,6 +5337,16 @@ impl<'de> serde_core::Deserialize<'de> for MinimalContentMessage {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for MinimalContentMessage {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "attachments" => 0u16,
@@ -5073,8 +5364,8 @@ impl<'de> serde_core::Deserialize<'de> for MinimalContentMessage {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = MinimalContentMessage;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MinimalContentMessage object")
@@ -5083,6 +5374,7 @@ impl<'de> serde_core::Deserialize<'de> for MinimalContentMessage {
                 self,
                 mut map: A,
             ) -> Result<MinimalContentMessage, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::message::MessageAttachment>> = None;
                 let mut field_1: Option<Vec<crate::component::MessageComponent>> = None;
                 let mut field_2: Option<crate::str::Str> = None;
@@ -5102,29 +5394,18 @@ impl<'de> serde_core::Deserialize<'de> for MinimalContentMessage {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => {
-                            field_8 = map
-                                .next_value::<
-                                    Option<Vec<crate::message::MessageStickerItem>>,
-                                >()?;
-                        }
-                        9u16 => {
-                            field_9 = map
-                                .next_value::<Option<Vec<crate::guild::Sticker>>>()?;
-                        }
-                        10u16 => field_10 = Some(map.next_value()?),
-                        11u16 => field_11 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
+                        9u16 => field_9 = crate::de::next(&mut map, cx)?,
+                        10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
+                        11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -5164,7 +5445,7 @@ impl<'de> serde_core::Deserialize<'de> for MinimalContentMessage {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A pinned message and when it was pinned.
@@ -5202,6 +5483,16 @@ impl<'de> serde_core::Deserialize<'de> for PinnedMessage {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for PinnedMessage {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "message" => 0u16,
@@ -5209,8 +5500,8 @@ impl<'de> serde_core::Deserialize<'de> for PinnedMessage {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = PinnedMessage;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord PinnedMessage object")
@@ -5219,6 +5510,7 @@ impl<'de> serde_core::Deserialize<'de> for PinnedMessage {
                 self,
                 mut map: A,
             ) -> Result<PinnedMessage, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::message::Message> = None;
                 let mut field_1: Option<crate::timestamp::Timestamp> = None;
                 let mut extra = crate::de::Extra::default();
@@ -5226,8 +5518,8 @@ impl<'de> serde_core::Deserialize<'de> for PinnedMessage {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -5242,7 +5534,7 @@ impl<'de> serde_core::Deserialize<'de> for PinnedMessage {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// One page of the pinned messages of a channel.
@@ -5280,6 +5572,16 @@ impl<'de> serde_core::Deserialize<'de> for PinnedMessages {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for PinnedMessages {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "has_more" => 0u16,
@@ -5287,8 +5589,8 @@ impl<'de> serde_core::Deserialize<'de> for PinnedMessages {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = PinnedMessages;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord PinnedMessages object")
@@ -5297,6 +5599,7 @@ impl<'de> serde_core::Deserialize<'de> for PinnedMessages {
                 self,
                 mut map: A,
             ) -> Result<PinnedMessages, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<bool> = None;
                 let mut field_1: Option<Vec<crate::message::PinnedMessage>> = None;
                 let mut extra = crate::de::Extra::default();
@@ -5304,8 +5607,8 @@ impl<'de> serde_core::Deserialize<'de> for PinnedMessages {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -5320,7 +5623,7 @@ impl<'de> serde_core::Deserialize<'de> for PinnedMessages {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A poll in a message: its question, answers, end time and results.
@@ -5376,6 +5679,16 @@ impl<'de> serde_core::Deserialize<'de> for Poll {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for Poll {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "allow_multiselect" => 0u16,
@@ -5387,8 +5700,8 @@ impl<'de> serde_core::Deserialize<'de> for Poll {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = Poll;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord Poll object")
@@ -5397,6 +5710,7 @@ impl<'de> serde_core::Deserialize<'de> for Poll {
                 self,
                 mut map: A,
             ) -> Result<Poll, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<bool> = None;
                 let mut field_1: Option<Vec<crate::message::PollAnswer>> = None;
                 let mut field_2: Option<crate::timestamp::Timestamp> = None;
@@ -5408,18 +5722,12 @@ impl<'de> serde_core::Deserialize<'de> for Poll {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => {
-                            field_5 = map
-                                .next_value::<Option<crate::message::PollResults>>()?;
-                        }
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -5444,7 +5752,7 @@ impl<'de> serde_core::Deserialize<'de> for Poll {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// One answer of a poll.
@@ -5483,6 +5791,16 @@ impl<'de> serde_core::Deserialize<'de> for PollAnswer {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for PollAnswer {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "answer_id" => 0u16,
@@ -5490,8 +5808,8 @@ impl<'de> serde_core::Deserialize<'de> for PollAnswer {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = PollAnswer;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord PollAnswer object")
@@ -5500,6 +5818,7 @@ impl<'de> serde_core::Deserialize<'de> for PollAnswer {
                 self,
                 mut map: A,
             ) -> Result<PollAnswer, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut field_1: Option<crate::message::PollMedia> = None;
                 let mut extra = crate::de::Extra::default();
@@ -5507,8 +5826,8 @@ impl<'de> serde_core::Deserialize<'de> for PollAnswer {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -5525,7 +5844,7 @@ impl<'de> serde_core::Deserialize<'de> for PollAnswer {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// One page of the users who voted for a poll answer.
@@ -5560,14 +5879,24 @@ impl<'de> serde_core::Deserialize<'de> for PollAnswerDetails {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for PollAnswerDetails {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "users" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = PollAnswerDetails;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord PollAnswerDetails object")
@@ -5576,13 +5905,14 @@ impl<'de> serde_core::Deserialize<'de> for PollAnswerDetails {
                 self,
                 mut map: A,
             ) -> Result<PollAnswerDetails, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::user::User>> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -5593,7 +5923,7 @@ impl<'de> serde_core::Deserialize<'de> for PollAnswerDetails {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The text and emoji of a poll question or answer.
@@ -5636,6 +5966,16 @@ impl<'de> serde_core::Deserialize<'de> for PollMedia {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for PollMedia {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "emoji" => 0u16,
@@ -5643,8 +5983,8 @@ impl<'de> serde_core::Deserialize<'de> for PollMedia {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = PollMedia;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord PollMedia object")
@@ -5653,6 +5993,7 @@ impl<'de> serde_core::Deserialize<'de> for PollMedia {
                 self,
                 mut map: A,
             ) -> Result<PollMedia, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::message::MessageReactionEmoji> = None;
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut extra = crate::de::Extra::default();
@@ -5660,13 +6001,8 @@ impl<'de> serde_core::Deserialize<'de> for PollMedia {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::message::MessageReactionEmoji>,
-                                >()?;
-                        }
-                        1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -5677,7 +6013,7 @@ impl<'de> serde_core::Deserialize<'de> for PollMedia {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The vote counts of a poll.
@@ -5715,6 +6051,16 @@ impl<'de> serde_core::Deserialize<'de> for PollResults {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for PollResults {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "answer_counts" => 0u16,
@@ -5722,8 +6068,8 @@ impl<'de> serde_core::Deserialize<'de> for PollResults {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = PollResults;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord PollResults object")
@@ -5732,6 +6078,7 @@ impl<'de> serde_core::Deserialize<'de> for PollResults {
                 self,
                 mut map: A,
             ) -> Result<PollResults, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::message::PollResultsEntry>> = None;
                 let mut field_1: Option<bool> = None;
                 let mut extra = crate::de::Extra::default();
@@ -5739,8 +6086,8 @@ impl<'de> serde_core::Deserialize<'de> for PollResults {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -5757,7 +6104,7 @@ impl<'de> serde_core::Deserialize<'de> for PollResults {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The vote count of one poll answer.
@@ -5798,6 +6145,16 @@ impl<'de> serde_core::Deserialize<'de> for PollResultsEntry {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for PollResultsEntry {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "count" => 0u16,
@@ -5806,8 +6163,8 @@ impl<'de> serde_core::Deserialize<'de> for PollResultsEntry {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = PollResultsEntry;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord PollResultsEntry object")
@@ -5816,6 +6173,7 @@ impl<'de> serde_core::Deserialize<'de> for PollResultsEntry {
                 self,
                 mut map: A,
             ) -> Result<PollResultsEntry, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut field_1: Option<i64> = None;
                 let mut field_2: Option<bool> = None;
@@ -5824,9 +6182,9 @@ impl<'de> serde_core::Deserialize<'de> for PollResultsEntry {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -5843,7 +6201,7 @@ impl<'de> serde_core::Deserialize<'de> for PollResultsEntry {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The purchase a purchase notification message announces.
@@ -5883,6 +6241,16 @@ impl<'de> serde_core::Deserialize<'de> for PurchaseNotification {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for PurchaseNotification {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "guild_product_purchase" => 0u16,
@@ -5890,8 +6258,8 @@ impl<'de> serde_core::Deserialize<'de> for PurchaseNotification {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = PurchaseNotification;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord PurchaseNotification object")
@@ -5900,6 +6268,7 @@ impl<'de> serde_core::Deserialize<'de> for PurchaseNotification {
                 self,
                 mut map: A,
             ) -> Result<PurchaseNotification, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::guild::GuildProductPurchase> = None;
                 let mut field_1: Option<crate::message::PurchaseType> = None;
                 let mut extra = crate::de::Extra::default();
@@ -5907,11 +6276,8 @@ impl<'de> serde_core::Deserialize<'de> for PurchaseNotification {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<Option<crate::guild::GuildProductPurchase>>()?;
-                        }
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -5923,7 +6289,7 @@ impl<'de> serde_core::Deserialize<'de> for PurchaseNotification {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// Discord's answer to a search while the search index is still being built:
@@ -5968,6 +6334,16 @@ impl<'de> serde_core::Deserialize<'de> for SearchIndexNotReady {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for SearchIndexNotReady {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "code" => 0u16,
@@ -5977,8 +6353,8 @@ impl<'de> serde_core::Deserialize<'de> for SearchIndexNotReady {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = SearchIndexNotReady;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord SearchIndexNotReady object")
@@ -5987,6 +6363,7 @@ impl<'de> serde_core::Deserialize<'de> for SearchIndexNotReady {
                 self,
                 mut map: A,
             ) -> Result<SearchIndexNotReady, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut field_1: Option<i64> = None;
                 let mut field_2: Option<crate::str::Str> = None;
@@ -5996,10 +6373,10 @@ impl<'de> serde_core::Deserialize<'de> for SearchIndexNotReady {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -6020,7 +6397,7 @@ impl<'de> serde_core::Deserialize<'de> for SearchIndexNotReady {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A message found by a message search.
@@ -6300,6 +6677,16 @@ impl<'de> serde_core::Deserialize<'de> for SearchMessage {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for SearchMessage {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "activity" => 0u16,
@@ -6350,8 +6737,8 @@ impl<'de> serde_core::Deserialize<'de> for SearchMessage {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = SearchMessage;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord SearchMessage object")
@@ -6360,6 +6747,7 @@ impl<'de> serde_core::Deserialize<'de> for SearchMessage {
                 self,
                 mut map: A,
             ) -> Result<SearchMessage, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::message::MessageActivity> = None;
                 let mut field_1: Option<crate::user::User> = None;
                 let mut field_2: Option<
@@ -6422,145 +6810,51 @@ impl<'de> serde_core::Deserialize<'de> for SearchMessage {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<Option<crate::message::MessageActivity>>()?;
-                        }
-                        1u16 => field_1 = map.next_value::<Option<crate::user::User>>()?,
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::application::BasicApplicationResponseWithBot>,
-                                >()?;
-                        }
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-                                >()?;
-                        }
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = map.next_value::<Option<i64>>()?,
-                        7u16 => {
-                            field_7 = map
-                                .next_value::<Option<crate::message::MessageCall>>()?;
-                        }
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = Some(map.next_value()?),
-                        10u16 => field_10 = Some(map.next_value()?),
-                        11u16 => {
-                            field_11 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        12u16 => field_12 = Some(map.next_value()?),
-                        13u16 => field_13 = Some(map.next_value()?),
-                        14u16 => {
-                            field_14 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
-                                >()?;
-                        }
-                        15u16 => field_15 = Some(map.next_value()?),
-                        16u16 => field_16 = Some(map.next_value()?),
-                        17u16 => {
-                            field_17 = map
-                                .next_value::<Option<crate::message::MessageInteraction>>()?;
-                        }
-                        18u16 => {
-                            field_18 = map
-                                .next_value::<
-                                    Option<crate::interaction::InteractionMetadata>,
-                                >()?;
-                        }
-                        19u16 => {
-                            field_19 = map
-                                .next_value::<Option<crate::message::MessageLobbyMember>>()?;
-                        }
-                        20u16 => {
-                            field_20 = map
-                                .next_value::<
-                                    Option<Vec<crate::message::MessageMentionChannel>>,
-                                >()?;
-                        }
-                        21u16 => field_21 = Some(map.next_value()?),
-                        22u16 => field_22 = Some(map.next_value()?),
-                        23u16 => field_23 = Some(map.next_value()?),
-                        24u16 => {
-                            field_24 = map
-                                .next_value::<Option<crate::message::MessageReference>>()?;
-                        }
-                        25u16 => {
-                            field_25 = map
-                                .next_value::<
-                                    Option<Vec<crate::message::MessageSnapshot>>,
-                                >()?;
-                        }
-                        26u16 => {
-                            field_26 = map.next_value::<Option<crate::message::Nonce>>()?;
-                        }
-                        27u16 => field_27 = Some(map.next_value()?),
-                        28u16 => {
-                            field_28 = map.next_value::<Option<crate::message::Poll>>()?;
-                        }
-                        29u16 => field_29 = map.next_value::<Option<i64>>()?,
-                        30u16 => {
-                            field_30 = map
-                                .next_value::<
-                                    Option<crate::message::PurchaseNotification>,
-                                >()?;
-                        }
-                        31u16 => {
-                            field_31 = map
-                                .next_value::<
-                                    Option<Vec<crate::message::MessageReaction>>,
-                                >()?;
-                        }
-                        32u16 => {
-                            field_32 = map
-                                .next_value::<Option<crate::message::BasicMessage>>()?;
-                        }
-                        33u16 => {
-                            field_33 = map
-                                .next_value::<
-                                    Option<crate::interaction::ResolvedObjects>,
-                                >()?;
-                        }
-                        34u16 => field_34 = map.next_value::<Option<i64>>()?,
-                        35u16 => {
-                            field_35 = map
-                                .next_value::<
-                                    Option<crate::message::MessageRoleSubscriptionData>,
-                                >()?;
-                        }
-                        36u16 => {
-                            field_36 = map
-                                .next_value::<Option<crate::message::CustomClientTheme>>()?;
-                        }
-                        37u16 => field_37 = map.next_value::<Option<i64>>()?,
-                        38u16 => {
-                            field_38 = map
-                                .next_value::<
-                                    Option<Vec<crate::message::MessageStickerItem>>,
-                                >()?;
-                        }
-                        39u16 => {
-                            field_39 = map
-                                .next_value::<Option<Vec<crate::guild::Sticker>>>()?;
-                        }
-                        40u16 => {
-                            field_40 = map
-                                .next_value::<Option<crate::channel::Thread>>()?;
-                        }
-                        41u16 => field_41 = Some(map.next_value()?),
-                        42u16 => field_42 = Some(map.next_value()?),
-                        43u16 => field_43 = Some(map.next_value()?),
-                        44u16 => {
-                            field_44 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::WebhookMarker>>,
-                                >()?;
-                        }
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = crate::de::next(&mut map, cx)?,
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
+                        10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
+                        11u16 => field_11 = crate::de::next(&mut map, cx)?,
+                        12u16 => field_12 = Some(crate::de::next(&mut map, cx)?),
+                        13u16 => field_13 = Some(crate::de::next(&mut map, cx)?),
+                        14u16 => field_14 = crate::de::next(&mut map, cx)?,
+                        15u16 => field_15 = Some(crate::de::next(&mut map, cx)?),
+                        16u16 => field_16 = Some(crate::de::next(&mut map, cx)?),
+                        17u16 => field_17 = crate::de::next(&mut map, cx)?,
+                        18u16 => field_18 = crate::de::next(&mut map, cx)?,
+                        19u16 => field_19 = crate::de::next(&mut map, cx)?,
+                        20u16 => field_20 = crate::de::next(&mut map, cx)?,
+                        21u16 => field_21 = Some(crate::de::next(&mut map, cx)?),
+                        22u16 => field_22 = Some(crate::de::next(&mut map, cx)?),
+                        23u16 => field_23 = Some(crate::de::next(&mut map, cx)?),
+                        24u16 => field_24 = crate::de::next(&mut map, cx)?,
+                        25u16 => field_25 = crate::de::next(&mut map, cx)?,
+                        26u16 => field_26 = crate::de::next(&mut map, cx)?,
+                        27u16 => field_27 = Some(crate::de::next(&mut map, cx)?),
+                        28u16 => field_28 = crate::de::next(&mut map, cx)?,
+                        29u16 => field_29 = crate::de::next(&mut map, cx)?,
+                        30u16 => field_30 = crate::de::next(&mut map, cx)?,
+                        31u16 => field_31 = crate::de::next(&mut map, cx)?,
+                        32u16 => field_32 = crate::de::next(&mut map, cx)?,
+                        33u16 => field_33 = crate::de::next(&mut map, cx)?,
+                        34u16 => field_34 = crate::de::next(&mut map, cx)?,
+                        35u16 => field_35 = crate::de::next(&mut map, cx)?,
+                        36u16 => field_36 = crate::de::next(&mut map, cx)?,
+                        37u16 => field_37 = crate::de::next(&mut map, cx)?,
+                        38u16 => field_38 = crate::de::next(&mut map, cx)?,
+                        39u16 => field_39 = crate::de::next(&mut map, cx)?,
+                        40u16 => field_40 = crate::de::next(&mut map, cx)?,
+                        41u16 => field_41 = Some(crate::de::next(&mut map, cx)?),
+                        42u16 => field_42 = Some(crate::de::next(&mut map, cx)?),
+                        43u16 => field_43 = Some(crate::de::next(&mut map, cx)?),
+                        44u16 => field_44 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -6644,7 +6938,7 @@ impl<'de> serde_core::Deserialize<'de> for SearchMessage {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A standard sticker from one of Discord's sticker packs.
@@ -6704,6 +6998,16 @@ impl<'de> serde_core::Deserialize<'de> for StandardSticker {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for StandardSticker {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "description" => 0u16,
@@ -6717,8 +7021,8 @@ impl<'de> serde_core::Deserialize<'de> for StandardSticker {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = StandardSticker;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord StandardSticker object")
@@ -6727,6 +7031,7 @@ impl<'de> serde_core::Deserialize<'de> for StandardSticker {
                 self,
                 mut map: A,
             ) -> Result<StandardSticker, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::message::StickerFormatType> = None;
                 let mut field_2: Option<
@@ -6744,17 +7049,14 @@ impl<'de> serde_core::Deserialize<'de> for StandardSticker {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
-                        1u16 => {
-                            field_1 = map
-                                .next_value::<Option<crate::message::StickerFormatType>>()?;
-                        }
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -6763,18 +7065,23 @@ impl<'de> serde_core::Deserialize<'de> for StandardSticker {
                     format_type: field_1,
                     id: field_2
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_3.unwrap_or_default(),
+                    name: crate::de::or_default(field_3, cx, "StandardSticker", "name"),
                     pack_id: field_4
                         .ok_or_else(|| serde_core::de::Error::missing_field("pack_id"))?,
-                    sort_value: field_5.unwrap_or_default(),
-                    tags: field_6.unwrap_or_default(),
+                    sort_value: crate::de::or_default(
+                        field_5,
+                        cx,
+                        "StandardSticker",
+                        "sort_value",
+                    ),
+                    tags: crate::de::or_default(field_6, cx, "StandardSticker", "tags"),
                     kind: field_7
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     extra: extra.finish(),
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A pack of standard stickers.
@@ -6833,6 +7140,16 @@ impl<'de> serde_core::Deserialize<'de> for StickerPack {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for StickerPack {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "banner_asset_id" => 0u16,
@@ -6845,8 +7162,8 @@ impl<'de> serde_core::Deserialize<'de> for StickerPack {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = StickerPack;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord StickerPack object")
@@ -6855,6 +7172,7 @@ impl<'de> serde_core::Deserialize<'de> for StickerPack {
                 self,
                 mut map: A,
             ) -> Result<StickerPack, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
                 > = None;
@@ -6873,23 +7191,13 @@ impl<'de> serde_core::Deserialize<'de> for StickerPack {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-                                >()?;
-                        }
-                        1u16 => {
-                            field_1 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::StickerMarker>>,
-                                >()?;
-                        }
-                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = Some(map.next_value()?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -6911,7 +7219,7 @@ impl<'de> serde_core::Deserialize<'de> for StickerPack {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The sticker packs Discord offers.
@@ -6946,14 +7254,24 @@ impl<'de> serde_core::Deserialize<'de> for StickerPackCollection {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for StickerPackCollection {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "sticker_packs" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = StickerPackCollection;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord StickerPackCollection object")
@@ -6962,13 +7280,14 @@ impl<'de> serde_core::Deserialize<'de> for StickerPackCollection {
                 self,
                 mut map: A,
             ) -> Result<StickerPackCollection, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::message::StickerPack>> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -6981,6 +7300,6 @@ impl<'de> serde_core::Deserialize<'de> for StickerPackCollection {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }

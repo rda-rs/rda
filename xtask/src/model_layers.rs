@@ -35,6 +35,7 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("cdn", Layer::Core),
     ("color", Layer::Core),
     ("de", Layer::Core),
+    ("decode", Layer::Core),
     ("fill", Layer::Core),
     ("format", Layer::Core),
     ("id", Layer::Core),

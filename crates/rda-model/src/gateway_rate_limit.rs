@@ -104,6 +104,9 @@ impl<'de> serde_core::Deserialize<'de> for RateLimitMetadata {
     }
 }
 
+// Parsed by its `Deserialize` impl inside generated types.
+crate::de::plain!(RateLimitMetadata);
+
 #[cfg(test)]
 mod tests {
     use super::*;

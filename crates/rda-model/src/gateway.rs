@@ -106,12 +106,19 @@ impl GuildCreate {
 
     /// Parses the `d` payload of a `GUILD_CREATE` without copying it: a quick
     /// scan reads `unavailable` and the guild `id` first.
-    pub(crate) fn from_dispatch(data: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        let [unavailable] = crate::fill::top_level(data, ["unavailable"]);
+    pub(crate) fn from_dispatch(
+        data: crate::json::Buffer<'_>,
+    ) -> Result<Self, crate::json::JsonError> {
+        let [unavailable] = crate::fill::top_level(data.bytes(), ["unavailable"]);
         if unavailable == Some(b"true") {
-            return crate::json::parse(data, "GUILD_CREATE").map(Self::Unavailable);
+            return data.decode("GUILD_CREATE").map(Self::Unavailable);
         }
-        crate::json::parse_in_context(data, "GUILD_CREATE", "id", "guild_id", GUILD_CREATE_FILLED)
+        let within = crate::json::Within {
+            from: "id",
+            key: "guild_id",
+            fields: GUILD_CREATE_FILLED,
+        };
+        data.decode_within("GUILD_CREATE", &within)
             .map(|guild| Self::Available(Box::new(guild)))
     }
 }
