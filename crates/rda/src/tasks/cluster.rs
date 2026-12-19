@@ -88,6 +88,7 @@ impl JobHandler for TaskOccurrences {
                      the occurrence is retried (another process may know it)"
                 )));
             };
+            entry.control.count_run();
             let scheduled_for = Wall::from_unix_millis(at);
             let now = ctx.jobs().store().clock().wall();
             let (stop, states) = ctx.parts();

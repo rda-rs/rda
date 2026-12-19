@@ -9,7 +9,7 @@ use super::*;
 use crate::error::Error;
 
 /// A REST client for runs that never reach Discord.
-fn test_http() -> rda_http::client::Http {
+pub(super) fn test_http() -> rda_http::client::Http {
     rda_http::client::Http::new(rda_model::secret::Token::new("token").unwrap())
 }
 

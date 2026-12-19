@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `TaskControl` controls a recurring task while the bot runs:
+  `pause()`, `resume()`, `run_now()` (one extra run that respects the
+  overlap policy), `set_every(..)` and `set_cron(..)`, and `is_paused()`,
+  `next_run()` and `runs()`. Get it with `tasks.get("name")` or
+  `tasks.of::<my_task>()` from `ctx.tasks()` (every handler context) or
+  `client.tasks()`. Control is local to the process; cluster tasks
+  refuse it with `TaskControlError::Cluster`.
 - `AttachmentExt` (in the prelude) for interaction attachments and
   message attachments: `file.bytes(&ctx).await` downloads the file and
   `file.save(&ctx, path).await` writes it to disk (not on wasm32). The

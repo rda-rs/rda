@@ -136,6 +136,7 @@
 #![cfg_attr(not(feature = "cron"), doc = "[cron]: crate#feature-flags")]
 
 mod cluster;
+mod control;
 #[cfg(feature = "cron")]
 mod cron;
 mod ctx;
@@ -150,6 +151,7 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 
 pub use self::cluster::TaskOccurrences;
+pub use self::control::{TaskControl, TaskControlError};
 #[cfg(feature = "cron")]
 pub use self::cron::{Cron, CronError};
 pub use self::ctx::{TaskCtx, TaskStopped};
@@ -476,6 +478,7 @@ struct Entry {
     name: Arc<str>,
     options: TaskOptions,
     handler: Arc<dyn Erased>,
+    control: control::Control,
 }
 
 /// Recurring tasks to give the client
@@ -581,6 +584,7 @@ impl Tasks {
             name,
             options,
             handler,
+            control: control::Control::default(),
         }));
         self
     }
@@ -616,6 +620,19 @@ impl Tasks {
             .iter()
             .find(|entry| &*entry.name == name)
             .cloned()
+    }
+
+    /// The [control](TaskControl) of the task named `name`: pause, resume,
+    /// run now, reschedule. `None` when no task has that name.
+    pub fn get(&self, name: &str) -> Option<TaskControl> {
+        self.entry(name).map(TaskControl::new)
+    }
+
+    /// The [control](TaskControl) of task `T`, usually a
+    /// [`task`](crate::task) function: `tasks.of::<refresh>()`. `None`
+    /// when it is not registered.
+    pub fn of<T: TaskHandler>(&self) -> Option<TaskControl> {
+        self.get(T::NAME)
     }
 
     /// The names of the registered tasks, in registration order.

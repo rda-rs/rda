@@ -185,6 +185,16 @@ pub trait Context: sealed::Sealed + MaybeSend + MaybeSync + 'static {
             self.state().ok(),
         )
     }
+
+    /// The bot's recurring tasks, to [control](crate::tasks::TaskControl)
+    /// one of them: `ctx.tasks().get("refresh")` pauses, resumes, runs or
+    /// reschedules the task `refresh`. Empty when the bot has no tasks.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    fn tasks(&self) -> crate::tasks::Tasks {
+        self.state::<crate::tasks::Tasks>()
+            .map(|tasks| crate::tasks::Tasks::clone(&tasks))
+            .unwrap_or_default()
+    }
 }
 
 /// What the contexts that answer a user have: who used the command,

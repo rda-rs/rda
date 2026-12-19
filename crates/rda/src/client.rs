@@ -2141,6 +2141,18 @@ impl Client {
         self.inner.events.subscribe()
     }
 
+    /// The recurring tasks given with [`ClientBuilder::tasks`] and by
+    /// plugins, to [control](crate::tasks::TaskControl) them:
+    /// `client.tasks().get("refresh")`. Empty when the bot has none.
+    pub fn tasks(&self) -> crate::tasks::Tasks {
+        self.inner
+            .router
+            .states()
+            .get::<crate::tasks::Tasks>()
+            .map(|tasks| crate::tasks::Tasks::clone(&tasks))
+            .unwrap_or_default()
+    }
+
     /// The definitions of the registered commands, as synced to Discord.
     pub fn commands(&self) -> &[CommandSpec] {
         &self.inner.commands
