@@ -621,6 +621,35 @@ async fn plays_end_to_end_encrypted_frames_in_a_dave_call() {
         }
     }
     assert_eq!(call.stats().frames_sent, 8);
+
+    // Both members see the same privacy code and verification code.
+    let peer_code = fake.state().dave.as_ref().unwrap().privacy_code();
+    let code = call
+        .voice_privacy_code()
+        .expect("an encrypted call has a code");
+    assert_eq!(code.len(), 30);
+    assert!(code.bytes().all(|digit| digit.is_ascii_digit()), "{code}");
+    assert_eq!(Some(code), peer_code);
+    let verification = call
+        .verification_code(UserId::new(crate::fake::PEER).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(verification.len(), 45);
+    assert_eq!(
+        verification,
+        fake.state().dave.as_ref().unwrap().verification_code()
+    );
+    assert_eq!(
+        call.verification_code(UserId::new(5).unwrap()).await,
+        Err(crate::VerificationError::NotInGroup)
+    );
+    call.leave().await;
+    assert_eq!(call.voice_privacy_code(), None);
+    assert_eq!(
+        call.verification_code(UserId::new(crate::fake::PEER).unwrap())
+            .await,
+        Err(crate::VerificationError::NotConnected)
+    );
 }
 
 #[cfg(feature = "mixer")]

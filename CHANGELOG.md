@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Call::voice_privacy_code()` gives the 30-digit voice privacy code of
+  an end-to-end encrypted call, and `Call::verification_code(user)` the
+  45-digit verification code of the bot and a member (computed on a
+  blocking thread; errors in `rda_voice::VerificationError`).
 - `rda_voice::receive::writer` saves recordings to files:
   `OggOpusWriter` stores a user's received Opus frames in an Ogg Opus
   file without re-encoding, `WavWriter` their decoded audio as 16-bit

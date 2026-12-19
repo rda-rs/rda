@@ -68,6 +68,8 @@ mod udp;
 mod voice;
 
 pub use call::{Call, CallEvent, CallEvents, CallState, CallStats};
+#[cfg(feature = "dave")]
+pub use error::VerificationError;
 pub use error::{DisconnectReason, VoiceError};
 pub use track::{TrackEnd, TrackHandle, TrackId};
 pub use voice::{Voice, VoiceBuilder};

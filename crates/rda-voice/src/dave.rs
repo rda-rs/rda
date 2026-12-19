@@ -20,8 +20,10 @@
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU16;
 
+use davey::errors::GetPairwiseFingerprintError;
 use davey::{Codec, DaveSession, MediaType, ProposalsOperationType};
 
+use crate::error::VerificationError;
 pub(crate) use crate::gateway::payload::Reply;
 use crate::gateway::payload::{self, op};
 
@@ -64,6 +66,21 @@ pub(crate) enum Received {
 // DEFAULT_DECRYPTION_FAILURE_TOLERANCE); Discord documents no number.
 #[cfg(feature = "receive")]
 const DECRYPTION_FAILURE_TOLERANCE: u32 = 36;
+
+/// The verification code of a pair of key fingerprints: 45 digits.
+///
+/// This runs scrypt (N = 2^14, r = 8, about 16 MiB of memory and tens of
+/// milliseconds of CPU), so it belongs on a blocking thread.
+// dave: davey 0.2 `DaveSession::get_verification_code`, which is
+// `generateDisplayableCode(getPairwiseFingerprint(0, userId), 45, 5)` of
+// the DAVE whitepaper, "Verification Fingerprint" and "Displayable
+// Codes"; split here so the session lock is not held while hashing.
+pub(crate) fn verification_code(fingerprints: [Vec<u8>; 2]) -> Result<String, VerificationError> {
+    let pairwise = davey::pairwise_fingerprints_internal(fingerprints)
+        .map_err(|error| VerificationError::Failed(error.to_string()))?;
+    davey::generate_displayable_code(&pairwise, 45, 5)
+        .map_err(|error| VerificationError::Failed(error.to_string()))
+}
 
 /// The DAVE state of a voice session.
 pub(crate) struct Dave {
@@ -147,6 +164,38 @@ impl Dave {
     /// the key is there.
     pub(crate) fn ready_to_send(&self) -> bool {
         !self.encrypting || self.can_encrypt()
+    }
+
+    /// The voice privacy code of the MLS group, while frames are end-to-end
+    /// encrypted.
+    // dave: davey 0.2 `DaveSession::voice_privacy_code`, the displayable
+    // code of the epoch authenticator (DAVE whitepaper, "Displayable
+    // Codes"); renewed with every executed transition, empty at version 0.
+    pub(crate) fn privacy_code(&self) -> Option<String> {
+        if !self.encrypting {
+            return None;
+        }
+        self.session
+            .as_ref()?
+            .voice_privacy_code()
+            .map(str::to_owned)
+    }
+
+    /// The key fingerprints of the bot and `user_id` (format version 0),
+    /// from which [`verification_code`] derives the code.
+    pub(crate) fn fingerprints(&self, user_id: u64) -> Result<[Vec<u8>; 2], VerificationError> {
+        let session = self
+            .session
+            .as_ref()
+            .filter(|_| self.encrypting)
+            .ok_or(VerificationError::NotEncrypted)?;
+        session
+            .get_key_fingerprint_pair(0, user_id)
+            .map_err(|error| match error {
+                GetPairwiseFingerprintError::NoEstablishedGroup => VerificationError::NotEncrypted,
+                GetPairwiseFingerprintError::UserNotInGroup => VerificationError::NotInGroup,
+                other => VerificationError::Failed(other.to_string()),
+            })
     }
 
     /// Opcode 11: these users connected.

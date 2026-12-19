@@ -458,6 +458,17 @@ pub(crate) mod dave {
             self.session.encrypt_opus(frame).unwrap().into_owned()
         }
 
+        /// The peer's voice privacy code, once a transition was executed.
+        pub(crate) fn privacy_code(&self) -> Option<String> {
+            self.session.voice_privacy_code().map(str::to_owned)
+        }
+
+        /// The verification code of the peer and the welcomed user.
+        pub(crate) fn verification_code(&self) -> String {
+            let user = self.joined.expect("nobody was welcomed");
+            self.session.get_verification_code(user).unwrap()
+        }
+
         /// Decrypts an end-to-end encrypted frame of the welcomed user.
         pub(crate) fn decrypt(&mut self, frame: &[u8]) -> Vec<u8> {
             let user = self.joined.expect("nobody was welcomed");

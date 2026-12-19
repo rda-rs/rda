@@ -176,3 +176,42 @@ mod tests {
         );
     }
 }
+
+/// Why [`Call::verification_code`](crate::Call::verification_code) found
+/// no code.
+#[cfg(feature = "dave")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum VerificationError {
+    /// The call has no voice session right now (it is connecting,
+    /// reconnecting or has ended).
+    NotConnected,
+    /// The call is not end-to-end encrypted (yet): it uses no DAVE, or the
+    /// bot is not in the call's MLS group at the moment, for example
+    /// while it is the only member or is being added again.
+    NotEncrypted,
+    /// The user is not a member of the call's MLS group: not in the call,
+    /// or not added to the group yet.
+    NotInGroup,
+    /// Computing the code failed; the message says why.
+    Failed(String),
+}
+
+#[cfg(feature = "dave")]
+impl fmt::Display for VerificationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotConnected => f.write_str("the call has no voice session right now; try again once it is connected"),
+            Self::NotEncrypted => f.write_str(
+                "the call is not end-to-end encrypted at the moment, so there is nothing to verify",
+            ),
+            Self::NotInGroup => f.write_str(
+                "the user is not in the call's end-to-end encryption group (not in the call, or not added yet)",
+            ),
+            Self::Failed(error) => write!(f, "the verification code could not be computed: {error}"),
+        }
+    }
+}
+
+#[cfg(feature = "dave")]
+impl std::error::Error for VerificationError {}

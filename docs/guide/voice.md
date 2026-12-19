@@ -187,6 +187,17 @@ always includes it:
   during Discord's transition), the bot sends unencrypted frames from the
   moment the voice server switches, and encrypts again after an upgrade.
 
+Members can check the encryption the same way they check other members:
+
+- `call.voice_privacy_code()` is the call's 30-digit voice privacy code,
+  the same for every member; it changes when someone joins or leaves,
+  and is `None` while the call is not end-to-end encrypted.
+- `call.verification_code(user).await` is the 45-digit verification
+  code of the bot and that member. A member who verifies the bot
+  compares it with the code their client shows. The bot uses a new
+  identity key each time it joins a call's group, so the code changes
+  after a reconnect.
+
 The DAVE implementation adds a pure-Rust MLS stack to the build. Without
 the `dave` feature (`default-features = false`) the bot announces no DAVE
 support, so channels that require it refuse the connection with close
@@ -288,7 +299,7 @@ knowledge.
 | Playing Opus frames, Ogg Opus, WAV and PCM | Works |
 | Several tracks at once, volume, pause, seek | Works (`mixer` feature) |
 | End-to-end encryption (DAVE), sending | Works (protocol version 1) |
-| Voice privacy codes and member verification | Not yet |
+| Voice privacy codes and member verification | Works (`dave` feature) |
 | Decoding MP3, AAC, FLAC; resampling | Not yet: inputs must be Opus or 48 kHz PCM |
 | Receiving and recording audio, with consent | Works (`voice-receive` feature) |
 | Saving recordings to files (Ogg Opus, WAV) | Works (`receive::writer`) |

@@ -16,7 +16,11 @@ use rda_model::id::{ChannelId, GuildId, UserId};
 use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
+#[cfg(feature = "dave")]
+use crate::dave::{self, Dave};
 use crate::error::DisconnectReason;
+#[cfg(feature = "dave")]
+use crate::error::VerificationError;
 use crate::gateway::close::CloseAction;
 use crate::gateway::connection::{self, Command, Connection, Event, Target};
 use crate::gateway::payload::{Credentials, SPEAKING_MICROPHONE};
@@ -94,6 +98,18 @@ pub struct CallStats {
     pub frames_dropped: u64,
 }
 
+/// The DAVE state of a call's current voice session, if it has one.
+#[cfg(feature = "dave")]
+type DaveSlot = Arc<std::sync::Mutex<Option<Arc<std::sync::Mutex<Dave>>>>>;
+
+/// Locks a mutex, ignoring poisoning (the guarded state stays usable).
+#[cfg(feature = "dave")]
+fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// What the manager and the [`Call`] handle tell a driver.
 pub(crate) enum Control {
     /// A join or move to `channel` was sent; answers once the state shows
@@ -157,6 +173,8 @@ pub struct Call {
     counters: Arc<Counters>,
     #[cfg(feature = "receive")]
     receive: Option<Arc<receive::Shared>>,
+    #[cfg(feature = "dave")]
+    dave: DaveSlot,
 }
 
 impl Call {
@@ -260,6 +278,63 @@ impl Call {
             .await;
     }
 
+    /// The voice privacy code of the call: 30 digits derived from the
+    /// call's current encryption group, the same for every member of an
+    /// end-to-end encrypted call. Members compare it with the code their
+    /// client shows: when the codes match, everyone shares the same
+    /// encryption keys and nobody else, Discord included, can listen in.
+    ///
+    /// The code changes whenever someone joins or leaves (each new MLS
+    /// epoch). `None` while the call is not end-to-end encrypted: it is
+    /// connecting, the bot is alone or being added to the group, or the
+    /// call uses no DAVE.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # fn example(call: rda_voice::Call) {
+    /// match call.voice_privacy_code() {
+    ///     Some(code) => println!("privacy code: {code}"),
+    ///     None => println!("the call is not end-to-end encrypted right now"),
+    /// }
+    /// # }
+    /// ```
+    #[cfg(feature = "dave")]
+    pub fn voice_privacy_code(&self) -> Option<String> {
+        let dave = lock(&self.dave).clone()?;
+        lock(&dave).privacy_code()
+    }
+
+    /// The verification code of the bot and `user`: 45 digits derived
+    /// from both members' identity keys. The member compares it with the
+    /// code their client shows when they verify the bot: matching codes
+    /// prove that the member talks to this bot, with no one in between.
+    ///
+    /// The bot makes a new identity key each time it joins a call's
+    /// encryption group (also after a reconnect), so the code changes
+    /// then. Computing it takes tens of milliseconds of CPU
+    /// and about 16 MiB of memory (scrypt); it runs on a blocking thread.
+    ///
+    /// # Errors
+    ///
+    /// - [`VerificationError::NotConnected`] while the call has no voice
+    ///   session.
+    /// - [`VerificationError::NotEncrypted`] while the call is not end-to-end
+    ///   encrypted.
+    /// - [`VerificationError::NotInGroup`] when `user` is not a member of
+    ///   the call's encryption group.
+    /// - [`VerificationError::Failed`] when the computation fails.
+    #[cfg(feature = "dave")]
+    pub async fn verification_code(&self, user: UserId) -> Result<String, VerificationError> {
+        let dave = lock(&self.dave)
+            .clone()
+            .ok_or(VerificationError::NotConnected)?;
+        let fingerprints = lock(&dave).fingerprints(user.get())?;
+        tokio::task::spawn_blocking(move || dave::verification_code(fingerprints))
+            .await
+            .map_err(|error| VerificationError::Failed(error.to_string()))?
+    }
+
     /// The receive state, when the call receives audio.
     #[cfg(feature = "receive")]
     pub(crate) fn receive_shared(&self) -> Option<Arc<receive::Shared>> {
@@ -313,6 +388,8 @@ pub(crate) fn spawn(settings: Settings) -> Call {
     let (events, _) = broadcast::channel(64);
     let counters = Arc::new(Counters::default());
     let active = Arc::new(AtomicBool::new(false));
+    #[cfg(feature = "dave")]
+    let dave = DaveSlot::default();
     #[cfg(feature = "receive")]
     let receive = settings
         .receive
@@ -338,6 +415,8 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         counters,
         #[cfg(feature = "receive")]
         receive: receive.clone(),
+        #[cfg(feature = "dave")]
+        dave: Arc::clone(&dave),
     };
     let driver = Driver {
         settings,
@@ -361,6 +440,8 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         receive,
         #[cfg(feature = "receive")]
         receiving: None,
+        #[cfg(feature = "dave")]
+        dave,
     };
     tokio::spawn(driver.run());
     call
@@ -406,6 +487,9 @@ struct Driver {
     /// The receive task of the current session.
     #[cfg(feature = "receive")]
     receiving: Option<ReceiveTask>,
+    /// The DAVE state of the current session, shared with the handles.
+    #[cfg(feature = "dave")]
+    dave: DaveSlot,
 }
 
 /// New sessions in a row (each a fresh join for new credentials) that may
@@ -475,6 +559,8 @@ impl Driver {
     /// Stops the audio until the next session.
     fn disconnect_audio(&mut self) {
         let _ = self.mixer.send(mixer::Command::Disconnect);
+        #[cfg(feature = "dave")]
+        lock(&self.dave).take();
         #[cfg(feature = "receive")]
         {
             self.receiving = None;
@@ -633,6 +719,10 @@ impl Driver {
         match event {
             Event::Ready(session) => {
                 self.failed_sessions = 0;
+                #[cfg(feature = "dave")]
+                {
+                    *lock(&self.dave) = Some(Arc::clone(&session.dave));
+                }
                 #[cfg(feature = "receive")]
                 self.start_receiving(&session);
                 let _ = self.mixer.send(mixer::Command::Connect(Box::new(session)));
@@ -747,6 +837,8 @@ impl Driver {
         {
             self.receiving = None;
         }
+        #[cfg(feature = "dave")]
+        lock(&self.dave).take();
         let connection = self.connection.take();
         let clock = Arc::clone(&self.settings.clock);
         tokio::spawn(async move {
