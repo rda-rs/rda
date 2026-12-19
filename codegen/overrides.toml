@@ -150,6 +150,10 @@ plain_string = ["TeamMemberResponse.permissions"]
 # default (empty string, 0, false, empty list) instead of failing the whole
 # object; fields without a default (IDs, enums, objects) stay required.
 # discord: discord-api-spec issue #49 (required fields that do not arrive).
+# The thread lists share one schema, but List Active Guild Threads documents
+# only `threads` and `members` (discord: developers/resources/guild.mdx,
+# "List Active Guild Threads", "Response Body"); a missing `has_more` reads
+# as `false` there, while the archived lists always send it.
 tolerant = [
     "BasicMessageResponse",
     "EmojiResponse",
@@ -164,6 +168,7 @@ tolerant = [
     "PrivateGroupChannelResponse",
     "StandardStickerResponse",
     "ThreadResponse",
+    "ThreadsResponse",
     "UserResponse",
 ]
 
@@ -947,7 +952,8 @@ The guild member data of the user; only set when it was asked for with
 # Archived Threads" and the other thread list endpoints.
 "{ThreadSearchResponse,ThreadsResponse}.threads" = "The threads returned by this request."
 "{ThreadSearchResponse,ThreadsResponse}.members" = "The bot's thread member object for each listed thread it has joined."
-"{ThreadSearchResponse,ThreadsResponse}.has_more" = "Whether another request may return more threads."
+"ThreadSearchResponse.has_more" = "Whether another request may return more threads."
+"ThreadsResponse.has_more" = "Whether another request may return more threads. `false` when Discord leaves it out, as the active threads of a guild do: that list is always complete."
 "{ThreadSearchResponse,ThreadsResponse}.first_messages" = "The first message of each listed thread, when Discord includes them; `None` otherwise."
 "ThreadSearchResponse.total_results" = "How many threads match the search in total, across all pages."
 # discord: discord-api-docs developers/resources/channel.mdx, "Channel

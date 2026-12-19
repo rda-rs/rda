@@ -18,7 +18,7 @@ pub use self::data::{
 };
 pub use self::details::{AuthorizingIntegrationOwners, InteractionDetails};
 pub use self::resolved::{Parsed, ResolvedChannel, ResolvedData, ResolvedMember};
-use crate::format::Mention;
+use crate::format::{Mention, Mentionable};
 pub use crate::generated::interaction::*;
 
 impl ResolvedChannel {
@@ -37,5 +37,11 @@ impl ResolvedChannel {
     /// ```
     pub fn mention(&self) -> Mention {
         self.id.mention()
+    }
+}
+
+impl Mentionable for ResolvedChannel {
+    fn to_mention(&self) -> Mention {
+        self.mention()
     }
 }

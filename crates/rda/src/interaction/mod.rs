@@ -10,6 +10,8 @@ pub mod autocomplete;
 pub(crate) mod background;
 pub mod builder;
 pub mod checks;
+#[cfg(feature = "cache")]
+mod clean;
 #[cfg(feature = "gateway")]
 pub mod collect;
 pub mod command;
@@ -33,6 +35,8 @@ pub mod scope;
 pub mod view;
 mod worker;
 
+#[cfg(feature = "cache")]
+pub use self::clean::CleanContent;
 pub use self::reply::{ReplyBuilder, ReplyHandle};
 #[cfg(feature = "http-mode")]
 pub(crate) use self::responder::InitialResponse;

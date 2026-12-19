@@ -45,6 +45,62 @@ impl Color {
     /// Discord's yellow, `0xFEE75C`.
     pub const YELLOW: Self = Self(0xFE_E75C);
 
+    // The named shades that discord.py (`Colour`), serenity (`Colour`)
+    // and discord.js (`Colors`) share, plus a few greys. Names follow
+    // discord.py and serenity where the libraries differ (discord.js
+    // calls 0x979C9F `DarkGrey`), except the classic green and red,
+    // which are named after their shades so `GREEN` and `RED` stay the
+    // brand colors.
+
+    /// Teal, `0x1ABC9C`.
+    pub const TEAL: Self = Self(0x1A_BC9C);
+    /// Dark teal, `0x11806A`.
+    pub const DARK_TEAL: Self = Self(0x11_806A);
+    /// Emerald, the green of the classic palette (discord.py's `Colour.green`; [`GREEN`](Self::GREEN) is the brand green), `0x2ECC71`.
+    pub const EMERALD: Self = Self(0x2E_CC71);
+    /// Dark green, `0x1F8B4C`.
+    pub const DARK_GREEN: Self = Self(0x1F_8B4C);
+    /// Blue, `0x3498DB`.
+    pub const BLUE: Self = Self(0x34_98DB);
+    /// Dark blue, `0x206694`.
+    pub const DARK_BLUE: Self = Self(0x20_6694);
+    /// Purple, `0x9B59B6`.
+    pub const PURPLE: Self = Self(0x9B_59B6);
+    /// Dark purple, `0x71368A`.
+    pub const DARK_PURPLE: Self = Self(0x71_368A);
+    /// Magenta, `0xE91E63`.
+    pub const MAGENTA: Self = Self(0xE9_1E63);
+    /// Dark magenta, `0xAD1457`.
+    pub const DARK_MAGENTA: Self = Self(0xAD_1457);
+    /// Gold, `0xF1C40F`.
+    pub const GOLD: Self = Self(0xF1_C40F);
+    /// Dark gold, `0xC27C0E`.
+    pub const DARK_GOLD: Self = Self(0xC2_7C0E);
+    /// Orange, `0xE67E22`.
+    pub const ORANGE: Self = Self(0xE6_7E22);
+    /// Dark orange, `0xA84300`.
+    pub const DARK_ORANGE: Self = Self(0xA8_4300);
+    /// Alizarin, the red of the classic palette (discord.py's `Colour.red`; [`RED`](Self::RED) is the brand red), `0xE74C3C`.
+    pub const ALIZARIN: Self = Self(0xE7_4C3C);
+    /// Dark red, `0x992D22`.
+    pub const DARK_RED: Self = Self(0x99_2D22);
+    /// Lighter grey, `0x95A5A6`.
+    pub const LIGHTER_GREY: Self = Self(0x95_A5A6);
+    /// Light grey, `0x979C9F`.
+    pub const LIGHT_GREY: Self = Self(0x97_9C9F);
+    /// Dark grey, `0x607D8B`.
+    pub const DARK_GREY: Self = Self(0x60_7D8B);
+    /// Darker grey, `0x546E7A`.
+    pub const DARKER_GREY: Self = Self(0x54_6E7A);
+    /// Greyple, Discord's grey-purple, `0x99AAB5`.
+    pub const GREYPLE: Self = Self(0x99_AAB5);
+    /// The original blurple (discord.py's `og_blurple`; [`BLURPLE`](Self::BLURPLE) is the current one), `0x7289DA`.
+    pub const OLD_BLURPLE: Self = Self(0x72_89DA);
+    /// Not quite black, a near-black grey (discord.js's `NotQuiteBlack`), `0x23272A`.
+    pub const NOT_QUITE_BLACK: Self = Self(0x23_272A);
+    /// Dark but not black, a dark grey (discord.js's `DarkButNotBlack`), `0x2C2F33`.
+    pub const DARK_BUT_NOT_BLACK: Self = Self(0x2C_2F33);
+
     /// The color `0xRRGGBB`. Bits above the lowest 24 are dropped.
     pub const fn new(rgb: u32) -> Self {
         Self(rgb & 0xFF_FFFF)
@@ -171,5 +227,15 @@ mod tests {
         ] {
             assert_eq!(Color::from_hex(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn palette_values_match_their_hex() {
+        assert_eq!(Color::TEAL.to_string(), "#1ABC9C");
+        assert_eq!(Color::DARK_MAGENTA, Color::from_rgb(173, 20, 87));
+        assert_eq!(Color::LIGHT_GREY.get(), 0x97_9C9F);
+        assert_eq!(Color::DARKER_GREY.to_string(), "#546E7A");
+        assert_ne!(Color::EMERALD, Color::GREEN);
+        assert_ne!(Color::ALIZARIN, Color::RED);
     }
 }

@@ -13,6 +13,7 @@ use rda_model::id::{ChannelId, ScheduledEventId};
 use rda_model::invite::{GuildInvite, Invite};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
+use rda_model::utils::args::InviteCode;
 
 use super::{AsHttp, Gate};
 use crate::error::{Error, Result};
@@ -160,24 +161,20 @@ impl IntoFuture for CreateInvite {
     }
 }
 
-/// The code of `invite`, an invite code or link (such as
-/// `https://discord.gg/abc`): for a link, the last part of its path, up
-/// to a `?` or `#`; empty for a link without a path.
-fn invite_code(invite: &str) -> &str {
-    let invite = invite.trim();
-    let invite = invite.split(['?', '#']).next().unwrap_or_default();
-    let invite = invite
-        .strip_prefix("https://")
-        .or_else(|| invite.strip_prefix("http://"))
-        .unwrap_or(invite);
-    match invite.split_once('/') {
-        // `host/path`: the code is the path's last part.
-        Some((_, path)) => path
-            .rsplit('/')
-            .find(|part| !part.is_empty())
-            .unwrap_or_default(),
-        None => invite,
-    }
+/// The code of `invite`, an invite code or link (see [`InviteCode::parse`]
+/// for the accepted forms).
+///
+/// # Errors
+///
+/// A user error for text that is neither, so a typo fails before anything
+/// is sent.
+fn invite_code(invite: &str) -> Result<InviteCode> {
+    InviteCode::parse(invite).ok_or_else(|| {
+        Error::user(format!(
+            "`{}` is not an invite code or invite link (such as `https://discord.gg/abc`).",
+            invite.trim()
+        ))
+    })
 }
 
 /// An invite deletion, from
@@ -223,19 +220,17 @@ impl IntoFuture for DeleteInvite {
     ///
     /// # Errors
     ///
-    /// A user error, before anything is sent, for an empty code or link;
+    /// A user error, before anything is sent, for text that is not an
+    /// invite code or link;
     /// otherwise when Discord rejects it, for example for an unknown code
     /// or missing permissions.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let code = invite_code(&self.code);
-            if code.is_empty() {
-                return Err(Error::user("An invite code cannot be empty."));
-            }
+            let code = invite_code(&self.code)?;
             // discord: developers/resources/invite.mdx, "Delete Invite"
             // (MANAGE_CHANNELS on its channel or MANAGE_GUILD,
             // X-Audit-Log-Reason).
-            let mut request = self.http.api().invite_revoke(code);
+            let mut request = self.http.api().invite_revoke(code.as_str());
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }
@@ -328,16 +323,14 @@ impl IntoFuture for FetchInvite {
     ///
     /// # Errors
     ///
-    /// A user error, before anything is sent, for an empty code or link;
+    /// A user error, before anything is sent, for text that is not an
+    /// invite code or link;
     /// otherwise when Discord rejects it: `404` (error code 10006) for an
     /// unknown or expired invite.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let code = invite_code(&self.code);
-            if code.is_empty() {
-                return Err(Error::user("An invite code cannot be empty."));
-            }
-            let mut request = self.http.api().invite_resolve(code);
+            let code = invite_code(&self.code)?;
+            let mut request = self.http.api().invite_resolve(code.as_str());
             if self.with_counts {
                 request = request.with_counts(true);
             }
@@ -355,14 +348,21 @@ mod tests {
 
     #[test]
     fn invite_codes_are_taken_from_codes_and_links() {
-        assert_eq!(invite_code("abc"), "abc");
-        assert_eq!(invite_code(" https://discord.gg/abc "), "abc");
+        assert_eq!(invite_code("abc").unwrap().as_str(), "abc");
         assert_eq!(
-            invite_code("https://discord.com/invite/abc/?event=1"),
+            invite_code(" https://discord.gg/abc ").unwrap().as_str(),
             "abc"
         );
-        assert_eq!(invite_code("discord.gg/abc#top"), "abc");
-        assert_eq!(invite_code(""), "");
-        assert_eq!(invite_code("https://discord.gg/"), "");
+        assert_eq!(
+            invite_code("https://discord.com/invite/abc/?event=1")
+                .unwrap()
+                .as_str(),
+            "abc"
+        );
+        assert_eq!(invite_code("discord.gg/abc#top").unwrap().as_str(), "abc");
+        for text in ["", "https://discord.gg/", "https://example.com/abc"] {
+            let error = invite_code(text).unwrap_err();
+            assert!(error.to_string().contains("not an invite code"), "{error}");
+        }
     }
 }

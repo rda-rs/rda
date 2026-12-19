@@ -924,7 +924,7 @@ fn prefix_methods(
             };
         }
         let read = if option.rest {
-            quote!(<#ty as #private::PrefixRest<_>>::prefix_rest(&mut __args)?)
+            quote!(<#ty as #private::PrefixRest<_>>::prefix_rest(&__ctx, &mut __args)?)
         } else if option.greedy {
             quote!(<#ty as #private::PrefixGreedy<_>>::prefix_greedy(&__ctx, &mut __args).await?)
         } else if option.flag {

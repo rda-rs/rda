@@ -306,6 +306,26 @@ fn system_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> {
 }
 ```
 
+A few lookups save the usual walks: `cache.channel(id)` finds a channel
+without its guild, `cache.guild_ids()` lists the cached guilds, and
+`cache.mutual_guilds(user)` the guilds where the user is a cached member.
+On a guild's structure, `role_named`, `channel_named` and `emoji_named`
+find by exact name, and `display_color(&member.roles)` gives the color a
+member is shown in; `guild.member_named(name)` matches a cached member's
+username, then nickname, then global name:
+
+```rust
+fn rules_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> {
+    let structure = cache.guild(guild)?.structure();
+    structure.channel_named("rules").map(|channel| channel.id())
+}
+```
+
+Names change and are not unique, so keep IDs in configuration. Member
+lookups only see the members the cache keeps (see the policy below):
+with the default policy only the bot, so `mutual_guilds` and
+`member_named` need cached members to be useful.
+
 The cache only knows what the bot's intents let Discord send: members
 need the Server Members intent. It is empty until the bot is ready.
 `.cache(policy)` changes what it keeps and `.without_cache()` turns it

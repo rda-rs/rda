@@ -65,8 +65,8 @@ impl<T: HybridExtract + MaybeSend + 'static> PrefixParam<ExtractMarker> for T {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't take the rest of a prefix command's text",
     label = "not readable from text",
-    note = "`#[option(rest)]` needs a type implementing `FromArg`, such as `String`, or `Option` \
-            of one"
+    note = "`#[option(rest)]` needs a type implementing `FromArg`, such as `String`, \
+            `CleanContent` (with the `cache` feature), or `Option` of one"
 )]
 pub trait PrefixRest<M>: Sized {
     /// Reads all the text that is left.
@@ -75,17 +75,17 @@ pub trait PrefixRest<M>: Sized {
     ///
     /// A user error when nothing is left (for a required parameter) or the
     /// text does not parse.
-    fn prefix_rest(args: &mut Args<'_>) -> Result<Self>;
+    fn prefix_rest(ctx: &Ctx, args: &mut Args<'_>) -> Result<Self>;
 }
 
 impl<T: FromArg> PrefixRest<ArgMarker> for T {
-    fn prefix_rest(args: &mut Args<'_>) -> Result<Self> {
+    fn prefix_rest(_: &Ctx, args: &mut Args<'_>) -> Result<Self> {
         args.rest_as::<T>().map_err(arg_error)
     }
 }
 
 impl<T: FromArg> PrefixRest<OptionalMarker> for Option<T> {
-    fn prefix_rest(args: &mut Args<'_>) -> Result<Self> {
+    fn prefix_rest(_: &Ctx, args: &mut Args<'_>) -> Result<Self> {
         if args.is_empty() {
             return Ok(None);
         }

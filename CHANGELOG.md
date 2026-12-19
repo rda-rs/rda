@@ -10,6 +10,50 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::helpers::content_safe(&cache, guild, text, &options)` writes
+  mentions as names from the cache (nickname in the guild, else display
+  name; role and channel names) and neutralises `@everyone` and
+  `@here`. `rda::interaction::CleanContent` is a slash and prefix
+  parameter (also `Option<CleanContent>` and `#[option(rest)]`) that
+  delivers the user's text cleaned that way.
+- Cache lookups: `cache.channel(id)` finds a guild channel without its
+  guild, `cache.guild_ids()` lists the cached guilds and
+  `cache.mutual_guilds(user)` the guilds where the user is a cached
+  member. `GuildStructure::channel_named` and `emoji_named` find by
+  exact name, `GuildStructure::display_color(roles)` gives the primary
+  color of a member's highest colored role, and
+  `GuildCache::member_named(name)` matches a cached member's username,
+  then nickname, then global name.
+- More `Color` constants besides the brand colors (`BLURPLE`, `GREEN`,
+  `YELLOW`, `FUCHSIA`, `RED`): `TEAL`, `BLUE`, `PURPLE`, `MAGENTA`,
+  `GOLD`, `ORANGE` and their `DARK_*` shades, `DARK_GREEN`, `DARK_RED`,
+  `EMERALD` and `ALIZARIN` (the classic green and red), the greys
+  `LIGHTER_GREY`, `LIGHT_GREY`, `DARK_GREY`, `DARKER_GREY`, `GREYPLE`,
+  and `OLD_BLURPLE`, `NOT_QUITE_BLACK`, `DARK_BUT_NOT_BLACK`.
+- `rda_model::format::MessageBuilder` assembles message text: `push`,
+  `push_safe` (markdown escaped, mentions broken), `push_bold`,
+  `push_italic`, `push_underline`, `push_strike`, `push_spoiler`,
+  `push_code`, `push_codeblock(language, text)`, `mention(target)`,
+  `quote`, `newline`, then `build()`. `format::Mentionable` covers the
+  IDs, `Mention` and the model objects with a `mention()` method. Limits
+  are not checked; `split_message` cuts long results.
+- `rda_model::format::strip_markdown(text)` removes Discord's markdown
+  markers (emphasis, spoilers, code fences and a block's language line,
+  quotes, headings, subtext, list bullets, masked links, escapes) and
+  keeps the text; code is kept exactly, and `10 * 5` or `snake_case`
+  stay as typed. `format::content_safe(text, &ContentSafe, &names)`
+  writes user, role and channel mentions as `@name` / `#name` from a
+  `MentionNames` lookup (unknown IDs become `@unknown-user`,
+  `@unknown-role`, `#unknown-channel`) and breaks `@everyone` and
+  `@here`; names put in cannot ping either.
+- Parsing mentions and invites: `Mention::parse(text)` reads `<@id>`,
+  `<@!id>`, `<@&id>` and `<#id>`; `UserId::from_mention`,
+  `RoleId::from_mention` and `ChannelId::from_mention` read one kind.
+  `rda_model::utils::args::InviteCode::parse` takes a code or a
+  `discord.gg`, `discord.com/invite` or `discordapp.com/invite` link
+  and is a prefix command argument (`FromArg`). `fetch_invite` and
+  `delete_invite` now refuse text that is neither a code nor an invite
+  link with a user error before sending anything.
 - `AttachmentExt` (in the prelude) for interaction attachments and
   message attachments: `file.bytes(&ctx).await` downloads the file and
   `file.save(&ctx, path).await` writes it to disk (not on wasm32). The
@@ -4711,6 +4755,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `channel::Threads` reads a response without `has_more` (as `false`)
+  and without `threads` or `members` (as empty lists). List Active
+  Guild Threads documents only `threads` and `members`, so a response
+  that leaves the flag out no longer fails `guild.active_threads(&ctx)`
+  and the guild refresh that restores a cached guild over REST.
 - The count of `GUILD_CREATE`s a guild lost in a row is kept per bot
   instead of per shard: every shard of a gateway client counts into
   one `LostGuildCreates`, which also survives a live reshard, so a large

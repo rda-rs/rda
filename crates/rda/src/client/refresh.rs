@@ -235,7 +235,7 @@ mod tests {
         discord.respond_always(
             Method::Get,
             "/guilds/{guild_id}/threads/active",
-            ok(r#"{"threads":[],"members":[],"has_more":false}"#),
+            ok(r#"{"threads":[],"members":[]}"#),
         );
         discord.respond_always(
             Method::Get,

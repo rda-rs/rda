@@ -657,7 +657,7 @@ impl Ctx {
     }
 
     /// The guild, if the command was used in one.
-    fn maybe_guild_id(&self) -> Option<GuildId> {
+    pub(crate) fn maybe_guild_id(&self) -> Option<GuildId> {
         match &self.source {
             Source::Interaction(interaction) => interaction.core.guild_id,
             Source::Message(source) => source.message.guild_id,

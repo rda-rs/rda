@@ -52,7 +52,7 @@ async fn a_suspect_guild_is_refetched_and_ready_again() {
     discord.respond(
         Method::Get,
         "/guilds/{guild_id}/threads/active",
-        MockResponse::json(200, r#"{"threads":[],"members":[],"has_more":false}"#),
+        MockResponse::json(200, r#"{"threads":[],"members":[]}"#),
     );
     let member = r#"{"user":{"id":"80351110224678912","username":"bot","discriminator":"0"},"roles":[],"joined_at":"2026-01-02T03:04:05.678+00:00","deaf":false,"mute":false,"flags":0,"pending":false}"#;
     discord.respond(
@@ -102,7 +102,7 @@ async fn a_bot_in_no_voice_channel_and_a_failed_voice_request_do_not_stop_a_refr
     discord.respond_always(
         Method::Get,
         "/guilds/{guild_id}/threads/active",
-        ok(r#"{"threads":[],"members":[],"has_more":false}"#),
+        ok(r#"{"threads":[],"members":[]}"#),
     );
     discord.respond_always(
         Method::Get,
