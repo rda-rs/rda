@@ -71,7 +71,7 @@ davey = { version = "0.2.1", default-features = false }
 ed25519-dalek = { version = "2.2.0", default-features = false }
 # Test-only: rda-voice's fake voice server plays the MLS external sender.
 openmls = { version = "0.8.3", default-features = false }
-openmls_basic_credential = "0.5.0"
+openmls_basic_credential = "0.6.0"
 openmls_rust_crypto = "0.5.1"
 # Opus encoding and decoding for rda-voice (mixing PCM, receiving audio):
 # the reference libopus, built from its bundled source with CMake and the C
