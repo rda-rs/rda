@@ -259,10 +259,21 @@ a `User` name matches only the author. An optional parameter whose name
 matches nothing reads as `None` and leaves the word for the next option,
 like other optional options.
 
-Channel objects (`ResolvedChannel`, `TextChannel`, ...), `Attachment`
-and `#[derive(Args)]` groups don't compile in a `prefix` command; take a
-`ChannelId` (a mention or an ID) instead of a channel. Extractors must implement `HybridExtract` (`State<T>`,
-`Http` and the cache do); an interaction-only extractor such as
+Channels work the same way: `ResolvedChannel` (any channel or thread),
+`TextChannel`, `VoiceChannel`, `Thread` and `ForumChannel` (and
+`Option` of them). A mention (`<#id>`) or an ID is looked up in the
+cache, else fetched from Discord; a name (with or without `#`, compared
+without case) is searched among the server's cached channels and
+threads, or its channels from Discord when the cache does not have the
+server. Only channels of the server the command was used in count, and
+channels the cache knows the user cannot see count as missing, as in the
+slash command's channel picker. A channel of the wrong type is refused
+("<#id> is not a voice channel"); a name is matched against the
+channels of the right type only.
+
+`Attachment` and `#[derive(Args)]` groups don't compile in a `prefix`
+command. Extractors must implement `HybridExtract` (`State<T>`,
+`Http`, the cache and `GuildConfig<T>` do); an interaction-only extractor such as
 `Target<User>` is a compile error, and the first parameter must be `Ctx`.
 
 ## Answering

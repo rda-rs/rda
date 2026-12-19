@@ -1472,3 +1472,78 @@ async fn a_slow_prefix_lookup_leaves_the_other_triggers() {
     assert_eq!(bodies[0]["content"], "message 101: d4");
     running.stop_within(LIMIT).await;
 }
+
+/// Shows a channel
+#[command(prefix)]
+async fn channel_info(ctx: Ctx, channel: ResolvedChannel) -> Result {
+    ctx.reply(format!("channel {} {}", channel.id, channel.name))
+        .await?;
+    Ok(())
+}
+
+/// Shows a voice channel
+#[command(prefix)]
+async fn voice_info(ctx: Ctx, channel: rda::interaction::resolved::VoiceChannel) -> Result {
+    ctx.reply(format!("voice {}", channel.name)).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn channels_are_read_by_mention_id_or_name() {
+    const CHANNEL: &str = "/channels/{channel_id}";
+    const VOICE: u64 = 41_771_983_423_143_938;
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands((channel_info, voice_info))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    // Everyone may view channels.
+    // discord: developers/topics/permissions.mdx (VIEW_CHANNEL 1 << 10)
+    let everyone = format!(
+        r#"
+  "roles": [{{"id":"{GUILD}","name":"@everyone","color":0,
+    "colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,
+    "position":0,"permissions":"1024","managed":false,"mentionable":false,"flags":0}}],"#
+    );
+    let guild = FIXTURE.replacen("\n  \"roles\": [],", &everyone, 1);
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild)
+        .await
+        .unwrap();
+    running.discord.respond_always(
+        Method::Get,
+        CHANNEL,
+        MockResponse::json(404, r#"{"message": "Unknown Channel", "code": 10003}"#),
+    );
+    let here = in_guild(&[]);
+    let script = [
+        format!("!channel_info <#{TEXT}>"),
+        "!channel_info #general".to_owned(),
+        "!channel_info VOICE".to_owned(),
+        "!channel_info \\\"a thread\\\"".to_owned(),
+        "!channel_info 41771983423143999".to_owned(),
+        format!("!voice_info {TEXT}"),
+        "!voice_info voice".to_owned(),
+    ];
+    for (offset, content) in script.iter().enumerate() {
+        send(&mut running, 100 + offset as u64, 40, content, &here).await;
+    }
+    send(&mut running, 120, 40, "!channel_info general", "").await;
+    let bodies = posted(&running, script.len() + 1).await;
+    let expected = [
+        format!("channel {TEXT} general"),
+        format!("channel {TEXT} general"),
+        format!("channel {VOICE} Voice"),
+        "channel 41771983423143939 a thread".to_owned(),
+        "❌ Argument 1: there is no channel with the ID `41771983423143999` here.".to_owned(),
+        format!("❌ Argument 1: <#{TEXT}> is not a voice channel."),
+        "voice Voice".to_owned(),
+    ];
+    for (offset, expected) in expected.iter().enumerate() {
+        let id = (100 + offset).to_string();
+        assert_eq!(&reply_to(&bodies, &id), expected, "message {id}");
+    }
+    assert_eq!(reply_to(&bodies, "120"), "❌ This only works in a server.");
+    running.stop_within(LIMIT).await;
+}

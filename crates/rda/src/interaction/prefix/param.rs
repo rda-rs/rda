@@ -13,8 +13,9 @@ pub struct ArgMarker;
 pub struct OptionalMarker;
 /// Marks extractor parameters ([`HybridExtract`]).
 pub struct ExtractMarker;
-/// Marks parameters that name a Discord object (a user, a member or a
-/// role), looked up by mention, ID or name; `Option` of one too.
+/// Marks parameters that name a Discord object (a user, a member, a
+/// role or a channel), looked up by mention, ID or name; `Option` of one
+/// too.
 #[cfg(feature = "cache")]
 pub struct ObjectMarker;
 
@@ -25,10 +26,11 @@ pub struct ObjectMarker;
     label = "not readable from a message",
     note = "a `prefix` command reads its options from the message text: use a type implementing \
             `FromArg` that is also a slash option (String, integers, f64, bool, UserId, \
-            ChannelId, RoleId, MessageLink) or `Option` of one, `User`, `Member` or \
-            `Role` (with the `cache` feature) or `Option` of one, or an extractor \
-            implementing `HybridExtract`; channel objects, attachments, `#[derive(Args)]` \
-            groups, modals and interaction-only extractors need an interaction"
+            ChannelId, RoleId, MessageLink) or `Option` of one; `User`, `Member`, \
+            `Role` or a channel type (with the `cache` feature) or `Option` of \
+            one; or an extractor implementing `HybridExtract`; attachments, \
+            `#[derive(Args)]` groups, modals and interaction-only extractors need an \
+            interaction"
 )]
 pub trait PrefixParam<M>: Sized {
     /// Reads the parameter for one use.

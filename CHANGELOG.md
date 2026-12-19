@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Prefix commands take channels: `ResolvedChannel`, `TextChannel`,
+  `VoiceChannel`, `Thread` and `ForumChannel` parameters read a mention,
+  ID or name (cache first, then Discord), limited to the server the
+  command was used in and to channels the user can see.
+  `ResolvedChannel::from_guild_channel` and
+  `ResolvedChannel::from_thread` build the resolved form of a channel.
+
 - Per-server prefixes read asynchronously: `PrefixConfig::guild_config`
   takes the prefixes from each server's `GuildConfig<T>` settings
   (served from the store's cache, so a change through `update` applies

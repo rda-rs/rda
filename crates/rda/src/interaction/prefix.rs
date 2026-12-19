@@ -82,6 +82,8 @@
 
 // Without the gateway no message reaches the dispatcher; its routes are
 // still built so commands register the same way in every build.
+#[cfg(feature = "cache")]
+mod channel;
 #[cfg_attr(not(feature = "gateway"), allow(dead_code, unused_imports))]
 mod dispatch;
 #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
