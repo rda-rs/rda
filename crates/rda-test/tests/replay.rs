@@ -9,7 +9,7 @@ use std::time::Duration;
 use rda::client::{Client, ClientBuilder};
 use rda::event::{EventCtx, MessageCreate};
 use rda::interaction::ctx::{Ctx, State};
-use rda::record::{RecordOptions, Recorder, Recording};
+use rda::record::{GatewaySignal, RecordOptions, Recorder, Recording};
 use rda_base::time::{Clock as _, Wall};
 use rda_http::api::MessageCreateRequest;
 use rda_http::client::Http;
@@ -337,5 +337,69 @@ async fn handlers_run_at_the_recorded_times() {
         *seen.lock().unwrap(),
         [1_767_225_600_250, 1_767_225_605_250],
         "each event at its recorded time"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_invalidated_session_replays_as_a_new_session() {
+    let ready = r#"{"v":10,"session_id":"s","resume_gateway_url":"wss://gateway.example","guilds":[],"user":{"id":"1","username":"bot","discriminator":"0","global_name":null,"avatar":null},"application":{"id":"1","flags":0},"shard":[0,1]}"#;
+    let lines = [
+        r#"{"format":"rda-recording","version":2,"started_at":1767225600000,"keep_content":false}"#
+            .to_owned(),
+        format!(
+            r#"{{"at":0,"kind":"rest","method":"GET","route":"/applications/@me","request":null,"status":200,"response":{{"json":{}}}}}"#,
+            APPLICATION.replace('\n', " ")
+        ),
+        format!(
+            r#"{{"at":10,"kind":"gateway","shard":0,"frame":{{"op":0,"t":"READY","s":1,"d":{ready}}}}}"#
+        ),
+        format!(
+            r#"{{"at":20,"kind":"gateway","shard":0,"frame":{{"op":0,"t":"MESSAGE_CREATE","s":2,"d":{}}}}}"#,
+            message("1043456789012345605", "xxxxx").replace('\n', " ")
+        ),
+        r#"{"at":30,"kind":"gateway","shard":0,"frame":{"op":7,"d":null}}"#.to_owned(),
+        r#"{"at":40,"kind":"gateway","shard":0,"frame":{"op":9,"d":false}}"#.to_owned(),
+        format!(
+            r#"{{"at":3000,"kind":"gateway","shard":0,"frame":{{"op":0,"t":"READY","s":1,"d":{ready}}}}}"#
+        ),
+        format!(
+            r#"{{"at":3010,"kind":"gateway","shard":0,"frame":{{"op":0,"t":"MESSAGE_CREATE","s":2,"d":{}}}}}"#,
+            message("1043456789012345606", "xxx").replace('\n', " ")
+        ),
+    ];
+    let recording = Recording::parse(&lines.join("\n")).unwrap();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let builder = Client::builder(Token::new(TOKEN).unwrap()).on({
+        let seen = Arc::clone(&seen);
+        move |message: MessageCreate| {
+            let seen = Arc::clone(&seen);
+            async move {
+                seen.lock().unwrap().push(message.id.get());
+                Ok(())
+            }
+        }
+    });
+    let report = Replay::new(recording)
+        .tail(Duration::ZERO)
+        .run(builder)
+        .await;
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [1_043_456_789_012_345_605, 1_043_456_789_012_345_606],
+        "the event of the new session is handled although its seq starts over"
+    );
+    assert_eq!(report.sessions(0), 2);
+    assert_eq!(report.sessions(1), 0);
+    let signals: Vec<_> = report
+        .signals()
+        .iter()
+        .map(rda::record::GatewayEntry::signal)
+        .collect();
+    assert_eq!(
+        signals,
+        [
+            Some(GatewaySignal::Reconnect),
+            Some(GatewaySignal::InvalidSession { resumable: false })
+        ]
     );
 }

@@ -18,8 +18,11 @@ use super::redact::{REDACTED, Redactor};
 
 /// The `format` value of the header line.
 const FORMAT: &str = "rda-recording";
-/// The version of the format this code writes and reads.
-const VERSION: u64 = 1;
+/// The version of the format this code writes.
+const VERSION: u64 = 2;
+/// The oldest version this code reads. Version 1 differs only in having
+/// no Reconnect and Invalid Session frames.
+const OLDEST_VERSION: u64 = 1;
 
 /// The response headers a recording keeps: what the rate limiter and the
 /// body parser read. Everything else (cookies, Cloudflare IDs) is dropped.
@@ -253,7 +256,7 @@ fn api_path(path: &str) -> String {
 /// per line, UTF-8. The first line is the header:
 ///
 /// ```json
-/// {"format":"rda-recording","version":1,"started_at":1767225600000,"keep_content":false}
+/// {"format":"rda-recording","version":2,"started_at":1767225600000,"keep_content":false}
 /// ```
 ///
 /// `started_at` is the wall time the recording started, in Unix
@@ -262,12 +265,16 @@ fn api_path(path: &str) -> String {
 ///
 /// ```json
 /// {"at":12,"kind":"gateway","shard":0,"frame":{"op":0,"t":"MESSAGE_CREATE","s":5,"d":{}}}
+/// {"at":14,"kind":"gateway","shard":0,"frame":{"op":7,"d":null}}
 /// {"at":15,"kind":"rest","method":"POST","route":"/channels/{channel_id}/messages",
 ///  "request":{"json":{}},"status":200,"headers":{"x-ratelimit-remaining":"4"},
 ///  "response":{"json":{}}}
 /// ```
 ///
-/// A gateway entry holds a whole dispatch frame. A REST entry holds the
+/// A gateway entry holds a whole frame: a dispatch (opcode 0), or, since
+/// version 2, a Reconnect (opcode 7) or an Invalid Session (opcode 9,
+/// `d` telling whether the session could be resumed); see
+/// [`GatewayEntry::signal`]. A REST entry holds the
 /// method, the route template (never the raw path; `null` when RDA did
 /// not recognize it), the query (if any), the request and response
 /// bodies (`null` when empty, `{"json": ..}` for JSON, `{"bytes": n}`
@@ -277,12 +284,20 @@ fn api_path(path: &str) -> String {
 /// headers are never recorded. All payloads are redacted (see
 /// [`Redactor`]).
 ///
-/// The version increases when the format changes incompatibly; readers
-/// refuse versions they do not know. New keys may appear in a version and
-/// are ignored by older readers.
+/// The version increases when the format changes; readers refuse
+/// versions newer than they know and read every older one. New keys may
+/// appear in a version and are ignored by older readers.
+///
+/// | Version | Change |
+/// |---|---|
+/// | 1 | Dispatches and REST exchanges |
+/// | 2 | Also Reconnect (opcode 7) and Invalid Session (opcode 9) frames |
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Recording {
+    /// The format version the file was written in (1 or 2); older
+    /// versions lack some kinds of entries (see the table above).
+    pub version: u64,
     /// When the recording started.
     pub started_at: Wall,
     /// Whether message content was kept.
@@ -295,7 +310,7 @@ pub struct Recording {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Entry {
-    /// A gateway dispatch.
+    /// A gateway frame: a dispatch, a Reconnect or an Invalid Session.
     Gateway(GatewayEntry),
     /// A REST exchange.
     Rest(RestEntry),
@@ -311,7 +326,8 @@ impl Entry {
     }
 }
 
-/// A recorded gateway dispatch.
+/// A recorded gateway frame: a dispatch, or a Reconnect or Invalid
+/// Session frame (see [`signal`](Self::signal)).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GatewayEntry {
@@ -323,8 +339,69 @@ pub struct GatewayEntry {
     pub frame: Value,
 }
 
+/// How Discord ended a session or a connection, as recorded in a
+/// [`GatewayEntry`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum GatewaySignal {
+    /// Opcode 7: Discord asked the shard to reconnect and resume its
+    /// session. The events of the session continue after the resume.
+    Reconnect,
+    /// Opcode 9: Discord invalidated the session, or refused to start or
+    /// resume one.
+    InvalidSession {
+        /// Whether the session may be resumed (`d` of the frame). When
+        /// `false`, the shard starts a new session: the events between
+        /// the two sessions are lost, and sequence numbers start over
+        /// after the next `READY`.
+        resumable: bool,
+    },
+}
+
 impl GatewayEntry {
-    /// The event name (`t`), such as `MESSAGE_CREATE`.
+    /// The opcode (`op`): `0` for a dispatch, `7` for a Reconnect, `9` for
+    /// an Invalid Session.
+    pub fn op(&self) -> Option<u64> {
+        self.frame.get("op")?.as_u64()
+    }
+
+    /// Whether the frame is a dispatch (opcode 0), an event for the bot.
+    pub fn is_dispatch(&self) -> bool {
+        self.op() == Some(0)
+    }
+
+    /// The Reconnect or Invalid Session this frame is; `None` for a
+    /// dispatch.
+    ///
+    /// ```
+    /// use rda::record::{GatewaySignal, Recording};
+    ///
+    /// let recording = Recording::parse(concat!(
+    ///     r#"{"format":"rda-recording","version":2,"started_at":0}"#, "\n",
+    ///     r#"{"at":5,"kind":"gateway","shard":0,"frame":{"op":9,"d":false}}"#, "\n",
+    /// ))
+    /// .unwrap();
+    /// let entry = recording.gateway().next().unwrap();
+    /// assert_eq!(
+    ///     entry.signal(),
+    ///     Some(GatewaySignal::InvalidSession { resumable: false })
+    /// );
+    /// ```
+    pub fn signal(&self) -> Option<GatewaySignal> {
+        // discord: developers/events/gateway-events.mdx, "Reconnect"
+        // (`{"op": 7, "d": null}`) and "Invalid Session" (`{"op": 9,
+        // "d": false}`, `d` telling whether the session may be resumed).
+        match self.op()? {
+            7 => Some(GatewaySignal::Reconnect),
+            9 => Some(GatewaySignal::InvalidSession {
+                resumable: self.frame.get("d").and_then(Value::as_bool) == Some(true),
+            }),
+            _ => None,
+        }
+    }
+
+    /// The event name (`t`), such as `MESSAGE_CREATE`; `None` for a
+    /// Reconnect or Invalid Session frame.
     pub fn event(&self) -> Option<&str> {
         self.frame.get("t")?.as_str()
     }
@@ -441,12 +518,13 @@ impl Recording {
             return Err(RecordingError::new(1, "this is not an RDA recording"));
         }
         let version = header.get("version").and_then(Value::as_u64).unwrap_or(0);
-        if version != VERSION {
+        if !(OLDEST_VERSION..=VERSION).contains(&version) {
             return Err(RecordingError::new(
                 1,
                 format!(
-                    "format version {version} is not supported (this RDA reads version \
-                     {VERSION}); read it with the RDA version that recorded it"
+                    "format version {version} is not supported (this RDA reads versions \
+                     {OLDEST_VERSION} to {VERSION}); read it with the RDA version that \
+                     recorded it, or a newer one"
                 ),
             ));
         }
@@ -469,13 +547,15 @@ impl Recording {
             entries.push(entry(&value).map_err(|message| RecordingError::new(number, message))?);
         }
         Ok(Self {
+            version,
             started_at,
             keep_content,
             entries,
         })
     }
 
-    /// The gateway entries, in order.
+    /// The gateway entries (dispatches, Reconnects and Invalid Sessions),
+    /// in order.
     pub fn gateway(&self) -> impl Iterator<Item = &GatewayEntry> {
         self.entries.iter().filter_map(|entry| match entry {
             Entry::Gateway(entry) => Some(entry),

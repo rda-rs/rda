@@ -515,6 +515,67 @@ impl task::FrameTap for Tapped {
             .unwrap()
             .push((shard, String::from_utf8_lossy(frame).into_owned()));
     }
+
+    fn control(&self, shard: u32, frame: &bytes::Bytes) {
+        self.0
+            .lock()
+            .unwrap()
+            .push((shard, format!("control {}", String::from_utf8_lossy(frame))));
+    }
+}
+
+impl Tapped {
+    /// Waits until the tap saw `count` frames; returns them.
+    async fn wait_for(&self, count: usize) -> Vec<(u32, String)> {
+        timeout(LIMIT, async {
+            loop {
+                let seen = self.0.lock().unwrap().clone();
+                if seen.len() >= count {
+                    return seen;
+                }
+                RealClock::new().sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the tap sees the frames")
+    }
+}
+
+#[tokio::test]
+async fn the_frame_tap_sees_reconnect_and_invalid_session_frames() {
+    let gateway = FakeGateway::start().await.unwrap();
+    let tapped = Arc::new(Tapped::default());
+    let tap: Arc<dyn task::FrameTap> = Arc::clone(&tapped) as _;
+    let mut shard = spawn_options(&gateway, |options| options.tap = Some(tap));
+
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    next_dispatch(&mut shard.events).await;
+    connection.request_reconnect().await.unwrap();
+    // The shard reconnects and resumes, where the next signal arrives.
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(6))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.invalid_session(false).await.unwrap();
+
+    let tapped = tapped.wait_for(3).await;
+    assert!(tapped[0].1.contains(r#""t":"READY""#), "{tapped:?}");
+    assert!(tapped[1].1.starts_with("control "), "{tapped:?}");
+    assert!(tapped[1].1.contains(r#""op":7"#), "{tapped:?}");
+    assert_eq!(tapped[1].0, 0);
+    assert!(tapped[2].1.starts_with("control "), "{tapped:?}");
+    assert!(tapped[2].1.contains(r#""op":9"#), "{tapped:?}");
+    assert!(tapped[2].1.contains("false"), "{tapped:?}");
+    shard.cancel.cancel();
+    timeout(LIMIT, shard.task).await.unwrap().unwrap();
 }
 
 #[tokio::test]

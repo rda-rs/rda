@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rda::record::{Body, Entry, RecordOptions, Recorder, Recording};
+use rda::record::{Body, Entry, GatewaySignal, RecordOptions, Recorder, Recording};
 use rda_base::time::{Clock as _, Wall};
 use rda_http::api::MessageCreateRequest;
 use rda_http::client::Http;
@@ -179,8 +179,8 @@ async fn a_recording_stops_at_its_size_limit_and_old_ones_expire() {
 #[test]
 fn unknown_versions_and_torn_lines_are_handled() {
     let error =
-        Recording::parse(r#"{"format":"rda-recording","version":2,"started_at":0}"#).unwrap_err();
-    assert!(error.to_string().contains("version 2"), "{error}");
+        Recording::parse(r#"{"format":"rda-recording","version":3,"started_at":0}"#).unwrap_err();
+    assert!(error.to_string().contains("version 3"), "{error}");
     let error = Recording::parse(r#"{"format":"other"}"#).unwrap_err();
     assert!(
         error.to_string().contains("not an RDA recording"),
@@ -195,5 +195,41 @@ fn unknown_versions_and_torn_lines_are_handled() {
     ))
     .unwrap();
     assert_eq!(recording.started_at, Wall::from_unix_millis(5));
+    assert_eq!(recording.version, 1, "version 1 files still load");
     assert_eq!(recording.entries.len(), 1, "the torn last line is ignored");
+}
+
+#[tokio::test]
+async fn reconnect_and_invalid_session_frames_are_recorded() {
+    let dir = dir("record-signals");
+    let clock = Arc::new(TestClock::new(Wall::from_unix_millis(1_767_225_600_000)));
+    let recorder = Recorder::start_with_clock(RecordOptions::new(&dir), clock.clone()).unwrap();
+    let tap = recorder.tap();
+    tap.dispatch(
+        0,
+        &Bytes::from_static(br#"{"op":0,"t":"READY","s":1,"d":{}}"#),
+    );
+    tap.control(0, &Bytes::from_static(br#"{"op":7,"d":null}"#));
+    tap.control(0, &Bytes::from_static(br#"{"op":9,"d":true}"#));
+    tap.control(1, &Bytes::from_static(br#"{"op":9,"d":false}"#));
+
+    let recording = entries(recorder.path(), 4).await;
+    assert_eq!(recording.version, 2);
+    let signals: Vec<_> = recording
+        .gateway()
+        .map(|entry| (entry.shard, entry.signal()))
+        .collect();
+    assert_eq!(
+        signals,
+        [
+            (0, None),
+            (0, Some(GatewaySignal::Reconnect)),
+            (0, Some(GatewaySignal::InvalidSession { resumable: true })),
+            (1, Some(GatewaySignal::InvalidSession { resumable: false })),
+        ]
+    );
+    let gateway: Vec<_> = recording.gateway().collect();
+    assert!(gateway[0].is_dispatch());
+    assert!(!gateway[1].is_dispatch());
+    assert_eq!(gateway[1].event(), None);
 }

@@ -126,8 +126,9 @@ pub struct ShardOptions {
     /// reports nothing.
     pub metrics: Option<Arc<dyn MetricsSink>>,
     /// Sees every dispatch frame the shard accepts, decompressed, before it
-    /// is processed: for a recorder of the gateway stream. `None` (the
-    /// default) shows the frames to no one.
+    /// is processed, and every Reconnect and Invalid Session frame: for a
+    /// recorder of the gateway stream. `None` (the default) shows the
+    /// frames to no one.
     pub tap: Option<Arc<dyn FrameTap>>,
     /// Decides which dispatch frames the shard passes on; refused frames
     /// are dropped as handled. For two generations of shards running side
@@ -167,6 +168,19 @@ pub trait FrameTap: fmt::Debug + Send + Sync + 'static {
     /// Shard `shard` accepted the dispatch `frame` (the whole gateway
     /// payload, `{"op":0,"t":..,"s":..,"d":..}`).
     fn dispatch(&self, shard: u32, frame: &Bytes);
+
+    /// Shard `shard` received a Reconnect (`{"op":7,"d":null}`) or an
+    /// Invalid Session (`{"op":9,"d":<resumable>}`) `frame`, the two
+    /// frames with which Discord ends a session or a connection. Runs on
+    /// the IO task before the shard acts on the frame, in arrival order
+    /// with the dispatches, under the same rules as
+    /// [`dispatch`](Self::dispatch).
+    ///
+    /// The default does nothing, so a tap that only wants dispatches
+    /// implements [`dispatch`](Self::dispatch) alone.
+    fn control(&self, shard: u32, frame: &Bytes) {
+        let _ = (shard, frame);
+    }
 }
 
 impl ShardOptions {
@@ -1186,6 +1200,14 @@ impl Shard {
         };
         if let Some(metrics) = &self.metrics {
             metrics.frame(envelope.op, envelope.event_name(&frame), &self.session);
+        }
+        // discord: developers/events/gateway-events.mdx, "Reconnect" (opcode
+        // 7) and "Invalid Session" (opcode 9, `d` says whether the session
+        // may be resumed).
+        if matches!(envelope.op, 7 | 9)
+            && let Some(tap) = &self.tap
+        {
+            tap.control(self.number, &frame);
         }
         // discord: developers/events/gateway.mdx, "Sending Heartbeats":
         // opcode 11 acknowledges a heartbeat.

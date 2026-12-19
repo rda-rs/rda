@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Recordings (`rda::record`) now hold the gateway's Reconnect (opcode 7)
+  and Invalid Session (opcode 9) frames as well as dispatches, in format
+  version 2; version 1 files still load. `GatewayEntry::signal` tells
+  them apart (`GatewaySignal::Reconnect`,
+  `GatewaySignal::InvalidSession { resumable }`), and the new
+  `FrameTap::control` hook (a default method) shows these frames to a
+  tap. A replay (`rda_test::replay`) starts a new session epoch on every
+  later `READY` of a shard, so events after a lost session are handled
+  in order, and lists the frames in `ReplayReport::signals` with
+  `ReplayReport::sessions(shard)`.
+
 - `rda_postgres::PostgresLedger` (`PostgresStore::ledger()`), a
   transactional consumable ledger: `begin_credit` opens a transaction
   that holds the entitlement (an advisory lock; `CreditStart::Busy`

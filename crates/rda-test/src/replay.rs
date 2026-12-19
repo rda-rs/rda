@@ -44,6 +44,13 @@
 //!   out (only `retry-after` and the 429 scope stay), so the replay does
 //!   not wait for recorded buckets. A call the recording has no answer
 //!   for gets a `404` and shows up as unexpected in the report.
+//! - Reconnects and invalidated sessions replay as sessions: each `READY`
+//!   after the first on a shard starts a new session epoch, as a live
+//!   shard does after an Invalid Session that could not be resumed, so
+//!   events after it order after the old session's even though their
+//!   sequence numbers start over. Reconnect and Invalid Session frames
+//!   (recordings of format version 2) are not delivered to the bot; they
+//!   are listed in [`ReplayReport::signals`].
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
@@ -53,7 +60,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rda::client::ClientBuilder;
-use rda::record::{Body, Recording, Redactor, RestEntry};
+use rda::record::{Body, GatewayEntry, Recording, Redactor, RestEntry};
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall};
 use rda_gateway::pipeline::watermark::SeqToken;
@@ -144,6 +151,8 @@ impl Replay {
         let deliveries = take(&deliveries, &running).await;
 
         let mut now = Duration::ZERO;
+        let mut sessions = ShardSessions::default();
+        let mut signals = Vec::new();
         for (index, entry) in self.recording.gateway().enumerate() {
             if running.is_finished() {
                 break;
@@ -152,13 +161,26 @@ impl Replay {
                 clock.advance(entry.at - now).await;
                 now = entry.at;
             }
+            if entry.signal().is_some() {
+                signals.push(entry.clone());
+                continue;
+            }
             let Some(event) = entry.event() else { continue };
+            let epoch = sessions.epoch(entry.shard, event == "READY");
             let seq = entry.seq().unwrap_or(index as u64 + 1);
             let raw = Bytes::from(entry.frame.to_string());
-            let envelope =
-                EventEnvelope::new(entry.shard, "replay", 1, seq, 0, event, raw, clock.wall());
+            let envelope = EventEnvelope::new(
+                entry.shard,
+                "replay",
+                epoch,
+                seq,
+                0,
+                event,
+                raw,
+                clock.wall(),
+            );
             let done = Arc::new(AtomicBool::new(false));
-            let token = SeqToken::external(1, seq, {
+            let token = SeqToken::external(epoch, seq, {
                 let done = Arc::clone(&done);
                 move || done.store(true, Ordering::Release)
             });
@@ -195,7 +217,29 @@ impl Replay {
             calls: transport.calls(),
             started_at: self.recording.started_at,
             keep_content,
+            signals,
+            sessions: sessions.epochs,
         }
+    }
+}
+
+/// The session epoch of each shard during a replay.
+#[derive(Default)]
+struct ShardSessions {
+    /// The current epoch of each shard that delivered an event.
+    epochs: BTreeMap<u32, u64>,
+}
+
+impl ShardSessions {
+    /// The epoch of the next event of `shard`: a `READY` (`ready`) after
+    /// the shard's first event starts a new session, as a live shard's
+    /// epoch counts up with every `READY`.
+    fn epoch(&mut self, shard: u32, ready: bool) -> u64 {
+        let epoch = self.epochs.entry(shard).or_insert(0);
+        if *epoch == 0 || ready {
+            *epoch += 1;
+        }
+        *epoch
     }
 }
 
@@ -449,6 +493,8 @@ pub struct ReplayReport {
     calls: Vec<ReplayedCall>,
     started_at: Wall,
     keep_content: bool,
+    signals: Vec<GatewayEntry>,
+    sessions: BTreeMap<u32, u64>,
 }
 
 /// One way the replayed REST calls differ from the recorded ones.
@@ -551,6 +597,21 @@ impl ReplayReport {
     /// The wall time the replay started at: the recording's start.
     pub fn started_at(&self) -> Wall {
         self.started_at
+    }
+
+    /// The Reconnect and Invalid Session frames of the recording, in
+    /// order (see [`GatewayEntry::signal`]). They are not delivered to the
+    /// bot; a recording of format version 1 has none.
+    pub fn signals(&self) -> &[GatewayEntry] {
+        &self.signals
+    }
+
+    /// How many sessions `shard` went through in the replay: 1 for a
+    /// shard whose events all belong to one session, one more for every
+    /// later `READY` (a new session after an Invalid Session that could
+    /// not be resumed, or after a restart); 0 for a shard with no events.
+    pub fn sessions(&self, shard: u32) -> u64 {
+        self.sessions.get(&shard).copied().unwrap_or(0)
     }
 
     /// How the replayed calls differ from the recorded ones.

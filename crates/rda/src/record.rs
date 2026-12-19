@@ -1,9 +1,10 @@
 //! Recording a running bot's traffic to a file, redacted, so a production
 //! incident can be replayed in a test (feature `record`).
 //!
-//! A [`Recorder`] writes every gateway dispatch the bot receives and every
-//! REST exchange it makes to a [recording file](Recording), with
-//! timestamps. `rda_test::replay` (feature `replay` of `rda-test`) feeds
+//! A [`Recorder`] writes every gateway dispatch the bot receives, every
+//! Reconnect and Invalid Session frame with which Discord ended a
+//! connection or session, and every REST exchange the bot makes to a
+//! [recording file](Recording), with timestamps. `rda_test::replay` (feature `replay` of `rda-test`) feeds
 //! a recording to a bot under test with a fake clock and compares the REST
 //! calls it makes with the recorded ones.
 //!
@@ -35,7 +36,7 @@
 //! # File format
 //!
 //! See [`Recording`]: JSON Lines, a header line with the format version,
-//! then one line per gateway dispatch or REST exchange.
+//! then one line per gateway frame or REST exchange.
 
 mod format;
 pub mod redact;
@@ -55,7 +56,7 @@ use rda_gateway::shard::task::FrameTap;
 use rda_http::transport::{Transport, TransportError};
 use rda_rt::tokio::RealClock;
 
-pub use format::{Body, Entry, GatewayEntry, Recording, RecordingError, RestEntry};
+pub use format::{Body, Entry, GatewayEntry, GatewaySignal, Recording, RecordingError, RestEntry};
 pub use redact::Redactor;
 
 use format::Item;
@@ -253,7 +254,8 @@ impl Recorder {
         })
     }
 
-    /// The tap that records a shard's dispatches, for
+    /// The tap that records a shard's dispatches and its Reconnect and
+    /// Invalid Session frames, for
     /// [`ShardOptions::tap`](rda_gateway::shard::task::ShardOptions::tap).
     pub fn tap(&self) -> Arc<dyn FrameTap> {
         Arc::new(self.clone())
@@ -293,6 +295,10 @@ impl FrameTap for Recorder {
             shard,
             frame: frame.clone(),
         });
+    }
+
+    fn control(&self, shard: u32, frame: &Bytes) {
+        self.dispatch(shard, frame);
     }
 }
 

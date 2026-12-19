@@ -55,8 +55,10 @@ Client::from_env()?
 
 The recorder writes one file per start, named
 `rda-recording-<start time>-<process id>.jsonl`, with every gateway
-dispatch the shards receive and every REST exchange the client makes,
-each with the time since the start. If you build the REST client yourself
+dispatch the shards receive, every Reconnect (opcode 7) and Invalid
+Session (opcode 9) frame with which Discord ended a connection or a
+session, and every REST exchange the client makes, each with the time
+since the start. If you build the REST client yourself
 and run with `run_with_http`, wrap its transport with
 `recorder.transport(..)` so REST is recorded as well.
 
@@ -98,12 +100,14 @@ default) are deleted when the next recorder starts.
 ### The file format
 
 Recordings are [JSON Lines](https://jsonlines.org). The first line is a
-header with the format version; the reader refuses versions it does not
-know.
+header with the format version; the reader reads every version up to its
+own and refuses newer ones. Version 2 added the Reconnect and Invalid
+Session frames; version 1 files still load.
 
 ```json
-{"format":"rda-recording","version":1,"started_at":1767225600000,"keep_content":false}
+{"format":"rda-recording","version":2,"started_at":1767225600000,"keep_content":false}
 {"at":12,"kind":"gateway","shard":0,"frame":{"op":0,"t":"MESSAGE_CREATE","s":5,"d":{...}}}
+{"at":14,"kind":"gateway","shard":0,"frame":{"op":9,"d":false}}
 {"at":15,"kind":"rest","method":"POST","route":"/channels/{channel_id}/messages","request":{"json":{...}},"status":200,"headers":{"x-ratelimit-remaining":"4"},"response":{"json":{...}}}
 ```
 
@@ -143,6 +147,12 @@ How a replay runs:
   the same file make the same calls.
 - REST calls are answered with the recorded responses (per method and
   route, in order). Calls the recording has no answer for get a `404`.
+- Reconnects and lost sessions replay as they happened: each `READY`
+  after the first on a shard starts a new session, so the events after an
+  Invalid Session that could not be resumed are handled even though their
+  sequence numbers start over. Reconnect and Invalid Session frames are
+  not delivered to the bot; `report.signals()` lists them and
+  `report.sessions(shard)` counts the sessions a shard went through.
 - `report.differences()` lists recorded calls the bot did not make, calls
   it made that are not recorded, and calls whose body changed.
   `assert_same_rest()` panics with that list:
