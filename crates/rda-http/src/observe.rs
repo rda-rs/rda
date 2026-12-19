@@ -108,6 +108,21 @@ impl RestMetrics {
         }
     }
 
+    /// How many requests now wait for the breakers in gateway-only mode.
+    pub(crate) fn gateway_only_queued(&self, waiting: usize) {
+        if let Some(sink) = self.sink() {
+            sink.set(metrics::REST_GATEWAY_ONLY_QUEUED, &[], waiting as f64);
+        }
+    }
+
+    /// A request that waited in gateway-only mode was given up: `reason`
+    /// is `expired` or `queue_full`.
+    pub(crate) fn gateway_only_dropped(&self, reason: &'static str) {
+        if let Some(sink) = self.sink() {
+            sink.increment(metrics::REST_GATEWAY_ONLY_DROPPED_TOTAL, &[reason]);
+        }
+    }
+
     /// How long a request of `priority` waited for the rate limiter.
     pub(crate) fn waited(&self, priority: Priority, waited: Duration) {
         if let Some(sink) = self.sink() {

@@ -385,6 +385,15 @@ metrics! {
     /// The state of a REST circuit breaker: `0` closed, `1` half-open, `2`
     /// open.
     REST_CIRCUIT_STATE = "rest_circuit_state", Gauge, ["class"];
+    /// Message sends, edits and reactions waiting for the REST circuit
+    /// breakers to close while the bot is gateway-only (every bot-token
+    /// request is refused).
+    REST_GATEWAY_ONLY_QUEUED = "rest_gateway_only_queued", Gauge, [];
+    /// Requests that waited while the bot was gateway-only and were given
+    /// up, by reason: `expired` (the breakers stayed open past the
+    /// request's wait, at most 30 seconds) or `queue_full` (1,000 requests
+    /// were already waiting).
+    REST_GATEWAY_ONLY_DROPPED_TOTAL = "rest_gateway_only_dropped_total", Counter, ["reason"];
     /// Responses that looked like a Cloudflare ban.
     CLOUDFLARE_BAN_TOTAL = "cloudflare_ban_total", Counter, [];
     /// Failed DNS lookups.

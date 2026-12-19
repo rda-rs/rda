@@ -1143,6 +1143,22 @@ for five groups of routes (`messages`, `members`, `guild-admin`,
   `rda_degraded_mode{mode="gateway_only"}`): events still arrive, but
   REST calls fail. The bot stays ready, since restarting it would not
   help.
+- While the bot is gateway-only, its replies are held back instead of
+  failing at once: sending a message (`POST
+  /channels/{channel_id}/messages`), editing one (`PATCH
+  /channels/{channel_id}/messages/{message_id}`) and adding or removing
+  its own reaction (`PUT`/`DELETE
+  .../reactions/{emoji_name}/@me`) wait for the breakers to close. Each
+  waits at most its `max_wait` (10 seconds for a handler's request by
+  default) and never more than 30 seconds, and at most 1,000 requests
+  wait at a time; past either limit the request fails with
+  `HttpError::CircuitOpen`. As soon as a probe succeeds, the waiting
+  requests go out. Webhook messages, every other route and requests
+  whose own group alone is open still fail at once. The waiting requests
+  are the `rda_rest_gateway_only_queued` gauge; those given up count in
+  `rda_rest_gateway_only_dropped_total{reason}` (`expired`,
+  `queue_full`). If drops keep rising during an outage, the bot is
+  answering more than it can hold; the users see no reply.
 - Downloads from Discord's CDN (`Http::download`, attachment helpers)
   have a breaker of their own, `cdn`, under the same rules. A CDN outage
   never stops API requests, and an API outage never stops downloads or
@@ -1255,6 +1271,7 @@ What the bot exports, and where each value comes from:
 | | `rda_rest_invalid_requests_window` | on each scrape |
 | | `rda_rest_coalesced_total{route}` | per `GET` that joined an identical one already in flight instead of being sent |
 | | `rda_rest_circuit_state{class}` | when a [circuit breaker](#rest-outages-and-circuit-breakers) changes state |
+| | `rda_rest_gateway_only_queued`, `rda_rest_gateway_only_dropped_total{reason}` | when a message send, edit or reaction starts or stops [waiting for the breakers](#rest-outages-and-circuit-breakers) while the bot is gateway-only, and per one given up (`expired`, `queue_full`) |
 | Executor | `rda_executor_active_keys` | on each scrape |
 | | `rda_executor_key_queue_depth` | per event queued: how many events its key (channel, guild, member) then has waiting, the new one included |
 | | `rda_executor_key_stuck_total` | per event handler that held its key longer than 3 seconds, so the key's later events waited; move slow work into a task of its own |

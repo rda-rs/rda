@@ -32,6 +32,37 @@
 //! breaker: they have a hard deadline, and a response to a user is always
 //! worth trying.
 //!
+//! # Gateway-only mode
+//!
+//! When the breaker of the host is open, or the breakers of all five route
+//! groups are, no bot-token request can go out: the bot is in the
+//! *gateway-only* degraded mode
+//! ([`Http::rest_unavailable`](crate::client::Http::rest_unavailable)). It
+//! still receives events, and the messages it sends in reply to them are
+//! worth sending a little late. Requests on these routes, sent with the
+//! bot token, therefore wait for the breakers to let them through instead
+//! of failing at once:
+//!
+//! - `POST /channels/{channel_id}/messages` (sending a message),
+//! - `PATCH /channels/{channel_id}/messages/{message_id}` (editing one),
+//! - `PUT` and `DELETE`
+//!   `/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me`
+//!   (adding and removing the bot's own reaction).
+//!
+//! Such a request waits at most its `max_wait`, and never longer than
+//! 30 seconds; at most 1,000 requests of one client wait at a time. It
+//! wakes as soon as a breaker closes, and when a breaker's open time is
+//! over it may itself go out as the probe (and then returns whatever
+//! Discord answered). Past either limit it fails with
+//! [`HttpError::CircuitOpen`](crate::error::HttpError::CircuitOpen) like
+//! any other refused request. Dropping the request's future stops the wait
+//! and frees its place. Every other route keeps failing at once, and a
+//! request whose own route group alone is open (the bot is not
+//! gateway-only) fails at once too. The waiting requests are reported by
+//! the [`REST_GATEWAY_ONLY_QUEUED`](rda_base::metrics::REST_GATEWAY_ONLY_QUEUED)
+//! gauge, and those given up by
+//! [`REST_GATEWAY_ONLY_DROPPED_TOTAL`](rda_base::metrics::REST_GATEWAY_ONLY_DROPPED_TOTAL).
+//!
 //! All timing uses the client's [`Clock`](rda_base::time::Clock), so tests
 //! drive breakers with a test clock. The state of every breaker is reported
 //! by the [`REST_CIRCUIT_STATE`](rda_base::metrics::REST_CIRCUIT_STATE)
@@ -207,6 +238,31 @@ impl CircuitState {
             Self::Open => 2.0,
         }
     }
+}
+
+/// The longest a request waits for the breakers in gateway-only mode.
+pub(crate) const GATEWAY_ONLY_MAX_WAIT: Duration = Duration::from_secs(30);
+/// How many requests of one client may wait in gateway-only mode at once.
+pub(crate) const GATEWAY_ONLY_QUEUE: usize = 1000;
+
+/// Whether a request on `route` waits for the breakers in gateway-only
+/// mode instead of failing at once: the bot's own message sends, edits and
+/// reactions; see the [module docs](self#gateway-only-mode).
+pub(crate) fn waits_in_gateway_only(route: &Route) -> bool {
+    use crate::route::Method;
+    const MESSAGES: &str = "/channels/{channel_id}/messages";
+    const MESSAGE: &str = "/channels/{channel_id}/messages/{message_id}";
+    const OWN_REACTION: &str =
+        "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me";
+    if route.kind() != RouteKind::Standard {
+        return false;
+    }
+    matches!(
+        (route.method(), route.template()),
+        (Method::Post, MESSAGES)
+            | (Method::Patch, MESSAGE)
+            | (Method::Put | Method::Delete, OWN_REACTION)
+    )
 }
 
 /// What a breaker says about a request that wants to go out.
@@ -456,6 +512,36 @@ mod tests {
                 "cdn"
             ]
         );
+    }
+
+    #[test]
+    fn only_the_bots_message_sends_wait_in_gateway_only_mode() {
+        let waits = |method, template: &'static str, kind| {
+            waits_in_gateway_only(&Route::new(
+                method,
+                template,
+                Major::None,
+                kind,
+                template.to_owned(),
+            ))
+        };
+        let standard = RouteKind::Standard;
+        let messages = "/channels/{channel_id}/messages";
+        let message = "/channels/{channel_id}/messages/{message_id}";
+        let reaction = "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me";
+        assert!(waits(Method::Post, messages, standard));
+        assert!(waits(Method::Patch, message, standard));
+        assert!(waits(Method::Put, reaction, standard));
+        assert!(waits(Method::Delete, reaction, standard));
+        assert!(!waits(Method::Get, messages, standard));
+        assert!(!waits(Method::Delete, message, standard));
+        assert!(!waits(Method::Get, "/users/@me", standard));
+        assert!(!waits(Method::Post, messages, RouteKind::OAuth));
+        assert!(!waits(
+            Method::Post,
+            "/webhooks/{webhook_id}/{webhook_token}",
+            RouteKind::Webhook
+        ));
     }
 
     #[test]

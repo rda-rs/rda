@@ -1,14 +1,18 @@
 //! REST circuit breakers against the mock Discord API, on a test clock.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use bytes::Bytes;
 use rda_base::metrics::{self, Registry};
-use rda_base::time::{Wall, secs};
+use rda_base::rt::BoxFuture;
+use rda_base::time::{Clock, Mono, Wall, secs};
 use rda_http::circuit::{CircuitClass, CircuitState};
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::route::{Major, Method, Route, RouteKind};
+use rda_http::transport::{Transport, TransportError};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -20,11 +24,15 @@ const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callb
 const WAIT: Duration = Duration::from_secs(60);
 
 fn client(discord: &MockDiscord, breakers: bool) -> (Http, TestClock, Arc<Registry>) {
+    client_on(discord.transport(), breakers)
+}
+
+fn client_on(transport: Arc<dyn Transport>, breakers: bool) -> (Http, TestClock, Arc<Registry>) {
     let clock = TestClock::new(Wall::from_unix_millis(0));
     let runtime = TokioRuntime::new(TaskTracker::new());
     let registry = Arc::new(Registry::new());
     let (http, _task) = Http::builder(Token::new("test.token").unwrap())
-        .transport(discord.transport())
+        .transport(transport)
         .metrics(registry.clone())
         .circuit_breakers(breakers)
         .build(&runtime, Arc::new(clock.clone()))
@@ -340,4 +348,237 @@ async fn a_guild_answering_403_ten_times_a_minute_is_paused() {
     clock.advance(secs(300)).await;
     let again = http.request(&roles(1), None, WAIT).await.unwrap_err();
     assert_eq!(again.status(), Some(403));
+}
+
+fn queued(registry: &Registry) -> Option<f64> {
+    registry.value(metrics::REST_GATEWAY_ONLY_QUEUED, &[])
+}
+
+fn dropped(registry: &Registry, reason: &str) -> Option<f64> {
+    registry.value(metrics::REST_GATEWAY_ONLY_DROPPED_TOTAL, &[reason])
+}
+
+/// Yields (without letting the paused clock move) until `count` requests
+/// wait in gateway-only mode.
+async fn wait_queued(registry: &Registry, count: f64) {
+    for _ in 0..100_000 {
+        if queued(registry) == Some(count) {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+    panic!(
+        "{count} requests never waited; the gauge reads {:?}",
+        queued(registry)
+    );
+}
+
+/// Fails every request on the messages group until the host's breaker
+/// opens with the group's: the bot is gateway-only.
+async fn go_gateway_only(discord: &MockDiscord, http: &Http) {
+    discord.respond_always(
+        Method::Get,
+        MESSAGES,
+        MockResponse::error(500, 0, "500: Internal Server Error"),
+    );
+    fail_until_open(http).await;
+    assert!(http.rest_unavailable());
+}
+
+/// Sends a message on a task of its own; resolves to the outcome and the
+/// moment it ended.
+fn spawn_send(
+    http: &Http,
+    clock: &TestClock,
+) -> tokio::task::JoinHandle<(Result<rda_http::client::RawResponse, HttpError>, Mono)> {
+    let (http, clock) = (http.clone(), clock.clone());
+    tokio::spawn(async move {
+        let outcome = http.request(&messages(Method::Post), None, WAIT).await;
+        (outcome, clock.mono())
+    })
+}
+
+/// The mock Discord API, answering one second late once `slow` is set.
+struct Slow {
+    inner: Arc<dyn Transport>,
+    slow: Arc<AtomicBool>,
+    clock: TestClock,
+}
+
+impl Transport for Slow {
+    fn send(
+        &self,
+        request: http::Request<Bytes>,
+    ) -> BoxFuture<'static, Result<http::Response<Bytes>, TransportError>> {
+        let slow = self.slow.load(Ordering::SeqCst);
+        let response = self.inner.send(request);
+        let delay = slow.then(|| self.clock.sleep(Duration::from_millis(500)));
+        Box::pin(async move {
+            if let Some(delay) = delay {
+                delay.await;
+            }
+            response.await
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn gateway_only_messages_wait_for_the_breakers_to_close() {
+    let discord = MockDiscord::new();
+    let slow = Arc::new(AtomicBool::new(false));
+    let transport = Arc::new(Slow {
+        inner: discord.transport(),
+        slow: slow.clone(),
+        clock: TestClock::new(Wall::from_unix_millis(0)),
+    });
+    let (http, clock, registry) = client_on(transport, true);
+    go_gateway_only(&discord, &http).await;
+    discord.respond_always(Method::Post, MESSAGES, MockResponse::json(200, "{}"));
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+
+    let started = clock.mono();
+    let first = spawn_send(&http, &clock);
+    let second = spawn_send(&http, &clock);
+    wait_queued(&registry, 2.0).await;
+    assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 0);
+    // Interaction responses do not wait behind them.
+    http.request(&callback(), None, WAIT).await.unwrap();
+    assert_eq!(clock.mono(), started);
+    // From now on Discord answers half a second late, the probe too: the
+    // other waiter, refused while the probe is in flight, would sleep a
+    // second, but wakes when the probe's answer closes the breakers.
+    slow.store(true, Ordering::SeqCst);
+
+    // When the open time is over, one of them goes out as the probe; its
+    // success closes the breakers and wakes the other at once.
+    let (outcome, first_done) = first.await.unwrap();
+    outcome.unwrap();
+    let (outcome, second_done) = second.await.unwrap();
+    outcome.unwrap();
+    let (probe_done, other_done) = (first_done.min(second_done), first_done.max(second_done));
+    let waited = probe_done.saturating_duration_since(started);
+    assert!(
+        waited > Duration::from_millis(500) && waited <= secs(15) + Duration::from_millis(500),
+        "{waited:?}"
+    );
+    // The other one went out when the probe's answer closed the breakers,
+    // and took half a second itself.
+    assert_eq!(
+        other_done.saturating_duration_since(probe_done),
+        Duration::from_millis(500),
+        "woken by the close, not by its timer"
+    );
+    assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 2);
+    assert!(!http.rest_unavailable());
+    assert_eq!(
+        http.circuit_state(CircuitClass::DiscordHost),
+        CircuitState::Closed
+    );
+    assert_eq!(queued(&registry), Some(0.0));
+    assert_eq!(dropped(&registry, "expired"), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn gateway_only_messages_give_up_after_thirty_seconds() {
+    let discord = MockDiscord::new();
+    let (http, clock, registry) = client(&discord, true);
+    go_gateway_only(&discord, &http).await;
+    // Two failed probes: the breakers now stay open for 60 seconds.
+    for wait in [15, 30] {
+        clock.advance(secs(wait)).await;
+        let probe = http.request(&messages(Method::Get), None, WAIT).await;
+        assert_eq!(probe.unwrap_err().status(), Some(500));
+    }
+
+    let started = clock.mono();
+    let refused = http.request(&messages(Method::Post), None, WAIT).await;
+    assert_eq!(clock.mono().saturating_duration_since(started), secs(30));
+    assert!(
+        matches!(refused, Err(HttpError::CircuitOpen { retry_after, .. }) if retry_after == secs(30)),
+        "{refused:?}"
+    );
+    assert_eq!(dropped(&registry, "expired"), Some(1.0));
+
+    // A shorter `max_wait` gives up sooner.
+    let started = clock.mono();
+    let refused = http.request(&messages(Method::Post), None, secs(5)).await;
+    assert!(matches!(refused, Err(HttpError::CircuitOpen { .. })));
+    assert_eq!(clock.mono().saturating_duration_since(started), secs(5));
+    assert_eq!(dropped(&registry, "expired"), Some(2.0));
+    assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 0);
+    assert_eq!(queued(&registry), Some(0.0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_full_gateway_only_queue_refuses_at_once_and_cancelled_waits_leave_it() {
+    let discord = MockDiscord::new();
+    let (http, clock, registry) = client(&discord, true);
+    go_gateway_only(&discord, &http).await;
+    let waiters: Vec<_> = (0..1000).map(|_| spawn_send(&http, &clock)).collect();
+    wait_queued(&registry, 1000.0).await;
+
+    let started = clock.mono();
+    let refused = http.request(&messages(Method::Post), None, WAIT).await;
+    assert!(
+        matches!(refused, Err(HttpError::CircuitOpen { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(clock.mono(), started, "refused without waiting");
+    assert_eq!(dropped(&registry, "queue_full"), Some(1.0));
+
+    // Dropping a waiting request frees its place.
+    for waiter in &waiters {
+        waiter.abort();
+    }
+    wait_queued(&registry, 0.0).await;
+    for waiter in waiters {
+        assert!(waiter.await.unwrap_err().is_cancelled());
+    }
+    assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 0);
+    assert_eq!(dropped(&registry, "expired"), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn other_routes_and_a_single_open_group_still_fail_fast() {
+    let discord = MockDiscord::new();
+    let (http, clock, registry) = client(&discord, true);
+    discord.respond_always(Method::Get, ME, MockResponse::json(200, "{}"));
+    for _ in 0..25 {
+        http.request(&me(), None, WAIT).await.unwrap();
+    }
+    discord.respond_always(
+        Method::Get,
+        MESSAGES,
+        MockResponse::error(500, 0, "500: Internal Server Error"),
+    );
+    fail_until_open(&http).await;
+    // Only the messages group is open: the bot is not gateway-only, so a
+    // message send fails at once.
+    assert!(!http.rest_unavailable());
+    let started = clock.mono();
+    let refused = http.request(&messages(Method::Post), None, WAIT).await;
+    assert!(matches!(refused, Err(HttpError::CircuitOpen { .. })));
+    assert_eq!(clock.mono(), started);
+
+    // Gateway-only: every route but message sends still fails at once,
+    // and so does a message send that may not wait.
+    let discord = MockDiscord::new();
+    let (http, clock, registry_b) = client(&discord, true);
+    go_gateway_only(&discord, &http).await;
+    let started = clock.mono();
+    for (route, max_wait) in [
+        (me(), WAIT),
+        (messages(Method::Get), WAIT),
+        (messages(Method::Post), Duration::ZERO),
+    ] {
+        let refused = http.request(&route, None, max_wait).await;
+        assert!(
+            matches!(refused, Err(HttpError::CircuitOpen { .. })),
+            "{route}: {refused:?}"
+        );
+    }
+    assert_eq!(clock.mono(), started);
+    for registry in [&registry, &registry_b] {
+        assert_eq!(queued(registry), None, "nothing waited");
+    }
 }

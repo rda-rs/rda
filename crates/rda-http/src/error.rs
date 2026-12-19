@@ -91,6 +91,11 @@ pub enum HttpError {
     /// side lately (`5xx`, timeouts) that the request was not sent, and is
     /// not retried. Try again after `retry_after`; the breaker closes once a
     /// probe request gets through.
+    ///
+    /// While the bot is gateway-only, a message send, edit or own reaction
+    /// gets it only after waiting for the breakers up to its `max_wait`
+    /// (at most 30 seconds), or at once when 1,000 such requests already
+    /// wait; see the [circuit module](crate::circuit#gateway-only-mode).
     CircuitOpen {
         /// The route, as `METHOD /template`.
         route: String,

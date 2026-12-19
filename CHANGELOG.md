@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- While the bot is gateway-only (the REST host's circuit breaker, or all
+  five route groups', is open), message sends, edits and the bot's own
+  reactions with the bot token wait for the breakers to close instead of
+  failing at once: up to the request's `max_wait`, at most 30 seconds,
+  with at most 1,000 waiting requests per client. They wake as soon as a
+  probe succeeds; past either limit they fail with
+  `HttpError::CircuitOpen` as before. Other routes still fail fast, and
+  interaction responses still pass no breaker. New metrics
+  `rda_rest_gateway_only_queued` and
+  `rda_rest_gateway_only_dropped_total{reason}`.
+
 - Downloads from Discord's CDN (`Http::download` and the attachment
   helpers built on it) pass a circuit breaker of their own,
   `CircuitClass::CdnHost` (`class="cdn"` in `rda_rest_circuit_state`),

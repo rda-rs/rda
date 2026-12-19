@@ -667,6 +667,18 @@ pub trait ChannelIdExt {
     /// Sent through a context, the message passes the client's outgoing
     /// middleware first (as [`OutgoingKind::ChannelMessage`]); see the
     /// [module docs](self).
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails with the middleware's error when an outgoing
+    /// middleware stopped the message (nothing is sent then), with a
+    /// validation error when the message breaks one of Discord's limits,
+    /// and otherwise when Discord rejects it, for example without the Send
+    /// Messages permission.
+    /// While the bot is [gateway-only](crate::http::circuit#gateway-only-mode),
+    /// the request waits for the REST circuit breakers to close (within
+    /// its `max_wait`, at most 30 seconds) before failing with
+    /// [`HttpError::CircuitOpen`](crate::http::error::HttpError::CircuitOpen).
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage;
 
     /// Deletes `messages` from the channel, with as few requests as
@@ -1669,6 +1681,10 @@ pub trait MessageExt {
     /// one of Discord's limits or carries a poll (a sent message cannot
     /// get one); otherwise when Discord rejects the edit,
     /// for example on another user's message.
+    /// While the bot is [gateway-only](crate::http::circuit#gateway-only-mode),
+    /// the request waits for the REST circuit breakers to close (within
+    /// its `max_wait`, at most 30 seconds) before failing with
+    /// [`HttpError::CircuitOpen`](crate::http::error::HttpError::CircuitOpen).
     fn edit(
         &self,
         via: &impl AsHttp,
@@ -1704,6 +1720,10 @@ pub trait MessageExt {
     ///
     /// When Discord rejects it: an unknown emoji, or missing the Add
     /// Reactions or Read Message History permission.
+    /// While the bot is [gateway-only](crate::http::circuit#gateway-only-mode),
+    /// the request waits for the REST circuit breakers to close (within
+    /// its `max_wait`, at most 30 seconds) before failing with
+    /// [`HttpError::CircuitOpen`](crate::http::error::HttpError::CircuitOpen).
     fn react(
         &self,
         via: &impl AsHttp,
@@ -1716,6 +1736,10 @@ pub trait MessageExt {
     /// # Errors
     ///
     /// When Discord rejects it, for example for an unknown emoji.
+    /// While the bot is [gateway-only](crate::http::circuit#gateway-only-mode),
+    /// the request waits for the REST circuit breakers to close (within
+    /// its `max_wait`, at most 30 seconds) before failing with
+    /// [`HttpError::CircuitOpen`](crate::http::error::HttpError::CircuitOpen).
     fn unreact(
         &self,
         via: &impl AsHttp,

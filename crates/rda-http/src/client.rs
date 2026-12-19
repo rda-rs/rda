@@ -19,7 +19,10 @@ use rda_model::json::{FromJson, JsonError};
 use rda_model::secret::Token;
 use tracing::Instrument;
 
-use crate::circuit::{Admit, Breakers, CircuitClass, CircuitState};
+use crate::circuit::{
+    Admit, Breakers, CircuitClass, CircuitState, GATEWAY_ONLY_MAX_WAIT, GATEWAY_ONLY_QUEUE,
+    waits_in_gateway_only,
+};
 use crate::coalesce::{FlightKey, Flights, SharedPriority};
 use crate::dry_run::DryRun;
 use crate::error::{DiscordError, HttpError};
@@ -92,6 +95,12 @@ struct Guard {
     sublimits: Sublimits,
     /// The `Date` of the latest response straight from Discord.
     server_date: Option<ServerDate>,
+    /// Requests waiting for a breaker to close in gateway-only mode, woken
+    /// when one does; see [`Inner::pass_breakers_waiting`].
+    close_waiters: Vec<Sender<()>>,
+    /// How many requests wait in gateway-only mode; at most
+    /// [`GATEWAY_ONLY_QUEUE`].
+    gateway_only_waiting: usize,
 }
 
 /// A request body with its content type.
@@ -703,6 +712,8 @@ impl HttpBuilder {
                 background_next: Mono::ZERO,
                 sublimits: Sublimits::default(),
                 server_date: None,
+                close_waiters: Vec::new(),
+                gateway_only_waiting: 0,
             }),
         };
         // On wasm32 the transport and clock need not be `Send`: everything
@@ -953,8 +964,13 @@ fn background_spacing(per_second: u32) -> Duration {
 /// - [Circuit breakers](crate::circuit) stop sending a group of routes
 ///   whose requests keep failing on Discord's side (`5xx`, timeouts);
 ///   while one is open, its requests fail at once with
-///   [`HttpError::CircuitOpen`]. A guild that answers `403 Forbidden` ten
-///   times within a minute is paused for five minutes
+///   [`HttpError::CircuitOpen`]. While every bot-token request is refused
+///   ([`Http::rest_unavailable`]), the bot's message sends, edits and
+///   reactions wait up to 30 seconds (within their `max_wait`) for the
+///   breakers to close instead; see the
+///   [circuit module](crate::circuit#gateway-only-mode). A guild that
+///   answers `403 Forbidden` ten times within a minute is paused for five
+///   minutes
 ///   ([`HttpError::GuildForbidden`]). See [`HttpBuilder::circuit_breakers`].
 #[derive(Clone)]
 pub struct Http(Arc<Inner>);
@@ -1222,7 +1238,12 @@ impl Http {
     ///
     /// Returns an [`HttpError`]: rate limited past `max_wait` or after the last
     /// attempt, a Cloudflare ban, a transport failure, or an error status from
-    /// Discord.
+    /// Discord. A route whose [circuit breaker](crate::circuit) is open fails
+    /// with [`HttpError::CircuitOpen`] without being sent; a message send,
+    /// edit or own reaction does so only after waiting up to
+    /// `min(max_wait, 30 s)` for the breakers to close while the bot is
+    /// [gateway-only](crate::circuit#gateway-only-mode), or at once when
+    /// 1,000 such requests already wait.
     pub async fn request(
         &self,
         route: &Route,
@@ -1461,7 +1482,7 @@ impl Http {
             inner
                 .wait_sublimit(route, &sublimit, max_wait, stats)
                 .await?;
-            let ticket = inner.pass_breakers(route)?;
+            let ticket = inner.pass_breakers_waiting(route, max_wait).await?;
             inner
                 .pace_background(route, priority, max_wait, stats)
                 .await?;
@@ -1709,7 +1730,10 @@ impl Http {
     /// client uses one). Interaction responses are still sent.
     ///
     /// A bot reports this as the `gateway_only` degraded mode: it still
-    /// receives events, but its REST calls fail.
+    /// receives events, but its REST calls fail, except message sends,
+    /// edits and own reactions, which wait up to 30 seconds for the
+    /// breakers to close; see the
+    /// [circuit module](crate::circuit#gateway-only-mode).
     pub fn rest_unavailable(&self) -> bool {
         let host = if self.0.proxy.is_some() {
             CircuitClass::ProxyHost
@@ -1820,6 +1844,109 @@ impl Inner {
         }
     }
 
+    /// Like [`pass_breakers`](Self::pass_breakers), but a message send,
+    /// edit or reaction refused while the bot is gateway-only waits for the
+    /// breakers to let it through, up to `min(max_wait, 30 s)`, in a queue
+    /// of at most [`GATEWAY_ONLY_QUEUE`] requests per client.
+    ///
+    /// The wait sleeps on the clock until the refusing breaker's
+    /// `retry_after` (the end of its open time, or of the probe in flight)
+    /// or the deadline, and wakes early when any breaker closes; each
+    /// wake-up tries the breakers again, so the request may become the
+    /// half-open probe itself. Dropping the future leaves the queue.
+    ///
+    /// # Errors
+    ///
+    /// [`HttpError::CircuitOpen`] at once for every other route, for a
+    /// zero `max_wait`, when the bot is not gateway-only (only the route's
+    /// own group is open) or when the queue is full; after the wait when
+    /// the breakers still refuse at the deadline.
+    async fn pass_breakers_waiting(
+        &self,
+        route: &Route,
+        max_wait: Duration,
+    ) -> Result<Ticket<'_>, HttpError> {
+        let mut error = match self.pass_breakers(route) {
+            Ok(ticket) => return Ok(ticket),
+            Err(error) => error,
+        };
+        let budget = max_wait.min(GATEWAY_ONLY_MAX_WAIT);
+        if budget.is_zero() || !waits_in_gateway_only(route) || !self.gateway_only(route) {
+            return Err(error);
+        }
+        let Some(_place) = Waiting::enter(self) else {
+            tracing::debug!(
+                route = route.template(),
+                "gateway-only: the queue of waiting messages is full; the request fails at once"
+            );
+            self.metrics.gateway_only_dropped("queue_full");
+            return Err(error);
+        };
+        tracing::debug!(
+            route = route.template(),
+            ?budget,
+            "gateway-only: the request waits for the REST circuit breakers to close"
+        );
+        let deadline = self.clock.mono().saturating_add(budget);
+        loop {
+            let HttpError::CircuitOpen { retry_after, .. } = &error else {
+                return Err(error);
+            };
+            let now = self.clock.mono();
+            if now >= deadline {
+                tracing::debug!(
+                    route = route.template(),
+                    "gateway-only: the breakers stayed open past the request's wait; it fails"
+                );
+                self.metrics.gateway_only_dropped("expired");
+                return Err(error);
+            }
+            self.wait_for_close(now.saturating_add(*retry_after).min(deadline))
+                .await;
+            match self.pass_breakers(route) {
+                Ok(ticket) => return Ok(ticket),
+                Err(refused) => error = refused,
+            }
+        }
+    }
+
+    /// Whether the bot is gateway-only for `route`: the breaker of the host
+    /// it goes to, or the breakers of all five route groups, are not
+    /// closed (open, or half-open with the next request or a probe in
+    /// flight).
+    fn gateway_only(&self, route: &Route) -> bool {
+        let Some([host, _]) = self.breakers_of(route) else {
+            return false;
+        };
+        let now = self.clock.mono();
+        let guard = self.lock();
+        let Some(breakers) = guard.breakers.as_ref() else {
+            return false;
+        };
+        let open = |class| breakers.get(class).state(now) != CircuitState::Closed;
+        open(host) || CircuitClass::ROUTES.into_iter().all(open)
+    }
+
+    /// Sleeps until `until` or until a breaker closes, whichever is first.
+    async fn wait_for_close(&self, until: Mono) {
+        let (sender, mut closed) = oneshot();
+        {
+            let mut guard = self.lock();
+            // Waiters that went away (or woke by their timer) leave a
+            // sender behind; drop those so the list stays bounded.
+            guard.close_waiters.retain(|waiter| !waiter.is_closed());
+            guard.close_waiters.push(sender);
+        }
+        let mut sleep = self.clock.sleep_until(until);
+        poll_fn(|cx| {
+            if Pin::new(&mut closed).poll(cx).is_ready() {
+                return Poll::Ready(());
+            }
+            Pin::new(&mut sleep).poll(cx)
+        })
+        .await;
+    }
+
     /// Lets an attempt through the breakers of `classes` (at most two), or
     /// fails it with [`HttpError::CircuitOpen`] naming `route()` without
     /// sending it.
@@ -1871,7 +1998,12 @@ impl Inner {
     fn record_breakers(&self, classes: Passed, probes: &[CircuitClass], failed: bool) {
         let now = self.clock.mono();
         let mut guard = self.lock();
-        let Some(breakers) = guard.breakers.as_mut() else {
+        let Guard {
+            breakers,
+            close_waiters,
+            ..
+        } = &mut *guard;
+        let Some(breakers) = breakers.as_mut() else {
             return;
         };
         for class in classes.into_iter().flatten() {
@@ -1898,6 +2030,12 @@ impl Inner {
                     _ => {}
                 }
                 self.metrics.circuit(class, after);
+                if after == CircuitState::Closed {
+                    // Requests waiting in gateway-only mode try again.
+                    for waiter in close_waiters.drain(..) {
+                        let _ = waiter.send(());
+                    }
+                }
             }
         }
     }
@@ -2256,6 +2394,36 @@ struct Ticket<'a> {
     /// The breakers passed; `None` when none guard the route, or once
     /// settled.
     passed: Option<Passed>,
+}
+
+/// A request's place in the gateway-only queue; leaving it (also by
+/// dropping the request's future) frees the place.
+struct Waiting<'a>(&'a Inner);
+
+impl<'a> Waiting<'a> {
+    /// Takes a place, or `None` when [`GATEWAY_ONLY_QUEUE`] requests
+    /// already wait.
+    fn enter(inner: &'a Inner) -> Option<Self> {
+        let mut guard = inner.lock();
+        if guard.gateway_only_waiting >= GATEWAY_ONLY_QUEUE {
+            return None;
+        }
+        guard.gateway_only_waiting += 1;
+        inner
+            .metrics
+            .gateway_only_queued(guard.gateway_only_waiting);
+        Some(Self(inner))
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        let mut guard = self.0.lock();
+        guard.gateway_only_waiting = guard.gateway_only_waiting.saturating_sub(1);
+        self.0
+            .metrics
+            .gateway_only_queued(guard.gateway_only_waiting);
+    }
 }
 
 /// The breakers one attempt passes: one or two.
