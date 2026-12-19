@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_voice::receive::writer` saves recordings to files:
+  `OggOpusWriter` stores a user's received Opus frames in an Ogg Opus
+  file without re-encoding, `WavWriter` their decoded audio as 16-bit
+  stereo WAV, and `PerUser` keeps one writer per user. Pauses are
+  filled with silence so files play in real time; `FrameWriter` is the
+  trait for other formats.
 - `rda::helpers::content_safe(&cache, guild, text, &options)` writes
   mentions as names from the cache (nickname in the guild, else display
   name; role and channel names) and neutralises `@everyone` and

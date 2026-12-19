@@ -243,6 +243,38 @@ loss concealment (`frame.is_concealed()`). When end-to-end encrypted
 frames keep failing to decrypt outside a key change, the bot rejoins the
 MLS group by itself.
 
+### Saving recordings to files
+
+The `receive::writer` module turns frames into files, one per user:
+
+```rust
+use std::fs::File;
+use std::io::BufWriter;
+use rda::voice::receive::writer::{OggOpusWriter, PerUser};
+
+let mut files = PerUser::new(|user| {
+    OggOpusWriter::new(BufWriter::new(File::create(format!("{user}.ogg"))?))
+});
+while let Some(frame) = recording.next().await {
+    files.write_frame(&frame)?;
+}
+let saved = files.finish()?; // the finished files, by user
+```
+
+- `OggOpusWriter` stores the received Opus frames as they are (no
+  re-encoding, about 8 KiB per second of speech).
+- `WavWriter` stores the decoded audio as 16-bit stereo 48 kHz PCM
+  (about 188 KiB per second, at most 4 GiB per file); it needs a
+  seekable sink, such as a file, to set the sizes in the header at the
+  end.
+- Pauses in a user's speech are written as silence, so each file plays
+  in real time from that user's first frame (pauses over ten minutes and
+  rejoins are not filled). Files of different users start at different
+  moments.
+- Call `finish()`: it completes the files. `finish_user(user)` closes one
+  user's file, for example when they leave.
+- `FrameWriter` is the trait behind the writers, for your own formats.
+
 Recordings are personal data. Tell the members, store only what you
 need for as long as you need it, delete it on request, and follow
 Discord's Developer Policy, which forbids recording users without their
@@ -259,4 +291,4 @@ knowledge.
 | Voice privacy codes and member verification | Not yet |
 | Decoding MP3, AAC, FLAC; resampling | Not yet: inputs must be Opus or 48 kHz PCM |
 | Receiving and recording audio, with consent | Works (`voice-receive` feature) |
-| Saving recordings to files (Ogg, WAV) | Not yet: `Recording::next` hands out frames |
+| Saving recordings to files (Ogg Opus, WAV) | Works (`receive::writer`) |

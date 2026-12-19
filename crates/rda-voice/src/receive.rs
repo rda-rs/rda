@@ -33,6 +33,7 @@ use crate::gateway::connection::MemberEvent;
 
 mod jitter;
 pub(crate) mod task;
+pub mod writer;
 
 /// One received 20 ms frame of one user.
 #[derive(Clone, Debug, PartialEq)]
