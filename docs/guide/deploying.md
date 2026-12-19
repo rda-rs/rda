@@ -1143,6 +1143,10 @@ for five groups of routes (`messages`, `members`, `guild-admin`,
   `rda_degraded_mode{mode="gateway_only"}`): events still arrive, but
   REST calls fail. The bot stays ready, since restarting it would not
   help.
+- Downloads from Discord's CDN (`Http::download`, attachment helpers)
+  have a breaker of their own, `cdn`, under the same rules. A CDN outage
+  never stops API requests, and an API outage never stops downloads or
+  counts toward `gateway_only`.
 - The state of every breaker is the `rda_rest_circuit_state{class}`
   metric (0 closed, 1 half-open, 2 open) and `Http::circuit_state`.
 

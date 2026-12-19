@@ -6,8 +6,11 @@
 //! sent up to three times. Without a breaker a bot keeps all of its work
 //! piling up behind those failures. The [`Http`](crate::client::Http)
 //! client therefore keeps one breaker per [`CircuitClass`]: five groups of
-//! routes and the two hosts it talks to. Each request passes the breaker of
-//! its route group and the breaker of its host.
+//! routes, the two API hosts it talks to and Discord's CDN. Each API
+//! request passes the breaker of its route group and the breaker of its
+//! host; each [download](crate::client::Http::download) passes the CDN's
+//! breaker only, so an outage of the CDN never stops API requests and an
+//! outage of the API never stops downloads.
 //!
 //! - **Closed** (normal): requests go out. Each attempt's outcome is counted
 //!   over the last 30 seconds. Once at least 20 attempts were counted and at
@@ -80,11 +83,16 @@ pub enum CircuitClass {
     DiscordHost,
     /// The REST proxy, for requests the client sends through one.
     ProxyHost,
+    /// Discord's CDN (`cdn.discordapp.com` and the media proxy
+    /// `media.discordapp.net`), for
+    /// [`Http::download`](crate::client::Http::download). API requests
+    /// never pass it, and downloads pass no other breaker.
+    CdnHost,
 }
 
 impl CircuitClass {
     /// Every class, route groups first.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Messages,
         Self::Members,
         Self::GuildAdmin,
@@ -92,6 +100,7 @@ impl CircuitClass {
         Self::Other,
         Self::DiscordHost,
         Self::ProxyHost,
+        Self::CdnHost,
     ];
 
     /// The five route groups, without the hosts.
@@ -141,7 +150,7 @@ impl CircuitClass {
     /// The class's name, the value of the `class` label of the
     /// [`REST_CIRCUIT_STATE`](rda_base::metrics::REST_CIRCUIT_STATE) metric:
     /// `messages`, `members`, `guild-admin`, `webhooks`, `other`,
-    /// `discord.com` or `proxy`.
+    /// `discord.com`, `proxy` or `cdn`.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Messages => "messages",
@@ -151,6 +160,7 @@ impl CircuitClass {
             Self::Other => "other",
             Self::DiscordHost => "discord.com",
             Self::ProxyHost => "proxy",
+            Self::CdnHost => "cdn",
         }
     }
 
@@ -163,6 +173,7 @@ impl CircuitClass {
             Self::Other => 4,
             Self::DiscordHost => 5,
             Self::ProxyHost => 6,
+            Self::CdnHost => 7,
         }
     }
 }
@@ -441,7 +452,8 @@ mod tests {
                 "webhooks",
                 "other",
                 "discord.com",
-                "proxy"
+                "proxy",
+                "cdn"
             ]
         );
     }

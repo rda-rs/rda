@@ -4,6 +4,7 @@ use bytes::Bytes;
 use http::header::USER_AGENT;
 
 use super::Http;
+use crate::circuit::CircuitClass;
 use crate::error::HttpError;
 use crate::transport::{TransportError, TransportErrorKind};
 
@@ -22,11 +23,19 @@ impl Http {
     /// and returns its bytes, at most `max_size` of them.
     ///
     /// The request goes through the client's transport (its connection
-    /// pool and TLS settings) but not through the rate limiter, the REST
-    /// proxy or the circuit breakers, which are for Discord's API: the CDN
-    /// is a different service. It carries no `Authorization` header, so
-    /// the bot token never reaches the CDN, and redirects are not
-    /// followed.
+    /// pool and TLS settings) but not through the rate limiter or the REST
+    /// proxy, which are for Discord's API: the CDN is a different service.
+    /// It carries no `Authorization` header, so the bot token never
+    /// reaches the CDN, and redirects are not followed.
+    ///
+    /// Downloads have a [circuit breaker](crate::circuit) of their own,
+    /// [`CircuitClass::CdnHost`], under the same rules as the API's: when
+    /// at least half of 20 or more downloads within 30 seconds fail on the
+    /// CDN's side (`5xx`, connection errors, timeouts), further downloads
+    /// fail at once until a probe gets through. The API's breakers never
+    /// stop a download and the CDN's never stops an API request. A client
+    /// built with [`circuit_breakers(false)`](crate::client::HttpBuilder::circuit_breakers)
+    /// has none.
     ///
     /// Attachment links are signed and expire; a link from a payload the
     /// bot has just received is valid, an old stored one may answer
@@ -48,6 +57,8 @@ impl Http {
     ///   `max_size` or the transport's body limit.
     /// - [`HttpError::Status`] when the CDN answers with anything but
     ///   `200 OK`, such as `404` for an expired or deleted file.
+    /// - [`HttpError::CircuitOpen`], with nothing sent, while the CDN's
+    ///   breaker is open; try again after its `retry_after`.
     pub async fn download(&self, url: &str, max_size: u64) -> Result<Bytes, HttpError> {
         let route = "GET cdn".to_owned();
         let refuse = |message: &str| HttpError::InvalidRequest {
@@ -74,15 +85,19 @@ impl Http {
             .header(USER_AGENT, self.0.user_agent.clone())
             .body(Bytes::new())
             .map_err(|_| refuse("the download request could not be built"))?;
-        let response =
-            self.0
-                .transport
-                .send(request)
-                .await
-                .map_err(|source| HttpError::Transport {
-                    route: route.clone(),
-                    source,
-                })?;
+        let ticket = self.0.pass(&[CircuitClass::CdnHost], || route.clone())?;
+        let sent = self.0.transport.send(request).await;
+        // Only the CDN's own failures count: a 4xx is an answer from a
+        // working CDN, and a file over the size limit says nothing about
+        // its health.
+        ticket.settle(match &sent {
+            Ok(response) => response.status().is_server_error(),
+            Err(error) => error.kind() != TransportErrorKind::BodyTooLarge,
+        });
+        let response = sent.map_err(|source| HttpError::Transport {
+            route: route.clone(),
+            source,
+        })?;
         let status = response.status().as_u16();
         let body = response.into_body();
         if status != 200 {

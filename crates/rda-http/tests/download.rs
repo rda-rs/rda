@@ -3,12 +3,15 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bytes::Bytes;
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
+use rda_http::circuit::{CircuitClass, CircuitState};
 use rda_http::client::Http;
 use rda_http::error::HttpError;
+use rda_http::route::{Major, Method, Route, RouteKind};
 use rda_http::transport::{Transport, TransportError, TransportErrorKind};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
@@ -97,4 +100,128 @@ async fn statuses_and_sizes_are_errors() {
         error,
         HttpError::Transport { ref source, .. } if source.kind() == TransportErrorKind::BodyTooLarge
     ));
+}
+
+/// Answers API requests with `api` and CDN requests with `cdn`.
+struct Split {
+    api: u16,
+    cdn: u16,
+}
+
+impl Transport for Split {
+    fn send(
+        &self,
+        request: http::Request<Bytes>,
+    ) -> BoxFuture<'static, Result<http::Response<Bytes>, TransportError>> {
+        let cdn = request.uri().host().is_some_and(|host| {
+            host.ends_with("discordapp.com") || host.ends_with("discordapp.net")
+        });
+        let response = http::Response::builder()
+            .status(if cdn { self.cdn } else { self.api })
+            .header("content-type", "application/json")
+            .body(Bytes::from_static(b"{}"))
+            .unwrap();
+        Box::pin(async move { Ok(response) })
+    }
+}
+
+fn split(api: u16, cdn: u16) -> Http {
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(Arc::new(Split { api, cdn }))
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    http
+}
+
+fn me() -> Route {
+    Route::new(
+        Method::Get,
+        "/users/@me",
+        Major::None,
+        RouteKind::Standard,
+        "/users/@me".to_owned(),
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cdn_outage_opens_only_the_cdn_breaker() {
+    let http = split(200, 503);
+    let mut refused = None;
+    for _ in 0..30 {
+        match http.download(URL, 1024).await {
+            Err(error @ HttpError::CircuitOpen { .. }) => {
+                refused = Some(error);
+                break;
+            }
+            Err(error) => assert_eq!(error.status(), Some(503), "{error}"),
+            Ok(_) => panic!("the CDN answers 503"),
+        }
+    }
+    let refused = refused.expect("the CDN breaker opens");
+    assert!(
+        matches!(
+            refused,
+            HttpError::CircuitOpen {
+                class: CircuitClass::CdnHost,
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(
+        http.circuit_state(CircuitClass::CdnHost),
+        CircuitState::Open
+    );
+    assert_eq!(
+        http.circuit_state(CircuitClass::DiscordHost),
+        CircuitState::Closed
+    );
+    assert!(!http.rest_unavailable(), "the API is still available");
+    http.request(&me(), None, Duration::from_secs(5))
+        .await
+        .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_api_outage_does_not_stop_downloads() {
+    let http = split(500, 200);
+    for _ in 0..30 {
+        if let Err(HttpError::CircuitOpen { .. }) =
+            http.request(&me(), None, Duration::from_secs(5)).await
+        {
+            break;
+        }
+    }
+    assert_eq!(
+        http.circuit_state(CircuitClass::DiscordHost),
+        CircuitState::Open
+    );
+    assert!(http.rest_unavailable());
+    assert_eq!(http.download(URL, 1024).await.unwrap(), "{}");
+    assert_eq!(
+        http.circuit_state(CircuitClass::CdnHost),
+        CircuitState::Closed
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn client_errors_and_large_files_keep_the_cdn_breaker_closed() {
+    let (http, _) = client(404);
+    for _ in 0..25 {
+        assert_eq!(http.download(URL, 5).await.unwrap_err().status(), Some(404));
+    }
+    let (large, _) = client(200);
+    for _ in 0..25 {
+        large.download(URL, 1).await.unwrap_err();
+    }
+    for http in [http, large] {
+        assert_eq!(
+            http.circuit_state(CircuitClass::CdnHost),
+            CircuitState::Closed
+        );
+    }
 }

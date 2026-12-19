@@ -1797,20 +1797,35 @@ impl Inner {
     /// Lets an attempt on `route` through the circuit breakers, or fails it
     /// with [`HttpError::CircuitOpen`] without sending it.
     fn pass_breakers(&self, route: &Route) -> Result<Ticket<'_>, HttpError> {
+        match self.breakers_of(route) {
+            Some([host, class]) => self.pass(&[host, class], || route.to_string()),
+            None => self.pass(&[], || route.to_string()),
+        }
+    }
+
+    /// Lets an attempt through the breakers of `classes` (at most two), or
+    /// fails it with [`HttpError::CircuitOpen`] naming `route()` without
+    /// sending it.
+    fn pass(
+        &self,
+        classes: &[CircuitClass],
+        route: impl Fn() -> String,
+    ) -> Result<Ticket<'_>, HttpError> {
         let mut ticket = Ticket {
             inner: self,
             probes: Vec::new(),
             passed: None,
         };
-        let Some(classes) = self.breakers_of(route) else {
+        let classes: Passed = [classes.first().copied(), classes.get(1).copied()];
+        if classes[0].is_none() {
             return Ok(ticket);
-        };
+        }
         let now = self.clock.mono();
         let mut guard = self.lock();
         let Some(breakers) = guard.breakers.as_mut() else {
             return Ok(ticket);
         };
-        for class in classes {
+        for class in classes.into_iter().flatten() {
             match breakers.get_mut(class).admit(now) {
                 Admit::Pass => {}
                 Admit::Probe => {
@@ -1823,7 +1838,7 @@ impl Inner {
                         breakers.get_mut(probe).cancel_probe();
                     }
                     return Err(HttpError::CircuitOpen {
-                        route: route.to_string(),
+                        route: route(),
                         class,
                         retry_after,
                     });
@@ -1836,19 +1851,24 @@ impl Inner {
     }
 
     /// Records an attempt's outcome on the breakers it passed.
-    fn record_breakers(&self, classes: [CircuitClass; 2], probes: &[CircuitClass], failed: bool) {
+    fn record_breakers(&self, classes: Passed, probes: &[CircuitClass], failed: bool) {
         let now = self.clock.mono();
         let mut guard = self.lock();
         let Some(breakers) = guard.breakers.as_mut() else {
             return;
         };
-        for class in classes {
+        for class in classes.into_iter().flatten() {
             let breaker = breakers.get_mut(class);
             let before = breaker.state(now);
             breaker.record(now, failed, probes.contains(&class));
             let after = breaker.state(now);
             if after != before {
                 match after {
+                    CircuitState::Open if class == CircuitClass::CdnHost => tracing::warn!(
+                        class = class.as_str(),
+                        "CDN circuit breaker opened: downloads from Discord's CDN are failing; \
+                         they fail fast until a probe succeeds (API requests are not affected)"
+                    ),
                     CircuitState::Open => tracing::warn!(
                         class = class.as_str(),
                         "REST circuit breaker opened: requests are failing on Discord's side; \
@@ -2218,8 +2238,11 @@ struct Ticket<'a> {
     probes: Vec<CircuitClass>,
     /// The breakers passed; `None` when none guard the route, or once
     /// settled.
-    passed: Option<[CircuitClass; 2]>,
+    passed: Option<Passed>,
 }
+
+/// The breakers one attempt passes: one or two.
+type Passed = [Option<CircuitClass>; 2];
 
 impl Ticket<'_> {
     /// Records the outcome: `failed` when Discord failed (a `5xx`, or no

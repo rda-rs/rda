@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Downloads from Discord's CDN (`Http::download` and the attachment
+  helpers built on it) pass a circuit breaker of their own,
+  `CircuitClass::CdnHost` (`class="cdn"` in `rda_rest_circuit_state`),
+  with the same thresholds as the API's breakers. A CDN outage makes
+  downloads fail fast with `HttpError::CircuitOpen` without touching the
+  API's breakers, and an API outage never stops downloads or counts
+  toward `gateway_only`. `CircuitClass::ALL` now has eight classes.
+
 - `rda replay summary <FILE>` and `rda replay dump <FILE>` inspect a
   recording without the bot: the summary shows the duration, shards,
   redaction, events by name, reconnects and invalid sessions, and REST
