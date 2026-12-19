@@ -31,7 +31,7 @@ const APPLICATION: &str = r#"{"id": "3", "name": "Bot", "description": "", "flag
     "flags_new": "0", "interactions_endpoint_url": "", "verify_key": "k", "redirect_uris": [],
     "owner": {"id": "1", "username": "o", "discriminator": "0"},
     "approximate_guild_count": 1, "approximate_user_install_count": 0,
-    "approximate_user_authorization_count": 0, "explicit_content_filter": 0,
+    "approximate_user_authorization_count": 0, "explicit_content_filter": 9,
     "eligible_oauth2_scopes": [], "integration_types_config": {"0": {}},
     "event_webhooks_status": 1}"#;
 const COMMANDS: &str = "/applications/{application_id}/commands";
@@ -194,8 +194,26 @@ async fn metrics_show_what_the_bot_did() {
         .unwrap();
     connection.set_seq(4);
     connection.dispatch("RESUMED", "{}").await.unwrap();
+    // A channel of a type this version does not know.
+    connection
+        .dispatch(
+            "CHANNEL_CREATE",
+            r#"{"id": "60", "guild_id": "1", "type": 99}"#,
+        )
+        .await
+        .unwrap();
     let address = client.health_address().expect("the health server runs");
     let scrape = async {
+        until("the unknown channel is counted", || {
+            client
+                .metrics()
+                .value(
+                    rda::metrics::MODEL_ELEMENTS_DEGRADED_TOTAL,
+                    &["Channel", "unknown_variant"],
+                )
+                .is_some()
+        })
+        .await;
         until("the shard is ready again", || {
             client.health().state() == &rda::health::HealthState::Ready
         })
@@ -254,6 +272,17 @@ async fn metrics_show_what_the_bot_did() {
         0.0,
     );
     assert!(text.contains("\nrda_build_info{version=\""), "{text}");
+    // What parsing tolerated: an unknown shape over the gateway, an
+    // unknown enum value in a REST response.
+    expect(
+        r#"rda_model_elements_degraded_total{type="Channel",reason="unknown_variant"}"#,
+        1.0,
+    );
+    let unknown_filter = sample(
+        text,
+        r#"rda_model_elements_degraded_total{type="ApplicationExplicitContentFilterType",reason="unknown_value"}"#,
+    );
+    assert!(unknown_filter >= Some(1.0), "{text}");
     // REST, by route template.
     expect(
         r#"rda_rest_requests_total{route="/gateway/bot",method="GET",status="200"}"#,

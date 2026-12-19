@@ -60,6 +60,18 @@ impl<'de> serde_core::Deserialize<'de> for WebhookType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for WebhookType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "WebhookType");
+        }
+        Ok(value)
+    }
+}
 /// A webhook an application uses to answer interactions.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -127,6 +139,16 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIncomingWebhook {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ApplicationIncomingWebhook {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_id" => 0u16,
@@ -140,8 +162,8 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIncomingWebhook {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = ApplicationIncomingWebhook;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ApplicationIncomingWebhook object")
@@ -150,6 +172,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIncomingWebhook {
                 self,
                 mut map: A,
             ) -> Result<ApplicationIncomingWebhook, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
@@ -169,32 +192,14 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIncomingWebhook {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-                                >()?;
-                        }
-                        1u16 => {
-                            field_1 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
-                        }
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-                                >()?;
-                        }
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
-                        6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = map.next_value::<Option<crate::user::User>>()?,
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -213,7 +218,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIncomingWebhook {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A webhook Discord creates when a channel follows an announcement channel, to repost its messages.
@@ -293,6 +298,16 @@ impl<'de> serde_core::Deserialize<'de> for ChannelFollowerWebhook {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ChannelFollowerWebhook {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_id" => 0u16,
@@ -308,8 +323,8 @@ impl<'de> serde_core::Deserialize<'de> for ChannelFollowerWebhook {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = ChannelFollowerWebhook;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ChannelFollowerWebhook object")
@@ -318,6 +333,7 @@ impl<'de> serde_core::Deserialize<'de> for ChannelFollowerWebhook {
                 self,
                 mut map: A,
             ) -> Result<ChannelFollowerWebhook, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
@@ -339,42 +355,16 @@ impl<'de> serde_core::Deserialize<'de> for ChannelFollowerWebhook {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-                                >()?;
-                        }
-                        1u16 => {
-                            field_1 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
-                        }
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-                                >()?;
-                        }
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
-                        6u16 => {
-                            field_6 = map
-                                .next_value::<
-                                    Option<crate::webhook::WebhookSourceChannel>,
-                                >()?;
-                        }
-                        7u16 => {
-                            field_7 = map
-                                .next_value::<Option<crate::webhook::WebhookSourceGuild>>()?;
-                        }
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = map.next_value::<Option<crate::user::User>>()?,
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = crate::de::next(&mut map, cx)?,
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -395,7 +385,7 @@ impl<'de> serde_core::Deserialize<'de> for ChannelFollowerWebhook {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// An incoming webhook: posts messages to a guild channel for anyone who has its token.
@@ -495,6 +485,16 @@ impl<'de> serde_core::Deserialize<'de> for GuildIncomingWebhook {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for GuildIncomingWebhook {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_id" => 0u16,
@@ -510,8 +510,8 @@ impl<'de> serde_core::Deserialize<'de> for GuildIncomingWebhook {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = GuildIncomingWebhook;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord GuildIncomingWebhook object")
@@ -520,6 +520,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildIncomingWebhook {
                 self,
                 mut map: A,
             ) -> Result<GuildIncomingWebhook, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
@@ -541,34 +542,16 @@ impl<'de> serde_core::Deserialize<'de> for GuildIncomingWebhook {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-                                >()?;
-                        }
-                        1u16 => {
-                            field_1 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
-                        }
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-                                >()?;
-                        }
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
-                        6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = map.next_value::<Option<crate::str::Str>>()?,
-                        9u16 => field_9 = map.next_value::<Option<crate::user::User>>()?,
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
+                        9u16 => field_9 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -589,7 +572,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildIncomingWebhook {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The announcement channel a channel follower webhook follows, as a partial channel.
@@ -627,6 +610,16 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceChannel {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for WebhookSourceChannel {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "id" => 0u16,
@@ -634,8 +627,8 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceChannel {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = WebhookSourceChannel;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord WebhookSourceChannel object")
@@ -644,6 +637,7 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceChannel {
                 self,
                 mut map: A,
             ) -> Result<WebhookSourceChannel, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -653,8 +647,8 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceChannel {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -667,7 +661,7 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceChannel {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The guild of the channel a channel follower webhook follows, as a partial guild.
@@ -710,6 +704,16 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceGuild {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for WebhookSourceGuild {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "icon" => 0u16,
@@ -718,8 +722,8 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceGuild {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = WebhookSourceGuild;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord WebhookSourceGuild object")
@@ -728,6 +732,7 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceGuild {
                 self,
                 mut map: A,
             ) -> Result<WebhookSourceGuild, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::image_hash::ImageHash> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_2: Option<crate::str::Str> = None;
@@ -736,12 +741,9 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceGuild {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
-                        }
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -755,7 +757,7 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceGuild {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A webhook, chosen by its `type`: one that posts messages through its token
@@ -823,6 +825,16 @@ impl<'de> serde_core::Deserialize<'de> for Webhook {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for Webhook {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_id" => 0u16,
@@ -840,8 +852,8 @@ impl<'de> serde_core::Deserialize<'de> for Webhook {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = Webhook;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord Webhook object")
@@ -850,6 +862,7 @@ impl<'de> serde_core::Deserialize<'de> for Webhook {
                 self,
                 mut map: A,
             ) -> Result<Webhook, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
@@ -873,58 +886,40 @@ impl<'de> serde_core::Deserialize<'de> for Webhook {
                 {
                     match key {
                         crate::de::UnionKey::Field(0u16) => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-                                >()?;
+                            field_0 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(1u16) => {
-                            field_1 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                            field_1 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(2u16) => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
+                            field_2 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(3u16) => {
-                            field_3 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-                                >()?;
+                            field_3 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(4u16) => {
-                            field_4 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::WebhookMarker>>,
-                                >()?;
+                            field_4 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(5u16) => {
-                            field_5 = map.next_value::<Option<crate::str::Str>>()?;
+                            field_5 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(6u16) => {
-                            field_6 = map
-                                .next_value::<Option<crate::webhook::WebhookType>>()?;
+                            field_6 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(7u16) => {
-                            field_7 = map.next_value::<Option<crate::user::User>>()?;
+                            field_7 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(8u16) => {
-                            field_8 = map
-                                .next_value::<
-                                    Option<crate::webhook::WebhookSourceChannel>,
-                                >()?;
+                            field_8 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(9u16) => {
-                            field_9 = map
-                                .next_value::<Option<crate::webhook::WebhookSourceGuild>>()?;
+                            field_9 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(10u16) => {
-                            field_10 = map.next_value::<Option<crate::str::Str>>()?;
+                            field_10 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(11u16) => {
-                            field_11 = map.next_value::<Option<crate::str::Str>>()?;
+                            field_11 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(_) => {
                             map.next_value::<serde_core::de::IgnoredAny>()?;
@@ -1075,6 +1070,7 @@ impl<'de> serde_core::Deserialize<'de> for Webhook {
                                     ));
                             }
                             entries.extend(other);
+                            crate::de::unknown_variant(cx, "Webhook");
                             Webhook::Unknown {
                                 kind: tag,
                                 raw: crate::raw::RawValue::Object(entries),
@@ -1084,6 +1080,6 @@ impl<'de> serde_core::Deserialize<'de> for Webhook {
                 )
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }

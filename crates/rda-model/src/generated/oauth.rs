@@ -44,6 +44,16 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetAuthorization {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for OAuth2GetAuthorization {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application" => 0u16,
@@ -53,8 +63,8 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetAuthorization {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = OAuth2GetAuthorization;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord OAuth2GetAuthorization object")
@@ -63,6 +73,7 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetAuthorization {
                 self,
                 mut map: A,
             ) -> Result<OAuth2GetAuthorization, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::application::Application> = None;
                 let mut field_1: Option<crate::timestamp::Timestamp> = None;
                 let mut field_2: Option<Vec<crate::application::OAuth2Scope>> = None;
@@ -72,10 +83,10 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetAuthorization {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = map.next_value::<Option<crate::user::User>>()?,
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -93,7 +104,7 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetAuthorization {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The JSON Web Key Set Discord signs its OpenID Connect ID tokens with.
@@ -128,14 +139,24 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetKeys {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for OAuth2GetKeys {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "keys" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = OAuth2GetKeys;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord OAuth2GetKeys object")
@@ -144,13 +165,14 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetKeys {
                 self,
                 mut map: A,
             ) -> Result<OAuth2GetKeys, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<Vec<crate::oauth::OAuth2Key>> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -161,7 +183,7 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetKeys {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The OpenID Connect claims about the user an access token belongs to.
@@ -227,6 +249,16 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetOpenIdConnectUserInfo {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for OAuth2GetOpenIdConnectUserInfo {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "email" => 0u16,
@@ -239,8 +271,8 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetOpenIdConnectUserInfo {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = OAuth2GetOpenIdConnectUserInfo;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord OAuth2GetOpenIdConnectUserInfo object")
@@ -249,6 +281,7 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetOpenIdConnectUserInfo {
                 self,
                 mut map: A,
             ) -> Result<OAuth2GetOpenIdConnectUserInfo, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<bool> = None;
                 let mut field_2: Option<crate::str::Str> = None;
@@ -261,13 +294,13 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetOpenIdConnectUserInfo {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
-                        1u16 => field_1 = map.next_value::<Option<bool>>()?,
-                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
-                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
-                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
-                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
-                        6u16 => field_6 = Some(map.next_value()?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -284,7 +317,7 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetOpenIdConnectUserInfo {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A public key of Discord's OpenID Connect key set, in JSON Web Key form.
@@ -334,6 +367,16 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2Key {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for OAuth2Key {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "alg" => 0u16,
@@ -345,8 +388,8 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2Key {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = OAuth2Key;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord OAuth2Key object")
@@ -355,6 +398,7 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2Key {
                 self,
                 mut map: A,
             ) -> Result<OAuth2Key, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut field_2: Option<crate::str::Str> = None;
@@ -366,12 +410,12 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2Key {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -390,7 +434,7 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2Key {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The tokens Discord issues for a provisional account of the Social SDK, which exists without a full Discord account.
@@ -473,6 +517,16 @@ impl<'de> serde_core::Deserialize<'de> for ProvisionalToken {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ProvisionalToken {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "access_token" => 0u16,
@@ -486,8 +540,8 @@ impl<'de> serde_core::Deserialize<'de> for ProvisionalToken {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = ProvisionalToken;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ProvisionalToken object")
@@ -496,6 +550,7 @@ impl<'de> serde_core::Deserialize<'de> for ProvisionalToken {
                 self,
                 mut map: A,
             ) -> Result<ProvisionalToken, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<i64> = None;
                 let mut field_2: Option<i64> = None;
@@ -509,16 +564,14 @@ impl<'de> serde_core::Deserialize<'de> for ProvisionalToken {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = map.next_value::<Option<i64>>()?,
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => {
-                            field_6 = map.next_value::<Option<Vec<crate::str::Str>>>()?;
-                        }
-                        7u16 => field_7 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -548,6 +601,6 @@ impl<'de> serde_core::Deserialize<'de> for ProvisionalToken {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }

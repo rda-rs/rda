@@ -54,6 +54,18 @@ impl<'de> serde_core::Deserialize<'de> for EntitlementOwnerType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for EntitlementOwnerType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "EntitlementOwnerType");
+        }
+        Ok(value)
+    }
+}
 /// The fulfillment state of an entitlement; Discord does not document these values.
 ///
 /// Values this version of RDA does not know are kept in
@@ -142,6 +154,18 @@ impl<'de> serde_core::Deserialize<'de> for EntitlementTenantFulfillmentStatus {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for EntitlementTenantFulfillmentStatus {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "EntitlementTenantFulfillmentStatus");
+        }
+        Ok(value)
+    }
+}
 /// How an entitlement came about, such as a purchase, an app subscription or a developer gift.
 ///
 /// Values this version of RDA does not know are kept in
@@ -192,6 +216,18 @@ impl<'de> serde_core::Deserialize<'de> for EntitlementType {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for EntitlementType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "EntitlementType");
+        }
+        Ok(value)
     }
 }
 /// Why a user cannot buy a SKU, such as already owning it.
@@ -252,6 +288,18 @@ impl<'de> serde_core::Deserialize<'de> for SkuIneligibilityReason {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for SkuIneligibilityReason {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "SkuIneligibilityReason");
+        }
+        Ok(value)
+    }
+}
 /// Whether a subscription is active and renews, active but ending, or inactive.
 ///
 /// Values this version of RDA does not know are kept in
@@ -308,6 +356,18 @@ impl<'de> serde_core::Deserialize<'de> for SubscriptionResponseStatusType {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for SubscriptionResponseStatusType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "SubscriptionResponseStatusType");
+        }
+        Ok(value)
     }
 }
 /// An entitlement: a user's or guild's access to a premium offering (SKU) of an application.
@@ -401,6 +461,16 @@ impl<'de> serde_core::Deserialize<'de> for Entitlement {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for Entitlement {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_id" => 0u16,
@@ -420,8 +490,8 @@ impl<'de> serde_core::Deserialize<'de> for Entitlement {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = Entitlement;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord Entitlement object")
@@ -430,6 +500,7 @@ impl<'de> serde_core::Deserialize<'de> for Entitlement {
                 self,
                 mut map: A,
             ) -> Result<Entitlement, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
@@ -457,56 +528,20 @@ impl<'de> serde_core::Deserialize<'de> for Entitlement {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = map.next_value::<Option<bool>>()?,
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        4u16 => {
-                            field_4 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        5u16 => {
-                            field_5 = map
-                                .next_value::<
-                                    Option<
-                                        crate::monetization::EntitlementTenantFulfillmentStatus,
-                                    >,
-                                >()?;
-                        }
-                        6u16 => {
-                            field_6 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
-                                >()?;
-                        }
-                        7u16 => {
-                            field_7 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-                                >()?;
-                        }
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => {
-                            field_9 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-                                >()?;
-                        }
-                        10u16 => field_10 = Some(map.next_value()?),
-                        11u16 => {
-                            field_11 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        12u16 => field_12 = Some(map.next_value()?),
-                        13u16 => {
-                            field_13 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
-                                >()?;
-                        }
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = crate::de::next(&mut map, cx)?,
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = crate::de::next(&mut map, cx)?,
+                        10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
+                        11u16 => field_11 = crate::de::next(&mut map, cx)?,
+                        12u16 => field_12 = Some(crate::de::next(&mut map, cx)?),
+                        13u16 => field_13 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -536,7 +571,7 @@ impl<'de> serde_core::Deserialize<'de> for Entitlement {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A user's recurring subscription to one or more SKUs of an application.
@@ -606,6 +641,16 @@ impl<'de> serde_core::Deserialize<'de> for Subscription {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for Subscription {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "canceled_at" => 0u16,
@@ -621,8 +666,8 @@ impl<'de> serde_core::Deserialize<'de> for Subscription {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = Subscription;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord Subscription object")
@@ -631,6 +676,7 @@ impl<'de> serde_core::Deserialize<'de> for Subscription {
                 self,
                 mut map: A,
             ) -> Result<Subscription, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::timestamp::Timestamp> = None;
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut field_2: Option<crate::timestamp::Timestamp> = None;
@@ -656,24 +702,16 @@ impl<'de> serde_core::Deserialize<'de> for Subscription {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => {
-                            field_6 = map
-                                .next_value::<
-                                    Option<Vec<crate::id::Id<crate::id::marker::SkuMarker>>>,
-                                >()?;
-                        }
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = Some(map.next_value()?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -705,6 +743,6 @@ impl<'de> serde_core::Deserialize<'de> for Subscription {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }

@@ -8,6 +8,9 @@
 //! - [`cdn`]: [`CdnUrl`](cdn::CdnUrl), URLs of avatars, icons, emojis and
 //!   other images on Discord's CDN, and [`SignedUrl`](cdn::SignedUrl) for the
 //!   expiry of attachment URLs.
+//! - [`decode`]: [`DecodeReport`](decode::DecodeReport), counts of what a
+//!   parse tolerated (missing fields, dropped list elements, unknown values),
+//!   for metrics.
 //! - [`id`]: snowflake IDs, typed per resource ([`UserId`](id::UserId),
 //!   [`GuildId`](id::GuildId), ...).
 //! - [`image_hash`]: [`ImageHash`](image_hash::ImageHash), CDN image hashes.
@@ -48,6 +51,7 @@ pub mod color;
 pub mod command;
 pub mod command_lock;
 pub mod component;
+pub mod decode;
 pub mod format;
 pub mod gateway;
 pub mod guild;

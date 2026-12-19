@@ -108,11 +108,16 @@ pub mod label {
     pub const OUTCOME: &str = "outcome";
     /// The name of a job queue.
     pub const QUEUE: &str = "queue";
+    /// The Rust name of a model type, such as `Message` or `ChannelType`.
+    pub const TYPE: &str = "type";
+    /// The JSON name of a field of a model type, such as `content`.
+    pub const FIELD: &str = "field";
 
     /// Every label name above.
     pub const ALL: &[&str] = &[
         SHARD, STATE, CODE, KIND, SCOPE, EVENT, REASON, HANDLER, TASK, MODE, VERSION, FEATURES,
-        RESOURCE, DIRECTION, ROUTE, METHOD, STATUS, PRIORITY, CLASS, ITEM, OUTCOME, QUEUE,
+        RESOURCE, DIRECTION, ROUTE, METHOD, STATUS, PRIORITY, CLASS, ITEM, OUTCOME, QUEUE, TYPE,
+        FIELD,
     ];
 }
 
@@ -276,6 +281,23 @@ metrics! {
     EVENTS_QUARANTINED_TOTAL = "events_quarantined_total", Counter, [];
     /// How long a large event waited for the parse pool.
     LARGE_PARSE_WAIT_SECONDS = "large_parse_wait_seconds", Histogram, [];
+
+    // Model.
+    /// Fields that received objects lacked although RDA expects them, by
+    /// model type and JSON field name. The object was kept and the field
+    /// read as its default (empty text, zero, `false` or an empty list);
+    /// only frequently received types are this lenient, others fail to
+    /// parse. A count that keeps rising means Discord changed a payload:
+    /// update RDA, or report it.
+    MODEL_MISSING_FIELD_TOTAL = "model_missing_field_total", Counter, ["type", "field"];
+    /// Parts of received payloads RDA could only read in part, by model
+    /// type and reason: `dropped` (an element of a list did not parse and
+    /// was left out, so the rest of the payload was kept), `unknown_value`
+    /// (an enum value this version does not know, kept as `Unknown`) or
+    /// `unknown_variant` (an object shape this version does not know,
+    /// kept as `Unknown`). Rising counts mean Discord sends something new:
+    /// update RDA, or report it.
+    MODEL_ELEMENTS_DEGRADED_TOTAL = "model_elements_degraded_total", Counter, ["type", "reason"];
 
     // Executor.
     /// Ordering keys with queued or running events.

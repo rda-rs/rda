@@ -289,6 +289,9 @@ impl<'de> serde_core::Deserialize<'de> for MessageFlags {
     }
 }
 
+// Parsed by its `Deserialize` impl inside generated types.
+crate::de::plain!(MessageFlags, Nonce);
+
 #[cfg(test)]
 mod tests {
     use super::MessageFlags;

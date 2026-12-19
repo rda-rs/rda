@@ -101,9 +101,15 @@ pub fn emit(events: &Events, spec: &Spec, payloads: &Payloads<'_>) -> Result<Tok
                     (_, Some(context)) => {
                         let (from, key) = (&context.from, &context.key);
                         let fields = &context.fields;
-                        quote! { crate::json::parse_in_context(data, #name, #from, #key, &[#( #fields ),*])? }
+                        quote! {
+                            data.decode_within(#name, &crate::json::Within {
+                                from: #from,
+                                key: #key,
+                                fields: &[#( #fields ),*],
+                            })?
+                        }
                     }
-                    (_, None) => quote! { crate::json::parse(data, #name)? },
+                    (_, None) => quote! { data.decode(#name)? },
                 };
                 variants.push(quote! { #[doc = #doc] #variant(Box<#ty>), });
                 kind_arms.push(quote! { Self::#variant(_) => EventKind::#variant, });
@@ -187,6 +193,29 @@ pub fn emit(events: &Events, spec: &Spec, payloads: &Payloads<'_>) -> Result<Tok
             /// Returns an error when the payload does not match the event's type;
             /// the error names the event.
             pub fn from_json(kind: EventKind, data: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+                Self::parse(kind, crate::json::Buffer::InPlace(data))
+            }
+
+            /// Parses the `d` payload of an event of the given kind like
+            /// [`from_json`](Self::from_json), adding what the parse tolerated
+            /// (missing fields read as their default, list elements left out,
+            /// unknown values and shapes) to `report`. The buffer is only read.
+            /// See [`crate::decode`].
+            ///
+            /// # Errors
+            ///
+            /// Returns an error when the payload does not match the event's type
+            /// in a way the parser cannot tolerate; the error names the event.
+            /// Nothing is added to `report` then.
+            pub fn from_json_reported(
+                kind: EventKind,
+                data: &[u8],
+                report: &mut crate::decode::DecodeReport,
+            ) -> Result<Self, crate::json::JsonError> {
+                Self::parse(kind, crate::json::Buffer::Reported(data, report))
+            }
+
+            fn parse(kind: EventKind, data: crate::json::Buffer<'_>) -> Result<Self, crate::json::JsonError> {
                 Ok(match kind { #( #parse_arms )* })
             }
 

@@ -14,6 +14,7 @@ use http::header::{
 use rda_base::metrics::MetricsSink;
 use rda_base::rt::{Runtime, TaskHandle};
 use rda_base::time::{Clock, Mono};
+use rda_model::decode::DecodeReport;
 use rda_model::json::{FromJson, JsonError};
 use rda_model::secret::Token;
 use tracing::Instrument;
@@ -237,6 +238,8 @@ pub struct RawResponse {
     headers: http::HeaderMap,
     body: Bytes,
     rate_limit: RateLimitStats,
+    /// The client's metrics sink, for what parsing the body tolerated.
+    metrics: Option<Arc<dyn MetricsSink>>,
 }
 
 impl RawResponse {
@@ -263,12 +266,25 @@ impl RawResponse {
 
     /// Parses the body as `T`.
     ///
+    /// What the parse tolerated (fields that did not arrive and were read
+    /// as their default, list elements that did not parse and were left
+    /// out, unknown enum values and shapes; see [`rda_model::decode`]) is
+    /// counted in the client's [metrics sink](HttpBuilder::metrics), under
+    /// `rda_model_missing_field_total{type,field}` and
+    /// `rda_model_elements_degraded_total{type,reason}`, each time the body
+    /// is parsed.
+    ///
     /// # Errors
     ///
     /// Returns a [`JsonError`] when the body does not match `T`; the raw body
     /// stays available through [`bytes`](Self::bytes).
     pub fn model<T: FromJson>(&self) -> Result<T, JsonError> {
-        T::from_json(&mut self.body.to_vec())
+        let mut report = DecodeReport::new();
+        let value = T::from_json_reported(&self.body, &mut report)?;
+        if let Some(sink) = &self.metrics {
+            report.record(&**sink);
+        }
+        Ok(value)
     }
 
     /// Parses the body as JSON into any deserializable `T`, such as
@@ -1639,6 +1655,7 @@ impl Http {
                     headers: parts.headers,
                     body: bytes,
                     rate_limit: *stats,
+                    metrics: inner.metrics.sink().cloned(),
                 });
             }
             if status >= 500 {

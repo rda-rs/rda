@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rda_base::time::{Clock, Mono};
+use rda_model::decode::DecodeReport;
 use rda_model::gateway::{DispatchEvent, EventKind};
 use rda_rt::tokio::Cancellation;
 use tokio::sync::{AcquireError, OwnedSemaphorePermit, TryAcquireError, mpsc, oneshot};
@@ -830,7 +831,18 @@ fn process(
         // The stages hold no state a panic could leave half-written except
         // the cache, which marks the guild Suspect before the panic leaves
         // it.
-        let attempt = || stages.run(payload.unwrap_or_else(|| parse(frame.clone())), seq);
+        let attempt = || {
+            let (payload, report) = payload.unwrap_or_else(|| {
+                let mut report = DecodeReport::new();
+                (parse_reported(frame.clone(), &mut report), report)
+            });
+            let processed = stages.run(payload, seq);
+            // Counted once the event made it through: a panic retries it.
+            if let Some(sink) = &stages.metrics {
+                report.record(&**sink);
+            }
+            processed
+        };
         if let Ok(processed) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(attempt)) {
             return processed;
         }
@@ -859,6 +871,15 @@ fn process(
 /// Parses a dispatch frame: a known event into its type, an unknown one
 /// raw, and a known one that does not parse as a parse error.
 pub fn parse(frame: Bytes) -> Payload {
+    parse_reported(frame, &mut DecodeReport::new())
+}
+
+/// Parses a dispatch frame like [`parse`], adding what the parse of a known
+/// event tolerated (fields read as their default, list elements left out,
+/// unknown values) to `report`; see [`rda_model::decode`]. The stages'
+/// [metrics sink](Stages::metrics) receives these counts for every event
+/// the processing task parses.
+pub fn parse_reported(frame: Bytes, report: &mut DecodeReport) -> Payload {
     let envelope = match peek(&frame) {
         Ok(envelope) => envelope,
         // The shard task peeked this frame already; this cannot fail.
@@ -883,9 +904,7 @@ pub fn parse(frame: Bytes) -> Payload {
             d: data,
         }));
     };
-    // The JSON backend may parse in place, so it gets its own copy.
-    let mut buffer = data.to_vec();
-    match DispatchEvent::from_json(kind, &mut buffer) {
+    match DispatchEvent::from_json_reported(kind, &data, report) {
         Ok(event) => Payload::Event(event),
         Err(error) => Payload::ParseError(Box::new(DispatchParseError {
             kind,
@@ -1346,6 +1365,46 @@ mod tests {
             payload,
             Payload::Event(DispatchEvent::GuildDelete(_))
         ));
+    }
+
+    #[test]
+    fn what_parsing_tolerated_is_counted_in_the_stages_sink() {
+        use rda_base::metrics::{self, Registry};
+
+        let registry = Arc::new(Registry::new());
+        let stages = Stages::new().metrics(Arc::clone(&registry) as _);
+        let mut guild: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../rda-model/tests/fixtures/guild_create.json"
+        ))
+        .unwrap();
+        guild["channels"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"id": false, "type": 0}));
+        guild["members"][0].as_object_mut().unwrap().remove("deaf");
+        let frame = Bytes::from(format!(
+            r#"{{"op":0,"s":1,"t":"GUILD_CREATE","d":{guild}}}"#
+        ));
+
+        // Parsed on the task, and on the pool.
+        let (payload, _) = process(1, &stages, frame.clone(), None, None);
+        let Payload::Event(DispatchEvent::GuildCreate(created)) = payload else {
+            panic!("expected GUILD_CREATE, got {payload:?}");
+        };
+        let rda_model::gateway::GuildCreate::Available(created) = *created else {
+            panic!("expected an available guild");
+        };
+        assert_eq!(created.channels.len(), 2, "the bad channel is left out");
+        let mut report = DecodeReport::new();
+        let pooled = parse_reported(frame, &mut report);
+        let _ = process(1, &stages, Bytes::new(), None, Some(Some((pooled, report))));
+
+        let dropped = registry.value(
+            metrics::MODEL_ELEMENTS_DEGRADED_TOTAL,
+            &["Channel", "dropped"],
+        );
+        let missing = registry.value(metrics::MODEL_MISSING_FIELD_TOTAL, &["GuildMember", "deaf"]);
+        assert_eq!((dropped, missing), (Some(2.0), Some(2.0)));
     }
 
     /// Records whether the cache knew the guild when each event arrived.

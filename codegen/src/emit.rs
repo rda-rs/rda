@@ -263,7 +263,57 @@ pub fn emit_enum(def: &EnumDef) -> Result<TokenStream, String> {
             }
         }
     };
+    let label = &def.name;
+    let tokens = quote! {
+        #tokens
+
+        impl<'de> crate::de::Decode<'de> for #name {
+            fn decode<D: serde_core::Deserializer<'de>>(deserializer: D, cx: &mut crate::decode::Context) -> Result<Self, D::Error> {
+                let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+                if let Self::Unknown(_) = &value {
+                    crate::de::unknown_value(cx, #label);
+                }
+                Ok(value)
+            }
+        }
+    };
     Ok(tokens)
+}
+
+/// The Rust types whose lists are tolerant, by module and name: generated
+/// structs of `[tolerant]` schemas and unions with such a variant.
+pub type Tolerant = std::collections::BTreeSet<(String, String)>;
+
+/// The element type of a tolerant list (`Vec` of a type in `tolerant`).
+pub fn tolerant_element(ty: &crate::types::RustType, tolerant: &Tolerant) -> Option<TokenStream> {
+    let crate::types::RustType::Vec(inner) = ty else {
+        return None;
+    };
+    match &**inner {
+        crate::types::RustType::Named { module, name }
+            if tolerant.contains(&(module.clone(), name.clone())) =>
+        {
+            Some(inner.tokens())
+        }
+        _ => None,
+    }
+}
+
+/// The expression that reads the value of a field of type `ty` (or
+/// `Option<ty>` when `optional`) from `map` with the decode context `cx`.
+/// Tolerant lists are read through `crate::de::Tolerant`.
+pub fn read_value(ty: &crate::types::RustType, optional: bool, tolerant: &Tolerant) -> TokenStream {
+    // The value type is inferred from the local it is assigned to, except
+    // for tolerant lists, which are read as another type.
+    match (tolerant_element(ty, tolerant), optional) {
+        (Some(element), true) => quote! {
+            crate::de::next::<Option<crate::de::Tolerant<#element>>, _>(&mut map, cx)?.map(|list| list.0)
+        },
+        (Some(element), false) => quote! {
+            crate::de::next::<crate::de::Tolerant<#element>, _>(&mut map, cx)?.0
+        },
+        (None, _) => quote! { crate::de::next(&mut map, cx)? },
+    }
 }
 
 /// Emits a response struct with direct `Serialize` and single-pass
@@ -276,7 +326,7 @@ pub fn emit_enum(def: &EnumDef) -> Result<TokenStream, String> {
 /// # Errors
 ///
 /// Fails when the struct has more fields than the key index can address.
-pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
+pub fn emit_struct(def: &StructDef, tolerant: &Tolerant) -> Result<TokenStream, String> {
     if def.fields.len() >= usize::from(u16::MAX) {
         return Err(format!("{}: too many fields", def.spec_name));
     }
@@ -295,6 +345,9 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
     let mut arms = Vec::new();
     let mut lookups = Vec::new();
     let mut inits = Vec::new();
+    let label = &def.name;
+    // Whether any field is read through the decode context.
+    let mut uses_cx = false;
     for (index, field) in def.fields.iter().enumerate() {
         let index = u16::try_from(index).map_err(|e| e.to_string())?;
         let rust = ident(&field.rust);
@@ -349,16 +402,20 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
                 quote! { #index => #local = map.next_value::<crate::de::ZeroableId<_>>()?.0, },
             );
             inits.push(quote! { #rust: #local, });
-        } else if field.optional {
-            arms.push(quote! { #index => #local = map.next_value::<Option<#inner>>()?, });
+            continue;
+        }
+        uses_cx = true;
+        let read = read_value(&field.ty, field.optional, tolerant);
+        if field.optional {
+            arms.push(quote! { #index => #local = #read, });
             inits.push(quote! { #rust: #local, });
         } else if def.tolerant && field.ty.has_default() {
             // A frequently received type: a missing field must not drop the
-            // whole object.
-            arms.push(quote! { #index => #local = Some(map.next_value()?), });
-            inits.push(quote! { #rust: #local.unwrap_or_default(), });
+            // whole object, but it is counted.
+            arms.push(quote! { #index => #local = Some(#read), });
+            inits.push(quote! { #rust: crate::de::or_default(#local, cx, #label, #json), });
         } else {
-            arms.push(quote! { #index => #local = Some(map.next_value()?), });
+            arms.push(quote! { #index => #local = Some(#read), });
             inits.push(quote! {
                 #rust: #local.ok_or_else(|| serde_core::de::Error::missing_field(#json))?,
             });
@@ -458,6 +515,21 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
         (quote! { #[derive(Clone, Debug, PartialEq)] }, quote! {})
     };
 
+    let cx_binding = if uses_cx {
+        quote! { let cx = self.0; }
+    } else {
+        quote! { let _ = self.0; }
+    };
+    let named_impl = if def.tolerant {
+        quote! {
+            impl crate::de::Named for #name {
+                const NAME: &'static str = #label;
+            }
+        }
+    } else {
+        quote! {}
+    };
+
     Ok(quote! {
         #type_docs
         #derives
@@ -477,11 +549,19 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
 
         impl<'de> serde_core::Deserialize<'de> for #name {
             fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                <Self as crate::de::Decode<'de>>::decode(deserializer, &mut crate::decode::Context::default())
+            }
+        }
+
+        #named_impl
+
+        impl<'de> crate::de::Decode<'de> for #name {
+            fn decode<D: serde_core::Deserializer<'de>>(deserializer: D, cx: &mut crate::decode::Context) -> Result<Self, D::Error> {
                 #key_fn
 
-                struct Visitor;
+                struct Visitor<'c>(&'c mut crate::decode::Context);
 
-                impl<'de> serde_core::de::Visitor<'de> for Visitor {
+                impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
                     type Value = #name;
 
                     fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -489,6 +569,7 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
                     }
 
                     fn visit_map<A: serde_core::de::MapAccess<'de>>(self, mut map: A) -> Result<#name, A::Error> {
+                        #cx_binding
                         #( #locals )*
                         let mut extra = crate::de::Extra::default();
                         #read_loop
@@ -496,7 +577,7 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
                     }
                 }
 
-                deserializer.deserialize_map(Visitor)
+                deserializer.deserialize_map(Visitor(cx))
             }
         }
     })

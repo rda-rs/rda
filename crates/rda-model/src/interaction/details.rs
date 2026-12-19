@@ -284,6 +284,9 @@ impl<'de> serde_core::Deserialize<'de> for IdText {
     }
 }
 
+// Parsed by its `Deserialize` impl inside generated types.
+crate::de::plain!(AuthorizingIntegrationOwners);
+
 #[cfg(test)]
 mod tests {
     #[test]

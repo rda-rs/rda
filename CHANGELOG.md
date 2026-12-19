@@ -65,6 +65,32 @@ All crates in the workspace share one version and one changelog.
   buying again), and `EntitlementEvents::finish_ledger(ledger)` runs it
   with every reconciliation pass (`Reconciled::ledger`).
   `Store::as_postgres()` returns the Postgres backend of a store.
+- The bot reports payload drift: every gateway event and REST response
+  it parses adds what the parse tolerated to
+  `rda_model_missing_field_total{type,field}` and
+  `rda_model_elements_degraded_total{type,reason}` on `/metrics`
+  (`rda_gateway::pipeline::process::parse_reported` and
+  `RawResponse::model` with the REST client's sink). The gateway
+  pipeline also no longer copies each event before parsing it with the
+  default JSON backend.
+- An element of a list of messages, channels, threads, members, roles,
+  users, emojis or stickers that does not parse is left out instead of
+  failing the whole payload, and counted as
+  `Degradation::DroppedElement`, so one malformed channel no longer
+  loses a `GUILD_CREATE`. Payloads that match the model parse as fast as
+  before; only a payload whose first parse fails is parsed a second
+  time. With the in-place `json-simd` backend, `FromJson::from_json`
+  cannot parse a second time; `from_json_reported` can.
+- `rda_model::decode`: `DecodeReport` counts what a parse tolerated
+  instead of failing (`Degradation::MissingField` for a field a
+  frequently received type lacked and read as its default,
+  `UnknownValue` for an enum value and `UnknownVariant` for an object
+  shape this version does not know), with the static type and field
+  names involved. `FromJson::from_json_reported` and
+  `DispatchEvent::from_json_reported` fill it without changing the
+  buffer, and `DecodeReport::record` adds it to a metrics sink as
+  `rda_model_missing_field_total{type,field}` and
+  `rda_model_elements_degraded_total{type,reason}`.
 - `rda::plugin::ReactionRoles`, a plugin that gives members roles for
   reacting to a message: `ReactionRoles::new().message(id).bind(emoji,
   role)`, per message in `ReactionRoleMode::Toggle` (removing the

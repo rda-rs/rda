@@ -66,6 +66,18 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventEntityType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for GuildScheduledEventEntityType {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "GuildScheduledEventEntityType");
+        }
+        Ok(value)
+    }
+}
 /// Who can see a scheduled event.
 ///
 /// Values this version of RDA does not know are kept in
@@ -110,6 +122,18 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventPrivacyLevel {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for GuildScheduledEventPrivacyLevel {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "GuildScheduledEventPrivacyLevel");
+        }
+        Ok(value)
     }
 }
 /// Where a scheduled event is in its life. It moves from scheduled to active
@@ -177,6 +201,18 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventStatus {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for GuildScheduledEventStatus {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "GuildScheduledEventStatus");
+        }
+        Ok(value)
+    }
+}
 /// A user's answer to a scheduled event: interested or not interested.
 ///
 /// Values this version of RDA does not know are kept in
@@ -227,6 +263,18 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventUserResponse {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for GuildScheduledEventUserResponse {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "GuildScheduledEventUserResponse");
+        }
+        Ok(value)
     }
 }
 /// The unit a recurring scheduled event repeats in.
@@ -291,6 +339,18 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRuleFrequency {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         crate::de::int(deserializer).map(Self::from_value)
+    }
+}
+impl<'de> crate::de::Decode<'de> for RecurrenceRuleFrequency {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "RecurrenceRuleFrequency");
+        }
+        Ok(value)
     }
 }
 /// A month of the year, as used by a recurrence rule.
@@ -405,6 +465,18 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRuleMonth {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for RecurrenceRuleMonth {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "RecurrenceRuleMonth");
+        }
+        Ok(value)
+    }
+}
 /// A day of the week, as used by a recurrence rule; the week starts on Monday.
 ///
 /// Values this version of RDA does not know are kept in
@@ -487,6 +559,18 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRuleWeekday {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+impl<'de> crate::de::Decode<'de> for RecurrenceRuleWeekday {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+        if let Self::Unknown(_) = &value {
+            crate::de::unknown_value(cx, "RecurrenceRuleWeekday");
+        }
+        Ok(value)
+    }
+}
 /// A weekday of a given week of the month, such as the fourth Wednesday, as used by a recurrence rule.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -522,6 +606,16 @@ impl<'de> serde_core::Deserialize<'de> for ByNWeekday {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ByNWeekday {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "day" => 0u16,
@@ -529,8 +623,8 @@ impl<'de> serde_core::Deserialize<'de> for ByNWeekday {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = ByNWeekday;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ByNWeekday object")
@@ -539,6 +633,7 @@ impl<'de> serde_core::Deserialize<'de> for ByNWeekday {
                 self,
                 mut map: A,
             ) -> Result<ByNWeekday, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::scheduled_event::RecurrenceRuleWeekday> = None;
                 let mut field_1: Option<i64> = None;
                 let mut extra = crate::de::Extra::default();
@@ -546,8 +641,8 @@ impl<'de> serde_core::Deserialize<'de> for ByNWeekday {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -559,7 +654,7 @@ impl<'de> serde_core::Deserialize<'de> for ByNWeekday {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The details of an external scheduled event, which takes place outside Discord.
@@ -594,14 +689,24 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataExternal {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for EntityMetadataExternal {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "location" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = EntityMetadataExternal;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord EntityMetadataExternal object")
@@ -610,13 +715,14 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataExternal {
                 self,
                 mut map: A,
             ) -> Result<EntityMetadataExternal, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -629,7 +735,7 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataExternal {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The details of a stage scheduled event; Discord defines no fields for it.
@@ -661,11 +767,21 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataStageInstance {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for EntityMetadataStageInstance {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(_: &str) -> u16 {
             crate::de::OTHER_FIELD
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = EntityMetadataStageInstance;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord EntityMetadataStageInstance object")
@@ -674,6 +790,7 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataStageInstance {
                 self,
                 mut map: A,
             ) -> Result<EntityMetadataStageInstance, A::Error> {
+                let _ = self.0;
                 let mut extra = crate::de::Extra::default();
                 while map.next_key_seed(crate::de::Key(field, &mut extra))?.is_some() {
                     extra.value(&mut map)?;
@@ -683,7 +800,7 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataStageInstance {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// The details of a voice scheduled event; Discord defines no fields for it.
@@ -715,11 +832,21 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataVoice {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for EntityMetadataVoice {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(_: &str) -> u16 {
             crate::de::OTHER_FIELD
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = EntityMetadataVoice;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord EntityMetadataVoice object")
@@ -728,6 +855,7 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataVoice {
                 self,
                 mut map: A,
             ) -> Result<EntityMetadataVoice, A::Error> {
+                let _ = self.0;
                 let mut extra = crate::de::Extra::default();
                 while map.next_key_seed(crate::de::Key(field, &mut extra))?.is_some() {
                     extra.value(&mut map)?;
@@ -737,7 +865,7 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataVoice {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A scheduled event that takes place outside Discord, at a location given as text.
@@ -860,6 +988,16 @@ impl<'de> serde_core::Deserialize<'de> for ExternalScheduledEvent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ExternalScheduledEvent {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "channel_id" => 0u16,
@@ -884,8 +1022,8 @@ impl<'de> serde_core::Deserialize<'de> for ExternalScheduledEvent {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = ExternalScheduledEvent;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ExternalScheduledEvent object")
@@ -894,6 +1032,7 @@ impl<'de> serde_core::Deserialize<'de> for ExternalScheduledEvent {
                 self,
                 mut map: A,
             ) -> Result<ExternalScheduledEvent, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -934,56 +1073,25 @@ impl<'de> serde_core::Deserialize<'de> for ExternalScheduledEvent {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        1u16 => field_1 = map.next_value::<Option<crate::user::User>>()?,
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
-                                >()?;
-                        }
-                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
-                        4u16 => {
-                            field_4 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-                                >()?;
-                        }
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = Some(map.next_value()?),
-                        10u16 => {
-                            field_10 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
-                        }
-                        11u16 => field_11 = Some(map.next_value()?),
-                        12u16 => field_12 = Some(map.next_value()?),
-                        13u16 => {
-                            field_13 = map
-                                .next_value::<
-                                    Option<crate::scheduled_event::RecurrenceRule>,
-                                >()?;
-                        }
-                        14u16 => {
-                            field_14 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        15u16 => field_15 = Some(map.next_value()?),
-                        16u16 => field_16 = Some(map.next_value()?),
-                        17u16 => field_17 = map.next_value::<Option<i64>>()?,
-                        18u16 => {
-                            field_18 = map
-                                .next_value::<
-                                    Option<crate::scheduled_event::ScheduledEventUser>,
-                                >()?;
-                        }
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
+                        10u16 => field_10 = crate::de::next(&mut map, cx)?,
+                        11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
+                        12u16 => field_12 = Some(crate::de::next(&mut map, cx)?),
+                        13u16 => field_13 = crate::de::next(&mut map, cx)?,
+                        14u16 => field_14 = crate::de::next(&mut map, cx)?,
+                        15u16 => field_15 = Some(crate::de::next(&mut map, cx)?),
+                        16u16 => field_16 = Some(crate::de::next(&mut map, cx)?),
+                        17u16 => field_17 = crate::de::next(&mut map, cx)?,
+                        18u16 => field_18 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1032,7 +1140,7 @@ impl<'de> serde_core::Deserialize<'de> for ExternalScheduledEvent {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// One occurrence of a recurring scheduled event that was moved to another time or canceled.
@@ -1083,6 +1191,16 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventException {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for GuildScheduledEventException {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "event_exception_id" => 0u16,
@@ -1093,8 +1211,8 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventException {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = GuildScheduledEventException;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord GuildScheduledEventException object")
@@ -1103,6 +1221,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventException {
                 self,
                 mut map: A,
             ) -> Result<GuildScheduledEventException, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
                 > = None;
@@ -1117,17 +1236,11 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventException {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => field_2 = Some(map.next_value()?),
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        4u16 => {
-                            field_4 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1150,7 +1263,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventException {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// How often a scheduled event repeats, modeled on the iCalendar recurrence
@@ -1235,6 +1348,16 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRule {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for RecurrenceRule {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "by_month" => 0u16,
@@ -1250,8 +1373,8 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRule {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = RecurrenceRule;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord RecurrenceRule object")
@@ -1260,6 +1383,7 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRule {
                 self,
                 mut map: A,
             ) -> Result<RecurrenceRule, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     Vec<crate::scheduled_event::RecurrenceRuleMonth>,
                 > = None;
@@ -1281,34 +1405,16 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRule {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<Vec<crate::scheduled_event::RecurrenceRuleMonth>>,
-                                >()?;
-                        }
-                        1u16 => field_1 = map.next_value::<Option<Vec<i64>>>()?,
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<Vec<crate::scheduled_event::ByNWeekday>>,
-                                >()?;
-                        }
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<
-                                    Option<Vec<crate::scheduled_event::RecurrenceRuleWeekday>>,
-                                >()?;
-                        }
-                        4u16 => field_4 = map.next_value::<Option<Vec<i64>>>()?,
-                        5u16 => field_5 = map.next_value::<Option<i64>>()?,
-                        6u16 => {
-                            field_6 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = Some(map.next_value()?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1334,7 +1440,7 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRule {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A scheduled event of any kind in the shape all kinds share, without entity metadata; an invite that points to an event carries it.
@@ -1454,6 +1560,16 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEvent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ScheduledEvent {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "channel_id" => 0u16,
@@ -1477,8 +1593,8 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEvent {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = ScheduledEvent;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ScheduledEvent object")
@@ -1487,6 +1603,7 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEvent {
                 self,
                 mut map: A,
             ) -> Result<ScheduledEvent, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -1524,55 +1641,24 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEvent {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        1u16 => field_1 = map.next_value::<Option<crate::user::User>>()?,
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
-                                >()?;
-                        }
-                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
-                        4u16 => {
-                            field_4 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-                                >()?;
-                        }
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => {
-                            field_9 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
-                        }
-                        10u16 => field_10 = Some(map.next_value()?),
-                        11u16 => field_11 = Some(map.next_value()?),
-                        12u16 => {
-                            field_12 = map
-                                .next_value::<
-                                    Option<crate::scheduled_event::RecurrenceRule>,
-                                >()?;
-                        }
-                        13u16 => {
-                            field_13 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        14u16 => field_14 = Some(map.next_value()?),
-                        15u16 => field_15 = Some(map.next_value()?),
-                        16u16 => field_16 = map.next_value::<Option<i64>>()?,
-                        17u16 => {
-                            field_17 = map
-                                .next_value::<
-                                    Option<crate::scheduled_event::ScheduledEventUser>,
-                                >()?;
-                        }
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = crate::de::next(&mut map, cx)?,
+                        10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
+                        11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
+                        12u16 => field_12 = crate::de::next(&mut map, cx)?,
+                        13u16 => field_13 = crate::de::next(&mut map, cx)?,
+                        14u16 => field_14 = Some(crate::de::next(&mut map, cx)?),
+                        15u16 => field_15 = Some(crate::de::next(&mut map, cx)?),
+                        16u16 => field_16 = crate::de::next(&mut map, cx)?,
+                        17u16 => field_17 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1617,7 +1703,7 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEvent {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A user's RSVP to a scheduled event, as listed by the event's subscribers endpoint.
@@ -1681,6 +1767,16 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUser {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ScheduledEventUser {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "guild_scheduled_event_exception_id" => 0u16,
@@ -1692,8 +1788,8 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUser {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = ScheduledEventUser;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ScheduledEventUser object")
@@ -1702,6 +1798,7 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUser {
                 self,
                 mut map: A,
             ) -> Result<ScheduledEventUser, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
                 > = None;
@@ -1719,20 +1816,12 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUser {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-                                >()?;
-                        }
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<Option<crate::guild::GuildMember>>()?;
-                        }
-                        3u16 => field_3 = Some(map.next_value()?),
-                        4u16 => field_4 = map.next_value::<Option<crate::user::User>>()?,
-                        5u16 => field_5 = Some(map.next_value()?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1754,7 +1843,7 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUser {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// How many users are subscribed to a scheduled event and to each changed occurrence of it.
@@ -1804,6 +1893,16 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUserCount {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for ScheduledEventUserCount {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "guild_scheduled_event_count" => 0u16,
@@ -1811,8 +1910,8 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUserCount {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = ScheduledEventUserCount;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ScheduledEventUserCount object")
@@ -1821,6 +1920,7 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUserCount {
                 self,
                 mut map: A,
             ) -> Result<ScheduledEventUserCount, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut field_1: Option<
                     std::collections::BTreeMap<crate::str::Str, i64>,
@@ -1830,8 +1930,8 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUserCount {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
-                        1u16 => field_1 = Some(map.next_value()?),
+                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        1u16 => field_1 = Some(crate::de::next(&mut map, cx)?),
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1848,7 +1948,7 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUserCount {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A scheduled event that takes place in a stage channel.
@@ -1973,6 +2073,16 @@ impl<'de> serde_core::Deserialize<'de> for StageScheduledEvent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for StageScheduledEvent {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "channel_id" => 0u16,
@@ -1997,8 +2107,8 @@ impl<'de> serde_core::Deserialize<'de> for StageScheduledEvent {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = StageScheduledEvent;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord StageScheduledEvent object")
@@ -2007,6 +2117,7 @@ impl<'de> serde_core::Deserialize<'de> for StageScheduledEvent {
                 self,
                 mut map: A,
             ) -> Result<StageScheduledEvent, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -2047,61 +2158,25 @@ impl<'de> serde_core::Deserialize<'de> for StageScheduledEvent {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        1u16 => field_1 = map.next_value::<Option<crate::user::User>>()?,
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
-                                >()?;
-                        }
-                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
-                        4u16 => {
-                            field_4 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-                                >()?;
-                        }
-                        5u16 => {
-                            field_5 = map
-                                .next_value::<
-                                    Option<crate::scheduled_event::EntityMetadataStageInstance>,
-                                >()?;
-                        }
-                        6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = Some(map.next_value()?),
-                        10u16 => {
-                            field_10 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
-                        }
-                        11u16 => field_11 = Some(map.next_value()?),
-                        12u16 => field_12 = Some(map.next_value()?),
-                        13u16 => {
-                            field_13 = map
-                                .next_value::<
-                                    Option<crate::scheduled_event::RecurrenceRule>,
-                                >()?;
-                        }
-                        14u16 => {
-                            field_14 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        15u16 => field_15 = Some(map.next_value()?),
-                        16u16 => field_16 = Some(map.next_value()?),
-                        17u16 => field_17 = map.next_value::<Option<i64>>()?,
-                        18u16 => {
-                            field_18 = map
-                                .next_value::<
-                                    Option<crate::scheduled_event::ScheduledEventUser>,
-                                >()?;
-                        }
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
+                        10u16 => field_10 = crate::de::next(&mut map, cx)?,
+                        11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
+                        12u16 => field_12 = Some(crate::de::next(&mut map, cx)?),
+                        13u16 => field_13 = crate::de::next(&mut map, cx)?,
+                        14u16 => field_14 = crate::de::next(&mut map, cx)?,
+                        15u16 => field_15 = Some(crate::de::next(&mut map, cx)?),
+                        16u16 => field_16 = Some(crate::de::next(&mut map, cx)?),
+                        17u16 => field_17 = crate::de::next(&mut map, cx)?,
+                        18u16 => field_18 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -2147,7 +2222,7 @@ impl<'de> serde_core::Deserialize<'de> for StageScheduledEvent {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A scheduled event that takes place in a voice channel.
@@ -2272,6 +2347,16 @@ impl<'de> serde_core::Deserialize<'de> for VoiceScheduledEvent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for VoiceScheduledEvent {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "channel_id" => 0u16,
@@ -2296,8 +2381,8 @@ impl<'de> serde_core::Deserialize<'de> for VoiceScheduledEvent {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = VoiceScheduledEvent;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord VoiceScheduledEvent object")
@@ -2306,6 +2391,7 @@ impl<'de> serde_core::Deserialize<'de> for VoiceScheduledEvent {
                 self,
                 mut map: A,
             ) -> Result<VoiceScheduledEvent, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -2344,61 +2430,25 @@ impl<'de> serde_core::Deserialize<'de> for VoiceScheduledEvent {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        1u16 => field_1 = map.next_value::<Option<crate::user::User>>()?,
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
-                                >()?;
-                        }
-                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
-                        4u16 => {
-                            field_4 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-                                >()?;
-                        }
-                        5u16 => {
-                            field_5 = map
-                                .next_value::<
-                                    Option<crate::scheduled_event::EntityMetadataVoice>,
-                                >()?;
-                        }
-                        6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = Some(map.next_value()?),
-                        10u16 => {
-                            field_10 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
-                        }
-                        11u16 => field_11 = Some(map.next_value()?),
-                        12u16 => field_12 = Some(map.next_value()?),
-                        13u16 => {
-                            field_13 = map
-                                .next_value::<
-                                    Option<crate::scheduled_event::RecurrenceRule>,
-                                >()?;
-                        }
-                        14u16 => {
-                            field_14 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        15u16 => field_15 = Some(map.next_value()?),
-                        16u16 => field_16 = Some(map.next_value()?),
-                        17u16 => field_17 = map.next_value::<Option<i64>>()?,
-                        18u16 => {
-                            field_18 = map
-                                .next_value::<
-                                    Option<crate::scheduled_event::ScheduledEventUser>,
-                                >()?;
-                        }
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
+                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
+                        2u16 => field_2 = crate::de::next(&mut map, cx)?,
+                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
+                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
+                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
+                        6u16 => field_6 = Some(crate::de::next(&mut map, cx)?),
+                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
+                        8u16 => field_8 = Some(crate::de::next(&mut map, cx)?),
+                        9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
+                        10u16 => field_10 = crate::de::next(&mut map, cx)?,
+                        11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
+                        12u16 => field_12 = Some(crate::de::next(&mut map, cx)?),
+                        13u16 => field_13 = crate::de::next(&mut map, cx)?,
+                        14u16 => field_14 = crate::de::next(&mut map, cx)?,
+                        15u16 => field_15 = Some(crate::de::next(&mut map, cx)?),
+                        16u16 => field_16 = Some(crate::de::next(&mut map, cx)?),
+                        17u16 => field_17 = crate::de::next(&mut map, cx)?,
+                        18u16 => field_18 = crate::de::next(&mut map, cx)?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -2444,7 +2494,7 @@ impl<'de> serde_core::Deserialize<'de> for VoiceScheduledEvent {
                 })
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
 /// A scheduled event of a guild, chosen by its `entity_type`: in a stage
@@ -2489,6 +2539,16 @@ impl<'de> serde_core::Deserialize<'de> for AnyScheduledEvent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        <Self as crate::de::Decode<
+            'de,
+        >>::decode(deserializer, &mut crate::decode::Context::default())
+    }
+}
+impl<'de> crate::de::Decode<'de> for AnyScheduledEvent {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "channel_id" => 0u16,
@@ -2513,8 +2573,8 @@ impl<'de> serde_core::Deserialize<'de> for AnyScheduledEvent {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+        struct Visitor<'c>(&'c mut crate::decode::Context);
+        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
             type Value = AnyScheduledEvent;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord AnyScheduledEvent object")
@@ -2523,6 +2583,7 @@ impl<'de> serde_core::Deserialize<'de> for AnyScheduledEvent {
                 self,
                 mut map: A,
             ) -> Result<AnyScheduledEvent, A::Error> {
+                let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
@@ -2561,105 +2622,61 @@ impl<'de> serde_core::Deserialize<'de> for AnyScheduledEvent {
                 {
                     match key {
                         crate::de::UnionKey::Field(0u16) => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
+                            field_0 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(1u16) => {
-                            field_1 = map.next_value::<Option<crate::user::User>>()?;
+                            field_1 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(2u16) => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
-                                >()?;
+                            field_2 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(3u16) => {
-                            field_3 = map.next_value::<Option<crate::str::Str>>()?;
+                            field_3 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(4u16) => {
-                            field_4 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
-                                >()?;
+                            field_4 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(5u16) => {
                             field_5 = map.next_value::<Option<crate::raw::RawValue>>()?;
                         }
                         crate::de::UnionKey::Field(6u16) => {
-                            field_6 = map
-                                .next_value::<
-                                    Option<
-                                        crate::scheduled_event::GuildScheduledEventEntityType,
-                                    >,
-                                >()?;
+                            field_6 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(7u16) => {
-                            field_7 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-                                >()?;
+                            field_7 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(8u16) => {
-                            field_8 = map
-                                .next_value::<
-                                    Option<
-                                        Vec<crate::scheduled_event::GuildScheduledEventException>,
-                                    >,
-                                >()?;
+                            field_8 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(9u16) => {
-                            field_9 = map
-                                .next_value::<
-                                    Option<
-                                        crate::id::Id<crate::id::marker::ScheduledEventMarker>,
-                                    >,
-                                >()?;
+                            field_9 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(10u16) => {
-                            field_10 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                            field_10 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(11u16) => {
-                            field_11 = map.next_value::<Option<crate::str::Str>>()?;
+                            field_11 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(12u16) => {
-                            field_12 = map
-                                .next_value::<
-                                    Option<
-                                        crate::scheduled_event::GuildScheduledEventPrivacyLevel,
-                                    >,
-                                >()?;
+                            field_12 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(13u16) => {
-                            field_13 = map
-                                .next_value::<
-                                    Option<crate::scheduled_event::RecurrenceRule>,
-                                >()?;
+                            field_13 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(14u16) => {
-                            field_14 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                            field_14 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(15u16) => {
-                            field_15 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                            field_15 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(16u16) => {
-                            field_16 = map
-                                .next_value::<
-                                    Option<crate::scheduled_event::GuildScheduledEventStatus>,
-                                >()?;
+                            field_16 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(17u16) => {
-                            field_17 = map.next_value::<Option<i64>>()?;
+                            field_17 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(18u16) => {
-                            field_18 = map
-                                .next_value::<
-                                    Option<crate::scheduled_event::ScheduledEventUser>,
-                                >()?;
+                            field_18 = crate::de::next(&mut map, cx)?;
                         }
                         crate::de::UnionKey::Field(_) => {
                             map.next_value::<serde_core::de::IgnoredAny>()?;
@@ -2686,10 +2703,10 @@ impl<'de> serde_core::Deserialize<'de> for AnyScheduledEvent {
                                 creator_id: field_2,
                                 description: field_3,
                                 entity_id: field_4,
-                                entity_metadata: crate::de::from_raw::<
+                                entity_metadata: crate::de::from_raw_in::<
                                     crate::scheduled_event::EntityMetadataExternal,
                                     A::Error,
-                                >(field_5)?
+                                >(field_5, cx)?
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "entity_metadata",
                                     ))?,
@@ -2735,10 +2752,10 @@ impl<'de> serde_core::Deserialize<'de> for AnyScheduledEvent {
                                 creator_id: field_2,
                                 description: field_3,
                                 entity_id: field_4,
-                                entity_metadata: crate::de::from_raw::<
+                                entity_metadata: crate::de::from_raw_in::<
                                     crate::scheduled_event::EntityMetadataStageInstance,
                                     A::Error,
-                                >(field_5)?,
+                                >(field_5, cx)?,
                                 entity_type: tag,
                                 guild_id: field_7
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
@@ -2781,10 +2798,10 @@ impl<'de> serde_core::Deserialize<'de> for AnyScheduledEvent {
                                 creator_id: field_2,
                                 description: field_3,
                                 entity_id: field_4,
-                                entity_metadata: crate::de::from_raw::<
+                                entity_metadata: crate::de::from_raw_in::<
                                     crate::scheduled_event::EntityMetadataVoice,
                                     A::Error,
-                                >(field_5)?,
+                                >(field_5, cx)?,
                                 entity_type: tag,
                                 guild_id: field_7
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
@@ -2954,6 +2971,7 @@ impl<'de> serde_core::Deserialize<'de> for AnyScheduledEvent {
                                     ));
                             }
                             entries.extend(other);
+                            crate::de::unknown_variant(cx, "AnyScheduledEvent");
                             AnyScheduledEvent::Unknown {
                                 kind: tag,
                                 raw: crate::raw::RawValue::Object(entries),
@@ -2963,6 +2981,6 @@ impl<'de> serde_core::Deserialize<'de> for AnyScheduledEvent {
                 )
             }
         }
-        deserializer.deserialize_map(Visitor)
+        deserializer.deserialize_map(Visitor(cx))
     }
 }
