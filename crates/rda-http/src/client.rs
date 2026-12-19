@@ -37,6 +37,7 @@ use crate::sync::{Sender, oneshot};
 use crate::transport::{Transport, TransportError, TransportErrorKind};
 
 mod date;
+mod download;
 mod scope;
 
 pub use self::date::ServerDate;

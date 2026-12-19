@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Http::download(url, max_size)` fetches a file from Discord's CDN
+  (`cdn.discordapp.com`, `media.discordapp.net`) through the client's
+  transport, without the bot token and outside the API rate limiter;
+  other hosts are refused before anything is sent.
 - Thread helpers: `guild.active_threads(&ctx)` lists a guild's active
   threads with the bot's memberships; `thread.join_thread(&ctx)` and
   `thread.leave_thread(&ctx)` add the bot to a thread and remove it.
