@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::metrics;
+use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono, Wall};
 use rda_http::client::{Http, Priority};
 use rda_rt::tokio::Cancellation;
@@ -207,7 +208,23 @@ pub(super) async fn schedule(
 ) {
     let clock = &common.clock;
     let control = &entry.control;
+    if control.is_finished() || control.is_spent(&entry.options) {
+        return;
+    }
     let (_active, mut signals) = control.enter();
+    if let Some(before) = &entry.options.before {
+        let ctx = make(Run::now(clock.wall()), stop.child());
+        match hook(entry, common, Some(stop), before.call(ctx)).await {
+            Some(Ok(())) => {}
+            Some(Err(error)) => {
+                tracing::error!(task = %entry.name, %error, "the task's `before` hook failed; the task does not run in this process");
+                control.finish();
+                return;
+            }
+            // Stopped meanwhile.
+            None => return,
+        }
+    }
     let mut requested = *signals.borrow();
     let mut trigger = control.trigger(&entry.options);
     let mut runs: JoinSet<()> = JoinSet::new();
@@ -230,6 +247,9 @@ pub(super) async fn schedule(
     let mut last_tick: Option<Mono> = None;
     let mut idle_since = clock.mono();
     let start = |runs: &mut JoinSet<()>, tick: Mono| {
+        if control.is_spent(&entry.options) {
+            return;
+        }
         control.count_run();
         let late_by = clock.mono().saturating_duration_since(tick);
         let run = Run {
@@ -262,6 +282,11 @@ pub(super) async fn schedule(
         });
     };
     loop {
+        if runs.is_empty() && control.is_spent(&entry.options) {
+            tracing::debug!(task = %entry.name, "the task made its count of runs");
+            control.finish();
+            break;
+        }
         control.publish(&**clock, next, wall_next);
         let wake = next;
         let (period, fixed_delay) = shape(&trigger);
@@ -368,6 +393,41 @@ pub(super) async fn schedule(
         }
     }
     finish(&entry.name, Some(&common.http), clock, common.grace, runs).await;
+    if let Some(after) = &entry.options.after {
+        // Not stopping: the hook may still do its clean-up, within the
+        // grace period.
+        let ctx = make(Run::now(clock.wall()), Cancellation::new());
+        let outcome = hook(entry, common, None, after.call(ctx)).await;
+        if let Some(Err(error)) = outcome {
+            tracing::error!(task = %entry.name, %error, "the task's `after` hook failed");
+        }
+    }
+}
+
+/// Runs a hook of `entry` at background priority, until it returns or,
+/// once `stop` fires (at once without a `stop`), for the grace period;
+/// `None` when it did not finish in time.
+async fn hook(
+    entry: &Entry,
+    common: &Common,
+    stop: Option<&Cancellation>,
+    run: BoxFuture<'static, crate::error::Result>,
+) -> Option<crate::error::Result> {
+    let run = Priority::Background.scope(run);
+    tokio::pin!(run);
+    if let Some(stop) = stop {
+        tokio::select! {
+            outcome = &mut run => return Some(outcome),
+            () = stop.cancelled() => {}
+        }
+    }
+    tokio::select! {
+        outcome = &mut run => Some(outcome),
+        () = common.clock.sleep(common.grace) => {
+            tracing::warn!(task = %entry.name, "the task's hook did not finish in time; dropping it");
+            None
+        }
+    }
 }
 
 /// The period of a fixed-rate or fixed-delay schedule (1 millisecond for

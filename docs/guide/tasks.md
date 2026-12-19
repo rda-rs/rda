@@ -114,6 +114,40 @@ whole bot while that process holds it. A cluster task follows a schedule
 all processes share, so it cannot be paused, run now or rescheduled from
 one of them: those calls return an error.
 
+## A limited number of runs, and hooks
+
+`count = 3` stops a task after three runs in this process (`run_now`
+runs included); `control.is_finished()` then says so. `before` and
+`after` name async functions that run once around the task's runs:
+
+```rust
+async fn open_connection(ctx: TaskCtx) -> Result {
+    // .. connect, or wait until what the task needs is ready ..
+    Ok(())
+}
+
+async fn close_connection(ctx: TaskCtx) -> Result {
+    Ok(())
+}
+
+#[task(every = mins(1), before = open_connection, after = close_connection)]
+async fn mirror(ctx: TaskCtx) -> Result {
+    Ok(())
+}
+```
+
+- `before` runs before the first run; the schedule (and `start_after`)
+  starts when it returns. If it fails, the error is logged and the task
+  does not run in this process.
+- `after` runs once the last run has ended: at shutdown, after the
+  `count` of runs, and for a singleton when the process loses or gives up
+  the lease (a singleton runs `before` each time it takes the lease).
+  Its context is not stopping, and it gets the shutdown grace period.
+
+Without the macro, `TaskOptions::every(..).count(3).before(..).after(..)`
+does the same. Cluster tasks run as separate jobs, so `count`, `before`
+and `after` do not apply to them.
+
 ## One process only: singletons
 
 A bot that runs in [several processes](deploying.md#several-processes)

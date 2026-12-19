@@ -6,16 +6,23 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use std::future::Future;
+
+use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono, Wall};
 use tokio::sync::watch;
 
-use super::{Entry, TaskOptions, TaskScope, Trigger};
+use super::{Entry, TaskCtx, TaskOptions, TaskScope, Trigger};
+use crate::error::Result;
 
 /// The runtime state of one registered task, shared by every clone of
 /// its [`Tasks`](super::Tasks) and by the runner's schedule loop.
 pub(super) struct Control {
     paused: AtomicBool,
     runs: AtomicU64,
+    /// Whether the task stopped for good in this process: it made its
+    /// count of runs, or its `before` hook failed.
+    finished: AtomicBool,
     /// Schedule loops of this task running now (one per runner).
     active: AtomicUsize,
     /// A schedule set with `set_every` or `set_cron`.
@@ -30,6 +37,7 @@ impl Default for Control {
         Self {
             paused: AtomicBool::new(false),
             runs: AtomicU64::new(0),
+            finished: AtomicBool::new(false),
             active: AtomicUsize::new(0),
             trigger: Mutex::new(None),
             next_run: Mutex::new(None),
@@ -55,6 +63,21 @@ impl Control {
     /// Counts a run that starts.
     pub(super) fn count_run(&self) {
         self.runs.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Whether the task made the runs `options` allow in this process.
+    pub(super) fn is_spent(&self, options: &TaskOptions) -> bool {
+        options
+            .count
+            .is_some_and(|count| self.runs.load(Ordering::Acquire) >= count)
+    }
+
+    pub(super) fn is_finished(&self) -> bool {
+        self.finished.load(Ordering::Acquire)
+    }
+
+    pub(super) fn finish(&self) {
+        self.finished.store(true, Ordering::Release);
     }
 
     /// Marks a schedule loop as running until the returned guard drops,
@@ -299,6 +322,14 @@ impl TaskControl {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Whether the task stopped for good in this process: it made its
+    /// [`count`](super::TaskOptions::count) of runs, or its
+    /// [`before`](super::TaskOptions::before) hook failed. It does not run
+    /// here again until the process restarts.
+    pub fn is_finished(&self) -> bool {
+        self.control().is_finished()
+    }
+
     /// How many runs of the task started in this process so far,
     /// including [`run_now`](Self::run_now) runs and, for a cluster task,
     /// the occurrences this process ran.
@@ -314,6 +345,43 @@ impl fmt::Debug for TaskControl {
             .field("paused", &self.is_paused())
             .field("runs", &self.runs())
             .finish_non_exhaustive()
+    }
+}
+
+/// A hook of a task, run once before its first run or after its last
+/// one in this process; see [`TaskOptions::before`] and
+/// [`TaskOptions::after`]. Two hooks are equal when they are the same
+/// function value (clones of one hook).
+#[derive(Clone)]
+pub struct TaskHook(Arc<dyn Fn(TaskCtx) -> BoxFuture<'static, Result> + Send + Sync>);
+
+impl TaskHook {
+    /// A hook that runs `hook`.
+    pub fn new<F, Fut>(hook: F) -> Self
+    where
+        F: Fn(TaskCtx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        Self(Arc::new(move |ctx| Box::pin(hook(ctx))))
+    }
+
+    /// Starts the hook with `ctx`.
+    pub(super) fn call(&self, ctx: TaskCtx) -> BoxFuture<'static, Result> {
+        (self.0)(ctx)
+    }
+}
+
+impl PartialEq for TaskHook {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for TaskHook {}
+
+impl fmt::Debug for TaskHook {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("TaskHook(..)")
     }
 }
 

@@ -17,6 +17,12 @@ All crates in the workspace share one version and one changelog.
   `tasks.of::<my_task>()` from `ctx.tasks()` (every handler context) or
   `client.tasks()`. Control is local to the process; cluster tasks
   refuse it with `TaskControlError::Cluster`.
+- `#[task(count = n)]` (`TaskOptions::count`) stops a task after `n`
+  runs in the process, and `before = path` / `after = path`
+  (`TaskOptions::before`, `TaskOptions::after`) run once before its first
+  run and after its last one, also at shutdown and when a singleton loses
+  its lease. `TaskControl::is_finished` reports a task that stopped for
+  good.
 - `AttachmentExt` (in the prelude) for interaction attachments and
   message attachments: `file.bytes(&ctx).await` downloads the file and
   `file.save(&ctx, path).await` writes it to disk (not on wasm32). The
