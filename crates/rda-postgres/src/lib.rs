@@ -14,6 +14,10 @@
 //! exists exactly when they do (with the `tokio-postgres-07` feature in
 //! one call on a `tokio_postgres` transaction; with any other client
 //! through its statement and parameters).
+//! [`ledger`](PostgresStore::ledger) credits consumable purchases in one
+//! transaction with the record that they were credited, so a purchase is
+//! never credited twice, not even across a crash or by two processes at
+//! once ([`PostgresLedger`]).
 //! [`PostgresIdentifyQueue`] paces IDENTIFY for shards spread over several
 //! processes.
 //!
@@ -70,6 +74,9 @@
 //!   point the store at the server or a session-mode pool. While the
 //!   listening connection is down, it reconnects with backoff and the
 //!   workers poll.
+//! - Ledger credits are the one exception: a credit runs as a transaction
+//!   on a connection of its own (kept for the next credit), so the credit
+//!   and its ledger row commit together.
 //! - A store keeps a few connections (4 by default) and replaces one that
 //!   failed on its next use. Calls made while the server is unreachable
 //!   fail with `Unavailable`.
@@ -125,6 +132,7 @@
 mod identify;
 mod kv;
 mod lease;
+mod ledger;
 mod listen;
 mod pool;
 mod queue;
@@ -132,10 +140,14 @@ mod schema;
 mod transaction;
 
 pub use identify::PostgresIdentifyQueue;
+pub use ledger::{
+    ConsumeOutcome, CreditStart, DEFAULT_LEDGER_IDLE_TIMEOUT, LedgerCredit, LedgerEntry,
+    PostgresLedger,
+};
 pub use transaction::TransactionalJob;
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rda_base::time::{Clock, Wall};
@@ -180,6 +192,9 @@ struct Inner {
     clock: Option<Arc<dyn Clock>>,
     /// The wake-up signals of the queues and the task that listens.
     signals: listen::Signals,
+    /// Idle connections for transactions of the [ledger](PostgresLedger),
+    /// which need a connection of their own.
+    exclusive: Mutex<Vec<tokio_postgres::Client>>,
 }
 
 impl PostgresStore {
@@ -475,6 +490,7 @@ impl PostgresStoreBuilder {
                 quoted: quoted.into(),
                 clock: self.clock,
                 signals: listen::Signals::new(),
+                exclusive: Mutex::default(),
             }),
         })
     }

@@ -10,6 +10,20 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_postgres::PostgresLedger` (`PostgresStore::ledger()`), a
+  transactional consumable ledger: `begin_credit` opens a transaction
+  that holds the entitlement (an advisory lock; `CreditStart::Busy`
+  while another transaction credits it) and writes its row in the new
+  `consumable_ledger` table, keyed by the entitlement ID. The credit is
+  given in that transaction, with `LedgerCredit::add_balance` on the new
+  `balances` table or, with the `tokio-postgres-07` feature, your own
+  statements on `LedgerCredit::connection()`, and `commit` commits both:
+  a purchase is credited exactly when its record exists, so a crash or a
+  second process can never credit it twice. `finish` records the consume
+  on Discord, `unfinished` lists credits still to be consumed, and
+  `balance`/`spend` read and take from balances (never below zero).
+  Credit transactions left idle longer than `idle_timeout` (10 minutes)
+  are ended by the server. The schema moves to version 7.
 - `rda::plugin::ReactionRoles`, a plugin that gives members roles for
   reacting to a message: `ReactionRoles::new().message(id).bind(emoji,
   role)`, per message in `ReactionRoleMode::Toggle` (removing the
