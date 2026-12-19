@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- A `Message` parameter: in prefix commands it reads a message link, a
+  `channel-message` pair or a message ID in the current channel, in
+  slash commands a string option with the same text, and fetches the
+  message. Only messages of the server (or DM) the command was used in
+  are found, in another channel only when the cache shows the user may
+  read it; missing bot access is answered with the permissions it needs.
+
 - Prefix commands take channels: `ResolvedChannel`, `TextChannel`,
   `VoiceChannel`, `Thread` and `ForumChannel` parameters read a mention,
   ID or name (cache first, then Discord), limited to the server the

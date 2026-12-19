@@ -815,7 +815,8 @@ pub(crate) mod param {
         label = "not an option or extractor type",
         note = "use a type implementing `SlashOption` (String, integers, f64, bool, IDs, \
                 User, Member, Role, a channel type, Mentionable, Attachment, \
-                a `#[derive(Choice)]` enum or `Option` of these), a `#[derive(Args)]` struct \
+                `Message` (with the `cache` feature), a `#[derive(Choice)]` enum or `Option` \
+                of these), a `#[derive(Args)]` struct \
                 or an extractor (`State<T>` or a type implementing `Extract`)"
     )]
     pub trait Param<M>: Sized {
@@ -896,6 +897,57 @@ pub(crate) mod param {
 
         fn param_read<'a>(ctx: &'a Ctx, _: &'a str) -> BoxFuture<'a, Result<Self>> {
             Box::pin(T::extract(ctx))
+        }
+    }
+
+    /// Marks message parameters: a STRING option with a message link or
+    /// ID, fetched when the command runs.
+    #[cfg(feature = "cache")]
+    pub struct MessageMarker;
+
+    /// A message, named in a STRING option by link or ID and fetched as in
+    /// a prefix command: only messages of the server the command was used
+    /// in that the user can read.
+    #[cfg(feature = "cache")]
+    impl Param<MessageMarker> for rda_model::message::Message {
+        fn param_options(name: &str, description: &str) -> Vec<CommandOption> {
+            vec![String::option(name, description)]
+        }
+
+        fn param_read<'a>(ctx: &'a Ctx, name: &'a str) -> BoxFuture<'a, Result<Self>> {
+            Box::pin(async move {
+                let text: String = ctx.options().get(name)?;
+                let label = format!("Option `{name}`");
+                crate::interaction::prefix::read_message(ctx, text.trim(), &label)
+                    .await?
+                    .ok_or_else(|| {
+                        crate::Error::user(format!(
+                            "{label}: expected a message link or ID, got `{}`.",
+                            text.replace('`', "'")
+                        ))
+                    })
+            })
+        }
+    }
+
+    /// An optional message; see the impl for `Message`.
+    #[cfg(feature = "cache")]
+    impl Param<MessageMarker> for Option<rda_model::message::Message> {
+        fn param_options(name: &str, description: &str) -> Vec<CommandOption> {
+            vec![Option::<String>::option(name, description)]
+        }
+
+        fn param_read<'a>(ctx: &'a Ctx, name: &'a str) -> BoxFuture<'a, Result<Self>> {
+            Box::pin(async move {
+                match ctx.options().get::<Option<String>>(name)? {
+                    None => Ok(None),
+                    Some(_) => {
+                        <rda_model::message::Message as Param<MessageMarker>>::param_read(ctx, name)
+                            .await
+                            .map(Some)
+                    }
+                }
+            })
         }
     }
 }

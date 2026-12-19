@@ -84,6 +84,10 @@
 // still built so commands register the same way in every build.
 #[cfg(feature = "cache")]
 mod channel;
+#[cfg(feature = "cache")]
+mod message;
+#[cfg(feature = "cache")]
+pub(crate) use message::read_message;
 #[cfg_attr(not(feature = "gateway"), allow(dead_code, unused_imports))]
 mod dispatch;
 #[cfg_attr(not(feature = "gateway"), allow(dead_code))]

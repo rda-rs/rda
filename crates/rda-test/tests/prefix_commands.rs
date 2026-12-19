@@ -1488,6 +1488,14 @@ async fn voice_info(ctx: Ctx, channel: rda::interaction::resolved::VoiceChannel)
     Ok(())
 }
 
+/// Quotes a message
+#[command(prefix)]
+async fn quote(ctx: Ctx, message: Message) -> Result {
+    ctx.reply(format!("quote {} {}", message.id, message.content))
+        .await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn channels_are_read_by_mention_id_or_name() {
     const CHANNEL: &str = "/channels/{channel_id}";
@@ -1545,5 +1553,107 @@ async fn channels_are_read_by_mention_id_or_name() {
         assert_eq!(&reply_to(&bodies, &id), expected, "message {id}");
     }
     assert_eq!(reply_to(&bodies, "120"), "❌ This only works in a server.");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn messages_are_read_by_link_or_id() {
+    const VOICE: u64 = 41_771_983_423_143_938;
+    const QUOTED: u64 = 80_351_110_224_678_955;
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(quote)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    // Everyone may view channels and read their history.
+    // discord: developers/topics/permissions.mdx (VIEW_CHANNEL 1 << 10,
+    // READ_MESSAGE_HISTORY 1 << 16)
+    let everyone = format!(
+        r#"
+  "roles": [{{"id":"{GUILD}","name":"@everyone","color":0,
+    "colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,
+    "position":0,"permissions":"66560","managed":false,"mentionable":false,"flags":0}}],"#
+    );
+    let guild = FIXTURE.replacen("\n  \"roles\": [],", &everyone, 1);
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild)
+        .await
+        .unwrap();
+    let found = || MockResponse::json(200, message(QUOTED, &user(41), "quoted", ""));
+    running.discord.respond(Method::Get, MESSAGE, found());
+    running.discord.respond(Method::Get, MESSAGE, found());
+    // discord: developers/topics/opcodes-and-status-codes.mdx (10008
+    // Unknown message, 50001 Missing access)
+    running.discord.respond(
+        Method::Get,
+        MESSAGE,
+        MockResponse::error(404, 10008, "Unknown Message"),
+    );
+    running.discord.respond(
+        Method::Get,
+        MESSAGE,
+        MockResponse::error(403, 50001, "Missing Access"),
+    );
+    let here = in_guild(&[]);
+    let link = format!("https://discord.com/channels/{GUILD}/{VOICE}/{QUOTED}");
+    let elsewhere = format!("https://discord.com/channels/{}/{TEXT}/{QUOTED}", GUILD + 1);
+    let script = [
+        format!("!quote {QUOTED}"),
+        format!("!quote {link}"),
+        format!("!quote {elsewhere}"),
+        format!("!quote {TEXT}-{QUOTED}"),
+        format!("!quote {QUOTED}"),
+    ];
+    for (offset, content) in script.iter().enumerate() {
+        send(&mut running, 100 + offset as u64, 40, content, &here).await;
+    }
+    send(&mut running, 120, 40, &format!("!quote {link}"), "").await;
+    let bodies = posted(&running, script.len() + 1).await;
+    let expected = [
+        format!("quote {QUOTED} quoted"),
+        format!("quote {QUOTED} quoted"),
+        "❌ Argument 1: that message is not in this server; link a message from here.".to_owned(),
+        format!("❌ Argument 1: there is no message with the ID `{QUOTED}` in <#{TEXT}>."),
+        format!(
+            "❌ Argument 1: I can't read messages in <#{TEXT}>; I need the View Channel and \
+             Read Message History permissions there."
+        ),
+    ];
+    for (offset, expected) in expected.iter().enumerate() {
+        let id = (100 + offset).to_string();
+        assert_eq!(&reply_to(&bodies, &id), expected, "message {id}");
+    }
+    assert!(
+        reply_to(&bodies, "120").contains("not in this server"),
+        "a DM cannot name a server's message: {}",
+        reply_to(&bodies, "120")
+    );
+    let fetched: Vec<_> = running
+        .discord
+        .calls_to(Method::Get, MESSAGE)
+        .iter()
+        .map(|call| call.path_and_query.clone())
+        .collect();
+    assert_eq!(fetched.len(), 4, "{fetched:?}");
+    assert!(fetched[1].contains(&format!("/channels/{VOICE}/messages/{QUOTED}")));
+
+    // The slash form reads the same text from a string option.
+    running
+        .discord
+        .respond_always(Method::Get, MESSAGE, found());
+    let interaction = format!(
+        r#"{{"id": "60", "application_id": "3", "type": 2, "token": "tok-60", "version": 1,
+        "channel_id": "20", "user": {{"id": "40", "username": "tester", "discriminator": "0"}},
+        "data": {{"id": "11", "name": "quote", "type": 1,
+            "options": [{{"name": "message", "type": 3, "value": "{QUOTED}"}}]}}}}"#
+    );
+    running.interaction(&interaction).await;
+    let callbacks = running.callbacks(1).await;
+    assert!(
+        callbacks[0].contains(&format!("quote {QUOTED} quoted")),
+        "{}",
+        callbacks[0]
+    );
     running.stop_within(LIMIT).await;
 }

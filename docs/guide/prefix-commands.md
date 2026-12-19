@@ -271,6 +271,18 @@ slash command's channel picker. A channel of the wrong type is refused
 ("<#id> is not a voice channel"); a name is matched against the
 channels of the right type only.
 
+A `Message` parameter (and `Option<Message>`) takes a message link
+(**Copy Message Link**), `channel-message` (the client's
+**Copy ID** with Shift held) or a message ID in the channel the command
+was used in, and fetches the message from Discord. The message must be in
+the same server (or DM); one in another channel needs a channel the user
+can read (View Channel and Read Message History, from the cache; when
+the cache cannot tell, the command asks for a message from the current
+channel). When the bot lacks access the user is told which permissions
+it needs there; an unknown message is "there is no message with the ID
+`..` in <#channel>". In the slash form a `Message` is a string option
+read the same way.
+
 `Attachment` and `#[derive(Args)]` groups don't compile in a `prefix`
 command. Extractors must implement `HybridExtract` (`State<T>`,
 `Http`, the cache and `GuildConfig<T>` do); an interaction-only extractor such as
