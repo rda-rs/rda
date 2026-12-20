@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `deploy/otel/collector.yaml`: an OpenTelemetry Collector
+  configuration that receives a bot's OTLP export and passes metrics to
+  Prometheus and spans to Tempo or Jaeger.
 - Span export over OTLP (`otel-033`): with `Telemetry::otlp`,
   `telemetry::init_with` adds a `tracing-opentelemetry` layer, so event
   dispatch, interaction handler and REST request spans (and the bot's

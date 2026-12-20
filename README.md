@@ -150,6 +150,7 @@ Commonly used feature flags of the `rda` crate:
 | `redis`, `postgres` | no | Shared stores for bots that run in several processes |
 | `i18n` | no | Command and reply translations from Fluent files |
 | `telemetry` | no | `rda::telemetry::init()`: one-call log setup (RUST_LOG, text or JSON lines) |
+| `otel-033` | no | Metrics and traces to an OpenTelemetry collector over OTLP |
 | `full` | no | Every stable feature with the preferred backends |
 
 The full list, including build requirements and the features of the
