@@ -26,6 +26,26 @@ All crates in the workspace share one version and one changelog.
   without one read as before.
 - `Http::global_limit` returns the client's share of the global rate
   limit in requests per second.
+- `rda::oauth` (feature `oauth`, native targets): the OAuth2
+  authorization code grant from link to self-refreshing user token, on
+  top of `rda::http::oauth`. `OAuthManager::authorize` stores a random
+  128-bit `state` and a PKCE verifier in the bot's store for ten
+  minutes and returns the URL; `callback` takes the pending
+  authorization back exactly once (`StateMismatch` for an unknown,
+  expired or reused state), checks the issuer and Discord's answer and
+  exchanges the code, optionally bound to the browser session
+  (`Callback::session_state`). User tokens are kept in a `TokenStore`;
+  `KvTokenStore` encrypts them with AES-256-GCM under a `TokenKey`
+  (from base64 or an environment variable, with key rotation) and binds
+  each record to its user. `OAuthManager::token` and `http` refresh a
+  token 60 seconds before it expires, once at a time per user (a lock
+  in the process, a lease per user across processes, the new token
+  stored with compare-and-set before use); a refused refresh token
+  deletes the record and returns `Reauthorize`. `revoke` ends an
+  authorization at Discord and deletes the token.
+- `rda_rt::crypto::fill_random` (secure random bytes) and `AeadKey`
+  (AES-256-GCM with random nonces), from the TLS backend's library on
+  native targets.
 - Every REST pager (`guild_members`, `guild_bans`, `channel_messages`,
   the archived thread lists, `entitlements`, `scheduled_event_users`,
   `answer_voters`, `reaction_users`, `pins` and the audit log) takes

@@ -19,16 +19,25 @@
 //!   limit.
 //! - [`hmac_sha256`] and [`constant_time_eq`] are the building blocks for
 //!   message authentication codes (MACs) elsewhere in RDA.
+//! - On native targets, [`fill_random`] draws secure random bytes and
+//!   [`AeadKey`] encrypts and authenticates data at rest (AES-256-GCM),
+//!   such as stored OAuth2 tokens.
 //!
 //! The module needs the `crypto` feature. It works the same on every
 //! target, so an HTTP interactions endpoint on a serverless `wasm32`
 //! platform checks requests exactly like a native server.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod aead;
 mod backend;
 mod ed25519;
 mod hex;
 mod signed_id;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use aead::{
+    AEAD_KEY_LEN, AEAD_NONCE_LEN, AEAD_TAG_LEN, AeadError, AeadKey, RandomError, fill_random,
+};
 pub use ed25519::{
     DEFAULT_TIMESTAMP_WINDOW, PublicKey, PublicKeyError, RequestVerifier, SIGNATURE_HEADER,
     TIMESTAMP_HEADER, VerifyError,

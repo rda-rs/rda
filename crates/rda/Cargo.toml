@@ -88,6 +88,12 @@ http-mode = ["framework", "rda-rt/crypto", "rda-http/fetch"]
 worker-09 = ["http-mode", "dep:worker", "worker/d1", "dep:bytes", "dep:http"]
 # Discord's webhook events (`rda::webhook_events`), received over HTTP.
 webhook-events = ["dep:tokio", "rda-rt/crypto"]
+# OAuth2 for user authorizations (`rda::oauth`): pending authorizations
+# with single-use state in the store, the checked callback, user tokens
+# encrypted at rest (AES-256-GCM through the TLS backend's library) and
+# single-flight refresh guarded by a lease per user. The protocol itself
+# is `rda::http::oauth`, which needs no feature. Native targets only.
+oauth = ["rda-rt/crypto", "dep:async-lock"]
 # Flows (`rda::flow`): one `async fn` that spans several interactions,
 # resumed after a restart by replaying its recorded steps.
 flows = ["gateway", "rda-rt/crypto"]
@@ -170,6 +176,7 @@ full = [
     "otel-033",
     "http-mode",
     "webhook-events",
+    "oauth",
     "flows",
     "config-file",
     "persist",
