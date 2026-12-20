@@ -75,6 +75,49 @@ async fn one_key_runs_in_order_while_other_keys_run_in_parallel() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn handlers_run_in_the_trace_their_event_carried() {
+    use rda_base::trace::{self, TraceContext};
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let handler = {
+        let seen = Arc::clone(&seen);
+        move |_: Envelope| {
+            let seen = Arc::clone(&seen);
+            async move {
+                tokio::task::yield_now().await;
+                seen.lock().unwrap().push(trace::current());
+            }
+        }
+    };
+    let (executor, _tracker) = executor(handler, ExecutorConfig::default());
+    let parent =
+        TraceContext::from_traceparent("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
+            .unwrap();
+    executor
+        .try_dispatch(pins(10, 1).with_trace(Some(parent)))
+        .unwrap();
+    executor.try_dispatch(pins(20, 2)).unwrap();
+    settle().await;
+    let seen = seen.lock().unwrap();
+    let traces: Vec<TraceContext> = seen.iter().map(|trace| trace.unwrap()).collect();
+    let continued = traces
+        .iter()
+        .find(|trace| trace.trace_id() == parent.trace_id())
+        .expect("the carried trace is continued");
+    assert_ne!(
+        continued.span_id(),
+        parent.span_id(),
+        "in a span of its own"
+    );
+    assert!(
+        traces
+            .iter()
+            .any(|trace| trace.trace_id() != parent.trace_id()),
+        "an event without a trace starts one"
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn queue_depths_and_stuck_keys_are_reported() {
     use rda_base::metrics::Registry;
 

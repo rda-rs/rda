@@ -84,6 +84,11 @@ pub struct Append<'a> {
     pub id: Option<&'a str>,
     /// The record's bytes.
     pub data: &'a [u8],
+    /// The W3C `traceparent` of the event the record carries, if any. The
+    /// record's bytes hold it already; a log that supports message headers
+    /// also stores it in a `traceparent` header, so tools that read the
+    /// log see the trace.
+    pub traceparent: Option<&'a str>,
 }
 
 impl<'a> Append<'a> {
@@ -93,7 +98,16 @@ impl<'a> Append<'a> {
             partition,
             id,
             data,
+            traceparent: None,
         }
+    }
+
+    /// The record, with the trace context `traceparent` (`None` for
+    /// none).
+    #[must_use]
+    pub fn with_traceparent(mut self, traceparent: Option<&'a str>) -> Self {
+        self.traceparent = traceparent;
+        self
     }
 }
 

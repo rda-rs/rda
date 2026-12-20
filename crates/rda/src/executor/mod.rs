@@ -516,9 +516,13 @@ async fn run(inner: &Inner, mut job: Job) {
         "event.dispatch",
         event = event_name(&envelope.payload),
         shard = envelope.shard,
+        trace_id = tracing::field::Empty,
     );
-    let mut handler =
-        crate::unwind::CatchUnwind(Box::pin(inner.handler.handle(envelope).instrument(span)));
+    // The event continues the trace its source carried, if any.
+    let trace = crate::traces::begin(&span, envelope.trace);
+    let mut handler = crate::unwind::CatchUnwind(Box::pin(
+        trace.scope(inner.handler.handle(envelope)).instrument(span),
+    ));
     let start = inner.clock.mono();
     let deadline = start.saturating_add(inner.timeout);
     let slow = start.saturating_add(SLOW_HANDLER);

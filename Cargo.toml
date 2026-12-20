@@ -94,6 +94,17 @@ quick_cache = { version = "0.8.0", default-features = false }
 # Block format only: no frame format, so no xxhash dependency.
 lz4_flex = { version = "0.14.2", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 memchr = "2.8.4"
+# The `metrics` 0.25 facade adapter of rda-base (feature `metrics-025`).
+metrics = { version = "0.25.1", default-features = false }
+# OpenTelemetry 0.33 (feature `otel-033`): the metrics adapter of rda-base
+# uses the API crate only; rda's telemetry setup adds the SDK, the OTLP
+# exporter over HTTP/protobuf (sent through rda-http's own transport, so no
+# second HTTP client or TLS stack) and the `tracing` bridge.
+opentelemetry = { version = "0.33.1", default-features = false }
+opentelemetry_sdk = { version = "0.33.1", default-features = false }
+opentelemetry-http = { version = "0.33.1", default-features = false }
+opentelemetry-otlp = { version = "0.33.1", default-features = false }
+tracing-opentelemetry = { version = "0.34.0", default-features = false }
 prettyplease = "0.3.0"
 proc-macro2 = "1.0.107"
 quote = "1.0.47"

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
 use std::fmt;
 use std::hash::BuildHasher;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use super::{Histogram, MetricInfo, MetricKind, find, text};
@@ -74,10 +74,19 @@ pub const DEFAULT_SERIES_LIMIT: usize = 1000;
 /// assert_eq!(registry.value(metrics::REST_429_TOTAL, &["global"]), Some(2.0));
 /// assert!(registry.render().contains("rda_rest_429_total{scope=\"global\"} 2\n"));
 /// ```
+///
+/// # Forwarding
+///
+/// A registry built [`with_forward`](Self::with_forward) also passes every
+/// value it records to another sink, such as an adapter to an external
+/// metrics system, so the same values are served on `/metrics` and
+/// exported there. The forward sink receives the label values the
+/// registry kept: past the series limit, the overflow labels.
 pub struct Registry {
     families: Mutex<HashMap<&'static str, Family>>,
     series_limit: usize,
     hasher: RandomState,
+    forward: Option<Arc<dyn MetricsSink>>,
 }
 
 /// The series of one metric.
@@ -111,6 +120,7 @@ impl fmt::Debug for Registry {
         f.debug_struct("Registry")
             .field("metrics", &self.lock().len())
             .field("series_limit", &self.series_limit)
+            .field("forward", &self.forward)
             .finish()
     }
 }
@@ -129,7 +139,39 @@ impl Registry {
             families: Mutex::new(HashMap::new()),
             series_limit: limit.max(1),
             hasher: RandomState::new(),
+            forward: None,
         }
+    }
+
+    /// The registry, passing every value it records on to `sink` as
+    /// well; see [Forwarding](Self#forwarding).
+    ///
+    /// The registry stays the source of the Prometheus text; `sink` gets
+    /// each counter increment, gauge value and histogram observation
+    /// right after the registry stored it, outside the registry's lock.
+    /// [`replace_gauge`](Self::replace_gauge) forwards each listed series,
+    /// and `0` for each series it removed, since most systems cannot
+    /// delete a series.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use rda_base::metrics::{self, MetricsSink, Registry};
+    ///
+    /// let exported = Arc::new(Registry::new());
+    /// let registry = Registry::new().with_forward(exported.clone());
+    /// registry.increment(metrics::REST_RETRIES_TOTAL, &[]);
+    /// assert_eq!(exported.value(metrics::REST_RETRIES_TOTAL, &[]), Some(1.0));
+    /// ```
+    #[must_use]
+    pub fn with_forward(mut self, sink: Arc<dyn MetricsSink>) -> Self {
+        self.forward = Some(sink);
+        self
+    }
+
+    /// The sink values are forwarded to, if any.
+    pub fn forward(&self) -> Option<&Arc<dyn MetricsSink>> {
+        self.forward.as_ref()
     }
 
     /// How many series one metric may have before new ones are folded
@@ -147,29 +189,42 @@ impl Registry {
     /// Runs `update` on the series of `name` with `labels`, creating it
     /// (or using the overflow series) first. Does nothing for an unknown
     /// name, a label list of the wrong length or a name of another kind.
+    ///
+    /// Then calls `forward` with the forward sink, if there is one, and
+    /// the label values used (the overflow labels when the series was
+    /// folded), after the lock is released.
     fn with_series(
         &self,
         name: &'static str,
         labels: &[&str],
         kind: MetricKind,
         update: impl FnOnce(&mut Value),
+        forward: impl FnOnce(&dyn MetricsSink, &[&str]),
     ) {
         let Some(info) = find(name) else { return };
         if info.kind != kind || info.labels.len() != labels.len() {
             return;
         }
-        self.update_in(&mut self.lock(), info, labels, update);
+        let folded = self.update_in(&mut self.lock(), info, labels, update);
+        if let Some(sink) = &self.forward {
+            if folded {
+                forward(&**sink, &[OVERFLOW_LABEL; 8][..labels.len().min(8)]);
+            } else {
+                forward(&**sink, labels);
+            }
+        }
     }
 
     /// [`with_series`](Self::with_series) on locked `families`, for a
-    /// checked `info` and `labels`.
+    /// checked `info` and `labels`. Returns whether the values went to the
+    /// overflow series.
     fn update_in(
         &self,
         families: &mut HashMap<&'static str, Family>,
         info: &'static MetricInfo,
         labels: &[&str],
         update: impl FnOnce(&mut Value),
-    ) {
+    ) -> bool {
         let kind = info.kind;
         let family = families.entry(info.name).or_insert_with(|| Family {
             info,
@@ -179,7 +234,8 @@ impl Registry {
         let overflow = [OVERFLOW_LABEL; 8];
         let mut labels = labels;
         let mut hash = self.hasher.hash_one(labels);
-        if family.len >= self.series_limit && !family.contains(hash, labels) {
+        let folded = family.len >= self.series_limit && !family.contains(hash, labels);
+        if folded {
             // Label lists are short; a metric with more than eight labels
             // does not exist.
             labels = &overflow[..labels.len().min(overflow.len())];
@@ -202,6 +258,7 @@ impl Registry {
             }
         };
         update(&mut bucket[index].value);
+        folded
     }
 
     /// Replaces every series of the gauge `name` with `series` (label
@@ -221,14 +278,44 @@ impl Registry {
             return;
         }
         let mut families = self.lock();
-        families.remove(info.name);
+        let removed = families.remove(info.name);
+        // What to forward once the lock is released: each listed series,
+        // then 0 for each earlier series not listed again.
+        let mut forwarded: Vec<(Vec<String>, f64)> = Vec::new();
         for (labels, new) in series {
             if labels.len() == info.labels.len() {
-                self.update_in(&mut families, info, &labels, |value| {
+                let folded = self.update_in(&mut families, info, &labels, |value| {
                     if let Value::Gauge(gauge) = value {
                         *gauge = new;
                     }
                 });
+                if self.forward.is_some() {
+                    let labels = if folded {
+                        vec![OVERFLOW_LABEL.to_owned(); labels.len()]
+                    } else {
+                        labels.iter().map(|&label| label.to_owned()).collect()
+                    };
+                    forwarded.push((labels, new));
+                }
+            }
+        }
+        if self.forward.is_some()
+            && let Some(removed) = removed
+        {
+            let kept = families.get(info.name);
+            for series in removed.series.values().flatten() {
+                let labels: Vec<&str> = series.labels.iter().map(AsRef::as_ref).collect();
+                let hash = self.hasher.hash_one(labels.as_slice());
+                if !kept.is_some_and(|family| family.contains(hash, &labels)) {
+                    forwarded.push((labels.iter().map(|&label| label.to_owned()).collect(), 0.0));
+                }
+            }
+        }
+        drop(families);
+        if let Some(sink) = &self.forward {
+            for (labels, value) in &forwarded {
+                let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+                sink.set(info.name, &labels, *value);
             }
         }
     }
@@ -307,27 +394,45 @@ impl Series {
 
 impl MetricsSink for Registry {
     fn add(&self, name: &'static str, labels: &[&str], by: u64) {
-        self.with_series(name, labels, MetricKind::Counter, |value| {
-            if let Value::Counter(count) = value {
-                *count = count.saturating_add(by);
-            }
-        });
+        self.with_series(
+            name,
+            labels,
+            MetricKind::Counter,
+            |value| {
+                if let Value::Counter(count) = value {
+                    *count = count.saturating_add(by);
+                }
+            },
+            |sink, labels| sink.add(name, labels, by),
+        );
     }
 
     fn set(&self, name: &'static str, labels: &[&str], new: f64) {
-        self.with_series(name, labels, MetricKind::Gauge, |value| {
-            if let Value::Gauge(gauge) = value {
-                *gauge = new;
-            }
-        });
+        self.with_series(
+            name,
+            labels,
+            MetricKind::Gauge,
+            |value| {
+                if let Value::Gauge(gauge) = value {
+                    *gauge = new;
+                }
+            },
+            |sink, labels| sink.set(name, labels, new),
+        );
     }
 
     fn observe(&self, name: &'static str, labels: &[&str], observed: f64) {
-        self.with_series(name, labels, MetricKind::Histogram, |value| {
-            if let Value::Histogram(histogram) = value {
-                histogram.observe(observed);
-            }
-        });
+        self.with_series(
+            name,
+            labels,
+            MetricKind::Histogram,
+            |value| {
+                if let Value::Histogram(histogram) = value {
+                    histogram.observe(observed);
+                }
+            },
+            |sink, labels| sink.observe(name, labels, observed),
+        );
     }
 }
 
@@ -534,6 +639,55 @@ mod tests {
         assert_eq!(registry.value(name, &["/b"]), Some(1.0));
         assert_eq!(registry.value(name, &["/c"]), None);
         assert_eq!(registry.value(name, &[OVERFLOW_LABEL]), Some(2.0));
+    }
+
+    #[test]
+    fn forwarding_passes_the_kept_values_on() {
+        let exported = Arc::new(Registry::new());
+        let registry = Registry::with_series_limit(1).with_forward(exported.clone());
+        registry.add(metrics::REST_429_TOTAL, &["global"], 2);
+        registry.add(metrics::REST_429_TOTAL, &["user"], 1);
+        registry.set(metrics::EXECUTOR_ACTIVE_KEYS, &[], 4.0);
+        registry.observe(metrics::GATEWAY_OUTBOUND_WAIT_SECONDS, &[], 0.5);
+        // Ignored by the registry, so not forwarded either.
+        registry.add("rda_unknown_total", &[], 1);
+        registry.add(metrics::REST_429_TOTAL, &[], 1);
+        let value = |name, labels: &[&str]| exported.value(name, labels);
+        assert_eq!(value(metrics::REST_429_TOTAL, &["global"]), Some(2.0));
+        assert_eq!(value(metrics::REST_429_TOTAL, &["user"]), None);
+        assert_eq!(value(metrics::REST_429_TOTAL, &[OVERFLOW_LABEL]), Some(1.0));
+        assert_eq!(value(metrics::EXECUTOR_ACTIVE_KEYS, &[]), Some(4.0));
+        assert_eq!(
+            value(metrics::GATEWAY_OUTBOUND_WAIT_SECONDS, &[]),
+            Some(1.0)
+        );
+        assert!(!exported.render().contains("unknown"));
+        assert!(registry.forward().is_some());
+    }
+
+    #[test]
+    fn replacing_a_gauge_forwards_zero_for_removed_series() {
+        let exported = Arc::new(Registry::new());
+        let registry = Registry::new().with_forward(exported.clone());
+        registry.set(metrics::FATAL_STATE, &["token_invalid"], 1.0);
+        registry.replace_gauge(metrics::FATAL_STATE, [(vec!["invalid_shard"], 1.0)]);
+        assert_eq!(
+            exported.value(metrics::FATAL_STATE, &["token_invalid"]),
+            Some(0.0)
+        );
+        assert_eq!(
+            exported.value(metrics::FATAL_STATE, &["invalid_shard"]),
+            Some(1.0)
+        );
+        registry.replace_gauge(metrics::FATAL_STATE, std::iter::empty::<(Vec<&str>, f64)>());
+        assert_eq!(
+            exported.value(metrics::FATAL_STATE, &["invalid_shard"]),
+            Some(0.0)
+        );
+        assert_eq!(
+            registry.value(metrics::FATAL_STATE, &["invalid_shard"]),
+            None
+        );
     }
 
     #[test]

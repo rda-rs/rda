@@ -1409,6 +1409,73 @@ WARN once and at DEBUG afterwards. Message contents and tokens are never
 logged; requests are named by their route (`GET /channels/{channel_id}`),
 not their path.
 
+## Traces and OpenTelemetry
+
+Every event dispatch and interaction handler runs in a trace. The
+`event.dispatch` and `handler` spans record its ID as `trace_id`, so
+every log line of one piece of work, including those of your own code
+and of the REST requests it makes, carries the same ID. The error
+reference a user sees ("Something went wrong (ref `4bf92f`).") is
+the first six hex digits of that trace ID: search the logs for
+`trace_id=4bf92f` to find what happened.
+
+The trace crosses processes in a split deployment, as a W3C
+`traceparent`:
+
+- `rda-proxy gateway` starts a trace for every event it receives and
+  puts it in the event's envelope. The NATS and Kafka brokers also carry
+  it as a `traceparent` message header, for tools that read the stream.
+- A worker continues that trace: its `event.dispatch` or `handler` span
+  is a child of the proxy's.
+- A REST request a handler makes through `rda-proxy rest` sends the
+  trace in a `traceparent` header, and the proxy logs it as `trace_id` on
+  its `proxy.request` span. The header is never forwarded to Discord.
+
+This works without any OpenTelemetry dependency. With the `otel-033`
+feature, `Telemetry::otlp` also exports metrics and spans to an
+OpenTelemetry collector over OTLP/HTTP (protobuf), through RDA's own HTTP
+client and TLS settings:
+
+```rust
+use rda::telemetry::{self, Telemetry};
+
+telemetry::init_with(
+    Telemetry::json()
+        .otlp("http://otel-collector:4318")
+        .service_name("music-bot")
+        .resource_attribute("deployment.environment", "production"),
+)?;
+// ... build and run the client ...
+telemetry::shutdown(); // send what is left before the process exits
+```
+
+`telemetry::init()` does the same from the standard
+`OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_SERVICE_NAME` variables.
+
+- Metrics: the `rda_*` catalog, every 60 seconds, to
+  `{endpoint}/v1/metrics`. A client built after `init_with` sends them on
+  its own (besides serving `/metrics`); `.otlp_metrics(false)` turns this
+  off when Prometheus scrapes the bot instead.
+- Spans: to `{endpoint}/v1/traces`, the spans `DEFAULT_TRACE_FILTER`
+  passes (event dispatch, handlers, REST requests and your own INFO
+  spans). Change it with `.trace_filter("warn,rda=debug,my_bot=info")`,
+  independently of the log filter, or turn span export off with
+  `.otlp_traces(false)`. The exported trace IDs are the ones the log
+  lines and error references show.
+
+OTLP export is process-wide like the log subscriber: `init_with`
+installs the OpenTelemetry global meter and tracer providers and the
+W3C trace context propagator, and nothing else in RDA installs global
+state. A client flushes the export when it shuts down.
+
+`deploy/otel/collector.yaml` is a starting point for a collector that
+serves the metrics to Prometheus and sends the spans to Tempo or
+Jaeger.
+
+The proxy processes do not export spans themselves yet: in a tracing
+backend, a worker's spans point to a parent span (the proxy's) that is
+not there. Their trace IDs still match the proxies' log lines.
+
 ## Metrics and dashboards
 
 RDA names what it measures with stable metric names, listed in
@@ -1500,6 +1567,15 @@ past that, new label values are counted in one series labelled `other`.
 A REST client you pass to `run_with_http` reports to the bot's registry
 too, unless you built it with a sink of its own
 (`HttpBuilder::metrics`).
+
+To send the metrics to another metrics system as well, give the client
+a second sink with `ClientBuilder::metrics_sink`: the registry passes
+every value it keeps on to it (the scraped values every 15 seconds).
+`rda::metrics::MetricsFacade` (feature `metrics-025`) forwards to the
+recorder installed for the `metrics` 0.25 crate, and
+`rda::metrics::OtelMeterSink` (feature `otel-033`) to an OpenTelemetry
+`Meter`; [OTLP export](#traces-and-opentelemetry) sets the latter up on
+its own.
 
 ### The REST proxy
 

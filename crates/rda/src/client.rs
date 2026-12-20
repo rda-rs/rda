@@ -41,6 +41,7 @@ mod tooling;
 mod worker;
 
 pub use self::leader::CommandSyncPolicy;
+pub use self::metrics::METRICS_COLLECT_INTERVAL;
 
 use crate::capabilities::Capabilities;
 use crate::interaction::mention::CommandIds;
@@ -115,6 +116,8 @@ pub struct ClientBuilder {
     health_address: Option<SocketAddr>,
     /// Whether `/metrics` is served on a non-loopback health server.
     metrics_public: bool,
+    /// Where the metrics registry forwards its values, if anywhere.
+    metrics_sink: Option<Arc<dyn rda_base::metrics::MetricsSink>>,
     /// The owners for `owners_only` commands.
     owners: crate::interaction::command::Owners,
     /// What the cache keeps; `None` turns it off.
@@ -997,6 +1000,42 @@ impl ClientBuilder {
         self
     }
 
+    /// Sends the client's metrics to `sink` as well, such as another
+    /// metrics system's adapter: `rda::metrics::MetricsFacade` (feature
+    /// `metrics-025`) for the `metrics` 0.25 facade.
+    ///
+    /// The client's own [registry](Client::metrics) stays in place and
+    /// keeps serving `/metrics`; it passes every value it records on to
+    /// `sink` (see [`Registry::with_forward`]). The gauges that describe
+    /// the client's state (shard states, degraded modes, cache sizes, job
+    /// queues, ...) are otherwise read only when `/metrics` is rendered,
+    /// so with a sink the client also reads them every
+    /// [`METRICS_COLLECT_INTERVAL`] while it runs, for push-based systems
+    /// that never scrape.
+    ///
+    /// A later call replaces the sink. Without one, a client built after
+    /// `rda::telemetry::init_with` with OTLP export (feature `otel-033`)
+    /// sends its metrics there.
+    ///
+    /// [`Registry::with_forward`]: rda_base::metrics::Registry::with_forward
+    ///
+    /// ```
+    /// # use rda::client::Client;
+    /// # use rda_model::secret::Token;
+    /// use rda::metrics::Registry;
+    ///
+    /// // Any `MetricsSink` works; here a second in-memory registry.
+    /// let client = Client::builder(Token::new("token").unwrap())
+    ///     .metrics_sink(Registry::new())
+    ///     .build()
+    ///     .expect("a valid setup");
+    /// # let _ = client;
+    /// ```
+    pub fn metrics_sink(mut self, sink: impl rda_base::metrics::MetricsSink) -> Self {
+        self.metrics_sink = Some(Arc::new(sink));
+        self
+    }
+
     /// The presence (status and activities) the bot shows from the moment
     /// each shard connects; it goes out with IDENTIFY, so there is no
     /// moment without it. Without one, Discord shows the bot online with no
@@ -1587,7 +1626,10 @@ impl ClientBuilder {
                 strict_accessibility: self.strict_accessibility,
                 health,
                 health_address: self.health_address,
-                metrics: metrics::ClientMetrics::new(self.metrics_public),
+                metrics: metrics::ClientMetrics::new(
+                    self.metrics_public,
+                    self.metrics_sink.or_else(metrics::telemetry_sink),
+                ),
                 owners: self.owners,
                 capabilities: std::sync::Mutex::new(None),
                 clock_skew,
@@ -2073,6 +2115,7 @@ impl Client {
             include_own_messages: false,
             health_address: None,
             metrics_public: false,
+            metrics_sink: None,
             owners: crate::interaction::command::Owners::default(),
             #[cfg(feature = "cache")]
             cache: Some(rda_cache::CachePolicy::default()),
@@ -2633,6 +2676,9 @@ impl Client {
         if let Some(pool) = pool {
             pool.shutdown().await;
         }
+        // Export what the run recorded before the program exits.
+        #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+        let _ = tokio::task::spawn_blocking(crate::telemetry::flush).await;
         result
     }
 
@@ -2832,6 +2878,16 @@ impl Client {
         }
         if let Some(clock) = &self.inner.real_clock {
             clock.watch(tracker);
+        }
+        if self.inner.metrics.registry.forward().is_some() {
+            let collect = metrics::collect_periodically(
+                Arc::downgrade(&self.inner),
+                Arc::clone(&self.inner.clock),
+            );
+            let cancellation = tracker.cancellation().child();
+            drop(tracker.spawn(async move {
+                cancellation.run_until_cancelled(collect).await;
+            }));
         }
         #[cfg(feature = "cache")]
         if let Some(cache) = &self.inner.cache {

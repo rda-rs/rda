@@ -32,6 +32,11 @@
 //! otherwise), so no samples are kept between scrapes. The [`text`] module
 //! writes the format for values kept elsewhere.
 //!
+//! To send the same values to another metrics system, give the registry
+//! a [forward sink](Registry::with_forward): `MetricsFacade` (feature
+//! `metrics-025`) forwards to the `metrics` 0.25 facade, `OtelMeterSink`
+//! (feature `otel-033`) records into an OpenTelemetry 0.33 `Meter`.
+//!
 //! [`CATALOG`] lists every metric with its kind, labels and help text.
 //! Each metric below says which labels it carries; a label name in braces
 //! after a metric name, such as `{shard}`, means the metric has one series
@@ -46,11 +51,21 @@
 //! assert_eq!(reconnects.labels, &["shard", "code", "kind"]);
 //! ```
 
+#[cfg(feature = "metrics-025")]
+mod facade;
 mod histogram;
+#[cfg(feature = "otel-033")]
+mod otel;
 mod registry;
 pub mod text;
 
+#[cfg(feature = "metrics-025")]
+#[cfg_attr(docsrs, doc(cfg(feature = "metrics-025")))]
+pub use self::facade::MetricsFacade;
 pub use self::histogram::{COUNT_BUCKETS, DURATION_BUCKETS, Histogram, HistogramSnapshot};
+#[cfg(feature = "otel-033")]
+#[cfg_attr(docsrs, doc(cfg(feature = "otel-033")))]
+pub use self::otel::OtelMeterSink;
 pub use self::registry::{DEFAULT_SERIES_LIMIT, MetricsSink, OVERFLOW_LABEL, Registry};
 
 /// The prefix every RDA metric name starts with.

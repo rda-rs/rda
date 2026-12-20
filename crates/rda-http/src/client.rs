@@ -14,6 +14,7 @@ use http::header::{
 use rda_base::metrics::MetricsSink;
 use rda_base::rt::{Runtime, TaskHandle};
 use rda_base::time::{Clock, Mono};
+use rda_base::trace::TRACEPARENT;
 use rda_model::decode::DecodeReport;
 use rda_model::json::{FromJson, JsonError};
 use rda_model::secret::Token;
@@ -2305,6 +2306,10 @@ impl Inner {
                 request = request.header(PROXY_AUTHORIZATION, authorization.clone());
             }
             request = request.header(PRIORITY_HEADER, priority.as_str());
+            // The proxy's work for the request joins the caller's trace.
+            if let Some(trace) = rda_base::trace::current() {
+                request = request.header(TRACEPARENT, trace.traceparent());
+            }
         }
         // Credentials sent with the request (a bearer token, client
         // credentials) replace the bot token; otherwise only bot routes

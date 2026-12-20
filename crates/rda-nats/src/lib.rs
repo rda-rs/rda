@@ -88,6 +88,7 @@ use async_nats::jetstream::{self, consumer, stream};
 use bytes::Bytes;
 use futures_core::Stream;
 use rda_base::rt::BoxFuture;
+use rda_base::trace::TRACEPARENT;
 use rda_store::StoreError;
 
 pub use rda_gateway::source::log::{
@@ -342,6 +343,9 @@ impl PartitionLog for NatsLog {
                 let mut headers = async_nats::HeaderMap::new();
                 if let Some(id) = record.id {
                     headers.insert(async_nats::header::NATS_MESSAGE_ID, id);
+                }
+                if let Some(traceparent) = record.traceparent {
+                    headers.insert(TRACEPARENT, traceparent);
                 }
                 let ack = self
                     .context

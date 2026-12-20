@@ -1,0 +1,51 @@
+# A starting point for an OpenTelemetry Collector that receives what a
+# bot built with the `otel-033` feature exports:
+#
+#   telemetry::init_with(
+#       Telemetry::json()
+#           .otlp("http://otel-collector:4318")
+#           .service_name("my-bot"),
+#   )?;
+#
+# Metrics are served to Prometheus on port 8889 and spans go to a
+# tracing backend that accepts OTLP over gRPC, such as Grafana Tempo or
+# Jaeger. The metrics keep their `rda_*` names, but the exporter may add
+# unit or `_total` suffixes by its own naming rules: compare a scrape
+# with the bot's own `/metrics` before reusing the dashboards and rules
+# of the neighbouring folders, or keep scraping the bot for those.
+# The `prometheus` exporter is part of the collector's contrib
+# distribution (`otel/opentelemetry-collector-contrib`).
+#
+# Adjust the endpoints, then run, for example:
+#
+#   docker run -v ./collector.yaml:/etc/otelcol-contrib/config.yaml \
+#     -p 4318:4318 -p 8889:8889 otel/opentelemetry-collector-contrib
+
+receivers:
+  otlp:
+    protocols:
+      # RDA exports over OTLP/HTTP with protobuf bodies.
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch: {}
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+  otlp/traces:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [prometheus]
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp/traces]

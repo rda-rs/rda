@@ -10,6 +10,74 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `deploy/otel/collector.yaml`: an OpenTelemetry Collector
+  configuration that receives a bot's OTLP export and passes metrics to
+  Prometheus and spans to Tempo or Jaeger.
+- Span export over OTLP (`otel-033`): with `Telemetry::otlp`,
+  `telemetry::init_with` adds a `tracing-opentelemetry` layer, so event
+  dispatch, interaction handler and REST request spans (and the bot's
+  own spans inside them) go to `{endpoint}/v1/traces`. Spans are
+  filtered by `DEFAULT_TRACE_FILTER` or `Telemetry::trace_filter`,
+  independently of the log filter; `Telemetry::otlp_traces(false)`
+  exports metrics only. A handler's span continues the trace its event
+  carried, and its trace ID is the one logged as `trace_id`. `init_with`
+  also installs the global tracer provider and the W3C trace context
+  propagator; `telemetry::flush` and `telemetry::shutdown` cover spans.
+- A client set up with `HttpBuilder::rest_proxy` sends the W3C
+  `traceparent` of the current trace with requests to the proxy, and
+  `rda-proxy rest` records its trace ID as `trace_id` on the
+  `proxy.request` span. The header is never forwarded to Discord.
+- Event handlers and interaction handlers run in a trace: the one
+  their event carried from the gateway proxy (a child span of it), or a
+  new one. The `event.dispatch` and `handler` spans record it as
+  `trace_id`, and `rda_base::trace::current` returns it inside the
+  handler.
+- Trace context from the gateway proxy to the worker: `rda-proxy
+  gateway` starts a trace for every event it publishes and sends it in
+  the envelope's `traceparent`; the log broker also hands it to the log
+  (`Append::traceparent`), and the NATS and Kafka logs store it in a
+  `traceparent` message header. A worker's event source passes it on in
+  the new `trace` fields of `ShardEvent::Dispatch`, the dispatch
+  `Envelope` and `InteractionFrame` (`Envelope::with_trace`,
+  `InteractionFrame::with_trace`); a malformed value is dropped.
+- `rda_base::trace`: the W3C `TraceContext` (trace ID, span ID, sampled
+  flag) with `traceparent` parsing and formatting by the W3C rules,
+  random roots and children, and `correlation_id` (the trace ID's first
+  six hex digits). `TraceContext::scope` makes a context current while
+  a future runs, on any executor and without a tracing subscriber;
+  `trace::current` reads it.
+- Feature `otel-033` of `rda`: OTLP export in `rda::telemetry`.
+  `Telemetry::otlp(endpoint)` (with `service_name`,
+  `resource_attribute` and `otlp_metrics`) makes `init_with` start an
+  OpenTelemetry meter provider that sends metrics to
+  `{endpoint}/v1/metrics` over OTLP/HTTP with protobuf bodies, through
+  rda-http's own transport and TLS settings (no second HTTP client), and
+  installs it as the global meter provider; nothing else installs
+  global providers. `Telemetry::from_env` also reads
+  `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_SERVICE_NAME`. Clients built
+  afterwards send their metrics there unless given a `metrics_sink`
+  (`telemetry::meter_sink`), and flush the export when they shut down;
+  `telemetry::flush` and `telemetry::shutdown` do it by hand.
+  `TelemetryError` explains an invalid endpoint. The export runs on
+  native targets only.
+- Feature `otel-033` of `rda-base`: `OtelMeterSink`, a `MetricsSink`
+  that records RDA's metrics into an OpenTelemetry 0.33 `Meter`, one
+  instrument per catalog metric (`u64` counters, `f64` gauges, `f64`
+  histograms with the catalog's bucket bounds), with the catalog's help
+  text, unit (`s`, `By`) and label names as attribute keys. It only uses
+  the meter it is given.
+- Feature `metrics-025` (`rda-base`, forwarded by `rda`):
+  `MetricsFacade`, a `MetricsSink` that forwards RDA's metrics to the
+  `metrics` 0.25 facade with their catalog names, label names, help
+  texts and units, so any `metrics` exporter receives them. It never
+  installs a recorder.
+- `Registry::with_forward` passes every value a registry records on to
+  a second sink (overflow-folded labels included; `replace_gauge`
+  forwards `0` for the series it removed), and
+  `ClientBuilder::metrics_sink` uses it: the client keeps serving
+  `/metrics` from its registry and sends the same values to the sink,
+  reading its state gauges every `METRICS_COLLECT_INTERVAL` (15 s) while
+  it runs so push-based systems get them without a scrape.
 - The model types written by hand now report payload drift like the
   generated ones: a `Sku` without `name`, `slug` or `flags` and an OAuth2
   `TokenResponse` without `scope` count under
@@ -4238,6 +4306,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `Error::reference` inside an event or interaction handler is now the
+  trace's correlation ID, the first six hex digits of the trace ID the
+  handler's span records as `trace_id`, so the reference shown to a user
+  finds every log line of the failed work. Outside a handler it is
+  derived from the error as before.
 - When the startup check finds privileged intents that are not enabled
   for the application, `Client::run` now fails with a configuration error
   (`Culprit::Config`, exit code 78 under `#[rda::main]`) instead of an

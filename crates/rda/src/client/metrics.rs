@@ -2,9 +2,11 @@
 //! the gauges read from the client's state when the metrics are rendered.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
 
 use rda_base::metrics::{self, MetricsSink, Registry};
+use rda_base::time::Clock;
 use rda_gateway::shard::close::FatalReason;
 use rda_http::client::{Http, WeakHttp};
 
@@ -63,8 +65,12 @@ impl Mirrored {
 }
 
 impl ClientMetrics {
-    pub(super) fn new(public: bool) -> Self {
-        let registry = Arc::new(Registry::new());
+    pub(super) fn new(public: bool, forward: Option<Arc<dyn MetricsSink>>) -> Self {
+        let registry = match forward {
+            Some(sink) => Registry::new().with_forward(sink),
+            None => Registry::new(),
+        };
+        let registry = Arc::new(registry);
         registry.set(
             metrics::BUILD_INFO,
             &[env!("CARGO_PKG_VERSION"), &features()],
@@ -196,6 +202,35 @@ impl Client {
     pub async fn metrics_text(&self) -> String {
         collect(&self.inner).await;
         self.inner.metrics.registry.render()
+    }
+}
+
+/// The sink of the OTLP export `telemetry::init_with` set up, for a client
+/// built without a sink of its own.
+pub(super) fn telemetry_sink() -> Option<Arc<dyn MetricsSink>> {
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    if let Some(sink) = crate::telemetry::meter_sink() {
+        return Some(Arc::new(sink));
+    }
+    None
+}
+
+/// How often a client with a [metrics sink](super::ClientBuilder::metrics_sink)
+/// reads the gauges that describe its state, so the sink receives them
+/// without a `/metrics` scrape.
+pub const METRICS_COLLECT_INTERVAL: Duration = Duration::from_secs(15);
+
+/// Reads the state gauges every [`METRICS_COLLECT_INTERVAL`] until the
+/// client is dropped, for the registry's forward sink.
+pub(super) async fn collect_periodically(inner: Weak<Inner>, clock: Arc<dyn Clock>) {
+    loop {
+        clock
+            .sleep_until(clock.mono() + METRICS_COLLECT_INTERVAL)
+            .await;
+        let Some(inner) = inner.upgrade() else {
+            return;
+        };
+        collect(&inner).await;
     }
 }
 
@@ -428,6 +463,36 @@ fn resource_label(resource: rda_cache::CacheResource) -> &'static str {
         R::Messages => "message",
         // A resource added later keeps its own name.
         other => other.name(),
+    }
+}
+
+#[cfg(test)]
+mod forward_tests {
+    use super::*;
+
+    #[test]
+    fn a_metrics_sink_receives_what_the_registry_records() {
+        let exported = Arc::new(Registry::new());
+        let client = ClientMetrics::new(false, Some(exported.clone()));
+        let version = env!("CARGO_PKG_VERSION");
+        let features = features();
+        assert_eq!(
+            exported.value(metrics::BUILD_INFO, &[version, &features]),
+            Some(1.0)
+        );
+        client.fatal("token_invalid");
+        assert_eq!(
+            exported.value(metrics::FATAL_STATE, &["token_invalid"]),
+            Some(1.0)
+        );
+        client
+            .registry
+            .replace_gauge(metrics::FATAL_STATE, std::iter::empty::<(Vec<&str>, f64)>());
+        assert_eq!(
+            exported.value(metrics::FATAL_STATE, &["token_invalid"]),
+            Some(0.0)
+        );
+        assert!(ClientMetrics::new(false, None).registry.forward().is_none());
     }
 }
 

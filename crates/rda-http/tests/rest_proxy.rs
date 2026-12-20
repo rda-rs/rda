@@ -147,6 +147,41 @@ async fn interaction_responses_go_straight_to_discord() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn requests_inside_a_trace_send_it_to_the_proxy() {
+    use rda_base::trace::TraceContext;
+
+    const TRACE: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    let (http, script) = client([response(200, &[]), response(200, &[]), response(204, &[])]);
+    http.request(&messages(Method::Get), None, secs(1))
+        .await
+        .unwrap();
+    let callback = Route::new(
+        Method::Post,
+        "/interactions/{interaction_id}/{interaction_token}/callback",
+        Major::webhook(5, Some("interaction-token")),
+        RouteKind::Interaction,
+        "/interactions/5/interaction-token/callback".to_owned(),
+    );
+    TraceContext::from_traceparent(TRACE)
+        .unwrap()
+        .scope(async {
+            http.request(&messages(Method::Get), None, secs(1))
+                .await
+                .unwrap();
+            http.request(&callback, None, Duration::ZERO).await.unwrap();
+        })
+        .await;
+    let seen = script.seen.lock().unwrap();
+    assert_eq!(header(&seen[0], "traceparent"), None, "outside a trace");
+    assert_eq!(header(&seen[1], "traceparent"), Some(TRACE));
+    assert_eq!(
+        header(&seen[2], "traceparent"),
+        None,
+        "never to Discord itself"
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn proxy_auth_refusals_never_start_the_token_check() {
     let (http, script) = client([response(407, &[("x-rda-proxy", "auth")])]);
     let error = http

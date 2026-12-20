@@ -61,6 +61,23 @@ compress-zstd = ["rda-gateway?/compress-zstd"]
 i18n = ["dep:fluent-bundle"]
 # One-call log setup: `rda::telemetry::init()` (RUST_LOG, text or JSON lines).
 telemetry = ["dep:tracing-subscriber"]
+# `rda::metrics::MetricsFacade`: send RDA's metrics to the `metrics` 0.25
+# facade (`ClientBuilder::metrics_sink`), next to the client's `/metrics`.
+metrics-025 = ["rda-base/metrics-025"]
+# OpenTelemetry 0.33: `rda::metrics::OtelMeterSink`, and OTLP export in
+# `rda::telemetry` (`Telemetry::otlp`): metrics and traces over
+# HTTP/protobuf, sent through rda-http's transport and TLS. The export
+# runs on native targets; on wasm32 only the meter adapter is available.
+otel-033 = [
+    "telemetry",
+    "rda-base/otel-033",
+    "dep:tokio",
+    "dep:opentelemetry",
+    "dep:opentelemetry_sdk",
+    "dep:opentelemetry-otlp",
+    "dep:opentelemetry-http",
+    "dep:tracing-opentelemetry",
+]
 # Receive interactions over HTTP (`rda::http_mode`): an Interactions
 # Endpoint URL server with signature checks, routed like gateway ones.
 # Builds without the gateway; add `gateway` for a bot that runs both. On
@@ -152,6 +169,8 @@ full = [
     "tls-aws-lc",
     "i18n",
     "telemetry",
+    "metrics-025",
+    "otel-033",
     "http-mode",
     "webhook-events",
     "flows",
@@ -213,6 +232,15 @@ worker = { workspace = true, optional = true }
 # `rda::tls`: the TLS backend this build selected.
 rda-rt = { workspace = true, features = ["tls"] }
 tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync"] }
+# OTLP export of `otel-033`, kept out of the public API except for the
+# versioned `opentelemetry` types the feature names. No HTTP client of
+# their own: requests go through rda-http's `ReqwestTransport`.
+opentelemetry = { workspace = true, optional = true, features = ["trace", "metrics"] }
+opentelemetry_sdk = { workspace = true, optional = true, features = ["trace", "metrics"] }
+opentelemetry-otlp = { workspace = true, optional = true, features = ["http-proto", "trace", "metrics"] }
+opentelemetry-http = { workspace = true, optional = true }
+# Turns the spans RDA's `tracing` spans into OpenTelemetry spans.
+tracing-opentelemetry = { workspace = true, optional = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
@@ -231,6 +259,8 @@ aws-lc-rs = { workspace = true, features = ["aws-lc-sys", "prebuilt-nasm"] }
 tokio-postgres = { workspace = true }
 # Removes the keys the tests against a real Redis server wrote.
 redis = { workspace = true }
+# Collects exported spans in the tests of the OpenTelemetry layer.
+opentelemetry_sdk = { workspace = true, features = ["trace", "testing"] }
 
 [lints]
 workspace = true

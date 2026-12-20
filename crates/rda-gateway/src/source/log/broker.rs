@@ -151,7 +151,11 @@ impl LogBroker {
             .collect();
         let records: Vec<Append<'_>> = encoded
             .iter()
-            .map(|(partition, id, data)| Append::new(*partition, Some(id), data))
+            .zip(envelopes)
+            .map(|((partition, id, data), envelope)| {
+                Append::new(*partition, Some(id), data)
+                    .with_traceparent(envelope.traceparent.as_deref())
+            })
             .collect();
         self.log.append(Topic::Events, &records).await
     }
