@@ -9,6 +9,9 @@
 //!   and does not build there: `ed25519-dalek` for signatures, `hmac` with
 //!   `sha2` for MACs and `subtle` for constant-time comparison.
 //!
+//! Native targets also offer secure random bytes and AES-256-GCM, which
+//! `wasm32` does not have yet.
+//!
 //! Each offers the same three operations with the same results; the
 //! pure-Rust one is also compiled into native tests, which check it
 //! against the same known answers and against signatures made by
@@ -35,12 +38,12 @@ compile_error!(
 );
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "tls-aws-lc"))]
-pub(super) use aws_lc::{HmacKey, constant_time_eq, verify_ed25519};
+pub(super) use aws_lc::{AesGcmKey, HmacKey, constant_time_eq, fill_random, verify_ed25519};
 #[cfg(all(
     not(target_arch = "wasm32"),
     feature = "tls-ring",
     not(feature = "tls-aws-lc")
 ))]
-pub(super) use ring_lib::{HmacKey, constant_time_eq, verify_ed25519};
+pub(super) use ring_lib::{AesGcmKey, HmacKey, constant_time_eq, fill_random, verify_ed25519};
 #[cfg(target_arch = "wasm32")]
 pub(super) use rust::{HmacKey, constant_time_eq, verify_ed25519};

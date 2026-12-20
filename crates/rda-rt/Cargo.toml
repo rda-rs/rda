@@ -15,7 +15,8 @@ categories = ["api-bindings", "asynchronous", "wasm"]
 # The controllable `TestClock`. Turns on tokio's test utilities; never enable
 # it in production builds.
 test-util = ["tokio/test-util"]
-# Ed25519 request verification and HMAC signing (`rda_rt::crypto`), backed
+# Ed25519 request verification, HMAC signing and, on native targets, secure
+# random bytes and AES-256-GCM (`rda_rt::crypto`), backed
 # by the TLS backend's library on native targets (so they need `tls-aws-lc`
 # or `tls-ring`) and by pure-Rust crates on wasm32.
 crypto = ["dep:ed25519-dalek", "dep:hmac", "dep:sha2", "dep:subtle"]

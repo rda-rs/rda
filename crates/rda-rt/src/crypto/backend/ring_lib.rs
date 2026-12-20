@@ -1,7 +1,7 @@
 //! The primitives on native targets, from ring.
 
-use ring::hmac;
 use ring::signature::{ED25519, UnparsedPublicKey};
+use ring::{aead, hmac};
 use subtle::ConstantTimeEq as _;
 
 /// Whether `signature` is a valid Ed25519 signature of `message` under
@@ -44,5 +44,61 @@ impl HmacKey {
         let mut out = [0; 32];
         out.copy_from_slice(context.sign().as_ref());
         out
+    }
+}
+
+/// Fills `dest` from the operating system's secure random source; `false`
+/// when the source failed.
+pub(in crate::crypto) fn fill_random(dest: &mut [u8]) -> bool {
+    use ring::rand::SecureRandom as _;
+    ring::rand::SystemRandom::new().fill(dest).is_ok()
+}
+
+/// An AES-256-GCM key.
+pub(in crate::crypto) struct AesGcmKey(aead::LessSafeKey);
+
+impl AesGcmKey {
+    /// The key for 32 key bytes.
+    pub(in crate::crypto) fn new(key: &[u8; 32]) -> Self {
+        // A 32-byte key is always valid for AES-256-GCM.
+        let unbound = aead::UnboundKey::new(&aead::AES_256_GCM, key)
+            .unwrap_or_else(|_| unreachable!("AES-256-GCM takes 32-byte keys"));
+        Self(aead::LessSafeKey::new(unbound))
+    }
+
+    /// Encrypts `buffer` in place and appends the 16-byte tag.
+    pub(in crate::crypto) fn seal(
+        &self,
+        nonce: [u8; 12],
+        aad: &[u8],
+        buffer: &mut Vec<u8>,
+    ) -> bool {
+        self.0
+            .seal_in_place_append_tag(
+                aead::Nonce::assume_unique_for_key(nonce),
+                aead::Aad::from(aad),
+                buffer,
+            )
+            .is_ok()
+    }
+
+    /// Checks the tag at the end of `buffer` and decrypts it in place,
+    /// leaving only the plaintext; `false` when the tag does not match.
+    pub(in crate::crypto) fn open(
+        &self,
+        nonce: [u8; 12],
+        aad: &[u8],
+        buffer: &mut Vec<u8>,
+    ) -> bool {
+        let Ok(plain) = self.0.open_in_place(
+            aead::Nonce::assume_unique_for_key(nonce),
+            aead::Aad::from(aad),
+            buffer,
+        ) else {
+            return false;
+        };
+        let len = plain.len();
+        buffer.truncate(len);
+        true
     }
 }
