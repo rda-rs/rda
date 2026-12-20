@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono};
+use rda_base::trace::{TRACEPARENT, TraceContext};
 use rda_gateway::pipeline::watermark::SeqToken;
 use rda_gateway::source::command::CommandSink;
 use rda_gateway::source::{
@@ -544,6 +545,8 @@ struct Entry {
     partition: u32,
     id: String,
     data: Option<Vec<u8>>,
+    /// The entry's `traceparent` field, if it has one.
+    traceparent: Option<String>,
     attempt: u32,
 }
 
@@ -1151,7 +1154,7 @@ impl Run {
             else {
                 continue;
             };
-            let Some(first) = items.first().map(|(id, _)| id.clone()) else {
+            let Some(first) = items.first().map(|item| item.id.clone()) else {
                 continue;
             };
             // Shortly after a handover, the previous owner's late read may
@@ -1177,10 +1180,11 @@ impl Run {
                     }
                 }
             }
-            entries.extend(items.into_iter().map(|(id, data)| Entry {
+            entries.extend(items.into_iter().map(|item| Entry {
                 partition,
-                id,
-                data,
+                id: item.id,
+                data: item.data,
+                traceparent: item.traceparent,
                 attempt: 0,
             }));
         }
@@ -1253,7 +1257,12 @@ impl Run {
                 .query_async(&mut connection)
                 .await
                 .map_err(unavailable)?;
-            for (id, data) in entries(claimed)? {
+            for StreamEntry {
+                id,
+                data,
+                traceparent,
+            } in entries(claimed)?
+            {
                 let attempts = foreign
                     .iter()
                     .find(|(pending, _, _)| *pending == id)
@@ -1265,13 +1274,15 @@ impl Run {
                 };
                 counter.fetch_add(1, Ordering::Relaxed);
                 if attempts >= u64::from(self.config.max_attempts) {
-                    self.quarantine(partition, &id, data, attempts).await?;
+                    self.quarantine(partition, &id, data, traceparent, attempts)
+                        .await?;
                     continue;
                 }
                 out.push(Entry {
                     partition,
                     id,
                     data,
+                    traceparent,
                     attempt: u32::try_from(attempts).unwrap_or(u32::MAX),
                 });
             }
@@ -1285,6 +1296,7 @@ impl Run {
         partition: u32,
         id: &str,
         data: Option<Vec<u8>>,
+        traceparent: Option<String>,
         attempts: u64,
     ) -> Result<(), StoreError> {
         let broker = &self.config.broker;
@@ -1306,8 +1318,11 @@ impl Run {
             .arg("id")
             .arg(id)
             .arg("attempts")
-            .arg(attempts)
-            .ignore();
+            .arg(attempts);
+        if let Some(traceparent) = traceparent {
+            pipe.arg(TRACEPARENT).arg(traceparent);
+        }
+        pipe.ignore();
         pipe.cmd("XACK")
             .arg(broker.stream(partition))
             .arg(&*self.config.group)
@@ -1353,6 +1368,15 @@ impl Run {
                 Ok(mut envelope) => {
                     envelope.partition = entry.partition;
                     envelope.attempt = entry.attempt;
+                    // The entry's own field wins over the envelope's copy
+                    // when it is a valid trace context; an entry without
+                    // one (an older publisher) keeps the envelope's.
+                    if let Some(traceparent) = entry
+                        .traceparent
+                        .filter(|value| TraceContext::from_traceparent(value).is_some())
+                    {
+                        envelope.traceparent = Some(traceparent.into_boxed_str());
+                    }
                     decoded.push((entry.id, envelope));
                 }
                 Err(error) => {
@@ -1847,7 +1871,18 @@ async fn create_groups(broker: &RedisBroker, group: &str) -> Result<(), StoreErr
 }
 
 /// Stream entries of one stream and their data.
-type Items = Vec<(String, Option<Vec<u8>>)>;
+type Items = Vec<StreamEntry>;
+
+/// One entry of a stream reply.
+pub(super) struct StreamEntry {
+    /// The entry ID.
+    pub(super) id: String,
+    /// The encoded envelope or command; `None` when the entry was trimmed
+    /// (or has no such field).
+    pub(super) data: Option<Vec<u8>>,
+    /// The `traceparent` field, when the publisher set one and it is text.
+    pub(super) traceparent: Option<String>,
+}
 
 /// An `XREADGROUP` reply: each stream's name and entries.
 pub(super) fn streams(value: Value) -> Result<Vec<(String, Items)>, StoreError> {
@@ -1879,20 +1914,25 @@ fn entries(value: Value) -> Result<Items, StoreError> {
         let mut parts = reply::array(entry, "stream entry")?.into_iter();
         let Some(id) = parts.next() else { continue };
         let id = reply::text(id, "stream entry")?;
-        let data = match parts.next() {
-            Some(Value::Nil) | None => None,
-            Some(fields) => {
-                let mut fields = reply::array(fields, "stream entry")?.into_iter();
-                let mut data = None;
-                while let (Some(name), Some(value)) = (fields.next(), fields.next()) {
-                    if reply::bytes(name, "stream entry")? == FIELD.as_bytes() {
-                        data = Some(reply::bytes(value, "stream entry")?);
-                    }
+        let mut data = None;
+        let mut traceparent = None;
+        if let Some(fields) = parts.next().filter(|fields| *fields != Value::Nil) {
+            let mut fields = reply::array(fields, "stream entry")?.into_iter();
+            while let (Some(name), Some(value)) = (fields.next(), fields.next()) {
+                let name = reply::bytes(name, "stream entry")?;
+                if name == FIELD.as_bytes() {
+                    data = Some(reply::bytes(value, "stream entry")?);
+                } else if name == TRACEPARENT.as_bytes() {
+                    // A value that is not text is ignored, like an invalid one.
+                    traceparent = String::from_utf8(reply::bytes(value, "stream entry")?).ok();
                 }
-                data
             }
-        };
-        out.push((id, data));
+        }
+        out.push(StreamEntry {
+            id,
+            data,
+            traceparent,
+        });
     }
     Ok(out)
 }
@@ -1987,6 +2027,98 @@ mod tests {
         assert_eq!(delivery.envelope.seq, 1);
         drop(delivery);
         eventually(|| stats.acknowledged() == 1).await;
+        cancel.cancel();
+        task.await.unwrap().unwrap();
+        delete(&store, &prefix).await;
+    }
+
+    #[tokio::test]
+    async fn the_trace_context_travels_in_a_stream_field() {
+        let Some(url) = crate::test_url() else {
+            return;
+        };
+        let clock = RealClock::new();
+        let prefix = format!(
+            "rda-test:broker-trace:{}:",
+            rda_base::time::Clock::wall(&clock).as_unix_millis()
+        );
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let broker = RedisBroker::new(store.clone()).partitions(1);
+        let inside = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        let field = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        let event = |seq: u64, traceparent: &str| {
+            let raw = Bytes::from_static(br#"{"op":0,"s":1,"t":"TYPING_START","d":{}}"#);
+            let mut envelope =
+                EventEnvelope::new(0, "s", 1, seq, 0, "TYPING_START", raw, Wall::UNIX_EPOCH);
+            envelope.traceparent = Some(traceparent.into());
+            envelope
+        };
+        let consumer = broker
+            .consumer("bot")
+            .name("a")
+            .lease_ttl(Duration::from_secs(3))
+            .poll(Duration::from_millis(50));
+        let stats = consumer.stats();
+        let (deliveries, mut received) = Deliveries::channel(8);
+        let cancel = Cancellation::new();
+        let task = tokio::spawn({
+            let cancel = cancel.clone();
+            async move { Box::new(consumer).run(deliveries, cancel).await }
+        });
+        eventually(|| stats.partitions() == 1).await;
+        // Published: the trace is a field of its own next to the envelope.
+        broker.publish(&[event(1, inside)]).await.unwrap();
+        let entries: Value = redis::cmd("XRANGE")
+            .arg(broker.stream(0))
+            .arg("-")
+            .arg("+")
+            .query_async(&mut store.connection())
+            .await
+            .unwrap();
+        let entries = super::entries(entries).unwrap();
+        assert_eq!(entries[0].traceparent.as_deref(), Some(inside));
+        // Entries written by hand: the field wins over the envelope's copy
+        // when valid; without it (an older publisher), or when it is not a
+        // trace context, the envelope's copy is used.
+        let add = |envelope: EventEnvelope, traceparent: Option<&'static str>| {
+            let mut command = redis::cmd("XADD");
+            command
+                .arg(broker.stream(0))
+                .arg("*")
+                .arg(FIELD)
+                .arg(codec::encode(&envelope, None));
+            if let Some(traceparent) = traceparent {
+                command.arg(TRACEPARENT).arg(traceparent);
+            }
+            command
+        };
+        for (seq, traceparent) in [(2, Some(field)), (3, None), (4, Some("garbage"))] {
+            let _: String = add(event(seq, inside), traceparent)
+                .query_async(&mut store.connection())
+                .await
+                .unwrap();
+        }
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            let delivery = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+            seen.push((
+                delivery.envelope.seq,
+                delivery.envelope.traceparent.clone().unwrap().into_string(),
+            ));
+        }
+        assert_eq!(
+            seen,
+            [
+                (1, inside.to_owned()),
+                (2, field.to_owned()),
+                (3, inside.to_owned()),
+                (4, inside.to_owned()),
+            ]
+        );
         cancel.cancel();
         task.await.unwrap().unwrap();
         delete(&store, &prefix).await;

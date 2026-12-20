@@ -21,7 +21,7 @@ use rda_gateway::source::partition::PartitionKey;
 use rda_store::StoreError;
 use redis::Value;
 
-use super::consumer::streams;
+use super::consumer::{StreamEntry, streams};
 use super::{FIELD, RedisBroker};
 use crate::connection::Connection;
 use crate::unavailable;
@@ -213,7 +213,7 @@ impl CommandReader {
         let mut out = Vec::new();
         let mut any = false;
         for (stream, items) in streams {
-            for (id, data) in items {
+            for StreamEntry { id, data, .. } in items {
                 any = true;
                 pipe.cmd("XACK").arg(&stream).arg(GROUP).arg(&id).ignore();
                 match data.map(|data| command::decode(&data, broker.keys.as_ref())) {

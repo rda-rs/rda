@@ -40,6 +40,17 @@
 //! it reads itself. See [`RedisConsumer`'s order section](RedisConsumer#order)
 //! for how, and for the one case left.
 //!
+//! # Trace context
+//!
+//! An envelope that carries a W3C trace context (the gateway process
+//! starts a trace for every event) is stored with a second field,
+//! `traceparent`, next to the encoded envelope (field `e`), as NATS and
+//! Kafka carry it in a message header: tools that read the streams see
+//! the trace without decoding the envelope. A consumer takes the trace
+//! from that field when it holds a valid `traceparent`, and from the
+//! envelope otherwise, so publishers and workers of different versions
+//! work together either way.
+//!
 //! # Gateway commands
 //!
 //! Workers have no gateway connection; their presence updates, voice
@@ -94,6 +105,7 @@ pub use rda_gateway::source::partition::{DEFAULT_PARTITIONS, PartitionKey};
 
 use std::fmt;
 
+use rda_base::trace::TRACEPARENT;
 use rda_gateway::source::{EventEnvelope, codec};
 use rda_store::StoreError;
 
@@ -214,6 +226,11 @@ impl RedisBroker {
                 .arg("*")
                 .arg(FIELD)
                 .arg(codec::encode(envelope, self.keys.as_ref()));
+            // Also a field of its own, like a NATS or Kafka header, so
+            // tools that read the stream see the trace without decoding.
+            if let Some(traceparent) = &envelope.traceparent {
+                pipe.arg(TRACEPARENT).arg(&**traceparent);
+            }
         }
         let ids: Vec<String> = pipe
             .query_async(&mut self.store.connection())
