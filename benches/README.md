@@ -70,7 +70,11 @@ so CI uses them as a regression gate.
   difference classified) for 100 and 1,000 commands, unchanged and with
   every tenth command changed. The client of the request benchmark runs
   on a tokio runtime that is never driven, so no request is sent and its
-  rate limiter never runs.
+  rate limiter never runs. The rate limiter is measured on its own: one
+  request's permit asked of the limiter task and granted over a oneshot
+  channel, then the response's bucket headers reported back and applied,
+  on a current-thread runtime that runs the task until it is idle; for
+  the first request on a route (bucket unknown) and for a later one.
 - `micro-pipeline` (`micro/pipeline.rs`), group `dispatch`: typical
   0.9 KB `MESSAGE_CREATE` frames, queued as the shard hands them on
   (charged to the byte budget, with a sequence token), through the
@@ -186,35 +190,36 @@ Current counts (Ubuntu 26.04, glibc 2.43, Valgrind 3.26.0, Rust 1.95.0):
 | Benchmark | Instructions |
 |---|---:|
 | peek fast path, 1 KB / 3 KB / 5 MB | 1,384 / 1,384 / 1,362 |
-| peek slow path, 1 KB / 3 KB / 5 MB | 10,582 / 28,418 / 51,209,869 |
+| peek slow path, 1 KB / 3 KB / 5 MB | 10,588 / 28,416 / 51,209,869 |
 | zlib: 3 KB message / 140 KB guild | 125,469 / 1,181,598 |
-| zstd: 3 KB message / 140 KB guild | 86,253 / 666,830 |
-| parse `MESSAGE_CREATE` (2.8 KB) | 180,343 |
-| parse `GUILD_CREATE` S (15 KB) / M (140 KB) / L (560 KB) | 842,880 / 7,738,554 / 31,909,580 |
-| parse `PRESENCE_UPDATE` (0.6 KB) | 22,656 |
-| parse `INTERACTION_CREATE` (2.5 KB) | 81,903 |
-| parse components V2 message (3.6 KB) | 305,230 |
-| member insert / update / delete | 4,290 / 2,463 / 19,696 |
-| shared user: add / remove | 2,268 / 942 |
+| zstd: 3 KB message / 140 KB guild | 86,248 / 666,889 |
+| parse `MESSAGE_CREATE` (2.8 KB) | 180,603 |
+| parse `GUILD_CREATE` S (15 KB) / M (140 KB) / L (560 KB) | 843,059 / 7,738,259 / 31,914,685 |
+| parse `PRESENCE_UPDATE` (0.6 KB) | 22,644 |
+| parse `INTERACTION_CREATE` (2.5 KB) | 81,931 |
+| parse components V2 message (3.6 KB) | 305,462 |
+| member insert / update / delete | 4,290 / 2,463 / 19,578 |
+| shared user: add / remove | 2,285 / 942 |
 | structure rebuild (role update, 51 roles, 51 channels) | 9,895 |
-| snapshot cut / encode (2 guilds, 110 members) | 5,522 / 3,171,408 |
+| snapshot cut / encode (2 guilds, 110 members) | 5,523 / 3,170,576 |
 | permissions (50 roles, 20 overwrites) | 4,469 |
-| guild of an unparsed event, 3 KB message / 140 KB guild | 37,378 / 1,539,767 |
-| member by ID / channel by ID | 454 / 2,687 |
-| member by display name (100 members) | 25,474 |
+| guild of an unparsed event, 3 KB message / 140 KB guild | 37,372 / 1,539,763 |
+| member by ID / channel by ID | 454 / 2,651 |
+| member by display name (100 members) | 25,069 |
 | role hierarchy check (two members, 50 roles) | 5,285 |
 | mutual guilds (2 guilds) | 873 |
-| `create_message` request (route, path, JSON body) | 16,322 |
-| route from a raw path: channel message / interaction edit | 2,876 / 3,410 |
-| rate limit headers / global 429 | 3,749 / 8,976 |
-| interaction response: text / embed and buttons | 3,379 / 42,573 |
-| interaction response: deferred / autocomplete (25 choices) | 602 / 32,483 |
-| command comparison, 100: unchanged / changed | 5,164,319 / 5,684,838 |
-| command comparison, 1,000: unchanged / changed | 52,116,329 / 57,209,426 |
-| processing task, typical messages: 0 / 1 / 100 | 4,505 / 155,141 / 14,942,475 |
-| processing task, 100 typical messages without the cache | 14,796,793 |
-| per typical message: with the cache / without | 149,380 / 147,923 |
-| startup, 10 guilds: `READY` + `GUILD_CREATE`s / snapshot restore | 82,476,606 / 24,559,795 |
+| `create_message` request (route, path, JSON body) | 16,310 |
+| route from a raw path: channel message / interaction edit | 2,876 / 3,417 |
+| rate limit headers / global 429 | 3,737 / 8,982 |
+| rate limiter, one request: new route / known bucket | 18,918 / 16,183 |
+| interaction response: text / embed and buttons | 3,379 / 42,548 |
+| interaction response: deferred / autocomplete (25 choices) | 604 / 32,443 |
+| command comparison, 100: unchanged / changed | 5,158,858 / 5,677,850 |
+| command comparison, 1,000: unchanged / changed | 52,054,987 / 57,134,092 |
+| processing task, typical messages: 0 / 1 / 100 | 4,496 / 155,115 / 14,942,084 |
+| processing task, 100 typical messages without the cache | 14,796,887 |
+| per typical message: with the cache / without | 149,375 / 147,923 |
+| startup, 10 guilds: `READY` + `GUILD_CREATE`s / snapshot restore | 82,476,350 / 24,549,337 |
 
 Current allocation counts (same environment):
 
@@ -235,7 +240,7 @@ Current live memory (same environment):
 | 100 guilds × 1,000 members | 613,246 | 81,950,420 | 783 B per member |
 | message cache on, no messages (medium guild) | 880 | 310,643 | |
 | 5,000 messages (50 channels × 100) | 11,064 | 1,532,475 | 244 B per message |
-| the same after 15,000 sent (10,000 evicted) | 11,064 | 1,545,275 | 247 B per message |
+| the same after 15,000 sent (10,000 evicted) | 11,064 | 1,540,155 | 246 B per message |
 
 ## Shard simulation (`shards`)
 
