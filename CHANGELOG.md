@@ -25,6 +25,12 @@ All crates in the workspace share one version and one changelog.
   booleans as `1`/`0`, `None` left out). `IntegerValue`,
   `BooleanValue`, `DatetimeValue` and `PlatformUsername` take custom
   field types. `rda::http::oauth::validate_records` is now public.
+- `LinkedRoles` (feature `oauth`): `start` makes the verification link
+  with the `identify` and `role_connections.write` scopes, `complete`
+  checks the callback, stores the user's token, computes the user's
+  values with the `resolve` closure and pushes them; `push`,
+  `push_values` and `unlink` act later with the stored token, refreshed
+  once per user; `register_metadata` registers the records.
 
 - Job workers catch up after an outage without flooding Discord: when
   the oldest due job has waited longer than twice the poll interval, a

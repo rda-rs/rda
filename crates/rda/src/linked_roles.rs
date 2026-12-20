@@ -14,6 +14,18 @@
 //!   is a struct of those values: its fields are the records
 //!   ([`RoleMetadata::records`]) and the values of one user
 //!   ([`RoleMetadata::to_connection`]).
+#![cfg_attr(
+    all(feature = "oauth", not(target_arch = "wasm32")),
+    doc = "- [`LinkedRoles`] (feature `oauth`) runs the rest: the verification \
+           link users open from Discord, computing a user's values and pushing \
+           them with the user's stored token, refreshed when needed."
+)]
+#![cfg_attr(
+    not(all(feature = "oauth", not(target_arch = "wasm32"))),
+    doc = "- `LinkedRoles` (feature `oauth`) runs the rest: the verification \
+           link users open from Discord, computing a user's values and pushing \
+           them with the user's stored token, refreshed when needed."
+)]
 //!
 //! The records serialize to the JSON form Discord takes, so
 //! `serde_json::to_string_pretty(&Rank::records())` writes the file
@@ -57,6 +69,14 @@ pub use rda_http::oauth::{
     LinkedRolesError, RoleConnection, RoleConnectionMetadata, validate_records,
 };
 pub use rda_macros::RoleConnectionMetadata;
+
+#[cfg(all(feature = "oauth", not(target_arch = "wasm32")))]
+mod manager;
+#[cfg(all(test, feature = "oauth", not(target_arch = "wasm32")))]
+mod tests;
+
+#[cfg(all(feature = "oauth", not(target_arch = "wasm32")))]
+pub use self::manager::{Complete, Linked, LinkedRoles};
 
 /// A struct of the values an application's linked roles compare: each
 /// field is one metadata record, and a value of the struct is one user's

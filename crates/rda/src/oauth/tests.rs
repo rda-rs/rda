@@ -20,7 +20,7 @@ use super::*;
 type Reply = Result<http::Response<Bytes>, TransportError>;
 
 /// Answers requests from a script and records what it was sent.
-pub(super) struct Script {
+pub(crate) struct Script {
     clock: TestClock,
     replies: Mutex<VecDeque<Reply>>,
     seen: Mutex<Vec<http::Request<Bytes>>>,
@@ -35,7 +35,7 @@ impl Script {
         }
     }
 
-    pub(super) fn push(&self, status: u16, body: &str) {
+    pub(crate) fn push(&self, status: u16, body: &str) {
         let reply = http::Response::builder()
             .status(status)
             .body(Bytes::from(body.to_owned()))
@@ -43,7 +43,7 @@ impl Script {
         self.replies.lock().unwrap().push_back(Ok(reply));
     }
 
-    pub(super) fn seen(&self) -> Vec<http::Request<Bytes>> {
+    pub(crate) fn seen(&self) -> Vec<http::Request<Bytes>> {
         self.seen.lock().unwrap().clone()
     }
 }
@@ -67,19 +67,19 @@ impl Transport for Script {
     }
 }
 
-pub(super) const TOKEN_RESPONSE: &str = r#"{"access_token": "user-access", "token_type": "Bearer",
+pub(crate) const TOKEN_RESPONSE: &str = r#"{"access_token": "user-access", "token_type": "Bearer",
     "expires_in": 604800, "refresh_token": "user-refresh", "scope": "identify guilds"}"#;
 
 /// A manager, its store, clock and transport.
-pub(super) struct Setup {
-    pub(super) clock: TestClock,
-    pub(super) store: Store,
-    pub(super) script: Arc<Script>,
-    pub(super) oauth: OAuth,
+pub(crate) struct Setup {
+    pub(crate) clock: TestClock,
+    pub(crate) store: Store,
+    pub(crate) script: Arc<Script>,
+    pub(crate) oauth: OAuth,
 }
 
 impl Setup {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let clock = TestClock::new(Wall::from_unix_millis(1_000_000));
         let script = Arc::new(Script::new(clock.clone()));
         let runtime = TokioRuntime::new(TaskTracker::new());
@@ -99,13 +99,13 @@ impl Setup {
         }
     }
 
-    pub(super) fn manager(&self) -> OAuthManager {
+    pub(crate) fn manager(&self) -> OAuthManager {
         OAuthManager::builder(self.oauth.clone(), &self.store).build()
     }
 }
 
 /// The query parameter `name` of `url`.
-fn param(url: &str, name: &str) -> String {
+pub(crate) fn param(url: &str, name: &str) -> String {
     let query = url.split_once('?').unwrap().1;
     query
         .split('&')
@@ -114,11 +114,11 @@ fn param(url: &str, name: &str) -> String {
         .to_owned()
 }
 
-fn body(request: &http::Request<Bytes>) -> &str {
+pub(crate) fn body(request: &http::Request<Bytes>) -> &str {
     std::str::from_utf8(request.body()).unwrap()
 }
 
-fn callback_query(state: &str) -> String {
+pub(crate) fn callback_query(state: &str) -> String {
     format!("code=the-code&state={state}&iss=https%3A%2F%2Fdiscord.com")
 }
 
@@ -357,11 +357,11 @@ async fn states_are_random_and_not_stored_in_the_clear() {
     assert!(setup.store.kv().get(&key).await.unwrap().is_some());
 }
 
-fn user(id: u64) -> UserId {
+pub(crate) fn user(id: u64) -> UserId {
     UserId::new(id).unwrap()
 }
 
-fn grant(access: &str, refresh: Option<&str>, expires_at: Wall) -> TokenGrant {
+pub(crate) fn grant(access: &str, refresh: Option<&str>, expires_at: Wall) -> TokenGrant {
     TokenGrant::new(
         AccessToken::new(access),
         refresh.map(RefreshToken::new),
@@ -370,7 +370,7 @@ fn grant(access: &str, refresh: Option<&str>, expires_at: Wall) -> TokenGrant {
     )
 }
 
-fn key(byte: u8) -> TokenKey {
+pub(crate) fn key(byte: u8) -> TokenKey {
     TokenKey::new(&[byte; 32])
 }
 

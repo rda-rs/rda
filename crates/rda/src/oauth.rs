@@ -441,4 +441,4 @@ fn random<const N: usize>() -> Result<[u8; N], OAuthError> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
