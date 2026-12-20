@@ -20,6 +20,9 @@ unstable-broker = ["dep:rda-gateway", "rda-gateway/unstable-event-source", "dep:
 # events (`RedisCacheProjection`), readable as an `rda_cache::ExternalStore`.
 projection = ["dep:rda-cache", "dep:rda-model"]
 ratelimit = ["dep:rda-http"]
+# Redis Cluster: `RedisStore::cluster` and `redis+cluster://` URLs connect
+# to every primary of a cluster and route each key to its slot.
+cluster = ["redis/cluster-async"]
 # `rediss://` URLs: TLS through rustls with the operating system's root
 # certificates. redis builds its rustls configuration from rustls's
 # process-wide provider, so it needs exactly one backend (or a provider

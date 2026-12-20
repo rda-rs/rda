@@ -23,9 +23,9 @@ use rda_redis::RedisStore;
 use rda_redis::broker::{CommandReader, ConsumerStats, EnvelopeKeys, RedisBroker};
 use rda_rt::tokio::RealClock;
 
-fn url() -> Option<String> {
-    std::env::var("RDA_TEST_REDIS_URL").ok()
-}
+mod common;
+
+use common::url;
 
 fn prefix(test: &str) -> String {
     let nanos = std::time::SystemTime::now()
@@ -157,22 +157,7 @@ impl TestBroker for Harness {
     }
 
     fn cleanup(&self) -> BoxFuture<'_, ()> {
-        Box::pin(async move {
-            let client = redis::Client::open(self.url.as_str()).unwrap();
-            let mut connection = client.get_multiplexed_async_connection().await.unwrap();
-            let keys: Vec<String> = redis::cmd("KEYS")
-                .arg(format!("{}*", self.prefix))
-                .query_async(&mut connection)
-                .await
-                .unwrap();
-            if !keys.is_empty() {
-                let _: () = redis::cmd("DEL")
-                    .arg(keys)
-                    .query_async(&mut connection)
-                    .await
-                    .unwrap();
-            }
-        })
+        Box::pin(common::delete_prefix(&self.url, &self.prefix))
     }
 }
 

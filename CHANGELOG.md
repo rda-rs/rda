@@ -32,6 +32,20 @@ All crates in the workspace share one version and one changelog.
   interaction tolerated (including unreadable entitlements, invoking
   users and members) in the REST client's metrics sink, under
   `rda_model_missing_field_total` and `rda_model_elements_degraded_total`.
+- Redis Cluster support in `rda-redis` (feature `cluster`; `rda`
+  feature `redis-cluster`; always on in `rda-proxy`). Connect with a
+  `redis+cluster://host:port,host:port` URL (`rediss+cluster://` for
+  TLS) or `RedisStore::cluster`. The store, identify queue, shared rate
+  limits, cache projection, interaction claims and the event broker
+  work on a cluster with the same key names as on one server: every
+  script already touches the keys of one hash tag, batches across slots
+  are split per slot, the job wake-ups subscribe on one seed node at a
+  time, and broker consumers that hold several partitions read them
+  with non-blocking reads (waiting up to 250 ms between empty rounds).
+  A plain `redis://` URL that names a cluster node now fails at connect
+  with an error that says to use `redis+cluster://`.
+  `RedisStore::is_cluster` tells which kind of connection a store has.
+
 - When the gateway proxy's automatic defer (`--auto-defer-after`)
   fails (Discord refuses it, it comes too late, or the request does not
   get through), the proxy now releases the interaction's claim, so a

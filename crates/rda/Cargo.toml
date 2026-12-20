@@ -105,6 +105,9 @@ local-store = ["rda-store/local"]
 # `rediss://` URLs use TLS. Also reads the cache projection
 # (`rda::redis::RedisCacheProjection`) for `rda::resolve`.
 redis = ["dep:rda-redis", "rda-redis/tls", "rda-redis/projection"]
+# `redis` with Redis Cluster: `redis+cluster://host:port,host:port` URLs
+# and `rda::redis::RedisStore::cluster`.
+redis-cluster = ["redis", "rda-redis/cluster"]
 # Postgres as the bot's store (`Store::postgres`, `rda::postgres`):
 # key-value state, leases and queues shared by several processes;
 # `sslmode=require` URLs use TLS.

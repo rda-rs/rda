@@ -41,7 +41,7 @@
 //!   minute later.
 //! - Keys start with the prefix (`rda:` by default). The keys of one
 //!   queue, of one lease, and all key-value entries share a hash tag each,
-//!   so the scripts work on Redis Cluster.
+//!   so the scripts work on Redis Cluster (see [Redis Cluster](#redis-cluster)).
 //! - Leases are server-side records with a fence counter that never goes
 //!   back, also across releases and expiry.
 //! - Adding a job `PUBLISH`es the queue's name on the channel
@@ -62,6 +62,56 @@
 //! release, instead of misreading the data. Upgrade the bot to that
 //! release or later, or use another prefix. Data in an older format is
 //! brought up to date at connect once a later release changes the format.
+//!
+//! # Redis Cluster
+//!
+//! With the feature `cluster`, [`RedisStore::cluster`] or a
+//! `redis+cluster://host:port,host:port` URL (`rediss+cluster://` for TLS)
+//! connects to a Redis Cluster: the store learns every primary from the
+//! nodes named, sends each call to the primary that owns its key, and
+//! follows the cluster when slots move or a replica takes over. A plain
+//! `redis://` URL that names a cluster node fails at
+//! [`connect`](RedisStoreBuilder::connect) with an error that says so,
+//! rather than with redirections at run time.
+//!
+//! Everything the store offers works on a cluster, the same keys as on one
+//! server:
+//!
+//! - Each script and each multi-key command touches keys of one hash tag:
+//!   `{kv}` for all key-value entries (and so for everything built on
+//!   them: session records, the shard generation record, the session start
+//!   ledger, fatal markers), `{lease:<key>}` per lease, `{q:<queue>}` per
+//!   queue, `{identify:<bucket>}` per identify bucket, `{rl:<bot>}` for the
+//!   shared rate limits of a bot, `{invalid:<name>}` per invalid-request
+//!   counter, `{g<guild>}` per guild of the cache projection,
+//!   `{broker:<partition>}` per broker partition and `{broker}` for the
+//!   broker's shared records and shard command streams. One server and a
+//!   cluster use the same key names, so data moves between them with a
+//!   plain copy of the keys.
+//! - Batches of calls on keys of several slots (publishing to several
+//!   partitions, acknowledging their events) are split per slot and sent
+//!   at once. They were never atomic, on one server either.
+//! - The wake-up signals use classic pub/sub, which a cluster passes to
+//!   every node: the store subscribes on one of the nodes named, and on
+//!   the next when that one fails.
+//!
+//! Limits:
+//!
+//! - All key-value entries share the slot of `{kv}`, so one primary serves
+//!   them; spreading them would cost the atomic version counter. Queues,
+//!   leases, partitions and guilds spread over the cluster.
+//! - A broker consumer that holds several partitions reads their streams
+//!   with one non-blocking read each and waits up to 250 ms between empty
+//!   rounds, as no single blocking read may name streams of several slots:
+//!   events that arrive after a quiet spell are read up to that much later
+//!   than on one server.
+//! - Scripts take the time from the node that runs them, so the nodes'
+//!   clocks should agree (NTP), as with the processes of one server.
+//! - Only database 0 exists on a cluster; a `redis+cluster://` URL that
+//!   names another database fails to connect.
+//! - The account also needs `CLUSTER SLOTS`, from which the store learns
+//!   the cluster's layout. The cluster's own access rules apply on every
+//!   node, so give the account the same rights everywhere.
 //!
 //! # Requirements and limits
 //!
@@ -84,12 +134,15 @@
 //! `TIME`, `TYPE`, `PUBLISH`, `SUBSCRIBE` and the hash, sorted set, list and
 //! string commands on the prefix), so an ACL user can be limited to them,
 //! to the keys `~rda:*` and to the channel `&rda:queues`.
+//! `INFO` is optional: with it, [`connect`](RedisStoreBuilder::connect)
+//! refuses a plain URL that names a node of a Redis Cluster.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 #[cfg(feature = "unstable-broker")]
 pub mod broker;
 #[cfg(feature = "ratelimit")]
 mod buckets;
+mod connection;
 mod format;
 mod identify;
 mod kv;
@@ -116,7 +169,9 @@ use std::time::Duration;
 use rda_base::time::{Clock, Wall};
 use rda_store::StoreError;
 use redis::Value;
-use redis::aio::{ConnectionManager, ConnectionManagerConfig};
+use redis::aio::ConnectionManagerConfig;
+
+use crate::connection::Connection;
 
 #[cfg(not(feature = "unstable-broker"))]
 use rda_rt as _;
@@ -158,11 +213,15 @@ pub struct RedisStore {
 }
 
 struct Inner {
-    /// Opens further connections: the pub/sub connection of the wake-up
-    /// signals, and the broker's connections for blocking commands that
-    /// must not hold up the shared one.
-    client: redis::Client,
-    connection: ConnectionManager,
+    /// Opens the broker's connections for blocking commands, which must
+    /// not hold up the shared one.
+    #[cfg_attr(not(feature = "unstable-broker"), allow(dead_code))]
+    opener: Opener,
+    /// The servers the pub/sub connection of the wake-up signals may use,
+    /// tried in turn: the one server, or the cluster's seed nodes (a
+    /// cluster passes every message to every node).
+    pubsub: Vec<redis::Client>,
+    connection: Connection,
     prefix: Box<str>,
     clock: Option<Arc<dyn Clock>>,
     /// The wake-up signals of the queues and the task that subscribes.
@@ -170,24 +229,59 @@ struct Inner {
 }
 
 impl RedisStore {
-    /// Connects to the server at `url` (`redis://host:port/db`, with
-    /// `user:password@` when the server needs it, or `rediss://` for TLS
-    /// with the feature `tls`) with the default settings.
+    /// Connects to the server at `url` with the default settings.
+    ///
+    /// `url` is `redis://host:port/db`, with `user:password@` when the
+    /// server needs it, or `rediss://` for TLS with the feature `tls`. A
+    /// Redis Cluster (feature `cluster`) is named by
+    /// `redis+cluster://host:port,host:port` (or `rediss+cluster://`): some
+    /// of its nodes, separated by commas, from which the store learns the
+    /// rest; see [Redis Cluster](crate#redis-cluster).
     ///
     /// # Errors
     ///
-    /// [`StoreError`] (`Unavailable`) when the URL is invalid or the server
-    /// cannot be reached; (`Corrupt`) when the data under the prefix was
-    /// written in a newer format (see
-    /// [`RedisStoreBuilder::connect`]).
+    /// [`StoreError`] (`Unavailable`) when the URL is invalid, the server
+    /// cannot be reached, or a plain URL names a node of a cluster;
+    /// (`Corrupt`) when the data under the prefix was written in a newer
+    /// format (see [`RedisStoreBuilder::connect`]).
     pub async fn connect(url: &str) -> Result<Self, StoreError> {
         Self::builder(url).connect().await
     }
 
-    /// A builder for a connection to `url`, to change the key prefix.
+    /// A builder for a connection to `url` (any form
+    /// [`connect`](Self::connect) takes), to change the key prefix.
     pub fn builder(url: &str) -> RedisStoreBuilder {
         RedisStoreBuilder {
-            url: url.into(),
+            target: Target::parse(url),
+            prefix: "rda:".into(),
+            clock: None,
+        }
+    }
+
+    /// A builder for a connection to the Redis Cluster that `nodes` belong
+    /// to: URLs of some of its nodes (`redis://host:port`, with
+    /// `user:password@` when the cluster needs it, or `rediss://` for TLS),
+    /// from which the store learns the rest. The same as
+    /// [`builder`](Self::builder) with a `redis+cluster://` URL.
+    ///
+    /// ```no_run
+    /// # async fn demo() -> Result<(), rda_store::StoreError> {
+    /// use rda_redis::RedisStore;
+    ///
+    /// let store = RedisStore::cluster(["redis://10.0.0.1:6379", "redis://10.0.0.2:6379"])
+    ///     .connect()
+    ///     .await?;
+    /// # let _ = store;
+    /// # Ok(()) }
+    /// ```
+    #[cfg(feature = "cluster")]
+    pub fn cluster<I, S>(nodes: I) -> RedisStoreBuilder
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        RedisStoreBuilder {
+            target: Target::Cluster(nodes.into_iter().map(Into::into).collect()),
             prefix: "rda:".into(),
             clock: None,
         }
@@ -211,28 +305,43 @@ impl RedisStore {
         });
         self.inner
             .signals
-            .listen(queue, &self.inner.client, self.signal_channel(), clock)
+            .listen(queue, &self.inner.pubsub, self.signal_channel(), clock)
     }
 
-    fn connection(&self) -> ConnectionManager {
+    fn connection(&self) -> Connection {
         self.inner.connection.clone()
+    }
+
+    /// Whether the store is connected to a Redis Cluster (built with
+    /// [`RedisStore::cluster`] or a `redis+cluster://` URL), rather than to
+    /// one server. Always `false` without the feature `cluster`.
+    pub fn is_cluster(&self) -> bool {
+        self.inner.connection.is_cluster()
     }
 
     /// A connection of its own (not shared with the store's other calls),
     /// for blocking reads, whose replies may take up to
     /// `response_timeout`. It reconnects by itself like the shared one.
     #[cfg(feature = "unstable-broker")]
-    async fn dedicated(&self, response_timeout: Duration) -> Result<ConnectionManager, StoreError> {
-        let config = ConnectionManagerConfig::new()
-            .set_connection_timeout(Some(Duration::from_secs(5)))
-            .set_response_timeout(Some(response_timeout))
-            .set_number_of_retries(3)
-            .set_max_delay(Duration::from_secs(2));
-        self.inner
-            .client
-            .get_connection_manager_with_config(config)
-            .await
-            .map_err(unavailable)
+    async fn dedicated(&self, response_timeout: Duration) -> Result<Connection, StoreError> {
+        match &self.inner.opener {
+            Opener::Single(client) => client
+                .get_connection_manager_with_config(single_config(response_timeout))
+                .await
+                .map(Connection::Single)
+                .map_err(unavailable),
+            #[cfg(feature = "cluster")]
+            Opener::Cluster(client) => {
+                let config = redis::cluster::ClusterConfig::new()
+                    .set_connection_timeout(CONNECT_TIMEOUT)
+                    .set_response_timeout(response_timeout);
+                client
+                    .get_async_connection_with_config(config)
+                    .await
+                    .map(Connection::Cluster)
+                    .map_err(unavailable)
+            }
+        }
     }
 
     /// The `now` argument of a script: empty to use the server's time, or
@@ -270,7 +379,7 @@ impl fmt::Debug for RedisStore {
 /// Settings of a [`RedisStore`], from [`RedisStore::builder`].
 #[must_use = "a builder does nothing until `connect` is awaited"]
 pub struct RedisStoreBuilder {
-    url: String,
+    target: Target,
     prefix: Box<str>,
     clock: Option<Arc<dyn Clock>>,
 }
@@ -318,27 +427,61 @@ impl RedisStoreBuilder {
     /// written in a newer format by a later release of rda-redis (the
     /// message names it), or its format record is damaged.
     pub async fn connect(self) -> Result<RedisStore, StoreError> {
+        let nodes = match &self.target {
+            Target::Single(url) => std::slice::from_ref(url),
+            Target::Cluster(nodes) => nodes.as_slice(),
+            Target::Invalid(error) => return Err(StoreError::unavailable(error.clone())),
+        };
         #[cfg(feature = "tls")]
-        if self
-            .url
-            .get(..9)
-            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("rediss://"))
-        {
+        if nodes.iter().any(|url| {
+            url.get(..9)
+                .is_some_and(|scheme| scheme.eq_ignore_ascii_case("rediss://"))
+        }) {
             tls_provider_ready()?;
         }
-        let client = redis::Client::open(self.url.as_str()).map_err(unavailable)?;
-        let config = ConnectionManagerConfig::new()
-            .set_connection_timeout(Some(Duration::from_secs(5)))
-            .set_response_timeout(Some(Duration::from_secs(2)))
-            .set_number_of_retries(3)
-            .set_max_delay(Duration::from_secs(2));
-        let connection = client
-            .get_connection_manager_with_config(config)
-            .await
+        let pubsub = nodes
+            .iter()
+            .map(|url| redis::Client::open(url.as_str()))
+            .collect::<Result<Vec<_>, _>>()
             .map_err(unavailable)?;
+        let (opener, connection) = match self.target {
+            Target::Single(_) => {
+                let client = pubsub
+                    .first()
+                    .cloned()
+                    .ok_or_else(|| StoreError::unavailable("redis: no server to connect to"))?;
+                let connection = client
+                    .get_connection_manager_with_config(single_config(RESPONSE_TIMEOUT))
+                    .await
+                    .map_err(unavailable)?;
+                let mut connection = Connection::Single(connection);
+                refuse_cluster_node(&mut connection).await?;
+                (Opener::Single(client), connection)
+            }
+            #[cfg(feature = "cluster")]
+            Target::Cluster(nodes) => {
+                let client = redis::cluster::ClusterClient::builder(nodes)
+                    .connection_timeout(CONNECT_TIMEOUT)
+                    .response_timeout(RESPONSE_TIMEOUT)
+                    .retries(3)
+                    .max_retry_wait(2_000)
+                    .build()
+                    .map_err(unavailable)?;
+                let connection = client.get_async_connection().await.map_err(unavailable)?;
+                (Opener::Cluster(client), Connection::Cluster(connection))
+            }
+            #[cfg(not(feature = "cluster"))]
+            Target::Cluster(_) => {
+                return Err(StoreError::unavailable(
+                    "redis: connecting to a Redis Cluster needs the feature `cluster` of rda-redis",
+                ));
+            }
+            Target::Invalid(error) => return Err(StoreError::unavailable(error)),
+        };
         let store = RedisStore {
             inner: Arc::new(Inner {
-                client,
+                opener,
+                pubsub,
                 connection,
                 prefix: self.prefix,
                 clock: self.clock,
@@ -357,6 +500,104 @@ impl fmt::Debug for RedisStoreBuilder {
             .field("prefix", &self.prefix)
             .finish_non_exhaustive()
     }
+}
+
+/// Where a builder connects to.
+enum Target {
+    /// One server.
+    Single(String),
+    /// Seed nodes of a Redis Cluster.
+    Cluster(Vec<String>),
+    /// A URL that cannot work, with the reason.
+    Invalid(String),
+}
+
+impl Target {
+    /// Reads `url`: a `redis+cluster://` or `rediss+cluster://` URL names
+    /// a cluster by some of its nodes, separated by commas, which share the
+    /// URL's user, password and path; any other URL names one server.
+    fn parse(url: &str) -> Self {
+        let Some((scheme, rest)) = url.split_once("://") else {
+            return Self::Single(url.into());
+        };
+        let scheme = scheme.to_ascii_lowercase();
+        let base = match scheme.as_str() {
+            "redis+cluster" => "redis",
+            "rediss+cluster" => "rediss",
+            _ => return Self::Single(url.into()),
+        };
+        let end = rest.find(['/', '?']).unwrap_or(rest.len());
+        let (authority, suffix) = rest.split_at(end);
+        let database = suffix.split('?').next().unwrap_or("").trim_matches('/');
+        if !database.is_empty() && database != "0" {
+            return Self::Invalid(format!(
+                "redis: a Redis Cluster has only database 0, but the URL names database \
+                 `{database}`; drop the path or use `/0`"
+            ));
+        }
+        let (user, hosts) = match authority.rsplit_once('@') {
+            Some((user, hosts)) => (format!("{user}@"), hosts),
+            None => (String::new(), authority),
+        };
+        let nodes: Vec<String> = hosts
+            .split(',')
+            .map(str::trim)
+            .filter(|host| !host.is_empty())
+            .map(|host| format!("{base}://{user}{host}{suffix}"))
+            .collect();
+        if nodes.is_empty() {
+            return Self::Invalid(format!(
+                "redis: the URL `{scheme}://...` names no cluster node; list them as \
+                 `{scheme}://host:port,host:port`"
+            ));
+        }
+        Self::Cluster(nodes)
+    }
+}
+
+/// The settings of a connection to one server whose replies may take up
+/// to `response_timeout`.
+fn single_config(response_timeout: Duration) -> ConnectionManagerConfig {
+    ConnectionManagerConfig::new()
+        .set_connection_timeout(Some(CONNECT_TIMEOUT))
+        .set_response_timeout(Some(response_timeout))
+        .set_number_of_retries(3)
+        .set_max_delay(Duration::from_secs(2))
+}
+
+/// How long a connection attempt may take.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long a call on the shared connection may wait for its reply.
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Fails when a plain URL names a node of a Redis Cluster: the node would
+/// answer most keys with a redirection to another node, so calls would
+/// fail one by one at run time. An account that may not run `INFO` is not
+/// checked.
+async fn refuse_cluster_node(connection: &mut Connection) -> Result<(), StoreError> {
+    let info: Result<String, _> = redis::cmd("INFO")
+        .arg("cluster")
+        .query_async(connection)
+        .await;
+    if info.is_ok_and(|info| info.contains("cluster_enabled:1")) {
+        return Err(StoreError::unavailable(
+            "redis: the server is a node of a Redis Cluster; connect with \
+             `redis+cluster://host:port,host:port` (feature `cluster` of rda-redis) or \
+             `RedisStore::cluster`",
+        ));
+    }
+    Ok(())
+}
+
+/// Opens further connections of a store.
+#[cfg_attr(not(feature = "unstable-broker"), allow(dead_code))]
+// One per store: the size difference does not matter.
+#[allow(clippy::large_enum_variant)]
+enum Opener {
+    Single(redis::Client),
+    #[cfg(feature = "cluster")]
+    Cluster(redis::cluster::ClusterClient),
 }
 
 /// A Redis error as a store error.
@@ -417,6 +658,22 @@ mod reply {
     }
 }
 
+/// The server the tests that need one run against:
+/// `RDA_TEST_REDIS_CLUSTER_URLS` (node URLs separated by commas) for a
+/// Redis Cluster, else `RDA_TEST_REDIS_URL`; `None` skips them.
+#[cfg(test)]
+pub(crate) fn test_url() -> Option<String> {
+    if let Ok(nodes) = std::env::var("RDA_TEST_REDIS_CLUSTER_URLS") {
+        let hosts: Vec<&str> = nodes
+            .split(',')
+            .map(str::trim)
+            .map(|node| node.split_once("://").map_or(node, |(_, host)| host))
+            .collect();
+        return Some(format!("redis+cluster://{}", hosts.join(",")));
+    }
+    std::env::var("RDA_TEST_REDIS_URL").ok()
+}
+
 /// The Lua function every script starts with: `now()` is the store time
 /// in milliseconds, from `ARGV[1]` when it is set, else the server's
 /// `TIME`.
@@ -431,4 +688,56 @@ end
 /// A script with the [`NOW`] function.
 fn script(body: &str) -> redis::Script {
     redis::Script::new(&format!("{NOW}{body}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Target;
+
+    fn nodes(url: &str) -> Vec<String> {
+        match Target::parse(url) {
+            Target::Cluster(nodes) => nodes,
+            Target::Single(url) => panic!("read as one server: {url}"),
+            Target::Invalid(error) => panic!("refused: {error}"),
+        }
+    }
+
+    #[test]
+    fn a_cluster_url_names_each_node_with_the_shared_parts() {
+        assert_eq!(
+            nodes("redis+cluster://user:secret@10.0.0.1:7000,10.0.0.2:7001/0?protocol=resp2"),
+            [
+                "redis://user:secret@10.0.0.1:7000/0?protocol=resp2",
+                "redis://user:secret@10.0.0.2:7001/0?protocol=resp2",
+            ]
+        );
+        assert_eq!(
+            nodes("REDISS+CLUSTER://[::1]:7000, [::1]:7001"),
+            ["rediss://[::1]:7000", "rediss://[::1]:7001"]
+        );
+    }
+
+    #[test]
+    fn other_urls_name_one_server() {
+        assert!(matches!(
+            Target::parse("redis://127.0.0.1:6379/15"),
+            Target::Single(url) if url == "redis://127.0.0.1:6379/15"
+        ));
+        assert!(matches!(
+            Target::parse("unix:/tmp/redis.sock"),
+            Target::Single(_)
+        ));
+    }
+
+    #[test]
+    fn a_cluster_url_without_nodes_or_with_a_database_is_refused() {
+        assert!(matches!(
+            Target::parse("redis+cluster://"),
+            Target::Invalid(_)
+        ));
+        assert!(matches!(
+            Target::parse("redis+cluster://127.0.0.1:7000/15"),
+            Target::Invalid(error) if error.contains("only database 0")
+        ));
+    }
 }

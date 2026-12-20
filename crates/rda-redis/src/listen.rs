@@ -7,6 +7,10 @@
 //! [`QueueSignals`]. When the connection is lost, the task reconnects with
 //! backoff; workers fall back to polling meanwhile, and are woken once
 //! when it subscribes again, for the messages they missed.
+//!
+//! On a Redis Cluster a message published on any node reaches the
+//! subscribers of every node, so the task subscribes on one seed node and
+//! moves on to the next when that one fails.
 
 use std::future::{Future, poll_fn};
 use std::pin::{Pin, pin};
@@ -47,7 +51,7 @@ impl Signals {
     pub(crate) fn listen(
         &self,
         queue: &str,
-        client: &redis::Client,
+        clients: &[redis::Client],
         channel: String,
         clock: Arc<dyn Clock>,
     ) -> Option<QueueListener> {
@@ -56,7 +60,7 @@ impl Signals {
             let runtime = tokio::runtime::Handle::try_current().ok()?;
             let (sender, receiver) = oneshot::channel();
             let task = Task {
-                client: client.clone(),
+                clients: clients.to_vec(),
                 channel,
                 signals: self.signals.clone(),
                 clock,
@@ -70,7 +74,8 @@ impl Signals {
 
 /// The subscribing task.
 struct Task {
-    client: redis::Client,
+    /// The servers to subscribe on, tried in turn; never empty.
+    clients: Vec<redis::Client>,
     channel: String,
     signals: QueueSignals,
     clock: Arc<dyn Clock>,
@@ -79,8 +84,13 @@ struct Task {
 impl Task {
     async fn run(self, mut stop: oneshot::Receiver<()>) {
         let mut failures = 0u32;
+        let mut attempt = 0usize;
         loop {
-            let session = self.session(&mut failures);
+            let Some(client) = self.clients.get(attempt % self.clients.len().max(1)) else {
+                return;
+            };
+            attempt = attempt.wrapping_add(1);
+            let session = self.session(client, &mut failures);
             let Some(reason) = until_stopped(&mut stop, session).await else {
                 return;
             };
@@ -106,9 +116,9 @@ impl Task {
     /// Connects, subscribes and forwards messages until the connection
     /// fails, and returns why it failed. Resets `failures` once it is
     /// subscribed.
-    async fn session(&self, failures: &mut u32) -> String {
+    async fn session(&self, client: &redis::Client, failures: &mut u32) -> String {
         let connect = async {
-            let mut pubsub = self.client.get_async_pubsub().await?;
+            let mut pubsub = client.get_async_pubsub().await?;
             pubsub.subscribe(&self.channel).await?;
             Ok::<_, redis::RedisError>(pubsub)
         };

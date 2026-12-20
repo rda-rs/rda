@@ -15,12 +15,12 @@ use rda_gateway::source::{
 };
 use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::{Lease, LeaseStore, StoreError, StoreErrorKind};
-use redis::aio::ConnectionManager;
 use redis::{Script, Value};
 use tokio::sync::{Notify, mpsc};
 
 use super::command::{Owned, RedisCommands};
 use super::{EntryId, FIELD, RedisBroker};
+use crate::connection::Connection;
 use crate::{corrupt, millis, reply, script, unavailable};
 
 /// `KEYS[1]` members; `ARGV[2]` this consumer, `ARGV[3]` TTL in ms. Marks
@@ -50,6 +50,11 @@ const ACK_BATCH: usize = 256;
 /// The longest a read waits for new events (the upper bound of
 /// [`RedisConsumer::poll`]).
 const MAX_POLL: Duration = Duration::from_secs(5);
+/// On a Redis Cluster, the first wait after a read that found nothing.
+const CLUSTER_MIN_POLL: Duration = Duration::from_millis(10);
+/// On a Redis Cluster, the longest wait after a read that found nothing:
+/// how late an event can be read once the streams were idle.
+const CLUSTER_MAX_POLL: Duration = Duration::from_millis(250);
 
 /// Counters of a [`RedisConsumer`], for metrics and tests; see
 /// [`RedisConsumer::stats`].
@@ -639,7 +644,10 @@ struct Run {
     delivered: Delivered,
     /// A connection of its own: blocking reads would hold up the shared
     /// one.
-    reader: ConnectionManager,
+    reader: Connection,
+    /// On a Redis Cluster, how long the next read that finds nothing waits,
+    /// in milliseconds (see [`Run::read_streams`]).
+    cluster_poll: AtomicU64,
     /// Notified when a held partition starts being given up or is lost:
     /// the delivering loop then stops handing out its entries, also while
     /// it waits for room in a full pipeline.
@@ -694,6 +702,7 @@ impl Run {
                         recent: Recent::default(),
                         delivered: Delivered::default(),
                         reader,
+                        cluster_poll: AtomicU64::new(0),
                         leaving: Notify::new(),
                     };
                     return Some((run, received));
@@ -980,6 +989,78 @@ impl Run {
         }
     }
 
+    /// Reads new entries of the streams `names` for this consumer.
+    ///
+    /// On one server that is one read, which blocks until an entry comes
+    /// or the block time ran out. On a Redis Cluster the streams of
+    /// different partitions lie in different slots, and no command may
+    /// name keys of several slots, so each stream gets a read of its own;
+    /// they are sent at once and do not block (a blocking read would hold
+    /// up a node's connection). When none of them had an entry, the read
+    /// waits before it returns nothing: 10 ms at first, twice as long after
+    /// each empty read, up to the block time but at most
+    /// [`CLUSTER_MAX_POLL`].
+    async fn read_streams(&self, names: &[String]) -> Result<Vec<(String, Items)>, StoreError> {
+        let broker = &self.config.broker;
+        if !broker.store.is_cluster() || names.len() == 1 {
+            let mut command = redis::cmd("XREADGROUP");
+            command
+                .arg("GROUP")
+                .arg(&*self.config.group)
+                .arg(&self.name)
+                .arg("COUNT")
+                .arg(self.config.batch)
+                .arg("BLOCK")
+                .arg(millis(self.config.block))
+                .arg("STREAMS");
+            for name in names {
+                command.arg(name);
+            }
+            for _ in names {
+                command.arg(">");
+            }
+            let value: Value = command
+                .query_async(&mut self.reader.clone())
+                .await
+                .map_err(unavailable)?;
+            return streams(value);
+        }
+        let mut pipe = redis::pipe();
+        for name in names {
+            pipe.cmd("XREADGROUP")
+                .arg("GROUP")
+                .arg(&*self.config.group)
+                .arg(&self.name)
+                .arg("COUNT")
+                .arg(self.config.batch)
+                .arg("STREAMS")
+                .arg(name)
+                .arg(">");
+        }
+        let values: Vec<Value> = pipe
+            .query_async(&mut broker.store.connection())
+            .await
+            .map_err(unavailable)?;
+        let mut read = Vec::new();
+        for value in values {
+            read.extend(streams(value)?);
+        }
+        if read.iter().all(|(_, items)| items.is_empty()) {
+            let longest = self.config.block.min(CLUSTER_MAX_POLL);
+            let wait = Duration::from_millis(self.cluster_poll.load(Ordering::Relaxed))
+                .max(CLUSTER_MIN_POLL)
+                .min(longest);
+            self.cluster_poll.store(
+                millis(wait.saturating_mul(2).min(longest)).unsigned_abs(),
+                Ordering::Relaxed,
+            );
+            self.clock.sleep(wait).await;
+        } else {
+            self.cluster_poll.store(0, Ordering::Relaxed);
+        }
+        Ok(read)
+    }
+
     /// Claims what was left pending in a newly held partition, or reads
     /// new events of the held partitions; `None` when no partition is held.
     async fn read_once(&self) -> Result<Option<Batch<'_>>, StoreError> {
@@ -1057,28 +1138,13 @@ impl Run {
         #[cfg(test)]
         self.config.read_gate.pass().await;
         let broker = &self.config.broker;
-        let mut command = redis::cmd("XREADGROUP");
-        command
-            .arg("GROUP")
-            .arg(&*self.config.group)
-            .arg(&self.name)
-            .arg("COUNT")
-            .arg(self.config.batch)
-            .arg("BLOCK")
-            .arg(millis(self.config.block))
-            .arg("STREAMS");
-        for &partition in &partitions {
-            command.arg(broker.stream(partition));
-        }
-        for _ in &partitions {
-            command.arg(">");
-        }
-        let value: Value = command
-            .query_async(&mut self.reader.clone())
-            .await
-            .map_err(unavailable)?;
+        let names: Vec<String> = partitions
+            .iter()
+            .map(|&partition| broker.stream(partition))
+            .collect();
+        let read = self.read_streams(&names).await?;
         let mut entries = Vec::new();
-        for (stream, items) in streams(value)? {
+        for (stream, items) in read {
             let Some(&partition) = partitions
                 .iter()
                 .find(|&&partition| broker.stream(partition) == stream)
@@ -1876,7 +1942,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_partition_whose_lease_is_not_renewed_is_not_read() {
-        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        let Some(url) = crate::test_url() else {
             return;
         };
         let clock = RealClock::new();
@@ -1943,7 +2009,7 @@ mod tests {
 
     #[tokio::test]
     async fn events_whose_acknowledgement_failed_are_read_again() {
-        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        let Some(url) = crate::test_url() else {
             return;
         };
         let clock = RealClock::new();
@@ -2108,7 +2174,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_partition_is_not_given_up_while_a_read_lists_it() {
-        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        let Some(url) = crate::test_url() else {
             return;
         };
         let clock = RealClock::new();
@@ -2162,7 +2228,7 @@ mod tests {
 
     #[tokio::test]
     async fn entries_a_late_read_of_the_previous_owner_took_are_delivered_first() {
-        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        let Some(url) = crate::test_url() else {
             return;
         };
         let (store, prefix) = connect(&url, "broker-handover-late").await;
@@ -2209,7 +2275,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_partition_given_up_behind_a_full_pipeline_moves_at_once() {
-        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        let Some(url) = crate::test_url() else {
             return;
         };
         let (store, prefix) = connect(&url, "broker-handover-blocked").await;
