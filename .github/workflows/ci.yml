@@ -195,9 +195,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # The micro-gateway, micro-cache and micro-http benchmarks under
-    # Valgrind and the micro-alloc allocation counts, compared with
-    # benches/micro/baseline.json (fails on +3% instructions or one more
-    # allocation). The instruction counts include glibc's allocator and
+    # Valgrind, the micro-alloc allocation counts and the micro-mem live
+    # memory, compared with benches/micro/baseline.json (fails on +3%
+    # instructions or bytes, or one more allocation). The instruction counts include glibc's allocator and
     # depend on the compiler, so the job runs in the distribution and with
     # the Rust version the baseline was measured with; update all three
     # together.

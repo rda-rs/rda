@@ -411,24 +411,31 @@ pub(crate) fn message_create() -> Vec<u8> {
 // discord: developers/resources/message.mdx, "Example Message";
 // developers/events/gateway-events.mdx, "Message Create Extra Fields".
 pub(crate) fn typical_message_create() -> Vec<u8> {
-    let author = FIRST_MEMBER_ID + 13;
+    typical_message(1_150_000_000_123_456_831, CHANNEL_ID, FIRST_MEMBER_ID + 13)
+}
+
+/// [`typical_message_create`] with message ID `id` (its nonce is `id - 1`)
+/// in text channel `channel` of [`GUILD_ID`], sent by member `author`.
+pub(crate) fn typical_message(id: u64, channel: u64, author: u64) -> Vec<u8> {
     format!(
         concat!(
             r#"{{"attachments":[],"tts":false,"embeds":[],"timestamp":"{timestamp}","#,
-            r#""mention_everyone":false,"id":"1150000000123456831","pinned":false,"#,
+            r#""mention_everyone":false,"id":"{id}","pinned":false,"#,
             r#""edited_timestamp":null,"author":{{"username":"member{name}","#,
             r#""discriminator":"0","id":"{author}","avatar":"a1b2c3d4e5f60718293a4b5c6d7e8f90","#,
             r#""global_name":"Member {name}","public_flags":0,"avatar_decoration_data":null,"#,
             r#""primary_guild":null}},"mention_roles":[],"content":"See you at the meeting!","#,
             r#""channel_id":"{channel}","mentions":[],"type":0,"flags":0,"components":[],"#,
-            r#""nonce":"1150000000123456830","guild_id":"{guild}","channel_type":0,"#,
+            r#""nonce":"{nonce}","guild_id":"{guild}","channel_type":0,"#,
             r#""member":{{"roles":["{role}"],"premium_since":null,"pending":false,"nick":null,"#,
             r#""mute":false,"joined_at":"{timestamp}","flags":0,"deaf":false,"#,
             r#""communication_disabled_until":null,"banner":null,"avatar":null}}}}"#,
         ),
         timestamp = TIMESTAMP,
+        id = id,
+        nonce = id - 1,
         author = author,
-        channel = CHANNEL_ID,
+        channel = channel,
         guild = GUILD_ID,
         role = FIRST_ROLE_ID + 4,
         name = author % 100_000,
@@ -651,4 +658,76 @@ pub(crate) fn roles_of_member(index: usize, size: GuildSize) -> Vec<u64> {
         .iter()
         .map(|id| id.parse().unwrap_or_default())
         .collect()
+}
+
+/// The first guild of a bot's guild list ([`numbered_guild_create`]);
+/// guild `n` has `FIRST_NUMBERED_GUILD_ID + n`.
+pub(crate) const FIRST_NUMBERED_GUILD_ID: u64 = 1_150_000_000_000_010_000;
+
+/// The gap between the channel IDs of two numbered guilds, and between the
+/// member user IDs of two numbered guilds' member chunks.
+const NUMBERED_STRIDE: u64 = 10_000_000;
+
+/// The `d` payload of a `GUILD_CREATE` for guild number `index` of a bot
+/// in many guilds: [`guild_create`] with the guild's own ID and channel
+/// IDs (channel IDs are unique across guilds, as Discord's snowflakes
+/// are; the cache indexes channels across guilds). Its members are the
+/// same users in every guild, so leave them out (`size.members` 0) and
+/// add them with [`members_chunk`].
+pub(crate) fn numbered_guild_create(index: usize, size: GuildSize) -> Vec<u8> {
+    let offset = index as u64 * NUMBERED_STRIDE;
+    let id = FIRST_NUMBERED_GUILD_ID + index as u64;
+    let mut guild: Value = serde_json::from_slice(&guild_create(id, size)).expect("JSON");
+    let shift = |value: &mut Value| {
+        if let Some(text) = value.as_str() {
+            let id: u64 = text.parse().expect("a snowflake");
+            *value = Value::from((id + offset).to_string());
+        }
+    };
+    for channel in guild["channels"].as_array_mut().expect("a list") {
+        shift(&mut channel["id"]);
+        shift(&mut channel["parent_id"]);
+        if channel.get("last_message_id").is_some() {
+            shift(&mut channel["last_message_id"]);
+        }
+    }
+    guild.to_string().into_bytes()
+}
+
+/// The channel ID of text channel `channel` of numbered guild `index`.
+pub(crate) fn numbered_channel_id(index: usize, channel: usize) -> u64 {
+    CHANNEL_ID + index as u64 * NUMBERED_STRIDE + channel as u64
+}
+
+/// The `d` payload of a `GUILD_MEMBERS_CHUNK` of numbered guild `index`
+/// with `count` members (at most 1,000 per chunk), the answer to a
+/// `REQUEST_GUILD_MEMBERS` without presences. Each guild's members are
+/// other users; member `n` has up to 10 of the guild's `size.roles` roles,
+/// and every fifth one a nickname, as in [`guild_create`].
+// discord: developers/events/gateway-events.mdx, "Guild Members Chunk"
+// (fields; "up to 1000 members per chunk" under "Request Guild Members").
+pub(crate) fn members_chunk(index: usize, size: GuildSize, count: usize) -> Vec<u8> {
+    assert!(
+        count <= 1_000,
+        "Discord sends at most 1,000 members per chunk"
+    );
+    let first_user = FIRST_MEMBER_ID + index as u64 * NUMBERED_STRIDE;
+    let members: Vec<Value> = (0..count)
+        .map(|n| {
+            let nick = n.is_multiple_of(5).then(|| format!("nick-{n}"));
+            member(
+                first_user + n as u64,
+                &member_roles(n, size.roles),
+                nick.as_deref(),
+            )
+        })
+        .collect();
+    json!({
+        "guild_id": (FIRST_NUMBERED_GUILD_ID + index as u64).to_string(),
+        "members": members,
+        "chunk_index": 0,
+        "chunk_count": 1,
+    })
+    .to_string()
+    .into_bytes()
 }

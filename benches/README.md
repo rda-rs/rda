@@ -95,6 +95,32 @@ applies to the typical message; the rich message is tracked for the cost
 of what it adds (each string longer than 24 bytes and each non-empty list
 is one allocation).
 
+## Steady-state memory (`micro-mem`)
+
+`micro/mem.rs` measures what a filled cache keeps allocated, with the same
+counting allocator: each benchmark builds a cache from gateway events
+(parsed, applied and dropped one by one) and counts the allocations and
+bytes still live once it is built. Like `micro-alloc` it runs twice and
+counts the second run, builds on every platform (`cargo bench -p
+rda-bench --bench micro-mem`) and is gated the same way: one more live
+allocation fails, and so do more than 3% more live bytes.
+
+- 100 community guilds (20 roles, 30 text channels with two overwrites,
+  10 emojis) without members, and the same guilds with 1,000 members each
+  from one `GUILD_MEMBERS_CHUNK` per guild (100,000 members of 100,000
+  different users, every fifth with a nickname, up to 10 roles each). The
+  difference divided by 100,000 is the cost of one member including its
+  user.
+- the medium guild with the message cache on (`MessagePolicy::lru(100)`)
+  and no message yet, then with a full window of 100 typical messages in
+  each of 50 channels (5,000 messages from the guild's members), and
+  after three windows' worth were sent, so the oldest two thirds were
+  evicted. The difference to the empty message cache divided by 5,000 is
+  the cost of one cached message.
+
+The JSON lines carry the derived `bytes_per_member` and
+`bytes_per_message` next to the gated counts.
+
 The payloads (`micro/fixtures.rs`) are synthetic, made-up data in
 Discord's shapes; `cargo test -p rda-bench` checks on every platform that
 each one parses without a single tolerated degradation and applies to the
@@ -175,6 +201,16 @@ Current allocation counts (same environment):
 | parse `INTERACTION_CREATE` frame (2.5 KB) | 35 | 9,551 |
 | apply `GUILD_CREATE` M (100 members, 50 roles, 50 channels) | 857 | 183,483 |
 | member insert: new user / shared user | 6 / 2 | 736 / 216 |
+
+Current live memory (same environment):
+
+| Benchmark | Live allocations | Live bytes | Per entry |
+|---|---:|---:|---:|
+| 100 guilds, no members | 13,134 | 3,686,228 | |
+| 100 guilds × 1,000 members | 613,246 | 81,950,420 | 783 B per member |
+| message cache on, no messages (medium guild) | 880 | 310,643 | |
+| 5,000 messages (50 channels × 100) | 11,064 | 1,532,475 | 244 B per message |
+| the same after 15,000 sent (10,000 evicted) | 11,064 | 1,545,275 | 247 B per message |
 
 ## Shard simulation (`shards`)
 

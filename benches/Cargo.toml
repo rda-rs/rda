@@ -60,5 +60,12 @@ name = "micro-alloc"
 path = "micro/alloc.rs"
 harness = false
 
+# Steady-state memory of the cache with the counting allocator; runs on
+# every platform.
+[[bench]]
+name = "micro-mem"
+path = "micro/mem.rs"
+harness = false
+
 [lints]
 workspace = true
