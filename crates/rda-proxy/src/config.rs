@@ -315,6 +315,23 @@ impl RestConfig {
 }
 
 /// The shared counter from `--redis` or `--redis-file` and
+/// Whether `url` has a scheme the Redis store connects to: one server
+/// (`redis://`, `rediss://`) or a Redis Cluster (`redis+cluster://`,
+/// `rediss+cluster://`, with nodes separated by commas).
+pub(crate) fn is_redis_url(url: &str) -> bool {
+    [
+        "redis://",
+        "rediss://",
+        "redis+cluster://",
+        "rediss+cluster://",
+    ]
+    .iter()
+    .any(|scheme| {
+        url.get(..scheme.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+    })
+}
+
 /// `--redis-counter`, if a Redis URL is given.
 fn shared_counter(
     value: &dyn Fn(&str) -> Option<(String, String)>,
@@ -340,9 +357,11 @@ fn shared_counter(
     };
     let url = url.trim().to_owned();
     // The URL is not quoted: it may hold a password.
-    if !(url.starts_with("redis://") || url.starts_with("rediss://")) {
+    if !crate::config::is_redis_url(&url) {
         return Err(ConfigError::Invalid(
-            "the Redis URL must start with redis:// or rediss://".to_owned(),
+            "the Redis URL must start with redis://, rediss://, redis+cluster:// or \
+                 rediss+cluster://"
+                .to_owned(),
         ));
     }
     let name = value("--redis-counter").map_or_else(|| "default".to_owned(), |(_, name)| name);
@@ -555,6 +574,18 @@ mod tests {
                 read: &read,
             },
         )
+    }
+
+    #[test]
+    fn redis_urls_name_one_server_or_a_cluster() {
+        assert!(super::is_redis_url("redis://127.0.0.1:6379/0"));
+        assert!(super::is_redis_url("rediss://redis.internal:6380"));
+        assert!(super::is_redis_url(
+            "redis+cluster://10.0.0.1:7000,10.0.0.2:7000"
+        ));
+        assert!(super::is_redis_url("REDISS+CLUSTER://10.0.0.1:7000"));
+        assert!(!super::is_redis_url("http://127.0.0.1:6379"));
+        assert!(!super::is_redis_url("redis"));
     }
 
     #[test]

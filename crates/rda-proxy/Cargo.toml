@@ -23,7 +23,7 @@ rda-http = { workspace = true, features = ["tls-aws-lc"] }
 rda-model = { workspace = true }
 rda-kafka = { workspace = true, features = ["tls-aws-lc"] }
 rda-nats = { workspace = true, features = ["tls-aws-lc"] }
-rda-redis = { workspace = true, features = ["ratelimit", "unstable-broker", "projection"] }
+rda-redis = { workspace = true, features = ["ratelimit", "unstable-broker", "projection", "cluster"] }
 rda-rt = { workspace = true, features = ["crypto", "tls-aws-lc"] }
 rda-store = { workspace = true }
 bytes = { workspace = true }

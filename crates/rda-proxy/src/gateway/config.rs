@@ -407,9 +407,11 @@ impl GatewayConfig {
             }
         };
         // The URL is not quoted: it may hold a password.
-        if !(redis_url.starts_with("redis://") || redis_url.starts_with("rediss://")) {
+        if !crate::config::is_redis_url(&redis_url) {
             return Err(ConfigError::Invalid(
-                "the Redis URL must start with redis:// or rediss://".to_owned(),
+                "the Redis URL must start with redis://, rediss://, redis+cluster:// or \
+                 rediss+cluster://"
+                    .to_owned(),
             ));
         }
         let prefix = value("--redis-prefix").map_or_else(|| "rda:".to_owned(), |(_, p)| p);

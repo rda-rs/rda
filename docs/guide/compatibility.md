@@ -70,6 +70,7 @@ Fields Discord adds later do not break parsing.
 | `voice-receive` | no | Receiving and recording other members' audio, with their consent (`rda::voice::receive`). Implies `voice`. |
 | `cron` | no | Cron schedules with IANA time zones for recurring tasks (`rda::tasks::Cron`, `#[task(cron = .., tz = ..)]`). Implies `gateway`. See [Recurring tasks](tasks.md). |
 | `local-store` | no | `Store::local`: the bot's store in one file on disk, for a bot that runs in one process. Not available on `wasm32`. See [Choosing a store](deploying.md#choosing-a-store). |
+| `redis-cluster` | no | `redis` on a Redis Cluster: `redis+cluster://host:port,host:port` URLs and `RedisStore::cluster`. |
 | `redis` | no | `Store::redis` and `rda::redis`: Redis as the bot's store (state, leases, queues and identify pacing shared by several processes; `rediss://` URLs use TLS), and the Redis cache projection for `rda::resolve`. |
 | `postgres` | no | `Store::postgres` and `rda::postgres`: PostgreSQL as the bot's store (state, leases and queues shared by several processes; `sslmode=require` URLs use TLS). |
 | `tokio-postgres-07` | no | Adds a job inside a `tokio_postgres` 0.7 transaction of your own in one call (`TransactionalJob::execute`). Implies `postgres`. See [Jobs in your own Postgres transaction](jobs.md#jobs-in-your-own-postgres-transaction). |
