@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/brand/mark.svg" alt="The rda axolotl" width="220">
+</p>
+
 # RDA — Rust Discord API
 
 An easy, reliable Discord library for Rust.
