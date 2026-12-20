@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Feature `metrics-025` (`rda-base`, forwarded by `rda`):
+  `MetricsFacade`, a `MetricsSink` that forwards RDA's metrics to the
+  `metrics` 0.25 facade with their catalog names, label names, help
+  texts and units, so any `metrics` exporter receives them. It never
+  installs a recorder.
 - `Registry::with_forward` passes every value a registry records on to
   a second sink (overflow-folded labels included; `replace_gauge`
   forwards `0` for the series it removed), and

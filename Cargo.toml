@@ -91,6 +91,8 @@ quick_cache = { version = "0.8.0", default-features = false }
 # Block format only: no frame format, so no xxhash dependency.
 lz4_flex = { version = "0.14.2", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 memchr = "2.8.4"
+# The `metrics` 0.25 facade adapter of rda-base (feature `metrics-025`).
+metrics = { version = "0.25.1", default-features = false }
 prettyplease = "0.3.0"
 proc-macro2 = "1.0.107"
 quote = "1.0.47"

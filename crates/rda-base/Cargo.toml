@@ -11,8 +11,14 @@ documentation = "https://docs.rs/rda-base"
 keywords = ["discord", "discord-api", "bot", "clock", "metrics"]
 categories = ["api-bindings", "asynchronous"]
 
+[features]
+# `MetricsFacade`: a `MetricsSink` that forwards to the `metrics` 0.25
+# facade (and from there to any `metrics` exporter).
+metrics-025 = ["dep:metrics"]
+
 [dependencies]
 serde_core = { workspace = true }
+metrics = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
