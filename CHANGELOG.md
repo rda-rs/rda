@@ -30,7 +30,10 @@ All crates in the workspace share one version and one changelog.
   checks the callback, stores the user's token, computes the user's
   values with the `resolve` closure and pushes them; `push`,
   `push_values` and `unlink` act later with the stored token, refreshed
-  once per user; `register_metadata` registers the records.
+  once per user; `register_metadata` registers the records. With
+  `gateway`, `push_job` and `refresh_task` push every listed user again
+  on a schedule as one job per user, giving up on users who must verify
+  again.
 
 - Job workers catch up after an outage without flooding Discord: when
   the oldest due job has waited longer than twice the poll interval, a

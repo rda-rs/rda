@@ -209,6 +209,12 @@ async fn push_refuses_a_token_without_the_scope_locally() {
         ),
         "{error:?}"
     );
+    #[cfg(feature = "gateway")]
+    {
+        assert!(super::refresh::is_final(&error));
+        let busy = crate::Error::from(crate::oauth::OAuthError::RefreshBusy { user: user(45) });
+        assert!(!super::refresh::is_final(&busy));
+    }
 }
 
 #[tokio::test(start_paused = true)]

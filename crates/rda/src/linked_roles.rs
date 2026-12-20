@@ -72,11 +72,15 @@ pub use rda_macros::RoleConnectionMetadata;
 
 #[cfg(all(feature = "oauth", not(target_arch = "wasm32")))]
 mod manager;
+#[cfg(all(feature = "oauth", feature = "gateway", not(target_arch = "wasm32")))]
+mod refresh;
 #[cfg(all(test, feature = "oauth", not(target_arch = "wasm32")))]
 mod tests;
 
 #[cfg(all(feature = "oauth", not(target_arch = "wasm32")))]
 pub use self::manager::{Complete, Linked, LinkedRoles};
+#[cfg(all(feature = "oauth", feature = "gateway", not(target_arch = "wasm32")))]
+pub use self::refresh::{PUSH_JOB, PushJob};
 
 /// A struct of the values an application's linked roles compare: each
 /// field is one metadata record, and a value of the struct is one user's

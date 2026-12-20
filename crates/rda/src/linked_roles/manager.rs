@@ -33,7 +33,8 @@ type Resolver<T> = Arc<dyn Fn(UserId) -> BoxFuture<'static, Result<T>> + Send + 
 /// the [resolver](Self::resolve) and pushes them. Later, when a value
 /// changes, [`push`](Self::push) pushes it again with the stored token,
 /// refreshed when needed (once at a time per user, see
-/// [`OAuthManager::token`]).
+/// [`OAuthManager::token`]); with the `gateway` feature,
+/// [`refresh_task`](Self::refresh_task) does that on a schedule.
 ///
 /// It is cheap to clone; clones share the resolver.
 ///
