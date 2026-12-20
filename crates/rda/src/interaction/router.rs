@@ -1383,12 +1383,11 @@ impl InteractionHandler for Router {
                         crate::observe::handler_circuit(&http, &label, true);
                     }
                     crate::observe::handler_panic(&http, &label);
+                    // The route label (command name or registered custom ID
+                    // prefix), never the custom ID itself: it can carry
+                    // signed state and user input.
                     Err(Error::internal(format!(
-                        "the handler for `{}` panicked",
-                        core.name
-                            .as_deref()
-                            .or(core.custom_id.as_deref())
-                            .unwrap_or("?")
+                        "the handler for `{label}` panicked"
                     )))
                 }
             };
@@ -1396,7 +1395,7 @@ impl InteractionHandler for Router {
                 Ok(()) => responder.answer_missing(&translator).await,
                 Err(error) => {
                     crate::observe::handler_error(&http, &label, &error);
-                    log_handler_error(core.name.as_deref().or(core.custom_id.as_deref()), &error);
+                    log_handler_error(Some(&label), &error);
                     let source = ErrorSource::Interaction {
                         core: core.clone(),
                         responder: responder.clone(),

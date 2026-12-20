@@ -5400,6 +5400,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A failing or panicking component or modal handler is logged and
+  reported under its route label (the registered custom ID prefix), no
+  longer under the full custom ID, which can carry signed flow state and
+  user input.
 - `channel::Threads` reads a response without `has_more` (as `false`)
   and without `threads` or `members` (as empty lists). List Active
   Guild Threads documents only `threads` and `members`, so a response
