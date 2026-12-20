@@ -98,6 +98,19 @@
 //! Components of flows carry custom IDs starting with `f:`, signed so they
 //! cannot be forged. A flow may record at most 32 steps and 64 KiB of
 //! results.
+//!
+//! # Tracing
+//!
+//! Every step a run reaches gets a `flow.step` span inside the span of
+//! the interaction being answered, recording the flow's name (`flow`),
+//! the instance ID (`instance`), the step's key (`step`) and kind
+//! (`once`, `ask` or `modal`), and whether it was `replayed` (its
+//! recorded result returned, no work done; the span only marks it) or
+//! executed. The record keeps the trace context of the interaction that
+//! started the instance; the steps of later turns, each answering an
+//! interaction with a trace of its own, carry an OpenTelemetry link to
+//! it (feature `otel-033`) and name its trace in `linked_trace_id`, so
+//! the turns of one instance can be followed back to its start.
 
 mod record;
 mod route;
@@ -116,6 +129,7 @@ use rda_model::interaction::{InteractionData, InteractionType};
 use rda_model::json::{DeserializeOwned, Serialize};
 use rda_model::raw::RawValue;
 use rda_model::str::Str;
+use tracing::Instrument as _;
 
 use self::record::StepKind;
 pub use self::timeout::FlowTimeouts;
@@ -405,12 +419,17 @@ impl Flow {
         if let Some(mut json) = self.turn.step(key, StepKind::Once)? {
             return Ok(rda_model::json::from_slice(&mut json)?);
         }
-        self.turn.allow_slow_work();
-        let value = work().await?;
-        self.turn
-            .record(key, StepKind::Once, rda_model::json::to_vec(&value)?)
-            .await?;
-        Ok(value)
+        let span = self.turn.live_span(key, StepKind::Once);
+        async {
+            self.turn.allow_slow_work();
+            let value = work().await?;
+            self.turn
+                .record(key, StepKind::Once, rda_model::json::to_vec(&value)?)
+                .await?;
+            Ok(value)
+        }
+        .instrument(span)
+        .await
     }
 
     /// Shows a prompt that `render` builds and waits for a click on one
@@ -431,7 +450,8 @@ impl Flow {
             let (action, values) = rda_model::json::from_slice(&mut json)?;
             return Ok(Answer { action, values });
         }
-        self.turn.prompt(key, render).await
+        let span = self.turn.live_span(key, StepKind::Ask);
+        self.turn.prompt(key, render).instrument(span).await
     }
 
     /// Asks with one button per `(label, value)` and returns the value of
@@ -486,7 +506,8 @@ impl Flow {
             let data = InteractionData::parse(InteractionType::ModalSubmit, Some(data));
             return M::read(&self.turn.interaction.with_data(data));
         }
-        self.turn.show_modal::<M>(key).await
+        let span = self.turn.live_span(key, StepKind::Modal);
+        self.turn.show_modal::<M>(key).instrument(span).await
     }
 
     /// Ends the flow: answers the current interaction with `reply`, in

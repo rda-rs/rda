@@ -8,6 +8,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use rda_base::time::Wall;
+use rda_base::trace::TraceContext;
 use rda_http::builders::Reply;
 use rda_model::id::GuildId;
 use rda_model::interaction::InteractionType;
@@ -180,6 +181,9 @@ impl Turn {
             input,
             pending: None,
             journal: Vec::new(),
+            // The steps of later turns link back to the trace that
+            // started the flow.
+            trace: rda_base::trace::current(),
         };
         let turn = Self::new(def.clone(), id, interaction, record, 0)?;
         let now = turn.now();
@@ -259,6 +263,10 @@ impl Turn {
             if entry.key == key && entry.kind == kind {
                 let value = entry.value.clone();
                 state.position += 1;
+                let origin = state.record.trace;
+                drop(state);
+                // A replayed step does no work: its span only marks it.
+                drop(self.step_span(key, kind, true, origin));
                 return Ok(Some(value));
             }
             return Err(self.diverged(&format!(
@@ -276,6 +284,44 @@ impl Turn {
             )));
         }
         Ok(None)
+    }
+
+    /// The `flow.step` span of the live step `key`, which the caller runs
+    /// in.
+    pub(super) fn live_span(&self, key: &str, kind: StepKind) -> tracing::Span {
+        let origin = self.lock().record.trace;
+        self.step_span(key, kind, false, origin)
+    }
+
+    /// The `flow.step` span of step `key`: a child of the current
+    /// interaction's span, linked to `origin` (the trace that started the
+    /// flow) when that is another trace.
+    fn step_span(
+        &self,
+        key: &str,
+        kind: StepKind,
+        replayed: bool,
+        origin: Option<TraceContext>,
+    ) -> tracing::Span {
+        let linked = link_target(origin, rda_base::trace::current());
+        let linked_id = linked.map(crate::traces::trace_id);
+        let span = tracing::info_span!(
+            "flow.step",
+            flow = self.def.name(),
+            instance = self.id.as_str(),
+            step = key,
+            kind = match kind {
+                StepKind::Once => "once",
+                StepKind::Ask => "ask",
+                StepKind::Modal => "modal",
+            },
+            replayed,
+            linked_trace_id = linked_id.as_deref(),
+        );
+        if let Some(linked) = linked {
+            crate::traces::link(&span, linked);
+        }
+        span
     }
 
     fn diverged(&self, what: &str) -> Error {
@@ -557,6 +603,15 @@ pub(super) async fn drive(turn: Arc<Turn>) -> Result {
     }
 }
 
+/// The trace a step links to: `origin`, the one that started the flow,
+/// unless the step runs in that same trace (the first turn).
+fn link_target(
+    origin: Option<TraceContext>,
+    current: Option<TraceContext>,
+) -> Option<TraceContext> {
+    origin.filter(|origin| current.is_none_or(|current| current.trace_id() != origin.trace_id()))
+}
+
 /// Whether `error` is a lost compare-and-set on the record.
 pub(super) fn is_conflict(error: &Error) -> bool {
     error
@@ -602,5 +657,26 @@ impl Drop for InstanceGuard<'_> {
         {
             locks.remove(&self.id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn later_turns_link_to_the_trace_that_started_the_flow() {
+        let start = TraceContext::from_traceparent(
+            "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+        );
+        let later = TraceContext::from_traceparent(
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        );
+        assert_eq!(link_target(start, later), start);
+        assert_eq!(link_target(start, None), start);
+        // The first turn runs in the starting trace: no link to itself.
+        let same = start.map(|start| start.new_child());
+        assert_eq!(link_target(start, same), None);
+        assert_eq!(link_target(None, later), None);
     }
 }

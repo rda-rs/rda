@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Flow step spans in `rda::flow`: every step a run reaches is a
+  `flow.step` span inside the interaction's span, recording the flow,
+  instance, step key and kind, and whether the step was replayed or
+  executed. The flow record keeps the trace context of the interaction
+  that started the instance (record format 2; format 1 records are still
+  read), and the steps of later turns link to it.
 - Job and task spans in `rda::jobs` and `rda::tasks`: every job run is
   a `job.run` span (kind `consumer`) that starts a trace of its own with
   an OpenTelemetry link to the trace that enqueued the job, recording

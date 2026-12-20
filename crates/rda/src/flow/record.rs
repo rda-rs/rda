@@ -7,10 +7,16 @@
 //! older records.
 
 use rda_base::time::Wall;
+use rda_base::trace::TraceContext;
 use rda_model::id::{ChannelId, MessageId, UserId};
 
-/// The first byte of every record this release writes.
-const FORMAT: u8 = 1;
+/// The first byte of every record this release writes. Format 2 added the
+/// trace context of the start after the journal; format 1 records (no
+/// trace context) are still read.
+const FORMAT: u8 = 2;
+
+/// The format of records written before trace contexts were kept.
+const FORMAT_1: u8 = 1;
 
 /// The most steps one instance may record. Replay runs the whole flow on
 /// every turn, so the journal stays small.
@@ -83,6 +89,10 @@ pub(crate) struct Record {
     pub(crate) input: Vec<u8>,
     pub(crate) pending: Option<Pending>,
     pub(crate) journal: Vec<Entry>,
+    /// The trace context of the interaction that started the instance,
+    /// which the steps of later turns link to; `None` for a start outside
+    /// any trace and for records written before it was kept.
+    pub(crate) trace: Option<TraceContext>,
 }
 
 impl Record {
@@ -128,6 +138,13 @@ impl Record {
             put_bytes(&mut out, entry.key.as_bytes());
             put_bytes(&mut out, &entry.value);
         }
+        match self.trace {
+            None => out.push(0),
+            Some(trace) => {
+                out.push(1);
+                put_bytes(&mut out, trace.traceparent().as_bytes());
+            }
+        }
         out
     }
 
@@ -135,7 +152,8 @@ impl Record {
     /// the bytes are not one (another format, or damaged).
     pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
         let mut reader = Reader(bytes);
-        if reader.byte()? != FORMAT {
+        let format = reader.byte()?;
+        if format != FORMAT && format != FORMAT_1 {
             return None;
         }
         let name = reader.text()?;
@@ -173,6 +191,15 @@ impl Record {
             let value = reader.bytes()?.to_vec();
             journal.push(Entry { key, kind, value });
         }
+        let trace = match format {
+            FORMAT_1 => None,
+            _ => match reader.byte()? {
+                0 => None,
+                // A value that does not parse only loses the link.
+                1 => TraceContext::from_traceparent(&reader.text()?),
+                _ => return None,
+            },
+        };
         reader.0.is_empty().then_some(Self {
             name,
             version,
@@ -186,6 +213,7 @@ impl Record {
             input,
             pending,
             journal,
+            trace,
         })
     }
 }
@@ -274,6 +302,9 @@ mod tests {
                     value: b"7".to_vec(),
                 },
             ],
+            trace: TraceContext::from_traceparent(
+                "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+            ),
         }
     }
 
@@ -287,9 +318,23 @@ mod tests {
             message: MessageId::new(900),
             pending: None,
             journal: Vec::new(),
+            trace: None,
             ..record
         };
         assert_eq!(Record::decode(&ended.encode()), Some(ended));
+    }
+
+    #[test]
+    fn format_1_records_are_read_without_a_trace_context() {
+        let record = Record {
+            trace: None,
+            ..record()
+        };
+        // Format 1 is format 2 without the trailing trace context.
+        let mut old = record.encode();
+        assert_eq!(old.pop(), Some(0));
+        old[0] = FORMAT_1;
+        assert_eq!(Record::decode(&old), Some(record));
     }
 
     #[test]
