@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 use rda_base::rt::BoxFuture;
-use rda_base::time::{Wall, secs};
+use rda_base::time::{Clock as _, Wall, secs};
 use rda_http::oauth::{ClientSecret, OAuth, RedirectError};
 use rda_http::transport::{Transport, TransportError};
 use rda_model::application::OAuth2Scope;
@@ -20,13 +20,21 @@ use super::*;
 type Reply = Result<http::Response<Bytes>, TransportError>;
 
 /// Answers requests from a script and records what it was sent.
-#[derive(Default)]
 pub(super) struct Script {
+    clock: TestClock,
     replies: Mutex<VecDeque<Reply>>,
     seen: Mutex<Vec<http::Request<Bytes>>>,
 }
 
 impl Script {
+    fn new(clock: TestClock) -> Self {
+        Self {
+            clock,
+            replies: Mutex::default(),
+            seen: Mutex::default(),
+        }
+    }
+
     pub(super) fn push(&self, status: u16, body: &str) {
         let reply = http::Response::builder()
             .status(status)
@@ -49,7 +57,13 @@ impl Transport for Script {
             .unwrap()
             .pop_front()
             .expect("an unscripted request");
-        Box::pin(async move { reply })
+        let delay = self.clock.sleep(std::time::Duration::from_millis(5));
+        // A reply takes a moment, so concurrent callers get to run while
+        // a request is in flight.
+        Box::pin(async move {
+            delay.await;
+            reply
+        })
     }
 }
 
@@ -67,7 +81,7 @@ pub(super) struct Setup {
 impl Setup {
     pub(super) fn new() -> Self {
         let clock = TestClock::new(Wall::from_unix_millis(1_000_000));
-        let script = Arc::new(Script::default());
+        let script = Arc::new(Script::new(clock.clone()));
         let runtime = TokioRuntime::new(TaskTracker::new());
         let (oauth, _task) = OAuth::builder(ApplicationId::new(157730590492196864).unwrap())
             .client_secret(ClientSecret::new("client-secret"))
@@ -532,4 +546,215 @@ async fn token_operations_need_a_token_store() {
     let manager = setup.manager();
     let error = manager.stored(user(1)).await.unwrap_err();
     assert!(matches!(error, OAuthError::NoTokenStore), "{error:?}");
+}
+
+const REFRESHED: &str = r#"{"access_token": "new-access", "token_type": "Bearer",
+    "expires_in": 604800, "refresh_token": "new-refresh", "scope": "identify guilds"}"#;
+
+impl Setup {
+    fn token_manager(&self) -> OAuthManager {
+        OAuthManager::builder(self.oauth.clone(), &self.store)
+            .token_key(key(1))
+            .build()
+    }
+
+    /// Stores a token for `user` that expires `in_secs` from now.
+    async fn store_token(&self, manager: &OAuthManager, user: UserId, in_secs: u64) {
+        let expires_at = self.clock.wall().saturating_add(secs(in_secs));
+        let token = grant("old-access", Some("old-refresh"), expires_at);
+        manager.save(user, &token).await.unwrap();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn tokens_are_refreshed_a_minute_before_they_expire() {
+    let setup = Setup::new();
+    let manager = setup.token_manager();
+    setup.store_token(&manager, user(42), 600).await;
+
+    // 61 seconds left: still used as is.
+    setup.clock.advance(secs(539)).await;
+    let token = manager.token(user(42)).await.unwrap();
+    assert_eq!(token.access_token().expose_secret(), "old-access");
+    assert!(setup.script.seen().is_empty());
+
+    // 59 seconds left: refreshed, and the new token is stored.
+    setup.clock.advance(secs(2)).await;
+    setup.script.push(200, REFRESHED);
+    let http = manager.http(user(42)).await.unwrap();
+    assert!(http.scopes().unwrap().contains(&OAuth2Scope::Guilds));
+    let seen = setup.script.seen();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].uri(), "https://discord.test/api/v10/oauth2/token");
+    assert_eq!(
+        body(&seen[0]),
+        "grant_type=refresh_token&refresh_token=old-refresh"
+    );
+    let stored = manager.stored(user(42)).await.unwrap().unwrap();
+    assert_eq!(stored.access_token().expose_secret(), "new-access");
+    assert_eq!(
+        stored.refresh_token().unwrap().expose_secret(),
+        "new-refresh"
+    );
+    assert!(!stored.expires_within(setup.clock.wall(), DEFAULT_REFRESH_MARGIN));
+
+    // Fresh now: no further request.
+    manager.token(user(42)).await.unwrap();
+    assert_eq!(setup.script.seen().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn concurrent_refreshes_of_one_user_send_one_request() {
+    let setup = Setup::new();
+    let manager = setup.token_manager();
+    setup.store_token(&manager, user(42), 10).await;
+    setup.script.push(200, REFRESHED);
+
+    let (first, second, third) = tokio::join!(
+        manager.token(user(42)),
+        manager.token(user(42)),
+        manager.token(user(42)),
+    );
+    for token in [first, second, third] {
+        assert_eq!(token.unwrap().access_token().expose_secret(), "new-access");
+    }
+    assert_eq!(setup.script.seen().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_process_holding_the_lease_is_waited_for() {
+    let setup = Setup::new();
+    let manager = setup.token_manager();
+    setup.store_token(&manager, user(42), 10).await;
+
+    // Another process refreshes this user.
+    let lease_key = format!(
+        "rda:lease:oauth:{}:{}",
+        setup.oauth.client_id().get(),
+        user(42).get()
+    );
+    let leases = setup.store.leases();
+    let lease = leases
+        .acquire(&lease_key, "other-process", secs(30))
+        .await
+        .unwrap()
+        .unwrap();
+    let waiting = tokio::spawn({
+        let manager = manager.clone();
+        async move { manager.token(user(42)).await }
+    });
+    setup.clock.advance(secs(1)).await;
+    assert!(!waiting.is_finished());
+
+    // It stores its fresh token and lets go.
+    let other = setup.token_manager();
+    let fresh = grant(
+        "their-access",
+        Some("their-refresh"),
+        setup.clock.wall().saturating_add(secs(3600)),
+    );
+    other.save(user(42), &fresh).await.unwrap();
+    leases.release(&lease).await.unwrap();
+
+    let token = waiting.await.unwrap().unwrap();
+    assert_eq!(token.access_token().expose_secret(), "their-access");
+    assert!(setup.script.seen().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lease_held_too_long_reports_busy() {
+    let setup = Setup::new();
+    let manager = setup.token_manager();
+    setup.store_token(&manager, user(42), 10).await;
+    let lease_key = format!(
+        "rda:lease:oauth:{}:{}",
+        setup.oauth.client_id().get(),
+        user(42).get()
+    );
+    setup
+        .store
+        .leases()
+        .acquire(&lease_key, "stuck-process", secs(600))
+        .await
+        .unwrap()
+        .unwrap();
+    let error = manager.token(user(42)).await.unwrap_err();
+    assert!(matches!(error, OAuthError::RefreshBusy { .. }), "{error:?}");
+    assert!(setup.script.seen().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dead_refresh_token_deletes_the_record() {
+    let setup = Setup::new();
+    let manager = setup.token_manager();
+    setup.store_token(&manager, user(42), 10).await;
+    setup.script.push(
+        400,
+        r#"{"error": "invalid_grant", "error_description": "Invalid \"refresh_token\" in request."}"#,
+    );
+    let error = manager.token(user(42)).await.unwrap_err();
+    assert!(
+        matches!(error, OAuthError::Reauthorize { user: u } if u == user(42)),
+        "{error:?}"
+    );
+    assert_eq!(manager.stored(user(42)).await.unwrap(), None);
+    let again = manager.token(user(42)).await.unwrap_err();
+    assert!(matches!(again, OAuthError::Reauthorize { .. }), "{again:?}");
+    assert_eq!(setup.script.seen().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn other_refresh_failures_keep_the_record() {
+    let setup = Setup::new();
+    let manager = setup.token_manager();
+    setup.store_token(&manager, user(42), 10).await;
+    setup.script.push(401, r#"{"error": "invalid_client"}"#);
+    let error = manager.token(user(42)).await.unwrap_err();
+    assert!(matches!(error, OAuthError::Http(_)), "{error:?}");
+    assert!(manager.stored(user(42)).await.unwrap().is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_expired_token_without_refresh_token_needs_reauthorization() {
+    let setup = Setup::new();
+    let manager = setup.token_manager();
+    let expired = grant("access", None, setup.clock.wall());
+    manager.save(user(42), &expired).await.unwrap();
+    let error = manager.token(user(42)).await.unwrap_err();
+    assert!(matches!(error, OAuthError::Reauthorize { .. }), "{error:?}");
+    assert_eq!(manager.stored(user(42)).await.unwrap(), None);
+    assert!(setup.script.seen().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn revoking_tells_discord_and_deletes_the_record() {
+    let setup = Setup::new();
+    let manager = setup.token_manager();
+    setup.store_token(&manager, user(42), 3600).await;
+    setup.script.push(200, "");
+    assert!(manager.revoke(user(42)).await.unwrap());
+    let seen = setup.script.seen();
+    assert_eq!(
+        seen[0].uri(),
+        "https://discord.test/api/v10/oauth2/token/revoke"
+    );
+    assert_eq!(
+        body(&seen[0]),
+        "token=old-refresh&token_type_hint=refresh_token"
+    );
+    assert_eq!(manager.stored(user(42)).await.unwrap(), None);
+    assert!(!manager.revoke(user(42)).await.unwrap());
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_processes_refreshing_one_user_send_one_request() {
+    let setup = Setup::new();
+    let first = setup.token_manager();
+    let second = setup.token_manager();
+    setup.store_token(&first, user(42), 10).await;
+    setup.script.push(200, REFRESHED);
+    let (a, b) = tokio::join!(first.token(user(42)), second.token(user(42)));
+    assert_eq!(a.unwrap().access_token().expose_secret(), "new-access");
+    assert_eq!(b.unwrap().access_token().expose_secret(), "new-access");
+    assert_eq!(setup.script.seen().len(), 1);
 }

@@ -20,6 +20,15 @@
 //!   user, so neither the store's operator nor a copied record reveals or
 //!   moves it. Access and refresh tokens are typed secrets whose `Debug`
 //!   hides them; they are never logged.
+//! - **Fresh tokens.** [`OAuthManager::token`] and [`OAuthManager::http`]
+//!   return a valid token of a stored user, refreshing it 60 seconds
+//!   before it expires. Discord rotates refresh tokens, so concurrent
+//!   refreshes of one user would break each other: a refresh runs once
+//!   at a time per user, behind a lock in the process and a lease in the
+//!   store across processes, and the others read its result. The new
+//!   token is stored with a compare-and-set before it is used. A refresh
+//!   token Discord refuses deletes the stored token and returns
+//!   [`OAuthError::Reauthorize`].
 //!
 //! # Examples
 //!
@@ -54,24 +63,31 @@
 //! let grant = manager.callback(query).await?;
 //! let me = grant.http().get_my_user().await?;
 //! manager.save(me.id, grant.token()).await?;
+//!
+//! // Later, in a job: act as the user, refreshing when needed.
+//! let guilds = manager.http(me.id).await?.list_my_guilds().await?;
+//! # let _ = guilds;
 //! # Ok(())
 //! # }
 //! ```
 
+use std::collections::HashMap;
 use std::fmt;
-use std::sync::Arc;
+use std::hash::BuildHasher as _;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use rda_http::error::HttpError;
 use rda_http::oauth::{AuthorizationUrlError, OAuth, RedirectError};
 use rda_model::id::UserId;
 use rda_rt::crypto::RandomError;
-use rda_store::{Expect, Kv, StoreError};
+use rda_store::{Expect, Kv, LeaseStore, StoreError};
 
 use crate::store::Store;
 
 mod codec;
 mod pending;
+mod refresh;
 mod tokens;
 
 pub use self::pending::{Authorization, AuthorizeBuilder, Callback, Grant};
@@ -84,6 +100,17 @@ pub use rda_http::oauth::{
 /// [`OAuthManagerBuilder::pending_ttl`] says otherwise: 10 minutes, long
 /// enough to read Discord's consent page and log in on the way.
 pub const DEFAULT_PENDING_TTL: Duration = Duration::from_secs(10 * 60);
+
+/// How long before its expiry a stored token is refreshed unless
+/// [`OAuthManagerBuilder::refresh_margin`] says otherwise: 60 seconds, so
+/// a token handed out is good for at least that long.
+pub const DEFAULT_REFRESH_MARGIN: Duration = Duration::from_secs(60);
+
+/// How long one process may hold a user's refresh lease unless
+/// [`OAuthManagerBuilder::refresh_lease_ttl`] says otherwise: 30 seconds,
+/// longer than a refresh request takes. A process that crashes while
+/// refreshing blocks that user's refreshes for at most this long.
+pub const DEFAULT_REFRESH_LEASE_TTL: Duration = Duration::from_secs(30);
 
 /// Runs the authorization code grant against the bot's [`Store`]: makes
 /// authorization links and completes their callbacks.
@@ -102,8 +129,15 @@ pub struct OAuthManager {
 struct Inner {
     oauth: OAuth,
     kv: Arc<dyn Kv>,
+    leases: Arc<dyn LeaseStore>,
     tokens: Option<Arc<dyn TokenStore>>,
     pending_ttl: Duration,
+    refresh_margin: Duration,
+    lease_ttl: Duration,
+    /// This manager's name as a lease owner, unique per manager.
+    owner: String,
+    /// The refresh lock of each user being refreshed in this process.
+    locks: Mutex<HashMap<UserId, Weak<async_lock::Mutex<()>>>>,
 }
 
 impl OAuthManager {
@@ -119,6 +153,8 @@ impl OAuthManager {
             store: store.clone(),
             tokens: None,
             pending_ttl: DEFAULT_PENDING_TTL,
+            refresh_margin: DEFAULT_REFRESH_MARGIN,
+            lease_ttl: DEFAULT_REFRESH_LEASE_TTL,
         }
     }
 
@@ -185,6 +221,8 @@ impl fmt::Debug for OAuthManager {
         f.debug_struct("OAuthManager")
             .field("oauth", &self.inner.oauth)
             .field("pending_ttl", &self.inner.pending_ttl)
+            .field("refresh_margin", &self.inner.refresh_margin)
+            .field("tokens", &self.inner.tokens.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -196,6 +234,8 @@ pub struct OAuthManagerBuilder {
     store: Store,
     tokens: Option<Arc<dyn TokenStore>>,
     pending_ttl: Duration,
+    refresh_margin: Duration,
+    lease_ttl: Duration,
 }
 
 impl OAuthManagerBuilder {
@@ -223,14 +263,40 @@ impl OAuthManagerBuilder {
         self
     }
 
+    /// How long before its expiry a stored token is refreshed by
+    /// [`OAuthManager::token`]; [`DEFAULT_REFRESH_MARGIN`] (60 seconds) by
+    /// default.
+    pub fn refresh_margin(mut self, margin: Duration) -> Self {
+        self.refresh_margin = margin;
+        self
+    }
+
+    /// How long a process holds a user's refresh lease at most, and how
+    /// long another waits for it; [`DEFAULT_REFRESH_LEASE_TTL`] (30
+    /// seconds) by default, raised to one second when shorter.
+    pub fn refresh_lease_ttl(mut self, ttl: Duration) -> Self {
+        self.lease_ttl = ttl.max(Duration::from_secs(1));
+        self
+    }
+
     /// Creates the manager.
     pub fn build(self) -> OAuthManager {
+        let clock = self.oauth.http().clock();
+        let owner = format!(
+            "rda-oauth-{:016x}",
+            std::hash::RandomState::new().hash_one((clock.mono(), clock.wall()))
+        );
         OAuthManager {
             inner: Arc::new(Inner {
-                oauth: self.oauth,
                 kv: Arc::clone(self.store.kv()),
+                leases: Arc::clone(self.store.leases()),
+                oauth: self.oauth,
                 tokens: self.tokens,
                 pending_ttl: self.pending_ttl,
+                refresh_margin: self.refresh_margin,
+                lease_ttl: self.lease_ttl,
+                owner,
+                locks: Mutex::default(),
             }),
         }
     }
@@ -242,6 +308,8 @@ impl fmt::Debug for OAuthManagerBuilder {
             .field("oauth", &self.oauth)
             .field("pending_ttl", &self.pending_ttl)
             .field("tokens", &self.tokens.is_some())
+            .field("refresh_margin", &self.refresh_margin)
+            .field("lease_ttl", &self.lease_ttl)
             .finish_non_exhaustive()
     }
 }
@@ -283,6 +351,20 @@ pub enum OAuthError {
     },
     /// A token could not be encrypted for storage.
     Encrypt,
+    /// The user has no stored token, or it expired and cannot be
+    /// refreshed (Discord refused the refresh token, or there is none);
+    /// a dead token was deleted. Send the user through the authorization
+    /// again.
+    Reauthorize {
+        /// The user.
+        user: UserId,
+    },
+    /// Another process held the user's refresh lease for the whole lease
+    /// TTL without storing a fresh token. Try again later.
+    RefreshBusy {
+        /// The user.
+        user: UserId,
+    },
     /// The operation needs a token store, and the manager has none: set
     /// one with [`OAuthManagerBuilder::token_key`] or
     /// [`OAuthManagerBuilder::tokens`].
@@ -308,6 +390,16 @@ impl fmt::Display for OAuthError {
                  differs from the one it was written with, or the record was changed"
             ),
             Self::Encrypt => f.write_str("an OAuth2 token could not be encrypted"),
+            Self::Reauthorize { user } => write!(
+                f,
+                "user {user} has no usable OAuth2 token; send them through the authorization \
+                 again"
+            ),
+            Self::RefreshBusy { user } => write!(
+                f,
+                "another process is still refreshing the OAuth2 token of user {user}; try again \
+                 later"
+            ),
             Self::NoTokenStore => f.write_str(
                 "the OAuth2 manager has no token store; set one with \
                  `OAuthManagerBuilder::token_key`",
