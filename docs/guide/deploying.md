@@ -1560,8 +1560,8 @@ W3C trace context propagator, and nothing else in RDA installs global
 state. A client flushes the export when it shuts down.
 
 `deploy/otel/collector.yaml` is a starting point for a collector that
-serves the metrics to Prometheus and sends the spans to Tempo or
-Jaeger.
+serves the metrics to Prometheus, sends the spans to Tempo or Jaeger and
+the log records to Loki.
 
 ## Metrics and dashboards
 
@@ -1811,7 +1811,8 @@ Every setting is described in `values.yaml`. What the chart does:
 - **OpenTelemetry.** Each component's `env` has commented examples of
   `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and
   `OTEL_TRACES_SAMPLER` (a 10% ratio on the gateway proxy, parent-based
-  everywhere else), for a collector such as `deploy/otel/collector.yaml`;
+  everywhere else), for a collector such as `deploy/otel/collector.yaml`,
+  and when to add `OTEL_LOGS_EXPORTER=none`;
   see [Traces and OpenTelemetry](#traces-and-opentelemetry).
 
 ## Current limits

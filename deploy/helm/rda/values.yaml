@@ -82,14 +82,18 @@ global:
   # -- Log filter (RUST_LOG) of every container.
   logFilter: info
 
-# OpenTelemetry: every component can export metrics and spans over
+# OpenTelemetry: every component can export metrics, spans and logs over
 # OTLP/HTTP to a collector (deploy/otel/collector.yaml is a starting
 # point). Set the standard variables in a component's `env`, as the
 # commented examples below show: OTEL_EXPORTER_OTLP_ENDPOINT turns export
-# on, OTEL_SERVICE_NAME names the component, and OTEL_TRACES_SAMPLER (with
-# OTEL_TRACES_SAMPLER_ARG for a ratio) chooses which traces are kept.
-# Sample on the gateway proxy, where every event's trace starts, and keep
-# the workers on the parent-based default so they follow its decision.
+# of all three on, OTEL_SERVICE_NAME names the component, and
+# OTEL_TRACES_SAMPLER (with OTEL_TRACES_SAMPLER_ARG for a ratio) chooses
+# which traces are kept. Sample on the gateway proxy, where every event's
+# trace starts, and keep the workers on the parent-based default so they
+# follow its decision. The exported log records are the log lines
+# (`global.logFilter`) with the trace and span ID of their span; add
+# OTEL_LOGS_EXPORTER=none to a component's `env` when a log shipper
+# already collects the container logs, so they are not stored twice.
 # The proxies read the variables themselves (feature `otel-033`, on by
 # default); a bot or worker reads them when it calls `telemetry::init()`
 # and is built with the `otel-033` feature.

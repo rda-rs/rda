@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `deploy/otel/collector.yaml` has a logs pipeline that passes the
+  exported log records to Loki over OTLP/HTTP; the Helm chart's
+  `values.yaml` and the Dockerfiles mention log export and
+  `OTEL_LOGS_EXPORTER=none`.
 - Log export from `rda-proxy rest` and `rda-proxy gateway`:
   `--otlp-endpoint` now turns on logs next to spans and metrics. The log
   lines (same `RUST_LOG` filter) go to `{endpoint}/v1/logs` as OTLP
