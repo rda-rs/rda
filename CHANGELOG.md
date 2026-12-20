@@ -44,7 +44,13 @@ All crates in the workspace share one version and one changelog.
   shard is connected, keeping their old shards five seconds longer. A
   preparation that misses its deadline is given up and asked for again.
   A process started after a reshard scales its configured range to the
-  current generation. Persisted sessions still make 4011 fatal.
+  current generation. With persisted sessions (`persist`), each shard
+  generation keeps its own session records and leases: a process takes
+  the leases of its new shards before starting them, saves the sessions
+  of its serving and its prepared shards at shutdown, and a restart
+  resumes the sessions of the generation the bot runs, so a deploy
+  during or after a reshard resumes the right sessions. After the
+  cut-over the old shards close with code 1000 and release their leases.
 
 - `rda_gateway::persist::generation`: the process side of resharding
   across processes. `next_total` and `preparation_lead` size the next

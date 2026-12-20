@@ -1279,11 +1279,13 @@ impl ClientBuilder {
     /// five seconds after it saw the cut-over, so an event of that moment
     /// may reach the handlers of two processes. A process started later
     /// scales its configured range to the current generation by itself.
+    /// Persisted sessions (`persist`) are kept per shard generation there:
+    /// a restart resumes the sessions of the generation the bot runs.
     ///
     /// With a shard range and no shared store, or with persisted sessions
-    /// (`persist`), 4011 stays fatal: [`Client::run`] returns an error,
-    /// and the processes must be restarted with the new shard count. Turn
-    /// this off to get that behaviour always.
+    /// and no shard range, 4011 stays fatal: [`Client::run`] returns an
+    /// error, and the processes must be restarted with the new shard
+    /// count. Turn this off to get that behaviour always.
     pub fn auto_reshard(mut self, enabled: bool) -> Self {
         self.auto_reshard = enabled;
         self
@@ -3054,11 +3056,21 @@ impl Client {
             None => (range, total, 0),
         };
         let mut signal = std::pin::pin!(signal);
+        // Leases the persister gave up, of any shard generation.
+        #[cfg(feature = "persist")]
+        let (lost_leases, lost_receiver) = mpsc::unbounded_channel::<crate::persist::LostLease>();
         #[cfg(feature = "persist")]
         let mut persisted = match self.persister().filter(|_| source.is_none()) {
             Some(persister) => {
+                let starting = Arc::clone(&persister).start(
+                    range,
+                    first_generation,
+                    true,
+                    lost_leases.clone(),
+                    cancel.clone(),
+                );
                 let started = tokio::select! {
-                    started = persister.start(range, &cancel) => started,
+                    started = starting => started,
                     () = &mut signal => None,
                 };
                 match started {
@@ -3415,9 +3427,11 @@ impl Client {
             std::future::pending::<()>().await;
         };
         let mut source_failed: Option<String> = None;
-        // Resharding replaces the whole shard set, so it needs automatic
-        // sharding in one process; a persisted session belongs to a shard
-        // count, and is not carried into a new generation.
+        // Resharding in one process replaces the whole shard set, so it
+        // needs automatic sharding; a persisted session belongs to a shard
+        // count, and is not carried into a new generation. (Processes that
+        // share a store reshard together, with sessions per generation:
+        // see `coordinate`.)
         #[cfg(feature = "persist")]
         let persisting = persisted.is_some();
         #[cfg(not(feature = "persist"))]
@@ -3426,19 +3440,26 @@ impl Client {
         // Shards whose session lease was lost, to stop; and shards whose
         // lease was taken again, to start anew.
         #[cfg(feature = "persist")]
-        let mut lost = persisted
-            .as_mut()
-            .and_then(|(_, started)| started.lost.take());
+        let mut lost = persisted.is_some().then_some(lost_receiver);
         #[cfg(not(feature = "persist"))]
         let mut lost: Option<mpsc::UnboundedReceiver<std::convert::Infallible>> = None;
-        let (reacquired_tx, mut reacquired) = mpsc::unbounded_channel::<(u32, u64)>();
+        let (reacquired_tx, mut reacquired) = mpsc::unbounded_channel::<(u64, u32, u64)>();
         let mut reloads = Box::pin(reloads);
         let mut preparing: Option<reshard::Preparing> = None;
         // Resharding across processes: the request for a new generation
         // under way, this process's held part of the generation being
-        // prepared, and whether one of its shards got 4011.
+        // prepared, the cut-over waiting for it, and whether one of its
+        // shards got 4011. With persisted sessions, the held part first
+        // takes its session leases in the new generation (`acquiring`),
+        // which it keeps in `held_sessions`.
         let mut requesting: Option<coordinate::Requesting> = None;
-        let mut held: Option<(reshard::Generation, Arc<reshard::ReadyWatch>)> = None;
+        let mut held: Option<(reshard::Generation, Option<Arc<reshard::ReadyWatch>>)> = None;
+        let mut pending_cutover: Option<(u64, u32)> = None;
+        let mut acquiring: Option<
+            std::pin::Pin<Box<dyn Future<Output = coordinate::Acquired> + Send>>,
+        > = None;
+        #[cfg(feature = "persist")]
+        let mut held_sessions: Option<crate::persist::Started> = None;
         let mut sharding_required = false;
         if first_generation > 0 {
             inner.metrics.registry.set(
@@ -3452,7 +3473,87 @@ impl Client {
                 tracing::error!("the shards do not start: {reason}");
                 break Some(reason);
             }
+            // The cut-over, once this process's part of the new generation
+            // runs.
+            if let Some((number, _)) = pending_cutover
+                && held
+                    .as_ref()
+                    .is_some_and(|(prepared, _)| prepared.number == number)
+            {
+                pending_cutover = None;
+                let (mut generation, watch) = held.take().expect("checked");
+                tracing::info!(
+                    generation = generation.number,
+                    shards = %generation.range,
+                    "every process of the bot has its new shards connected: cutting over"
+                );
+                overlap.open();
+                if let Some(watch) = &watch {
+                    watch.release();
+                }
+                let old = active
+                    .as_ref()
+                    .map_or(0, |generation| generation.range.total());
+                // The old shards' handles, to stop them after the grace
+                // period; the new ones take their place now.
+                let retiring = inner
+                    .shards
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                launcher.install(&mut generation, old, &reshard_http);
+                inner
+                    .metrics
+                    .registry
+                    .increment(rda_base::metrics::GATEWAY_RESHARDS_TOTAL, &["cut_over"]);
+                sharding_required = false;
+                // The new generation's leases serve from now on; the old
+                // ones are released once its shards have closed.
+                #[cfg(feature = "persist")]
+                let release: Option<rda_base::rt::BoxFuture<'static, ()>> =
+                    match (&mut persisted, held_sessions.take()) {
+                        (Some((persister, started)), Some(new)) => {
+                            let old = std::mem::replace(started, new);
+                            let persister = Arc::clone(persister);
+                            Some(Box::pin(async move { persister.finish(old, false).await }))
+                        }
+                        _ => None,
+                    };
+                #[cfg(not(feature = "persist"))]
+                let release: Option<rda_base::rt::BoxFuture<'static, ()>> = None;
+                if let Some(old) = active.replace(generation) {
+                    // Kept serving for a moment, until every process has
+                    // seen the cut-over.
+                    coordinate::retire(
+                        old,
+                        retiring,
+                        release,
+                        overlap.clone(),
+                        Arc::clone(&inner.clock),
+                        &cancel,
+                        &tracker,
+                    );
+                }
+            }
             let current = active.as_ref().map_or(0, |generation| generation.number);
+            // With persisted sessions, the leases of this process's part of
+            // a new generation are taken before its shards start.
+            #[cfg(feature = "persist")]
+            if acquiring.is_none()
+                && held.is_none()
+                && let (Some((persister, _)), Some(coordinator)) = (&persisted, &coordinator)
+                && let Some((number, total)) =
+                    coordinate::wanted(coordinator, pending_cutover, current)
+                && let Some(slice) = coordinator.range_for(total)
+            {
+                acquiring = Some(Box::pin(Arc::clone(persister).start(
+                    slice,
+                    number,
+                    false,
+                    lost_leases.clone(),
+                    cancel.clone(),
+                )));
+            }
             tokio::select! {
                 () = &mut signal => break None,
                 () = cancel.cancelled() => break None,
@@ -3535,12 +3636,24 @@ impl Client {
                             rda_base::metrics::GATEWAY_SESSION_LEASE_LOST_TOTAL,
                             &[&gone.shard.to_string(), gone.reason],
                         );
-                        let handle = inner
-                            .shards
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .get(gone.shard as usize)
-                            .cloned();
+                        let current = active.as_ref().map_or(0, |generation| generation.number);
+                        // A shard of the serving generation, or of the one
+                        // being prepared (which then never reports ready,
+                        // and its preparation is given up at the deadline);
+                        // a replaced generation's shards are closing anyway.
+                        let handle = if gone.generation == current {
+                            inner
+                                .shards
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .get(gone.shard as usize)
+                                .cloned()
+                        } else {
+                            held.as_ref()
+                                .filter(|(prepared, _)| prepared.number == gone.generation)
+                                .and_then(|(prepared, _)| prepared.handles.get(gone.shard as usize))
+                                .cloned()
+                        };
                         // A shard that already stopped is started again
                         // only while the lease is held (checked then).
                         if let Some(handle) = handle {
@@ -3550,9 +3663,12 @@ impl Client {
                     #[cfg(not(feature = "persist"))]
                     match gone {}
                 }
-                Some((shard, epoch)) = reacquired.recv() => {
+                Some((number, shard, epoch)) = reacquired.recv() => {
                     #[cfg(feature = "persist")]
-                    if let (Some((persister, started)), Some(generation)) = (&persisted, &active) {
+                    if let (Some((persister, started)), Some(generation)) = (&persisted, &active)
+                        && generation.number == number
+                        && started.generation() == number
+                    {
                         if started.holds(shard) {
                             let park = started.parks[started.index(shard)].clone();
                             let handle = launcher.relaunch(
@@ -3587,7 +3703,7 @@ impl Client {
                             );
                         }
                     }
-                    let _ = (shard, epoch);
+                    let _ = (number, shard, epoch);
                 }
                 step = async { coordinator.as_mut().expect("guarded").step().await },
                     if coordinator.is_some() =>
@@ -3595,7 +3711,14 @@ impl Client {
                     let coordinator = coordinator.as_ref().expect("guarded");
                     match step {
                         coordinate::Step::Prepare { generation, total } if generation == current + 1 => {
+                            // With persisted sessions the shards start once
+                            // their leases are taken (see `acquiring`).
+                            #[cfg(feature = "persist")]
+                            let leased = persisted.is_some();
+                            #[cfg(not(feature = "persist"))]
+                            let leased = false;
                             if held.is_none()
+                                && !leased
                                 && let Some(slice) = coordinator.range_for(total)
                             {
                                 tracing::info!(
@@ -3603,7 +3726,8 @@ impl Client {
                                     shards = %slice,
                                     "starting this process's part of the new shard generation"
                                 );
-                                let (prepared, watch) = launcher.launch_held(generation, slice);
+                                let (prepared, watch) =
+                                    launcher.launch_held(generation, slice, &mut |_, _| {});
                                 coordinate::report_ready(
                                     coordinator.store().clone(),
                                     generation,
@@ -3613,36 +3737,21 @@ impl Client {
                                     &tracker,
                                     &prepared.cancel,
                                 );
-                                held = Some((prepared, watch));
+                                held = Some((prepared, Some(watch)));
                             }
                         }
                         coordinate::Step::CutOver { generation, total } if generation == current + 1 => {
-                            let (mut generation, watch) = match held.take() {
-                                Some((prepared, watch)) => (prepared, Some(watch)),
+                            // Done at the top of the loop once this process's
+                            // part runs.
+                            pending_cutover = Some((generation, total));
+                            #[cfg(feature = "persist")]
+                            let leased = persisted.is_some() && coordinator.range_for(total).is_some();
+                            #[cfg(not(feature = "persist"))]
+                            let leased = false;
+                            if held.is_none() && !leased {
                                 // This process missed the preparation (or runs
                                 // none of the new shards): start its part now.
-                                None => coordinate::launch_late(&launcher, generation, total, coordinator),
-                            };
-                            tracing::info!(
-                                generation = generation.number,
-                                shards = %generation.range,
-                                "every process of the bot has its new shards connected: cutting over"
-                            );
-                            overlap.open();
-                            if let Some(watch) = &watch {
-                                watch.release();
-                            }
-                            let old = active.as_ref().map_or(0, |generation| generation.range.total());
-                            launcher.install(&mut generation, old, &reshard_http);
-                            inner.metrics.registry.increment(
-                                rda_base::metrics::GATEWAY_RESHARDS_TOTAL,
-                                &["cut_over"],
-                            );
-                            sharding_required = false;
-                            if let Some(old) = active.replace(generation) {
-                                // Kept serving for a moment, until every process
-                                // has seen the cut-over.
-                                coordinate::retire(old, overlap.clone(), Arc::clone(&inner.clock), &cancel, &tracker);
+                                held = Some(coordinate::launch_late(&launcher, generation, total, coordinator));
                             }
                         }
                         coordinate::Step::Abandoned { generation } => {
@@ -3652,6 +3761,12 @@ impl Client {
                                     rda_base::metrics::GATEWAY_RESHARDS_TOTAL,
                                     &["aborted"],
                                 );
+                            }
+                            #[cfg(feature = "persist")]
+                            if let (Some((persister, _)), Some(started)) = (&persisted, held_sessions.take()) {
+                                let persister = Arc::clone(persister);
+                                // Tracked: shutdown waits for the release.
+                                let _ = tracker.spawn(async move { persister.finish(started, false).await });
                             }
                             if sharding_required && requesting.is_none() {
                                 requesting = Some(coordinate::request(
@@ -3672,6 +3787,52 @@ impl Client {
                             }
                         }
                     }
+                }
+                acquired = async { acquiring.as_mut().expect("guarded").await },
+                    if acquiring.is_some() =>
+                {
+                    #[cfg(feature = "persist")]
+                    {
+                        acquiring = None;
+                    }
+                    #[cfg(feature = "persist")]
+                    if let (Some(started), Some(coordinator), Some((persister, _))) =
+                        (acquired, coordinator.as_ref(), &persisted)
+                    {
+                        let (number, slice) = (started.generation(), started.range());
+                        if held.is_none()
+                            && coordinate::wanted(coordinator, pending_cutover, current)
+                                == Some((number, slice.total()))
+                        {
+                            tracing::info!(
+                                generation = number,
+                                shards = %slice,
+                                "starting this process's part of the new shard generation"
+                            );
+                            let parks = started.parks.clone();
+                            let (prepared, watch) = launcher.launch_held(number, slice, &mut |shard, options| {
+                                options.park = Some(parks[(shard - slice.start()) as usize].clone());
+                            });
+                            coordinate::report_ready(
+                                coordinator.store().clone(),
+                                number,
+                                slice,
+                                Arc::clone(&watch),
+                                Arc::clone(&inner.clock),
+                                &tracker,
+                                &prepared.cancel,
+                            );
+                            held = Some((prepared, Some(watch)));
+                            held_sessions = Some(started);
+                        } else {
+                            // Given up or replaced while the leases were taken.
+                            let persister = Arc::clone(persister);
+                            // Tracked: shutdown waits for the release.
+                            let _ = tracker.spawn(async move { persister.finish(started, false).await });
+                        }
+                    }
+                    #[cfg(not(feature = "persist"))]
+                    match acquired {}
                 }
                 requested = async { requesting.as_mut().expect("guarded").await },
                     if requesting.is_some() =>
@@ -3737,6 +3898,7 @@ impl Client {
             preparing,
             requesting,
             held,
+            acquiring,
             coordinator,
             reloads,
             launcher,
@@ -3788,7 +3950,14 @@ impl Client {
         #[cfg(feature = "persist")]
         if let Some((persister, started)) = persisted {
             persister.finish(started, fatal.is_none()).await;
+            // The part of a generation being prepared is saved too: if it
+            // takes over while this process is down, the next start
+            // resumes it.
+            if let Some(prepared) = held_sessions {
+                persister.finish(prepared, fatal.is_none()).await;
+            }
         }
+
         inner.events.close_streams();
         if let Some(reason) = fatal {
             return Err(Error::from(ShardStopped(reason)));
@@ -3903,19 +4072,16 @@ impl Client {
 
     /// The coordinator through which this process reshards together with
     /// the bot's other processes: when it runs a shard range (not every
-    /// shard), resharding is on, sessions are not persisted, and its store
-    /// is shared between processes. `runs_shards` is false for a worker.
+    /// shard), resharding is on, and its store is shared between
+    /// processes. Persisted sessions are kept per shard generation.
+    /// `runs_shards` is false for a worker.
     fn coordinator(
         &self,
         range: crate::config::ShardRange,
         runs_shards: bool,
     ) -> Option<coordinate::Coordinator> {
         let inner = &self.inner;
-        #[cfg(feature = "persist")]
-        let persists = inner.persistence.is_some();
-        #[cfg(not(feature = "persist"))]
-        let persists = false;
-        if !runs_shards || !inner.auto_reshard || inner.shard_range.is_none() || persists {
+        if !runs_shards || !inner.auto_reshard || inner.shard_range.is_none() {
             return None;
         }
         let store = inner.router.states().get::<crate::store::Store>().ok()?;

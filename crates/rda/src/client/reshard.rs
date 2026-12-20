@@ -123,10 +123,12 @@ impl Launcher {
     /// tells when every shard of `range` received `READY`. Used when the
     /// shards of a bot run in several processes, so the old generation of
     /// another process serves a guild until every process cuts over.
+    /// `configure` adjusts each shard's options.
     pub(super) fn launch_held(
         &self,
         number: u64,
         range: ShardRange,
+        configure: &mut dyn FnMut(u32, &mut ShardOptions),
     ) -> (Generation, Arc<ReadyWatch>) {
         let hold = Arc::new(AtomicBool::new(false));
         let watch = Arc::new(ReadyWatch::new(
@@ -139,7 +141,7 @@ impl Launcher {
             range,
             Arc::clone(&watch) as Arc<dyn FrameFilter>,
             Some(hold),
-            &mut |_, _| {},
+            configure,
         );
         (generation, watch)
     }

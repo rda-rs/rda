@@ -341,10 +341,21 @@ shard generations. `rda_gateway_shard_generation` shows the generation a
 process serves, and `rda_gateway_reshards_total{outcome}` counts
 `requested`, `cut_over` and `aborted`.
 
-With a shard range and no shared store, or with persisted sessions,
-4011 stays fatal: `run` returns an error, and the processes must be
-restarted with the new shard count (as with the gateway proxy, whose
-shard ranges are fixed). `ClientBuilder::auto_reshard(false)` makes it
+With [persisted sessions](#zero-downtime-deploys), every generation
+keeps its own session records and leases (shard 0 of the old and of the
+new generation never share one). A process takes the leases of its new
+shards before starting them; at shutdown it saves the sessions of both
+its serving and its prepared shards, and a restart resumes the sessions
+of the generation the bot runs. A deploy during a reshard therefore
+resumes the serving shards (the prepared ones connect anew), and a
+deploy after it resumes the new shards. After the cut-over the old
+shards close with code 1000, which ends their sessions, and release
+their leases.
+
+With a shard range and no shared store, or with persisted sessions and
+automatic sharding (no shard range), 4011 stays fatal: `run` returns an
+error, and the processes must be restarted with the new shard count
+(as with the gateway proxy, whose shard ranges are fixed). `ClientBuilder::auto_reshard(false)` makes it
 fatal always. The broker partitions of a split deployment do not depend
 on the shard count, so workers are not affected by a reshard of the
 gateway proxy.

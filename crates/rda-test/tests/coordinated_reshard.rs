@@ -1,8 +1,9 @@
 //! Resharding a bot whose shards run in two processes that share a Redis
 //! store: close code 4011 on one process's shard makes both start their
 //! part of a new shard generation, held until every new shard is
-//! connected, and then cut over together. Runs only when
-//! `RDA_TEST_REDIS_URL` names a Redis server.
+//! connected, and then cut over together; with persisted sessions, a
+//! restart after the cut-over resumes the new generation's sessions. Runs
+//! only when `RDA_TEST_REDIS_URL` names a Redis server.
 
 #![cfg(feature = "gateway")]
 
@@ -13,6 +14,7 @@ use rda::client::Client;
 use rda::config::ShardRange;
 use rda::event::MessageDelete;
 use rda::metrics::{GATEWAY_RESHARDS_TOTAL, GATEWAY_SHARD_GENERATION};
+use rda::persist::Persistence;
 use rda::redis::RedisStore;
 use rda::store::Store;
 use rda_base::time::{Clock, Wall};
@@ -22,6 +24,7 @@ use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 use rda_store::generation::{GenerationRecord, GenerationStore};
+use rda_store::session::SessionStore;
 use rda_test::gateway::{Connection, FakeGateway};
 use rda_test::mock::{MockDiscord, MockResponse};
 use tokio::sync::oneshot;
@@ -51,6 +54,12 @@ impl Process {
     /// Starts a client running `range`, with `store`, against a mock
     /// Discord recommending `total` shards with one identify bucket.
     async fn start(range: ShardRange, store: Store) -> Self {
+        Self::start_with(range, store, false).await
+    }
+
+    /// Like [`start`](Self::start), persisting the sessions in the store
+    /// when `persist` is set.
+    async fn start_with(range: ShardRange, store: Store, persist: bool) -> Self {
         let gateway = FakeGateway::start().await.unwrap();
         let discord = MockDiscord::new();
         discord.respond_always(
@@ -60,19 +69,21 @@ impl Process {
         );
         let seen: Arc<Mutex<Vec<u64>>> = Arc::default();
         let handled = Arc::clone(&seen);
+        let mut builder = Client::builder(Token::new("test.token").unwrap())
+            .store(store)
+            .shards(range)
+            .on(move |event: MessageDelete| {
+                let handled = Arc::clone(&handled);
+                async move {
+                    handled.lock().unwrap().push(event.id.get());
+                    Ok(())
+                }
+            });
+        if persist {
+            builder = builder.persist_sessions(Persistence::new());
+        }
         let process = Self {
-            client: Client::builder(Token::new("test.token").unwrap())
-                .store(store)
-                .shards(range)
-                .on(move |event: MessageDelete| {
-                    let handled = Arc::clone(&handled);
-                    async move {
-                        handled.lock().unwrap().push(event.id.get());
-                        Ok(())
-                    }
-                })
-                .build()
-                .unwrap(),
+            client: builder.build().unwrap(),
             task: tokio::spawn(async { Ok(()) }),
             stop: oneshot::channel().0,
             gateway,
@@ -116,6 +127,29 @@ impl Process {
         });
         self.stop = stop;
         self
+    }
+
+    /// Accepts `count` connections, says HELLO and reads each RESUME;
+    /// returns the session IDs resumed, sorted.
+    async fn resumed(&self, count: usize) -> (Vec<Connection>, Vec<String>) {
+        let mut connections = Vec::new();
+        let mut sessions = Vec::new();
+        for _ in 0..count {
+            let mut connection = timeout(LIMIT, self.gateway.accept())
+                .await
+                .expect("a shard connects")
+                .unwrap();
+            connection.hello(45_000).await.unwrap();
+            let resume = timeout(LIMIT, connection.expect_op(6))
+                .await
+                .expect("the shard resumes")
+                .unwrap();
+            let resume: serde_json::Value = serde_json::from_str(&resume).unwrap();
+            sessions.push(resume["d"]["session_id"].as_str().unwrap().to_owned());
+            connections.push(connection);
+        }
+        sessions.sort();
+        (connections, sessions)
     }
 
     /// Accepts `count` connections, says HELLO and reads each IDENTIFY;
@@ -296,6 +330,95 @@ async fn two_processes_reshard_together_without_losing_events() {
 
     assert!(one.stop().await.is_ok());
     assert!(two.stop().await.is_ok());
+    delete_keys(&url, &prefix).await;
+}
+
+#[tokio::test]
+async fn a_restart_after_the_cut_over_resumes_the_new_generation() {
+    let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        return;
+    };
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let prefix = format!(
+        "rda-test:reshard-persist:{}:{}:",
+        std::process::id(),
+        clock.wall().as_unix_millis()
+    );
+    let connect = || async {
+        RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap()
+    };
+    let store = |redis: RedisStore| Store::from_redis(redis, Arc::clone(&clock));
+    let range = ShardRange::new(0, 2, 2).unwrap();
+    let first = Process::start_with(range, store(connect().await), true).await;
+    let mut old = first.connect(2).await;
+    for (connection, number, _) in &mut old {
+        connection
+            .ready(&format!("old-{number}"), "")
+            .await
+            .unwrap();
+    }
+    first.recommend(3);
+    old[0].0.close(4011, "Sharding required").await.unwrap();
+    // The new shards take their leases in generation 1, then identify.
+    let mut new = first.connect(3).await;
+    assert_eq!(
+        new.iter().map(|(_, n, t)| (*n, *t)).collect::<Vec<_>>(),
+        [(0, 3), (1, 3), (2, 3)]
+    );
+    for (connection, number, _) in &mut new {
+        connection
+            .ready(&format!("new-{number}"), "")
+            .await
+            .unwrap();
+    }
+    eventually("the process cut over", || {
+        first.metric(GATEWAY_SHARD_GENERATION, &[]) == Some(1.0)
+    })
+    .await;
+    // The replaced shard ends its session.
+    let code = timeout(LIMIT, old[1].0.expect_close())
+        .await
+        .expect("the old shard closes")
+        .unwrap();
+    assert_eq!(code, Some(1000));
+    new[1]
+        .0
+        .dispatch("MESSAGE_DELETE", &deleted(7))
+        .await
+        .unwrap();
+    wait_for(&first.seen, 1).await;
+    assert!(first.stop().await.is_ok());
+
+    // Saved per generation: the old generation left nothing.
+    let redis = connect().await;
+    let sessions = SessionStore::new(Arc::new(redis.clone()), Arc::new(redis));
+    for shard in 0..3 {
+        assert!(
+            sessions
+                .clone()
+                .generation(1)
+                .load(shard)
+                .await
+                .unwrap()
+                .is_some(),
+            "shard {shard} of generation 1 was saved"
+        );
+    }
+    assert!(sessions.load(1).await.unwrap().is_none());
+
+    // The next deploy, with the old configuration, runs generation 1 and
+    // resumes its sessions (on its own gateway: the sessions name no
+    // resume URL).
+    let second = Process::start_with(range, store(connect().await), true).await;
+    second.recommend(3);
+    let (_connections, resumed) = second.resumed(3).await;
+    assert_eq!(resumed, ["new-0", "new-1", "new-2"]);
+    assert_eq!(second.metric(GATEWAY_SHARD_GENERATION, &[]), Some(1.0));
+    assert!(second.stop().await.is_ok());
     delete_keys(&url, &prefix).await;
 }
 

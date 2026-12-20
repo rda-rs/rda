@@ -22,17 +22,27 @@
 //!
 //! A preparation that misses its deadline is given up, and the process
 //! with the stopped shard asks again.
+//!
+//! With persisted sessions (`persist`), each generation keeps its own
+//! session records and leases: a process takes the leases of its part of
+//! the new generation before starting those shards, saves the sessions of
+//! both its serving and its prepared shards at shutdown, and resumes the
+//! sessions of the generation the bot runs when it starts. After the
+//! cut-over the old shards close with code 1000 and their leases are
+//! released.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
 use rda_gateway::persist::generation::{
     DEFAULT_CUTOVER_GRACE, GenerationWatch, next_total, preparation_lead, rescale,
 };
 use rda_gateway::shard::close::FatalReason;
-use rda_gateway::shard::control;
+use rda_gateway::shard::control::{self, ShardHandle};
+
 use rda_gateway::shard::identify::SessionStartGate;
 use rda_gateway::shard::overlap::{DEFAULT_OVERLAP_WINDOW, Overlap};
 use rda_http::client::Http;
@@ -55,6 +65,33 @@ pub(super) enum Step {
     CutOver { generation: u64, total: u32 },
     /// The preparation of generation `generation` was given up.
     Abandoned { generation: u64 },
+}
+
+/// The leases of this process's part of a generation being prepared, once
+/// taken: `None` when the client stopped first. Without persisted
+/// sessions there are none to take.
+#[cfg(feature = "persist")]
+pub(super) type Acquired = Option<crate::persist::Started>;
+/// The leases of this process's part of a generation being prepared; none
+/// without persisted sessions.
+#[cfg(not(feature = "persist"))]
+pub(super) type Acquired = std::convert::Infallible;
+
+/// The generation (number and shard count) this process should run next
+/// to its serving generation `current`: the one waiting for its cut-over,
+/// else the one the record says is being prepared.
+#[cfg_attr(not(feature = "persist"), allow(dead_code))]
+pub(super) fn wanted(
+    coordinator: &Coordinator,
+    pending_cutover: Option<(u64, u32)>,
+    current: u64,
+) -> Option<(u64, u32)> {
+    pending_cutover
+        .or_else(|| {
+            let next = coordinator.last()?.next.as_ref()?;
+            Some((next.generation, next.total))
+        })
+        .filter(|(generation, _)| *generation == current + 1)
 }
 
 /// The steps that lead from record `last` to record `now`, in order.
@@ -363,7 +400,7 @@ pub(super) fn launch_late(
 ) -> (Generation, Option<Arc<ReadyWatch>>) {
     match coordinator.range_for(total) {
         Some(slice) => {
-            let (generation, watch) = launcher.launch_held(generation, slice);
+            let (generation, watch) = launcher.launch_held(generation, slice, &mut |_, _| {});
             (generation, Some(watch))
         }
         None => {
@@ -386,11 +423,18 @@ pub(super) fn launch_late(
     }
 }
 
-/// Stops the replaced generation `old` after the cut-over grace period, so
-/// the other processes have switched before its shards close, and closes
-/// the overlap once its window has passed after that.
+/// Stops the replaced generation `old` (whose shards' handles are
+/// `handles`) after the cut-over grace period, so the other processes have
+/// switched before its shards close, then runs `release` (which gives up
+/// its session leases), and closes the overlap once its window has passed
+/// after that.
+///
+/// The shards are stopped through their handles, so they close with code
+/// 1000: their sessions end, and nobody resumes a replaced generation.
 pub(super) fn retire(
     old: Generation,
+    handles: Vec<ShardHandle>,
+    release: Option<BoxFuture<'static, ()>>,
     overlap: Overlap,
     clock: Arc<dyn Clock>,
     stop: &Cancellation,
@@ -403,7 +447,13 @@ pub(super) fn retire(
             () = clock.sleep(DEFAULT_CUTOVER_GRACE) => {}
             () = stop.cancelled() => {}
         }
+        for handle in &handles {
+            handle.stop();
+        }
         old.cancel.cancel();
+        if let Some(release) = release {
+            release.await;
+        }
         tokio::select! {
             () = clock.sleep(DEFAULT_OVERLAP_WINDOW) => {}
             () = stop.cancelled() => {}
