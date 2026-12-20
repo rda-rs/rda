@@ -79,6 +79,9 @@ openmls_rust_crypto = "0.5.1"
 opus2 = { version = "0.4.0", default-features = false, features = ["backend-libopus", "bundled", "static"] }
 # Test-only: rda-voice checks that its audio hot path does not allocate.
 allocation-counter = "0.8.1"
+# Internal benchmarks only (rda-bench, Linux): instruction counts under
+# Valgrind's Callgrind for the CI regression gate. Formerly iai-callgrind.
+gungraun = "0.20.1"
 # Runtime-neutral async locks and notifications of rda's framework, which
 # also runs on wasm32 without tokio. Kept out of the public API.
 async-lock = "3.5.0"

@@ -25,5 +25,23 @@ tokio = { workspace = true, features = ["rt", "time", "sync", "macros", "test-ut
 [dev-dependencies]
 rda-cache = { workspace = true, features = ["snapshot"] }
 
+# The instruction-count benchmarks (`micro-gateway`, `micro-cache`) run under
+# Valgrind, which exists on Linux only; elsewhere they build to a stub.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+flate2 = { workspace = true }
+gungraun = { workspace = true }
+rda-gateway = { workspace = true, features = ["compress-zlib", "compress-zstd"] }
+zstd = { workspace = true }
+
+[[bench]]
+name = "micro-gateway"
+path = "micro/gateway.rs"
+harness = false
+
+[[bench]]
+name = "micro-cache"
+path = "micro/cache.rs"
+harness = false
+
 [lints]
 workspace = true

@@ -1,0 +1,209 @@
+//! `micro-cache`: instruction counts of the cache's hot operations under
+//! Valgrind's Callgrind (with gungraun): member insert, update and
+//! delete, the shared user entries' reference counting, the copy-on-write
+//! rebuild of a guild's structure, snapshots and permission computation.
+//!
+//! Linux only (Valgrind); elsewhere this builds to a stub. Run it through
+//! the gate, `cargo xtask bench-gate` (see `benches/README.md`).
+
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+mod fixtures;
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::hint::black_box;
+    use std::sync::Arc;
+
+    use gungraun::{library_benchmark, library_benchmark_group};
+    use rda_base::time::Wall;
+    use rda_cache::snapshot::CacheSnapshot;
+    use rda_cache::{Cache, CacheEvent, CachePolicy, CachedMember, MemberPolicy};
+    use rda_model::gateway::{DispatchEvent, EventKind};
+    use rda_model::id::{ChannelId, GuildId, UserId};
+    use rda_model::permissions::ChannelPermissions;
+
+    use crate::fixtures::{self, CHANNEL_ID, FIRST_MEMBER_ID, GUILD_ID, GuildSize, OTHER_GUILD_ID};
+
+    /// A user that is in no guild yet.
+    const NEW_USER: u64 = FIRST_MEMBER_ID + 10_000;
+
+    fn parse(kind: EventKind, mut data: Vec<u8>) -> DispatchEvent {
+        DispatchEvent::from_json(kind, &mut data).expect("a valid fixture")
+    }
+
+    /// A cache that keeps every member, with a medium guild (100 members,
+    /// 50 roles, 50 channels) and a small one; the small guild's 10 members
+    /// are members of the medium guild too, so their users are shared.
+    fn cache() -> Cache {
+        let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
+        cache.apply(&parse(
+            EventKind::GuildCreate,
+            fixtures::guild_create(GUILD_ID, GuildSize::MEDIUM),
+        ));
+        cache.apply(&parse(
+            EventKind::GuildCreate,
+            fixtures::guild_create(OTHER_GUILD_ID, GuildSize::SMALL),
+        ));
+        cache
+    }
+
+    fn with_event(event: DispatchEvent) -> (Cache, DispatchEvent) {
+        (cache(), event)
+    }
+
+    fn member_add_new_user() -> (Cache, DispatchEvent) {
+        with_event(parse(
+            EventKind::GuildMemberAdd,
+            fixtures::member_add(GUILD_ID, NEW_USER),
+        ))
+    }
+
+    fn member_update() -> (Cache, DispatchEvent) {
+        with_event(parse(
+            EventKind::GuildMemberUpdate,
+            fixtures::member_update(GUILD_ID, FIRST_MEMBER_ID + 40),
+        ))
+    }
+
+    /// The member's user is in no other guild, so its entry is dropped.
+    fn member_remove_last_guild() -> (Cache, DispatchEvent) {
+        with_event(parse(
+            EventKind::GuildMemberRemove,
+            fixtures::member_remove(GUILD_ID, FIRST_MEMBER_ID + 60),
+        ))
+    }
+
+    /// The user is already cached through the medium guild: the entry is
+    /// shared and only its reference count changes.
+    fn member_add_shared_user() -> (Cache, DispatchEvent) {
+        with_event(parse(
+            EventKind::GuildMemberAdd,
+            fixtures::member_add(OTHER_GUILD_ID, FIRST_MEMBER_ID + 50),
+        ))
+    }
+
+    /// The user stays cached through the medium guild.
+    fn member_remove_shared_user() -> (Cache, DispatchEvent) {
+        with_event(parse(
+            EventKind::GuildMemberRemove,
+            fixtures::member_remove(OTHER_GUILD_ID, FIRST_MEMBER_ID + 3),
+        ))
+    }
+
+    // One member event applied to the cache.
+    #[library_benchmark]
+    #[bench::insert(args = (), setup = member_add_new_user)]
+    #[bench::update(args = (), setup = member_update)]
+    #[bench::delete(args = (), setup = member_remove_last_guild)]
+    fn member(input: (Cache, DispatchEvent)) -> (Cache, DispatchEvent, Option<CacheEvent>) {
+        let (cache, event) = input;
+        let applied = cache.apply(black_box(&event));
+        (cache, event, applied)
+    }
+
+    // A member event whose user is shared with another guild.
+    #[library_benchmark]
+    #[bench::acquire(args = (), setup = member_add_shared_user)]
+    #[bench::release(args = (), setup = member_remove_shared_user)]
+    fn user_refcount(input: (Cache, DispatchEvent)) -> (Cache, DispatchEvent, Option<CacheEvent>) {
+        let (cache, event) = input;
+        let applied = cache.apply(black_box(&event));
+        (cache, event, applied)
+    }
+
+    fn role_update() -> (Cache, DispatchEvent) {
+        with_event(parse(
+            EventKind::GuildRoleUpdate,
+            fixtures::role_update(GUILD_ID, 7),
+        ))
+    }
+
+    // A role update: the guild's structure (roles and channels) is
+    // copied, changed and swapped in.
+    #[library_benchmark]
+    #[bench::role_update(args = (), setup = role_update)]
+    fn structure_rebuild(
+        input: (Cache, DispatchEvent),
+    ) -> (Cache, DispatchEvent, Option<CacheEvent>) {
+        let (cache, event) = input;
+        let applied = cache.apply(black_box(&event));
+        (cache, event, applied)
+    }
+
+    // The snapshot cut of both guilds (copies of their `Arc`s).
+    #[library_benchmark]
+    #[bench::two_guilds(args = (), setup = cache)]
+    fn snapshot_cut(cache: Cache) -> (Cache, CacheSnapshot) {
+        let snapshot = cache.snapshot(black_box(0), black_box(1));
+        (cache, snapshot)
+    }
+
+    fn cut() -> (Cache, CacheSnapshot) {
+        let cache = cache();
+        let snapshot = cache.snapshot(0, 1);
+        (cache, snapshot)
+    }
+
+    // The cut serialized and compressed to bytes.
+    #[library_benchmark]
+    #[bench::two_guilds(args = (), setup = cut)]
+    fn snapshot_encode(input: (Cache, CacheSnapshot)) -> (Cache, CacheSnapshot, Vec<u8>) {
+        let (cache, snapshot) = input;
+        let bytes = black_box(&snapshot).encode();
+        (cache, snapshot, bytes)
+    }
+
+    /// A cache with the permission guild (50 roles, channels with 20
+    /// overwrites), a member with 10 roles and the channel to check.
+    fn permission_input() -> (Cache, Arc<CachedMember>, ChannelId) {
+        let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
+        cache.apply(&parse(
+            EventKind::GuildCreate,
+            fixtures::guild_create(GUILD_ID, GuildSize::PERMISSIONS),
+        ));
+        let guild = GuildId::new(GUILD_ID).expect("not zero");
+        let user = UserId::new(FIRST_MEMBER_ID + 1).expect("not zero");
+        let member = cache.member(guild, user).expect("a cached member");
+        assert_eq!(member.roles.len(), 10);
+        let channel = ChannelId::new(CHANNEL_ID + 3).expect("not zero");
+        (cache, member, channel)
+    }
+
+    // A member's permissions in a channel: guild lookup, base
+    // permissions from 10 of 50 roles, then 20 overwrites.
+    #[library_benchmark]
+    #[bench::roles_50_overwrites_20(args = (), setup = permission_input)]
+    fn permissions(
+        input: (Cache, Arc<CachedMember>, ChannelId),
+    ) -> (Cache, Arc<CachedMember>, ChannelPermissions) {
+        let (cache, member, channel) = input;
+        let guild = GuildId::new(GUILD_ID).expect("not zero");
+        let permissions = cache.permissions_in(
+            black_box(guild),
+            &member.view(),
+            black_box(channel),
+            Wall::from_unix_millis(1_773_500_966_535),
+        );
+        assert!(matches!(permissions, ChannelPermissions::Known(_)));
+        (cache, member, permissions)
+    }
+
+    library_benchmark_group!(
+        name = cache;
+        benchmarks = member, user_refcount, structure_rebuild, snapshot_cut, snapshot_encode,
+            permissions
+    );
+}
+
+#[cfg(target_os = "linux")]
+use linux::cache;
+
+#[cfg(target_os = "linux")]
+gungraun::main!(library_benchmark_groups = cache);
+
+#[cfg(not(target_os = "linux"))]
+fn main() {
+    // Valgrind runs on Linux only; `cargo xtask bench-gate` runs these
+    // benchmarks there (WSL works).
+}
