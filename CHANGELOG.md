@@ -10,6 +10,27 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The metric catalog (`rda_base::metrics::CATALOG`) lists the metrics
+  `rda-proxy` serves on its own `/metrics`: `PROXY_REFUSALS_TOTAL`,
+  `PROXY_UPSTREAM_ERRORS_TOTAL`, `PROXY_SHARED_LIMITS_UP`,
+  `PROXY_SHARED_LIMIT_WAITS_TOTAL`, `PROXY_SHARED_LIMIT_ERRORS_TOTAL`,
+  `PROXY_GATEWAY_PUBLISHED_TOTAL`, `PROXY_GATEWAY_PUBLISH_FAILURES_TOTAL`,
+  `PROXY_GATEWAY_PROJECTION_FAILURES_TOTAL`,
+  `PROXY_GATEWAY_COMMANDS_TOTAL`, `PROXY_GATEWAY_SHARDS` and
+  `PROXY_GATEWAY_SHARDS_CONNECTED`, with the names, labels and help texts
+  the proxies already served.
+- Metric export from `rda-proxy rest` and `rda-proxy gateway`: with
+  `--otlp-endpoint` the proxies also send everything they serve on
+  `/metrics` to the collector, under the same names and labels, every
+  60 seconds (`OTEL_METRIC_EXPORT_INTERVAL`) and once more on shutdown.
+- `rda_http::otlp::OtlpPipeline::meter`: a meter of the pipeline's meter
+  provider, for `rda_base::metrics::OtelMeterSink`.
+- NATS and Kafka consumers take an event's trace context from the
+  message's `traceparent` header when it is valid, and fall back to the
+  envelope's copy, like the Redis broker's stream field; a quarantined
+  event keeps the header. `rda_gateway::source::log::LogEntry` has a
+  `traceparent` field (`LogEntry::with_traceparent`) for logs that read
+  headers, and `MemoryLog` keeps the header too.
 - Span export from `rda-proxy rest` and `rda-proxy gateway`:
   `--otlp-endpoint` (or `OTEL_EXPORTER_OTLP_ENDPOINT`), named by
   `OTEL_SERVICE_NAME` (default `rda-proxy-rest` / `rda-proxy-gateway`).
@@ -30,6 +51,11 @@ All crates in the workspace share one version and one changelog.
   field of its own, next to the envelope, like the NATS and Kafka
   headers; consumers prefer it and fall back to the envelope's copy.
 
+- The Helm chart's `values.yaml`, the `rda-proxy` Dockerfile and
+  `deploy/docker/bot.Dockerfile` show commented
+  `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and
+  `OTEL_TRACES_SAMPLER` settings for each component, pointing at
+  `deploy/otel/collector.yaml`.
 - `deploy/otel/collector.yaml`: an OpenTelemetry Collector
   configuration that receives a bot's OTLP export and passes metrics to
   Prometheus and spans to Tempo or Jaeger.
@@ -4326,6 +4352,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `rda-proxy rest` keeps its counters in an `rda_base::metrics::Registry`:
+  `/metrics` lists metrics in name order and series in label order, and
+  a metric without any series yet is left out instead of shown as an
+  empty header. Names, labels, help texts and values are unchanged.
+- `rda-proxy gateway` records its own counters and gauges into the same
+  registry as its shards' metrics; `/metrics` is likewise in name order,
+  with unchanged names, labels, help texts and values.
 - `Error::reference` inside an event or interaction handler is now the
   trace's correlation ID, the first six hex digits of the trace ID the
   handler's span records as `trace_id`, so the reference shown to a user

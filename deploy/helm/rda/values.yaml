@@ -82,6 +82,18 @@ global:
   # -- Log filter (RUST_LOG) of every container.
   logFilter: info
 
+# OpenTelemetry: every component can export metrics and spans over
+# OTLP/HTTP to a collector (deploy/otel/collector.yaml is a starting
+# point). Set the standard variables in a component's `env`, as the
+# commented examples below show: OTEL_EXPORTER_OTLP_ENDPOINT turns export
+# on, OTEL_SERVICE_NAME names the component, and OTEL_TRACES_SAMPLER (with
+# OTEL_TRACES_SAMPLER_ARG for a ratio) chooses which traces are kept.
+# Sample on the gateway proxy, where every event's trace starts, and keep
+# the workers on the parent-based default so they follow its decision.
+# The proxies read the variables themselves (feature `otel-033`, on by
+# default); a bot or worker reads them when it calls `telemetry::init()`
+# and is built with the `otel-033` feature.
+
 # The sharded bot: a StatefulSet whose pod k runs shards
 # k*perPod..(k+1)*perPod of `shards.total`.
 #
@@ -124,7 +136,14 @@ bot:
   terminationGracePeriodSeconds: 45
   # -- Extra arguments for the bot.
   args: []
-  # -- Extra environment entries (list of EnvVar).
+  # -- Extra environment entries (list of EnvVar). OpenTelemetry export
+  # (see the OpenTelemetry note above), for example:
+  #   - name: OTEL_EXPORTER_OTLP_ENDPOINT
+  #     value: http://otel-collector:4318
+  #   - name: OTEL_SERVICE_NAME
+  #     value: my-bot
+  #   - name: OTEL_TRACES_SAMPLER
+  #     value: parentbased_always_on
   env: []
   resources: {}
   # Startup is bounded by identify pacing (one identify per bucket every
@@ -187,7 +206,14 @@ restProxy:
   # -- Seconds in-flight requests get on shutdown.
   shutdownGrace: 30
   terminationGracePeriodSeconds: 45
-  # -- Extra environment entries (`RDA_PROXY_*` options).
+  # -- Extra environment entries (`RDA_PROXY_*` options). OpenTelemetry
+  # export of the proxy's spans and metrics, for example:
+  #   - name: OTEL_EXPORTER_OTLP_ENDPOINT
+  #     value: http://otel-collector:4318
+  #   - name: OTEL_SERVICE_NAME
+  #     value: rda-proxy-rest
+  #   - name: OTEL_TRACES_SAMPLER
+  #     value: parentbased_always_on
   env: []
   resources: {}
   pdb:
@@ -269,7 +295,17 @@ gatewayProxy:
   # 10 s close and the session save it must fit the grace period.
   shutdownGrace: 20
   terminationGracePeriodSeconds: 45
-  # -- Extra environment entries (`RDA_PROXY_*` options).
+  # -- Extra environment entries (`RDA_PROXY_*` options). OpenTelemetry
+  # export of the proxy's spans and metrics, sampling 10% of the events'
+  # traces, for example:
+  #   - name: OTEL_EXPORTER_OTLP_ENDPOINT
+  #     value: http://otel-collector:4318
+  #   - name: OTEL_SERVICE_NAME
+  #     value: rda-proxy-gateway
+  #   - name: OTEL_TRACES_SAMPLER
+  #     value: parentbased_traceidratio
+  #   - name: OTEL_TRACES_SAMPLER_ARG
+  #     value: "0.1"
   env: []
   resources: {}
   startupProbe:
@@ -313,6 +349,14 @@ workers:
   # hands its partitions over.
   terminationGracePeriodSeconds: 30
   args: []
+  # -- Extra environment entries (list of EnvVar). OpenTelemetry export,
+  # following the gateway proxy's sampling, for example:
+  #   - name: OTEL_EXPORTER_OTLP_ENDPOINT
+  #     value: http://otel-collector:4318
+  #   - name: OTEL_SERVICE_NAME
+  #     value: my-bot-worker
+  #   - name: OTEL_TRACES_SAMPLER
+  #     value: parentbased_always_on
   env: []
   resources: {}
   autoscaling:

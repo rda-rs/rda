@@ -197,15 +197,13 @@ impl Coordination {
 
 /// Counts a reshard outcome (`requested`, `cut_over`, `aborted`).
 pub(super) fn count(stats: &GatewayStats, outcome: &'static str) {
-    stats
-        .shard_metrics
-        .increment(GATEWAY_RESHARDS_TOTAL, &[outcome]);
+    stats.metrics.increment(GATEWAY_RESHARDS_TOTAL, &[outcome]);
 }
 
 /// Reports the generation the proxy serves.
 pub(super) fn count_generation(stats: &GatewayStats, generation: u64) {
     stats
-        .shard_metrics
+        .metrics
         .set(GATEWAY_SHARD_GENERATION, &[], generation as f64);
 }
 

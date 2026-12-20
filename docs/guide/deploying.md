@@ -1501,8 +1501,9 @@ exported.
 
 ### Export from the proxies
 
-`rda-proxy rest` and `rda-proxy gateway` export their spans too, with
-`--otlp-endpoint` or the same `OTEL_EXPORTER_OTLP_ENDPOINT` variable:
+`rda-proxy rest` and `rda-proxy gateway` export their spans and metrics
+too, with `--otlp-endpoint` or the same `OTEL_EXPORTER_OTLP_ENDPOINT`
+variable:
 
 ```sh
 OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \
@@ -1518,10 +1519,17 @@ OTEL_TRACES_SAMPLER=parentbased_traceidratio OTEL_TRACES_SAMPLER_ARG=0.1 \
   below the `rest.request` span of the client that sent it.
 - `OTEL_SERVICE_NAME` names the service (default `rda-proxy-gateway` and
   `rda-proxy-rest`); `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`
-  choose the sampler as above. The proxies export spans only; their
-  metrics stay on the metrics port's `/metrics`.
+  choose the sampler as above.
+- Metrics: everything the proxy serves on its metrics port's `/metrics`
+  (the shard metrics and the `rda_proxy_*` series of the gateway proxy,
+  the REST and `rda_proxy_*` series of the REST proxy), under the same
+  names and labels, every 60 seconds to `{endpoint}/v1/metrics`
+  (`OTEL_METRIC_EXPORT_INTERVAL`, in milliseconds, changes the interval).
+  `/metrics` keeps serving them; scrape one or the other, not both into
+  the same Prometheus, or each value is stored twice.
 - A wrong endpoint or sampler stops the proxy at start-up with exit code
-  78. The spans left are sent when the proxy shuts down.
+  78. The spans and metric values left are sent when the proxy shuts
+  down.
 - The OpenTelemetry support is the binary's default `otel-033` feature;
   a proxy built without it refuses `--otlp-endpoint`.
 
@@ -1656,6 +1664,11 @@ bot across all the proxy's shards) and its own:
 failed, stale or rejected), `rda_proxy_gateway_shards` and
 `rda_proxy_gateway_shards_connected`.
 
+The proxies' own metrics are in `rda_base::metrics::CATALOG` too
+(`PROXY_REFUSALS_TOTAL`, `PROXY_GATEWAY_PUBLISHED_TOTAL`, ...), with the
+same stability promise as the bot's. With `--otlp-endpoint` a proxy
+also [exports them over OTLP](#export-from-the-proxies).
+
 ### Dashboards and alerts
 
 The repository has a starting point under `deploy/`, built on the names
@@ -1776,6 +1789,11 @@ Every setting is described in `values.yaml`. What the chart does:
   `networkPolicy.enabled` keeps the health, metrics and snapshot ports
   inside the release, and `serviceMonitor.enabled` adds Prometheus
   Operator ServiceMonitors.
+- **OpenTelemetry.** Each component's `env` has commented examples of
+  `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and
+  `OTEL_TRACES_SAMPLER` (a 10% ratio on the gateway proxy, parent-based
+  everywhere else), for a collector such as `deploy/otel/collector.yaml`;
+  see [Traces and OpenTelemetry](#traces-and-opentelemetry).
 
 ## Current limits
 

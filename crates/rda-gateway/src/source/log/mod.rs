@@ -119,12 +119,33 @@ pub struct LogEntry {
     pub offset: u64,
     /// The record's bytes.
     pub data: Bytes,
+    /// The record's `traceparent` header, for a log that stores
+    /// [`Append::traceparent`] as a message header; `None` without one.
+    ///
+    /// The consumer takes the event's trace context from it when it is a
+    /// valid W3C `traceparent`, and from the envelope's copy otherwise
+    /// (an older publisher, a log without headers, or a value that does
+    /// not parse). The value is passed on as read; the consumer checks
+    /// it.
+    pub traceparent: Option<String>,
 }
 
 impl LogEntry {
-    /// The record `data` at `offset`.
+    /// The record `data` at `offset`, without a `traceparent` header.
     pub fn new(offset: u64, data: Bytes) -> Self {
-        Self { offset, data }
+        Self {
+            offset,
+            data,
+            traceparent: None,
+        }
+    }
+
+    /// The record, with the `traceparent` header the log read (`None`
+    /// for none).
+    #[must_use]
+    pub fn with_traceparent(mut self, traceparent: Option<String>) -> Self {
+        self.traceparent = traceparent;
+        self
     }
 }
 

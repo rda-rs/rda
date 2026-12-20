@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use rda_base::metrics::{MetricsSink as _, PROXY_GATEWAY_COMMANDS_TOTAL, Registry};
 use rda_base::time::{Clock, Mono};
 use rda_gateway::shard::control::ShardHandle;
 use rda_gateway::source::command::{self, CommandKind, ShardCommand};
@@ -34,19 +35,59 @@ const MAX_ROUTES: usize = 4096;
 /// How long to wait after Redis failed.
 const RETRY: Duration = Duration::from_secs(1);
 
-/// Counters of the command forwarding.
-#[derive(Debug, Default)]
+/// The outcomes counted in `rda_proxy_gateway_commands_total{outcome}`:
+/// sent (the shard took it), failed (the shard refused it: not
+/// connected, queue full, ...), stale (a member request or voice state
+/// that waited too long) and rejected (did not decode: wrong MAC, not a
+/// command a shard may send).
+const OUTCOMES: [&str; 4] = ["sent", "failed", "stale", "rejected"];
+
+/// Counters of the command forwarding, in the proxy's registry.
+#[derive(Debug)]
 pub(crate) struct CommandStats {
-    /// Commands the shards took.
-    pub(crate) sent: AtomicU64,
-    /// Commands a shard refused (not connected, queue full, ...).
-    pub(crate) failed: AtomicU64,
-    /// Member requests and voice states dropped because they waited too
-    /// long.
-    pub(crate) stale: AtomicU64,
-    /// Entries dropped because they did not decode (wrong MAC, not a
-    /// command a shard may send).
-    pub(crate) rejected: AtomicU64,
+    metrics: Arc<Registry>,
+    /// The reader's rejected entries counted so far; the reader keeps a
+    /// running total.
+    rejected: AtomicU64,
+}
+
+impl CommandStats {
+    /// Counters in `metrics`, every outcome starting at `0`.
+    pub(crate) fn new(metrics: Arc<Registry>) -> Self {
+        for outcome in OUTCOMES {
+            metrics.add(PROXY_GATEWAY_COMMANDS_TOTAL, &[outcome], 0);
+        }
+        Self {
+            metrics,
+            rejected: AtomicU64::new(0),
+        }
+    }
+
+    /// Counts one command with `outcome` (`sent`, `failed` or `stale`).
+    pub(crate) fn count(&self, outcome: &'static str) {
+        debug_assert!(OUTCOMES.contains(&outcome), "{outcome}");
+        self.metrics
+            .increment(PROXY_GATEWAY_COMMANDS_TOTAL, &[outcome]);
+    }
+
+    /// How many commands had `outcome`.
+    #[cfg(test)]
+    pub(crate) fn get(&self, outcome: &str) -> u64 {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        self.metrics
+            .value(PROXY_GATEWAY_COMMANDS_TOTAL, &[outcome])
+            .map_or(0, |value| value as u64)
+    }
+
+    /// Brings the `rejected` count up to `total`, the reader's running
+    /// total of entries that did not decode.
+    pub(super) fn rejected(&self, total: u64) {
+        let before = self.rejected.swap(total, Ordering::Relaxed);
+        if total > before {
+            self.metrics
+                .add(PROXY_GATEWAY_COMMANDS_TOTAL, &["rejected"], total - before);
+        }
+    }
 }
 
 /// Where the chunks of member requests from workers go, by shard and
@@ -113,10 +154,7 @@ pub(crate) async fn run(
             () = cancel.cancelled() => break,
             read = reader.read() => read,
         };
-        stats
-            .commands
-            .rejected
-            .store(reader.rejected(), Ordering::Relaxed);
+        stats.commands.rejected(reader.rejected());
         let commands = match read {
             Ok(commands) => commands,
             Err(error) => {
@@ -133,7 +171,7 @@ pub(crate) async fn run(
                     .unwrap_or(0),
             );
             if command.kind != CommandKind::Presence && age > MAX_AGE {
-                stats.commands.stale.fetch_add(1, Ordering::Relaxed);
+                stats.commands.count("stale");
                 tracing::debug!(shard = command.shard, kind = ?command.kind, "dropped a stale worker command");
                 continue;
             }
@@ -177,10 +215,10 @@ async fn send_in_order(
         let kind = command.kind;
         match command::deliver(&handle, command).await {
             Ok(()) => {
-                stats.commands.sent.fetch_add(1, Ordering::Relaxed);
+                stats.commands.count("sent");
             }
             Err(error) => {
-                stats.commands.failed.fetch_add(1, Ordering::Relaxed);
+                stats.commands.count("failed");
                 tracing::warn!(shard, ?kind, %error, "a shard could not send a worker's command");
             }
         }

@@ -58,6 +58,11 @@
 //! it once. A publish returns once JetStream acknowledged the message:
 //! only then does the gateway process advance its watermark.
 //!
+//! An event with a trace context also gets a `traceparent` header (W3C
+//! trace context), so tools that read the stream see the trace. Workers
+//! take the trace from that header when it is valid and from the
+//! envelope's copy otherwise.
+//!
 //! Workers read each partition they hold with an ordered consumer (an
 //! ephemeral, flow-controlled consumer that the client recreates from the
 //! last sequence it saw when messages go missing), starting at the
@@ -424,7 +429,10 @@ impl LogReader for Reader {
                             Ok(info) => info.stream_sequence,
                             Err(error) => return Poll::Ready(Err(unavailable(error))),
                         };
-                        out.push(LogEntry::new(offset, message.payload.clone()));
+                        out.push(
+                            LogEntry::new(offset, message.payload.clone())
+                                .with_traceparent(traceparent(message.headers.as_ref())),
+                        );
                         if out.len() >= max.max(1) {
                             return Poll::Ready(Ok(out));
                         }
@@ -444,6 +452,13 @@ impl LogReader for Reader {
             }
         }))
     }
+}
+
+/// The `traceparent` header of a message, if it has one; the consumer
+/// checks that it is valid before it prefers it to the envelope's copy.
+fn traceparent(headers: Option<&async_nats::HeaderMap>) -> Option<String> {
+    let value = headers?.get(TRACEPARENT)?;
+    Some(value.as_str().to_owned())
 }
 
 /// A NATS failure as a store error that never shows the URL.
@@ -472,6 +487,17 @@ mod tests {
             consumer::DeliverPolicy::ByStartSequence { start_sequence: 42 }
         );
         assert!(valid_name("RDA") && !valid_name("a.b") && !valid_name(""));
+    }
+
+    #[test]
+    fn the_traceparent_header_is_read() {
+        const TRACE: &str = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        let mut headers = async_nats::HeaderMap::new();
+        assert_eq!(traceparent(Some(&headers)), None);
+        assert_eq!(traceparent(None), None);
+        headers.insert(async_nats::header::NATS_MESSAGE_ID, "0:s:1");
+        headers.insert(TRACEPARENT, TRACE);
+        assert_eq!(traceparent(Some(&headers)).as_deref(), Some(TRACE));
     }
 
     #[test]

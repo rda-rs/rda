@@ -436,6 +436,21 @@ impl OtlpPipeline {
         self.meter.as_ref()
     }
 
+    /// A meter of the instrumentation scope `scope` (such as `rda`) from
+    /// the meter provider, for recording values to export; `None` when
+    /// metrics are not exported.
+    ///
+    /// Give it to `rda_base::metrics::OtelMeterSink` (feature `otel-033`
+    /// of rda-base) to export RDA's metrics through this pipeline. Values
+    /// are sent every 60 seconds by default (the SDK reads
+    /// `OTEL_METRIC_EXPORT_INTERVAL`, in milliseconds), and on
+    /// [`flush`](Self::flush) and [`shutdown`](Self::shutdown).
+    pub fn meter(&self, scope: &'static str) -> Option<opentelemetry::metrics::Meter> {
+        use opentelemetry::metrics::MeterProvider as _;
+
+        Some(self.meter.as_ref()?.meter(scope))
+    }
+
     /// The tracer provider, when spans are exported.
     pub fn tracer_provider(&self) -> Option<&SdkTracerProvider> {
         self.tracer.as_ref()

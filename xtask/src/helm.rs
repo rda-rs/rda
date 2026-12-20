@@ -222,6 +222,30 @@ fn a_clustered_rest_proxy_shares_its_limits_and_rolls_without_surge() {
 }
 
 #[test]
+fn values_show_the_opentelemetry_variables() {
+    let values = read(&chart().join("values.yaml"));
+    assert!(values.contains("deploy/otel/collector.yaml"));
+    for variable in [
+        "OTEL_EXPORTER_OTLP_ENDPOINT",
+        "OTEL_SERVICE_NAME",
+        "OTEL_TRACES_SAMPLER",
+    ] {
+        // One example per component: bot, REST proxy, gateway proxy, workers.
+        let examples = values.matches(&format!("- name: {variable}\n")).count();
+        assert_eq!(examples, 4, "values.yaml: examples of `{variable}`");
+    }
+    // The variables the examples set are the ones the proxies read.
+    let telemetry = read(&workspace().join("crates/rda-proxy/src/telemetry.rs"));
+    for variable in [
+        "OTEL_SERVICE_NAME",
+        "OTEL_TRACES_SAMPLER",
+        "OTEL_TRACES_SAMPLER_ARG",
+    ] {
+        assert!(telemetry.contains(&format!("\"{variable}\"")), "{variable}");
+    }
+}
+
+#[test]
 fn the_parsers_see_what_they_should() {
     let paths = key_paths("a:\n  b: 1\n  c:\n    - d: 2\n    - e\n  f: {}\ng: x # g\n");
     assert_eq!(

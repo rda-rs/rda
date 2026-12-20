@@ -262,7 +262,7 @@ async fn serve(
                 Arc::clone(&clock),
                 shards.total,
                 &config,
-                stats.shard_metrics.clone(),
+                stats.metrics.clone(),
             )
             // Every proxy of the bot counts its starts in Redis.
             .ledger(SessionStartLedger::new(Arc::new(store.clone())));
@@ -795,7 +795,7 @@ impl Launcher {
             let mut options = ShardOptions::new(session, self.url.clone());
             let (handle, control) = control::channel();
             options.control = Some(control);
-            options.metrics = Some(self.stats.shard_metrics.clone());
+            options.metrics = Some(self.stats.metrics.clone());
             options.session_starts = self.session_starts.clone();
             options.filter = Some(Arc::clone(&filter));
             // The generations' session epochs never meet, so the positions
@@ -825,7 +825,7 @@ impl Launcher {
                     cache: Arc::clone(&self.caches.0),
                     projection: self.caches.1.clone(),
                     lost: Arc::clone(&self.lost_guild_creates),
-                    metrics: self.stats.shard_metrics.clone(),
+                    metrics: self.stats.metrics.clone(),
                 },
                 session_id,
                 Arc::clone(&self.clock),

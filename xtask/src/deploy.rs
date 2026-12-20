@@ -7,17 +7,6 @@ use std::path::{Path, PathBuf};
 
 use rda_base::metrics::CATALOG;
 
-/// Metrics only `rda-proxy` reports; the rest come from the catalog.
-const PROXY_ONLY: &[&str] = &[
-    "rda_proxy_refusals_total",
-    "rda_proxy_upstream_errors_total",
-    "rda_proxy_gateway_published_total",
-    "rda_proxy_gateway_publish_failures_total",
-    "rda_proxy_gateway_commands_total",
-    "rda_proxy_gateway_shards",
-    "rda_proxy_gateway_shards_connected",
-];
-
 /// The series suffixes Prometheus adds to a histogram's name.
 const HISTOGRAM_SUFFIXES: &[&str] = &["_bucket", "_sum", "_count"];
 
@@ -54,8 +43,8 @@ fn is_name_byte(byte: u8) -> bool {
 
 /// Whether `name` is a known metric, or a histogram series of one.
 fn is_known(name: &str) -> bool {
-    let known =
-        |name: &str| CATALOG.iter().any(|metric| metric.name == name) || PROXY_ONLY.contains(&name);
+    // The catalog lists the proxies' own metrics too.
+    let known = |name: &str| CATALOG.iter().any(|metric| metric.name == name);
     known(name)
         || HISTOGRAM_SUFFIXES.iter().any(|suffix| {
             name.strip_suffix(suffix).is_some_and(|base| {

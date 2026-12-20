@@ -22,13 +22,13 @@
 //! answers `404`.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
 use http::header::CONTENT_TYPE;
 use http::{Request, Response, StatusCode};
-use rda_base::metrics::{self, MetricKind, Registry, text};
+use rda_base::metrics::{self, MetricsSink as _, Registry, text};
 use rda_base::rt::BoxFuture;
 use rda_cache::Cache;
 use rda_gateway::source::partition::PartitionKey;
@@ -40,22 +40,20 @@ use crate::server::Handler;
 use crate::tls::ClientCertified;
 
 /// What a gateway proxy reports.
-#[derive(Debug, Default)]
+///
+/// Every counter and gauge lives in [`metrics`](Self::metrics), under the
+/// names of rda-base's metric catalog, so `/metrics` and the OTLP export
+/// carry the same series.
+#[derive(Debug)]
 pub(crate) struct GatewayStats {
-    /// Events stored in the broker.
-    pub(crate) published: AtomicU64,
-    /// Publish round trips that failed (and were retried).
-    pub(crate) failures: AtomicU64,
-    /// Cache projection writes that failed.
-    pub(crate) projection_failures: AtomicU64,
     /// Worker commands.
     pub(crate) commands: CommandStats,
     /// Interactions the proxy deferred, or decided not to
     /// (`--auto-defer-after`).
     pub(crate) defer: Arc<DeferStats>,
-    /// The shards' metrics (reconnects, latency, events), from the shard
-    /// tasks.
-    pub(crate) shard_metrics: Arc<Registry>,
+    /// The proxy's and the shards' metrics (reconnects, latency, events,
+    /// publishing, commands); the shard tasks record into it as well.
+    pub(crate) metrics: Arc<Registry>,
     /// Whether each shard of the range has a session, by shard number.
     sessions: Mutex<BTreeMap<u32, bool>>,
     /// Set once the proxy shuts down.
@@ -65,10 +63,64 @@ pub(crate) struct GatewayStats {
     fatal: Mutex<Option<String>>,
 }
 
+impl Default for GatewayStats {
+    fn default() -> Self {
+        Self::new(Arc::new(Registry::new()))
+    }
+}
+
 impl GatewayStats {
+    /// The stats of a proxy that records into `metrics`.
+    ///
+    /// The proxy's own counters and gauges start at `0`, so they are
+    /// served before anything happened.
+    pub(crate) fn new(metrics: Arc<Registry>) -> Self {
+        for name in [
+            metrics::PROXY_GATEWAY_PUBLISHED_TOTAL,
+            metrics::PROXY_GATEWAY_PUBLISH_FAILURES_TOTAL,
+            metrics::PROXY_GATEWAY_PROJECTION_FAILURES_TOTAL,
+        ] {
+            metrics.add(name, &[], 0);
+        }
+        for name in [
+            metrics::PROXY_GATEWAY_SHARDS,
+            metrics::PROXY_GATEWAY_SHARDS_CONNECTED,
+        ] {
+            metrics.set(name, &[], 0.0);
+        }
+        Self {
+            commands: CommandStats::new(Arc::clone(&metrics)),
+            defer: Arc::new(DeferStats::new(Arc::clone(&metrics))),
+            metrics,
+            sessions: Mutex::new(BTreeMap::new()),
+            stopping: AtomicBool::new(false),
+            fatal: Mutex::new(None),
+        }
+    }
+
+    /// Counts `count` events stored in the broker.
+    pub(crate) fn published(&self, count: u64) {
+        self.metrics
+            .add(metrics::PROXY_GATEWAY_PUBLISHED_TOTAL, &[], count);
+    }
+
+    /// Counts a publish round trip that failed.
+    pub(crate) fn publish_failure(&self) {
+        self.metrics
+            .increment(metrics::PROXY_GATEWAY_PUBLISH_FAILURES_TOTAL, &[]);
+    }
+
+    /// Counts a batch the cache projection could not write.
+    pub(crate) fn projection_failure(&self) {
+        self.metrics
+            .increment(metrics::PROXY_GATEWAY_PROJECTION_FAILURES_TOTAL, &[]);
+    }
+
     /// Starts tracking `shard`, without a session.
     pub(crate) fn add_shard(&self, shard: u32) {
-        self.sessions().insert(shard, false);
+        let mut sessions = self.sessions();
+        sessions.insert(shard, false);
+        self.count_shards(&sessions);
     }
 
     /// Tracks `shards` instead of the shards tracked so far, each with a
@@ -78,11 +130,29 @@ impl GatewayStats {
         let mut sessions = self.sessions();
         sessions.clear();
         sessions.extend(shards.into_iter().map(|shard| (shard, true)));
+        self.count_shards(&sessions);
     }
 
     /// Records whether `shard` has a session now.
     pub(crate) fn set_session(&self, shard: u32, connected: bool) {
-        self.sessions().insert(shard, connected);
+        let mut sessions = self.sessions();
+        sessions.insert(shard, connected);
+        self.count_shards(&sessions);
+    }
+
+    /// Sets the shard gauges from `sessions`.
+    fn count_shards(&self, sessions: &BTreeMap<u32, bool>) {
+        let connected = sessions.values().filter(|connected| **connected).count();
+        for (name, count) in [
+            (metrics::PROXY_GATEWAY_SHARDS, sessions.len()),
+            (metrics::PROXY_GATEWAY_SHARDS_CONNECTED, connected),
+        ] {
+            self.metrics.set(
+                name,
+                &[],
+                f64::from(u32::try_from(count).unwrap_or(u32::MAX)),
+            );
+        }
     }
 
     /// Marks the proxy as shutting down: it is no longer ready.
@@ -116,102 +186,11 @@ impl GatewayStats {
         self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The Prometheus text exposition of the proxy's counters and the
-    /// shards' metrics.
+    /// The Prometheus text exposition of the proxy's and the shards'
+    /// metrics: metrics in name order, series in label order.
     pub(crate) fn render(&self) -> String {
-        let mut out = self.shard_metrics.render();
-        let counter = |out: &mut String, name: &str, help: &str, value: u64| {
-            text::header(out, name, MetricKind::Counter, help);
-            text::sample(out, name, &[], as_f64(value));
-        };
-        counter(
-            &mut out,
-            "rda_proxy_gateway_published_total",
-            "Gateway events the proxy stored in the broker.",
-            self.published.load(Ordering::Relaxed),
-        );
-        counter(
-            &mut out,
-            "rda_proxy_gateway_publish_failures_total",
-            "Publish round trips to the broker that failed and were retried.",
-            self.failures.load(Ordering::Relaxed),
-        );
-        counter(
-            &mut out,
-            "rda_proxy_gateway_projection_failures_total",
-            "Batches of events the proxy could not write to the cache projection in Redis.",
-            self.projection_failures.load(Ordering::Relaxed),
-        );
-        let name = "rda_proxy_gateway_commands_total";
-        text::header(
-            &mut out,
-            name,
-            MetricKind::Counter,
-            "Gateway commands from workers, by outcome: sent on the shard, failed, stale \
-             (waited too long), rejected (did not decode).",
-        );
-        let commands = &self.commands;
-        for (outcome, value) in [
-            ("sent", &commands.sent),
-            ("failed", &commands.failed),
-            ("stale", &commands.stale),
-            ("rejected", &commands.rejected),
-        ] {
-            text::sample(
-                &mut out,
-                name,
-                &[("outcome", outcome)],
-                as_f64(value.load(Ordering::Relaxed)),
-            );
-        }
-        let name = metrics::PROXY_GATEWAY_AUTO_DEFER_TOTAL;
-        let help = metrics::find(name).map_or("", |info| info.help);
-        text::header(&mut out, name, MetricKind::Counter, help);
-        let defer = &self.defer;
-        for (outcome, value) in [
-            ("sent", &defer.sent),
-            ("failed", &defer.failed),
-            ("read", &defer.read),
-            ("answered", &defer.answered),
-            ("late", &defer.late),
-            ("skipped", &defer.skipped),
-            ("dropped", &defer.dropped),
-        ] {
-            text::sample(
-                &mut out,
-                name,
-                &[("outcome", outcome)],
-                as_f64(value.load(Ordering::Relaxed)),
-            );
-        }
-        let (total, connected) = {
-            let sessions = self.sessions();
-            let connected = sessions.values().filter(|connected| **connected).count();
-            (sessions.len(), connected)
-        };
-        for (name, help, value) in [
-            ("rda_proxy_gateway_shards", "Shards this proxy runs.", total),
-            (
-                "rda_proxy_gateway_shards_connected",
-                "Shards of this proxy with a gateway session.",
-                connected,
-            ),
-        ] {
-            text::header(&mut out, name, MetricKind::Gauge, help);
-            text::sample(
-                &mut out,
-                name,
-                &[],
-                as_f64(u64::try_from(value).unwrap_or(u64::MAX)),
-            );
-        }
-        out
+        self.metrics.render()
     }
-}
-
-#[allow(clippy::cast_precision_loss)]
-fn as_f64(value: u64) -> f64 {
-    value as f64
 }
 
 /// Who may download partition snapshots, and from which cache.
@@ -508,8 +487,9 @@ mod tests {
         let stats = Arc::new(GatewayStats::default());
         stats.add_shard(3);
         stats.set_session(3, true);
-        stats.published.store(7, Ordering::Relaxed);
-        stats.commands.sent.store(2, Ordering::Relaxed);
+        stats.published(7);
+        stats.commands.count("sent");
+        stats.commands.count("sent");
         let (status, body) = get(&GatewayManagement::new(stats), "/metrics").await;
         assert_eq!(status, StatusCode::OK);
         assert!(
@@ -519,5 +499,71 @@ mod tests {
         assert!(body.contains("rda_proxy_gateway_commands_total{outcome=\"sent\"} 2"));
         assert!(body.contains("rda_proxy_gateway_shards_connected 1"));
         assert!(body.contains("# TYPE rda_proxy_gateway_shards gauge\n"));
+    }
+
+    /// What the proxy served before its counters moved onto the
+    /// registry, for the values recorded in `the_served_text_is_pinned`.
+    /// Only the order of metrics and series may differ.
+    const SERVED: &str = r#"# HELP rda_proxy_gateway_published_total Gateway events the proxy stored in the broker.
+# TYPE rda_proxy_gateway_published_total counter
+rda_proxy_gateway_published_total 7
+# HELP rda_proxy_gateway_publish_failures_total Publish round trips to the broker that failed and were retried.
+# TYPE rda_proxy_gateway_publish_failures_total counter
+rda_proxy_gateway_publish_failures_total 0
+# HELP rda_proxy_gateway_projection_failures_total Batches of events the proxy could not write to the cache projection in Redis.
+# TYPE rda_proxy_gateway_projection_failures_total counter
+rda_proxy_gateway_projection_failures_total 0
+# HELP rda_proxy_gateway_commands_total Gateway commands from workers, by outcome: sent on the shard, failed, stale (waited too long), rejected (did not decode).
+# TYPE rda_proxy_gateway_commands_total counter
+rda_proxy_gateway_commands_total{outcome="sent"} 2
+rda_proxy_gateway_commands_total{outcome="failed"} 0
+rda_proxy_gateway_commands_total{outcome="stale"} 0
+rda_proxy_gateway_commands_total{outcome="rejected"} 0
+# HELP rda_proxy_gateway_auto_defer_total Interactions the gateway proxy's automatic defer (`rda-proxy gateway --auto-defer-after`) decided on, by outcome: `sent` (deferred by the proxy), `failed` (Discord refused the defer or it could not be sent; the claim was released so a worker can still answer), `read` (a worker read it in time), `answered` (a worker answered first), `late` (no decision in time, or Redis failed), `skipped` (the workers' registry does not allow it) or `dropped` (too many waiting). Served by the proxy's own `/metrics`.
+# TYPE rda_proxy_gateway_auto_defer_total counter
+rda_proxy_gateway_auto_defer_total{outcome="sent"} 0
+rda_proxy_gateway_auto_defer_total{outcome="failed"} 0
+rda_proxy_gateway_auto_defer_total{outcome="read"} 0
+rda_proxy_gateway_auto_defer_total{outcome="answered"} 0
+rda_proxy_gateway_auto_defer_total{outcome="late"} 1
+rda_proxy_gateway_auto_defer_total{outcome="skipped"} 0
+rda_proxy_gateway_auto_defer_total{outcome="dropped"} 0
+# HELP rda_proxy_gateway_shards Shards this proxy runs.
+# TYPE rda_proxy_gateway_shards gauge
+rda_proxy_gateway_shards 2
+# HELP rda_proxy_gateway_shards_connected Shards of this proxy with a gateway session.
+# TYPE rda_proxy_gateway_shards_connected gauge
+rda_proxy_gateway_shards_connected 1
+"#;
+
+    #[test]
+    fn the_served_text_is_pinned() {
+        let stats = GatewayStats::default();
+        stats.add_shard(3);
+        stats.add_shard(4);
+        stats.set_session(3, true);
+        stats.published(7);
+        stats.commands.count("sent");
+        stats.commands.count("sent");
+        stats.defer.count(super::super::defer::Outcome::Late);
+        let sorted = |text: &str| {
+            let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+            lines.sort_unstable();
+            lines
+        };
+        let text = stats.render();
+        assert_eq!(sorted(&text), sorted(SERVED), "{text}");
+    }
+
+    #[test]
+    fn rejected_commands_follow_the_readers_total() {
+        let stats = GatewayStats::default();
+        stats.commands.rejected(2);
+        stats.commands.rejected(5);
+        stats.commands.rejected(5);
+        let rejected = stats
+            .metrics
+            .value(metrics::PROXY_GATEWAY_COMMANDS_TOTAL, &["rejected"]);
+        assert_eq!(rejected, Some(5.0));
     }
 }

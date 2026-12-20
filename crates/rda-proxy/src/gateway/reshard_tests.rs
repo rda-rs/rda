@@ -159,11 +159,7 @@ async fn a_4011_reshards_and_a_restart_resumes_the_new_generation() {
         .unwrap();
     new[1].0.ready("new-1", "").await.unwrap();
     eventually("the proxy cut over", || {
-        proxy
-            .stats
-            .shard_metrics
-            .value(GATEWAY_SHARD_GENERATION, &[])
-            == Some(1.0)
+        proxy.stats.metrics.value(GATEWAY_SHARD_GENERATION, &[]) == Some(1.0)
     })
     .await;
     let generations = GenerationStore::new(Arc::new(store.clone()));
@@ -174,7 +170,7 @@ async fn a_4011_reshards_and_a_restart_resumes_the_new_generation() {
     assert_eq!(
         proxy
             .stats
-            .shard_metrics
+            .metrics
             .value(GATEWAY_RESHARDS_TOTAL, &["requested"]),
         Some(1.0)
     );

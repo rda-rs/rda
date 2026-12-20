@@ -148,6 +148,13 @@ impl Proxy {
         (proxy, tasks)
     }
 
+    /// Counts into `metrics` instead of counters of its own; call it
+    /// before the proxy serves.
+    pub(crate) fn with_metrics(mut self, metrics: Metrics) -> Self {
+        self.metrics = metrics;
+        self
+    }
+
     /// Adds invalid requests to `shared` too, and brakes on the larger of
     /// the local and the shared count.
     pub(crate) fn with_shared_counters(mut self, shared: Arc<dyn SharedCounters>) -> Self {
