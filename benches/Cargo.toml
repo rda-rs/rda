@@ -23,6 +23,8 @@ serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt", "time", "sync", "macros", "test-util"] }
 
 [dev-dependencies]
+# Frames as the shard hands them on, for the receive path benchmarks.
+bytes = { workspace = true }
 rda-cache = { workspace = true, features = ["snapshot"] }
 
 # The instruction-count benchmarks (`micro-gateway`, `micro-cache`) run under
@@ -41,6 +43,12 @@ harness = false
 [[bench]]
 name = "micro-cache"
 path = "micro/cache.rs"
+harness = false
+
+# Allocation counts with the counting allocator; runs on every platform.
+[[bench]]
+name = "micro-alloc"
+path = "micro/alloc.rs"
 harness = false
 
 [lints]

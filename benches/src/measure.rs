@@ -17,6 +17,8 @@ pub struct Heap {
     pub peak: u64,
     /// How many allocations the closure made.
     pub allocations: u64,
+    /// The bytes of all those allocations together, freed or not.
+    pub allocated: u64,
 }
 
 impl Heap {
@@ -34,6 +36,7 @@ pub fn heap<T>(f: impl FnOnce() -> T) -> (T, Heap) {
         current: info.bytes_current,
         peak: info.bytes_max,
         allocations: info.count_total,
+        allocated: info.bytes_total,
     };
     match output {
         Some(output) => (output, heap),
@@ -88,6 +91,8 @@ mod tests {
         assert_eq!(kept.len(), 4096);
         assert!(heap.retained() >= 4096);
         assert!(heap.peak >= 4096);
+        assert_eq!(heap.allocations, 1);
+        assert!(heap.allocated >= 4096);
     }
 
     #[test]
