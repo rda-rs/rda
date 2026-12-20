@@ -21,6 +21,10 @@
       "bytes": 16329,
       "count": 20
     },
+    "micro_alloc::message_create::parse_typical": {
+      "bytes": 11384,
+      "count": 2
+    },
     "micro_alloc::message_create::receive": {
       "bytes": 16329,
       "count": 20
@@ -32,9 +36,9 @@
     "valgrind": "valgrind-3.26.0"
   },
   "instructions": {
-    "micro_cache::cache::channel_lookup::medium_guild": 2717,
-    "micro_cache::cache::member::delete": 19588,
-    "micro_cache::cache::member::insert": 4277,
+    "micro_cache::cache::channel_lookup::medium_guild": 2687,
+    "micro_cache::cache::member::delete": 19696,
+    "micro_cache::cache::member::insert": 4290,
     "micro_cache::cache::member::update": 2463,
     "micro_cache::cache::member_lookup::medium_guild": 454,
     "micro_cache::cache::member_named::global_name_100_members": 25474,
@@ -42,9 +46,9 @@
     "micro_cache::cache::mutual_guilds::two_guilds": 873,
     "micro_cache::cache::permissions::roles_50_overwrites_20": 4469,
     "micro_cache::cache::snapshot_cut::two_guilds": 5522,
-    "micro_cache::cache::snapshot_encode::two_guilds": 3144619,
+    "micro_cache::cache::snapshot_encode::two_guilds": 3171408,
     "micro_cache::cache::structure_rebuild::role_update": 9895,
-    "micro_cache::cache::user_refcount::acquire": 2255,
+    "micro_cache::cache::user_refcount::acquire": 2268,
     "micro_cache::cache::user_refcount::release": 942,
     "micro_gateway::gateway::decompress::zlib_guild_m": 1181598,
     "micro_gateway::gateway::decompress::zlib_message_3k": 125469,

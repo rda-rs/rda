@@ -403,6 +403,39 @@ pub(crate) fn message_create() -> Vec<u8> {
     )
 }
 
+/// The `d` payload of a typical `MESSAGE_CREATE`: a short text message in
+/// a guild channel, with its author and member and no mentions, embeds,
+/// attachments, reactions or components. Written as text in the key order
+/// of Discord's example message, with the extra fields of the gateway
+/// event (`guild_id`, `member`) and today's user fields.
+// discord: developers/resources/message.mdx, "Example Message";
+// developers/events/gateway-events.mdx, "Message Create Extra Fields".
+pub(crate) fn typical_message_create() -> Vec<u8> {
+    let author = FIRST_MEMBER_ID + 13;
+    format!(
+        concat!(
+            r#"{{"attachments":[],"tts":false,"embeds":[],"timestamp":"{timestamp}","#,
+            r#""mention_everyone":false,"id":"1150000000123456831","pinned":false,"#,
+            r#""edited_timestamp":null,"author":{{"username":"member{name}","#,
+            r#""discriminator":"0","id":"{author}","avatar":"a1b2c3d4e5f60718293a4b5c6d7e8f90","#,
+            r#""global_name":"Member {name}","public_flags":0,"avatar_decoration_data":null,"#,
+            r#""primary_guild":null}},"mention_roles":[],"content":"See you at the meeting!","#,
+            r#""channel_id":"{channel}","mentions":[],"type":0,"flags":0,"components":[],"#,
+            r#""nonce":"1150000000123456830","guild_id":"{guild}","channel_type":0,"#,
+            r#""member":{{"roles":["{role}"],"premium_since":null,"pending":false,"nick":null,"#,
+            r#""mute":false,"joined_at":"{timestamp}","flags":0,"deaf":false,"#,
+            r#""communication_disabled_until":null,"banner":null,"avatar":null}}}}"#,
+        ),
+        timestamp = TIMESTAMP,
+        author = author,
+        channel = CHANNEL_ID,
+        guild = GUILD_ID,
+        role = FIRST_ROLE_ID + 4,
+        name = author % 100_000,
+    )
+    .into_bytes()
+}
+
 /// The `d` payload of a `MESSAGE_CREATE` of a short message, about 1 KB.
 pub(crate) fn small_message_create() -> Vec<u8> {
     json!({

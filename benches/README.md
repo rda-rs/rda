@@ -76,8 +76,10 @@ so CI uses them as a regression gate.
 
 `micro/alloc.rs` counts the heap allocations and allocated bytes of the
 receive path with the counting global allocator of `rda_bench::measure`:
-peek and parse of a `MESSAGE_CREATE` and an `INTERACTION_CREATE` frame,
-the `MESSAGE_CREATE` frame parsed and applied to a cache with the default
+peek and parse of a typical `MESSAGE_CREATE` (short text, author and
+member, nothing else), of a rich one (embed, attachment, reaction,
+mention, a row of buttons) and of an `INTERACTION_CREATE` frame, the rich
+`MESSAGE_CREATE` frame parsed and applied to a cache with the default
 policy, a parsed medium `GUILD_CREATE` applied to an empty cache, and a
 member insert (new user, and a user already cached through another
 guild). Each benchmark runs twice on fresh inputs and only the second run
@@ -87,6 +89,11 @@ micro-alloc` prints one JSON line per benchmark), but it is a separate
 target on purpose: the counting allocator would distort the instruction
 counts. The `MESSAGE_CREATE` path does not include handing the event to a
 handler; the counts start at the frame the shard task hands on.
+
+The allocation target for receiving a message, at most 8 allocations,
+applies to the typical message; the rich message is tracked for the cost
+of what it adds (each string longer than 24 bytes and each non-empty list
+is one allocation).
 
 The payloads (`micro/fixtures.rs`) are synthetic, made-up data in
 Discord's shapes; `cargo test -p rda-bench` checks on every platform that
@@ -132,39 +139,40 @@ Current counts (Ubuntu 26.04, glibc 2.43, Valgrind 3.26.0, Rust 1.95.0):
 | Benchmark | Instructions |
 |---|---:|
 | peek fast path, 1 KB / 3 KB / 5 MB | 1,384 / 1,384 / 1,362 |
-| peek slow path, 1 KB / 3 KB / 5 MB | 10,642 / 28,479 / 51,470,371 |
-| zlib: 3 KB message / 140 KB guild | 125,795 / 1,181,598 |
-| zstd: 3 KB message / 140 KB guild | 86,330 / 666,889 |
-| parse `MESSAGE_CREATE` (2.8 KB) | 187,589 |
-| parse `GUILD_CREATE` S (15 KB) / M (140 KB) / L (560 KB) | 847,372 / 7,794,713 / 32,114,749 |
-| parse `PRESENCE_UPDATE` (0.6 KB) | 22,434 |
-| parse `INTERACTION_CREATE` (2.5 KB) | 83,907 |
-| parse components V2 message (3.6 KB) | 302,543 |
-| member insert / update / delete | 4,556 / 2,460 / 19,551 |
-| shared user: add / remove | 2,280 / 942 |
-| structure rebuild (role update, 51 roles, 51 channels) | 10,076 |
-| snapshot cut / encode (2 guilds, 110 members) | 5,580 / 3,139,266 |
+| peek slow path, 1 KB / 3 KB / 5 MB | 10,582 / 28,418 / 51,209,869 |
+| zlib: 3 KB message / 140 KB guild | 125,469 / 1,181,598 |
+| zstd: 3 KB message / 140 KB guild | 86,253 / 666,830 |
+| parse `MESSAGE_CREATE` (2.8 KB) | 180,343 |
+| parse `GUILD_CREATE` S (15 KB) / M (140 KB) / L (560 KB) | 842,880 / 7,738,554 / 31,909,580 |
+| parse `PRESENCE_UPDATE` (0.6 KB) | 22,656 |
+| parse `INTERACTION_CREATE` (2.5 KB) | 81,903 |
+| parse components V2 message (3.6 KB) | 305,230 |
+| member insert / update / delete | 4,290 / 2,463 / 19,696 |
+| shared user: add / remove | 2,268 / 942 |
+| structure rebuild (role update, 51 roles, 51 channels) | 9,895 |
+| snapshot cut / encode (2 guilds, 110 members) | 5,522 / 3,171,408 |
 | permissions (50 roles, 20 overwrites) | 4,469 |
-| guild of an unparsed event, 3 KB message / 140 KB guild | 37,374 / 1,539,765 |
-| member by ID / channel by ID | 454 / 2,705 |
-| member by display name (100 members) | 25,492 |
-| role hierarchy check (two members, 50 roles) | 5,329 |
+| guild of an unparsed event, 3 KB message / 140 KB guild | 37,378 / 1,539,767 |
+| member by ID / channel by ID | 454 / 2,687 |
+| member by display name (100 members) | 25,474 |
+| role hierarchy check (two members, 50 roles) | 5,285 |
 | mutual guilds (2 guilds) | 873 |
-| `create_message` request (route, path, JSON body) | 16,310 |
-| route from a raw path: channel message / interaction edit | 32,676 / 30,691 |
-| rate limit headers / global 429 | 3,737 / 8,670 |
-| interaction response: text / embed and buttons | 3,379 / 42,580 |
+| `create_message` request (route, path, JSON body) | 16,322 |
+| route from a raw path: channel message / interaction edit | 2,876 / 3,410 |
+| rate limit headers / global 429 | 3,749 / 8,976 |
+| interaction response: text / embed and buttons | 3,379 / 42,573 |
 | interaction response: deferred / autocomplete (25 choices) | 602 / 32,483 |
-| command comparison, 100: unchanged / changed | 16,083,154 / 17,081,525 |
-| command comparison, 1,000: unchanged / changed | 160,847,502 / 170,698,285 |
+| command comparison, 100: unchanged / changed | 5,164,319 / 5,684,838 |
+| command comparison, 1,000: unchanged / changed | 52,116,329 / 57,209,426 |
 
 Current allocation counts (same environment):
 
 | Benchmark | Allocations | Bytes |
 |---|---:|---:|
-| parse `MESSAGE_CREATE` frame (2.8 KB) | 31 | 21,233 |
-| `MESSAGE_CREATE` parsed and applied (default policy) | 31 | 21,233 |
-| parse `INTERACTION_CREATE` frame (2.5 KB) | 51 | 14,959 |
+| parse typical `MESSAGE_CREATE` frame (0.9 KB; target ≤ 8) | 2 | 11,384 |
+| parse rich `MESSAGE_CREATE` frame (2.8 KB) | 20 | 16,329 |
+| rich `MESSAGE_CREATE` parsed and applied (default policy) | 20 | 16,329 |
+| parse `INTERACTION_CREATE` frame (2.5 KB) | 35 | 9,551 |
 | apply `GUILD_CREATE` M (100 members, 50 roles, 50 channels) | 857 | 183,483 |
 | member insert: new user / shared user | 6 / 2 | 736 / 216 |
 

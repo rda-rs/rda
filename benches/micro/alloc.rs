@@ -81,8 +81,24 @@ fn message_frame() -> Bytes {
 
 fn main() {
     let new_user = FIRST_MEMBER_ID + 10_000;
-    let benchmarks: [(&str, Heap); 6] = [
-        // Peek and parse of a 2.8 KB `MESSAGE_CREATE` frame.
+    let benchmarks: [(&str, Heap); 7] = [
+        // Peek and parse of a typical 0.9 KB `MESSAGE_CREATE` frame: short
+        // text, author and member, no embeds, attachments or components.
+        (
+            "message_create::parse_typical",
+            count(
+                || {
+                    frame(&fixtures::dispatch(
+                        "MESSAGE_CREATE",
+                        41,
+                        &fixtures::typical_message_create(),
+                    ))
+                },
+                parse,
+            ),
+        ),
+        // Peek and parse of a rich 2.8 KB `MESSAGE_CREATE` frame (embed,
+        // attachment, reaction, mention, a row of buttons).
         ("message_create::parse", count(message_frame, parse)),
         // The same frame parsed and applied to a cache with the default
         // policy: what the processing task does before dispatching it.

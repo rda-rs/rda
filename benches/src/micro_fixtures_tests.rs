@@ -28,6 +28,13 @@ fn payloads_parse_and_have_their_sizes() {
         parse(EventKind::MessageCreate, message),
         DispatchEvent::MessageCreate(_)
     ));
+    let typical = typical_message_create();
+    assert!((700..1_100).contains(&typical.len()), "{}", typical.len());
+    let DispatchEvent::MessageCreate(message) = parse(EventKind::MessageCreate, typical) else {
+        panic!("expected a message");
+    };
+    assert_eq!(message.content.as_str(), "See you at the meeting!");
+    assert!(message.member.is_some() && message.embeds.is_empty());
     let small = small_message_create();
     assert!((700..1_300).contains(&small.len()), "{}", small.len());
     parse(EventKind::MessageCreate, small);
