@@ -25,6 +25,27 @@ cargo test --workspace
 
 and build with the minimum supported Rust version (`cargo +1.95 build --workspace`).
 
+### Performance gate
+
+CI counts the instructions of the gateway and cache hot paths (peek,
+decompression, event parsing, member updates, permissions and more) under
+Valgrind and fails a pull request that makes one of them more than 3% slower
+than the committed baseline, `benches/micro/baseline.json`. To run the gate
+yourself you need Linux (WSL works) with Valgrind and the gungraun runner:
+
+```sh
+sudo apt-get install valgrind
+cargo install gungraun-runner --version 0.20.1 --locked
+cargo xtask bench-gate
+```
+
+If a change makes code faster, or a slowdown is intended, update the baseline
+with `cargo xtask bench-gate --update` and commit it with the change, saying
+why in the pull request. Counts depend on the compiler and the C library, so
+measure on Ubuntu 26.04 with Rust 1.95.0 (what CI uses), or take the counts
+from the `bench-gate` artifact of the CI run. See `benches/README.md` for
+details.
+
 ## Guidelines
 
 - **Keep pull requests small**: about 400 lines of hand-written code at most

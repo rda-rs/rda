@@ -1,7 +1,9 @@
 # rda-bench
 
 RDA's large-scale simulation and benchmarks. Internal crate, never
-published. Everything runs from one binary:
+published. The instruction-count benchmarks of the CI gate are bench
+targets ([below](#instruction-counts-micro-gateway-micro-cache)); the
+simulation and the other benchmarks run from one binary:
 
 ```sh
 cargo run --release -p rda-bench -- help
@@ -28,6 +30,82 @@ nightly and on demand in the **Benchmarks** workflow
 (`.github/workflows/bench.yml`, with Redis and Postgres service
 containers), which uploads the JSON files as an artifact. Choose `full`
 when starting it by hand for the large sizes.
+
+## Instruction counts (`micro-gateway`, `micro-cache`)
+
+Two bench targets count the instructions of the hot paths under
+Valgrind's Callgrind with [gungraun](https://crates.io/crates/gungraun)
+(formerly iai-callgrind). Every benchmark runs once, in its own process;
+setup (building payloads, filling the cache) is not counted. The counts
+are exact and repeatable, unlike wall-clock times on shared CI machines,
+so CI uses them as a regression gate.
+
+- `micro-gateway` (`micro/gateway.rs`): the peek scanner's fast path
+  (`t`, `s` and `op` before `d`) and slow path (`d` first, the payload is
+  stepped over) for a 1 KB and a 3 KB `MESSAGE_CREATE` and a 5 MB
+  `GUILD_CREATE`; zlib-stream and zstd-stream decompression of a 3 KB
+  message and a 140 KB guild by a warm decompressor; parsing
+  `MESSAGE_CREATE`, `GUILD_CREATE` (small, medium, large),
+  `PRESENCE_UPDATE`, `INTERACTION_CREATE` and a components V2 message.
+- `micro-cache` (`micro/cache.rs`): member insert, update and delete
+  (the delete also drops the member's user), adding and removing a member
+  whose user is shared with another guild (reference counting only), the
+  copy-on-write rebuild of a guild's structure on a role update, the
+  snapshot cut and its encoding, and a member's permissions in a channel
+  (50 roles, 10 of them the member's, 20 overwrites).
+
+The payloads (`micro/fixtures.rs`) are synthetic, made-up data in
+Discord's shapes; `cargo test -p rda-bench` checks on every platform that
+each one parses without a single tolerated degradation and applies to the
+cache.
+
+### The gate
+
+```sh
+# Linux only (WSL works): Valgrind and the runner matching the gungraun crate
+sudo apt-get install valgrind
+cargo install gungraun-runner --version 0.20.1 --locked
+
+cargo xtask bench-gate            # measure and compare with the baseline
+cargo xtask bench-gate --update   # measure and rewrite the baseline
+```
+
+The gate compares every count with `micro/baseline.json` and fails when a
+benchmark needs more than 3% more instructions, and at least 100 more (the
+cache benchmarks vary by up to about 50 instructions between runs because
+hash maps are seeded randomly). It also fails when a benchmark was added or
+removed without updating the baseline. Improvements beyond 3% pass with a
+note: update the baseline then, so the gate stays tight. Every run writes
+its counts to `target/bench-gate/current.json` in the baseline's format.
+
+Counts include the C library's allocator and depend on the compiler, so a
+baseline only fits the environment it was measured in. The baseline
+records it (Rust, Valgrind and glibc versions) and the gate warns when the
+current one differs. The **Instruction-count benchmarks** CI job runs in an
+`ubuntu:26.04` container with Rust 1.95.0, matching the committed baseline,
+and uploads `current.json` as the `bench-gate` artifact. To update the
+baseline, run `--update` in the same environment (WSL with Ubuntu 26.04
+works), or copy the artifact of a CI run over `micro/baseline.json`.
+Change the CI job, the Rust version and the baseline together.
+
+Current counts (Ubuntu 26.04, glibc 2.43, Valgrind 3.26.0, Rust 1.95.0):
+
+| Benchmark | Instructions |
+|---|---:|
+| peek fast path, 1 KB / 3 KB / 5 MB | 1,384 / 1,384 / 1,362 |
+| peek slow path, 1 KB / 3 KB / 5 MB | 10,588 / 28,416 / 51,209,869 |
+| zlib: 3 KB message / 140 KB guild | 125,795 / 1,181,598 |
+| zstd: 3 KB message / 140 KB guild | 86,330 / 666,889 |
+| parse `MESSAGE_CREATE` (2.8 KB) | 187,589 |
+| parse `GUILD_CREATE` S (15 KB) / M (140 KB) / L (560 KB) | 847,372 / 7,794,713 / 32,114,749 |
+| parse `PRESENCE_UPDATE` (0.6 KB) | 22,434 |
+| parse `INTERACTION_CREATE` (2.5 KB) | 83,907 |
+| parse components V2 message (3.6 KB) | 302,543 |
+| member insert / update / delete | 4,569 / 2,475 / 19,515 |
+| shared user: add / remove | 2,267 / 955 |
+| structure rebuild (role update, 51 roles, 51 channels) | 10,076 |
+| snapshot cut / encode (2 guilds, 110 members) | 5,581 / 3,126,569 |
+| permissions (50 roles, 20 overwrites) | 4,469 |
 
 ## Shard simulation (`shards`)
 

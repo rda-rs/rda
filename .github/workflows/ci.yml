@@ -190,6 +190,47 @@ jobs:
       # seconds); the full benchmarks run in the Benchmarks workflow.
       - run: cargo +stable test -p rda-bench
 
+  bench-gate:
+    name: Instruction-count benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The micro-gateway and micro-cache benchmarks under Valgrind, compared
+    # with benches/micro/baseline.json (fails on +3%). The counts include
+    # glibc's allocator and depend on the compiler, so the job runs in the
+    # distribution and with the Rust version the baseline was measured
+    # with; update all three together.
+    container: ubuntu:26.04
+    env:
+      # Docker's seccomp profile refuses to switch ASLR off (`setarch -R`);
+      # the counts do not depend on it.
+      GUNGRAUN_ALLOW_ASLR: "yes"
+    steps:
+      - name: Install Valgrind and the build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential ca-certificates cmake curl git valgrind
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust 1.95.0
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain 1.95.0
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The runner must match the version of the gungraun crate in Cargo.lock.
+      - run: cargo install gungraun-runner --version 0.20.1 --locked
+      - run: cargo xtask bench-gate
+      # The measured counts in the baseline's format, to inspect a failure
+      # or to take over as the new baseline.
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-gate
+          path: target/bench-gate/current.json
+          if-no-files-found: ignore
+
   layers:
     name: Crate layering and generated code
     runs-on: ubuntu-latest
