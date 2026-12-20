@@ -94,7 +94,9 @@ mod token;
 pub use bearer::{BearerRequest, ListMyGuilds, OAuthHttp};
 pub use client::{ExchangeCode, OAuth, OAuthBuilder, TokenError, TokenRequest};
 pub(crate) use client::{REVOKE, TOKEN};
-pub use linked_roles::{LinkedRolesError, RoleConnection, RoleConnectionMetadata};
+pub use linked_roles::{
+    LinkedRolesError, RoleConnection, RoleConnectionMetadata, validate_records,
+};
 
 pub(crate) use pkce::base64;
 pub use pkce::{

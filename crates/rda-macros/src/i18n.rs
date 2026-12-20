@@ -14,7 +14,7 @@ use syn::parse::{Parse, ParseStream};
 use syn::{Ident, LitStr, Path as SynPath, Token};
 
 // discord: developers/reference.mdx, "Locales".
-const DISCORD_LOCALES: [&str; 32] = [
+pub(crate) const DISCORD_LOCALES: [&str; 32] = [
     "id", "da", "de", "en-GB", "en-US", "es-ES", "es-419", "fr", "hr", "it", "lt", "hu", "nl",
     "no", "pl", "pt-BR", "ro", "fi", "sv-SE", "vi", "tr", "cs", "el", "bg", "ru", "uk", "hi", "th",
     "zh-CN", "ja", "zh-TW", "ko",

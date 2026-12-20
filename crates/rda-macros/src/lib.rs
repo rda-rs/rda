@@ -15,6 +15,7 @@ mod i18n;
 mod job;
 mod main_fn;
 mod modal;
+mod role_metadata;
 mod settings;
 mod skus;
 mod task;
@@ -43,6 +44,13 @@ pub fn command(
 #[proc_macro_derive(Choice, attributes(choice))]
 pub fn derive_choice(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     choice::expand(input.into()).into()
+}
+
+/// Makes a struct the values of an application's linked roles; see
+/// `rda::RoleConnectionMetadata` for the documentation.
+#[proc_macro_derive(RoleConnectionMetadata, attributes(meta))]
+pub fn derive_role_connection_metadata(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    role_metadata::expand(input.into()).into()
 }
 
 /// Makes a struct a group of options; see `rda::Args` for the
