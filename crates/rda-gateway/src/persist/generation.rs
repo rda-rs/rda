@@ -13,18 +13,30 @@
 //!   new generation among themselves without talking to each other.
 //! - [`GenerationWatch`]: follows the record, so every process learns of a
 //!   requested generation and of the cut-over, and gives up a preparation
-//!   that missed its deadline.
+//!   that missed its deadline; [`GenerationSteps`] turns what changed into
+//!   the [`GenerationStep`]s a process acts on ([`steps`]).
+//! - [`ReadyWatch`]: the frame filter of a process's new shards, which
+//!   holds them until the cut-over and tells when each received `READY`,
+//!   and [`report_ready`], which then reports them in the record.
+//! - [`GENERATION_EPOCHS`]: keeps the session epochs of two generations
+//!   apart.
 //!
 //! The hand-over itself (starting the new shards with their events
 //! withheld from handlers until the cut-over, then closing the old ones
 //! after a grace period) is up to the owner of the shards.
 
-use std::sync::Arc;
+use std::collections::{HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use rda_base::time::Clock;
 use rda_store::generation::{GenerationRecord, GenerationStore};
 use rda_store::identify::IDENTIFY_INTERVAL;
+use tokio::sync::Notify;
+
+use crate::shard::overlap::{FrameFilter, Overlap};
+use crate::shard::peek::peek;
 
 /// How often a [`GenerationWatch`] reads the record: once a second.
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -239,6 +251,282 @@ impl GenerationWatch {
     }
 }
 
+/// Session epochs reserved for each generation: the shards of generation
+/// `g` count their session epochs up from `g * GENERATION_EPOCHS`
+/// (`ShardOptions::epoch_base`).
+///
+/// An event's position in a shard's sessions, `(epoch, seq)`, then never
+/// repeats across generations: shard 0 of the old and of the new
+/// generation run different sessions, and a cache that orders events by
+/// that position applies the new generation's events above every event of
+/// the old one, unless an old shard started more than this many sessions.
+pub const GENERATION_EPOCHS: u64 = 1 << 16;
+
+/// What changed in the generation record, as a process acts on it; see
+/// [`steps`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GenerationStep {
+    /// Generation `generation` with `total` shards is being prepared:
+    /// start this process's part of it, held.
+    Prepare {
+        /// The generation's number.
+        generation: u64,
+        /// Its shard count.
+        total: u32,
+    },
+    /// Generation `generation` with `total` shards took over: release this
+    /// process's part of it and retire the old generation after
+    /// [`DEFAULT_CUTOVER_GRACE`].
+    CutOver {
+        /// The generation's number.
+        generation: u64,
+        /// Its shard count.
+        total: u32,
+    },
+    /// The preparation of generation `generation` was given up: stop this
+    /// process's part of it.
+    Abandoned {
+        /// The generation's number.
+        generation: u64,
+    },
+}
+
+/// The steps that lead from record `last` (the one a process acted on
+/// last; `None` before the first) to record `now`, in order.
+///
+/// A process that missed a whole preparation sees the cut-over alone, and
+/// one that also missed the cut-over sees the cut-over followed by the next
+/// preparation. Ready reports change nothing a process acts on.
+///
+/// # Examples
+///
+/// ```
+/// use rda_gateway::persist::generation::{GenerationStep, steps};
+/// use rda_store::generation::GenerationRecord;
+///
+/// let stable = GenerationRecord::new(0, 4);
+/// let done = GenerationRecord::new(1, 8);
+/// assert_eq!(
+///     steps(Some(&stable), &done),
+///     [GenerationStep::CutOver { generation: 1, total: 8 }]
+/// );
+/// assert!(steps(Some(&done), &done).is_empty());
+/// ```
+pub fn steps(last: Option<&GenerationRecord>, now: &GenerationRecord) -> Vec<GenerationStep> {
+    let mut steps = Vec::new();
+    let last_generation = last.map_or(now.generation, |last| last.generation);
+    let last_next = last.and_then(|last| last.next.as_ref());
+    if now.generation > last_generation {
+        steps.push(GenerationStep::CutOver {
+            generation: now.generation,
+            total: now.total,
+        });
+    } else if let Some(next) = last_next
+        && now
+            .next
+            .as_ref()
+            .is_none_or(|now| now.generation != next.generation)
+    {
+        steps.push(GenerationStep::Abandoned {
+            generation: next.generation,
+        });
+    }
+    if let Some(next) = &now.next
+        && last_next.is_none_or(|last| last.generation != next.generation)
+    {
+        steps.push(GenerationStep::Prepare {
+            generation: next.generation,
+            total: next.total,
+        });
+    }
+    steps
+}
+
+/// The frame filter of a new generation's shards: it notices when each of
+/// them received `READY`, holds the generation until it is
+/// [released](Self::release), and then deduplicates through an
+/// [`Overlap`].
+///
+/// While held, every dispatch passes but `INTERACTION_CREATE`: the owner
+/// of the shards withholds the events from its handlers (or its broker)
+/// while the cache still fills, and an interaction must be answered once,
+/// by the generation serving its guild; two sessions covering a guild both
+/// receive it. The overlap only sees the generation's frames once it is
+/// released, so a withheld copy never suppresses the copy the serving
+/// generation delivers.
+///
+/// A watch made with [`new`](Self::new) is never held: every frame goes to
+/// the overlap at once (a generation that replaces the old one in one
+/// process, with the overlap open from the start).
+#[derive(Debug)]
+pub struct ReadyWatch {
+    overlap: Overlap,
+    total: usize,
+    ready: Mutex<HashSet<u32>>,
+    notify: Notify,
+    held: Option<AtomicBool>,
+}
+
+impl ReadyWatch {
+    /// A watch for `shards` shards that passes their frames to `overlap`.
+    pub fn new(overlap: Overlap, shards: u32) -> Self {
+        Self::with_hold(overlap, shards, None)
+    }
+
+    /// A watch for `shards` shards, held until [`release`](Self::release).
+    pub fn held(overlap: Overlap, shards: u32) -> Self {
+        Self::with_hold(overlap, shards, Some(AtomicBool::new(true)))
+    }
+
+    fn with_hold(overlap: Overlap, shards: u32, held: Option<AtomicBool>) -> Self {
+        Self {
+            overlap,
+            total: usize::try_from(shards).unwrap_or(usize::MAX),
+            ready: Mutex::default(),
+            notify: Notify::new(),
+            held,
+        }
+    }
+
+    /// Ends the hold: from now on the frames go to the overlap, and
+    /// [`is_held`](Self::is_held) is false. Does nothing on a watch that
+    /// was never held.
+    pub fn release(&self) {
+        if let Some(held) = &self.held {
+            held.store(false, Ordering::Release);
+        }
+    }
+
+    /// Whether the generation is still held: its events must not reach a
+    /// handler or a broker.
+    pub fn is_held(&self) -> bool {
+        self.held
+            .as_ref()
+            .is_some_and(|held| held.load(Ordering::Acquire))
+    }
+
+    /// How many of the shards received `READY` so far.
+    pub fn ready_shards(&self) -> usize {
+        self.ready
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+
+    /// Waits until every shard received `READY`. A shard counts once,
+    /// however many sessions it starts.
+    pub async fn all_ready(&self) {
+        loop {
+            let notified = self.notify.notified();
+            if self.ready_shards() >= self.total {
+                return;
+            }
+            notified.await;
+        }
+    }
+}
+
+impl FrameFilter for ReadyWatch {
+    fn admit(&self, shard: u32, frame: &[u8]) -> bool {
+        let name = peek(frame)
+            .ok()
+            .and_then(|envelope| envelope.event_name(frame));
+        // discord: discord-api-docs developers/events/gateway.mdx: READY
+        // is the first dispatch of a new session.
+        if name == Some(b"READY".as_slice()) {
+            let mut ready = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
+            if ready.insert(shard) && ready.len() >= self.total {
+                self.notify.notify_waiters();
+            }
+        }
+        if self.is_held() {
+            return name != Some(b"INTERACTION_CREATE".as_slice());
+        }
+        self.overlap.admit(shard, frame)
+    }
+}
+
+/// A [`GenerationWatch`] turned into the [`steps`] a process acts on, one
+/// at a time.
+///
+/// Start it at the record the process read before starting its shards
+/// ([`start_at`](Self::start_at)): a generation being prepared then shows
+/// up as the first [`GenerationStep::Prepare`].
+#[derive(Debug)]
+pub struct GenerationSteps {
+    watch: GenerationWatch,
+    last: Option<GenerationRecord>,
+    pending: VecDeque<GenerationStep>,
+}
+
+impl GenerationSteps {
+    /// The steps of the record `watch` follows.
+    pub fn new(watch: GenerationWatch) -> Self {
+        Self {
+            watch,
+            last: None,
+            pending: VecDeque::new(),
+        }
+    }
+
+    /// Counts the process as running the generation `record` serves (but
+    /// not a generation it prepares), forgetting the steps not yet taken:
+    /// the next step reports any preparation under way.
+    pub fn start_at(&mut self, record: &GenerationRecord) {
+        self.last = Some(GenerationRecord::new(record.generation, record.total));
+        self.pending.clear();
+    }
+
+    /// The record as last seen, if any.
+    pub fn last(&self) -> Option<&GenerationRecord> {
+        self.last.as_ref()
+    }
+
+    /// Waits for the next step. Cancel-safe: a step is only taken out
+    /// when it is returned.
+    pub async fn next(&mut self) -> GenerationStep {
+        loop {
+            if let Some(step) = self.pending.pop_front() {
+                return step;
+            }
+            let now = self.watch.changed().await;
+            self.pending.extend(steps(self.last.as_ref(), &now));
+            self.last = Some(now);
+        }
+    }
+}
+
+/// Waits until `watch` saw each shard of `start..end` (this process's part
+/// of generation `generation`) receive `READY`, then reports them ready in
+/// `store`, retrying every second while the store cannot be reached. The
+/// report that completes the generation cuts it over.
+pub async fn report_ready(
+    store: &GenerationStore,
+    generation: u64,
+    start: u32,
+    end: u32,
+    watch: &ReadyWatch,
+    clock: &dyn Clock,
+) {
+    watch.all_ready().await;
+    tracing::info!(
+        generation,
+        start,
+        end,
+        "this process's new shards are connected; reporting them ready"
+    );
+    loop {
+        match store.mark_ready(generation, start, end).await {
+            Ok(_) => return,
+            Err(error) => {
+                tracing::warn!(%error, generation, "cannot report the new shards ready; trying again");
+                clock.sleep(Duration::from_secs(1)).await;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rda_base::time::Wall;
@@ -290,5 +578,100 @@ mod tests {
         clock.advance(Duration::from_secs(10)).await;
         assert_eq!(watch.changed().await, GenerationRecord::new(0, 4));
         assert_eq!(store.load(4).await.unwrap(), GenerationRecord::new(0, 4));
+    }
+
+    const LEAD: Duration = Duration::from_secs(60);
+
+    #[tokio::test(start_paused = true)]
+    async fn steps_follow_the_record() {
+        let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(1)));
+        let store = GenerationStore::new(Arc::new(Memory::new(clock)));
+        let stable = store.load(4).await.unwrap();
+        assert_eq!(steps(None, &stable), []);
+        assert_eq!(steps(Some(&stable), &stable), []);
+        let prepared = store.request(&stable, 8, LEAD).await.unwrap().record;
+        let prepare = GenerationStep::Prepare {
+            generation: 1,
+            total: 8,
+        };
+        assert_eq!(steps(None, &prepared), [prepare]);
+        assert_eq!(steps(Some(&stable), &prepared), [prepare]);
+        let half = store.mark_ready(1, 0, 4).await.unwrap().record;
+        assert_eq!(steps(Some(&prepared), &half), [], "a ready report");
+        let abandoned = store.abort(1).await.unwrap().record;
+        assert_eq!(
+            steps(Some(&half), &abandoned),
+            [GenerationStep::Abandoned { generation: 1 }]
+        );
+        let again = store.request(&abandoned, 8, LEAD).await.unwrap().record;
+        let done = store.mark_ready(1, 0, 8).await.unwrap().record;
+        let cut_over = GenerationStep::CutOver {
+            generation: 1,
+            total: 8,
+        };
+        assert_eq!(steps(Some(&again), &done), [cut_over]);
+        // A process that missed the preparation sees the cut-over alone;
+        // one that missed the cut-over too sees the next preparation after it.
+        assert_eq!(steps(Some(&stable), &done), [cut_over]);
+        let next = store.request(&done, 16, LEAD).await.unwrap().record;
+        assert_eq!(
+            steps(Some(&stable), &next),
+            [
+                cut_over,
+                GenerationStep::Prepare {
+                    generation: 2,
+                    total: 16
+                }
+            ]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn steps_start_at_the_generation_a_process_serves() {
+        let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(1)));
+        let store = GenerationStore::new(Arc::new(Memory::new(Arc::clone(&clock))));
+        let stable = store.load(4).await.unwrap();
+        let prepared = store.request(&stable, 8, LEAD).await.unwrap().record;
+        let mut steps = GenerationSteps::new(GenerationWatch::new(store, clock, 4));
+        steps.start_at(&prepared);
+        assert_eq!(
+            steps.next().await,
+            GenerationStep::Prepare {
+                generation: 1,
+                total: 8
+            }
+        );
+        assert_eq!(steps.last(), Some(&prepared));
+    }
+
+    /// A dispatch frame named `name`.
+    fn frame(name: &str) -> Vec<u8> {
+        format!(r#"{{"op":0,"s":1,"t":"{name}","d":{{}}}}"#).into_bytes()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_held_watch_counts_ready_shards_and_withholds_interactions() {
+        let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(1)));
+        let overlap = Overlap::new(clock, Duration::from_secs(30));
+        overlap.open();
+        let watch = ReadyWatch::held(overlap, 2);
+        assert!(watch.is_held());
+        assert!(watch.admit(0, &frame("READY")));
+        assert!(watch.admit(0, &frame("READY")), "counted once");
+        assert_eq!(watch.ready_shards(), 1);
+        assert!(!watch.admit(1, &frame("INTERACTION_CREATE")));
+        assert!(
+            watch.admit(1, &frame("MESSAGE_CREATE")),
+            "not deduplicated while held"
+        );
+        assert!(watch.admit(1, &frame("READY")));
+        watch.all_ready().await;
+        watch.release();
+        assert!(!watch.is_held());
+        assert!(watch.admit(1, &frame("MESSAGE_CREATE")));
+        assert!(
+            !watch.admit(0, &frame("MESSAGE_CREATE")),
+            "the overlap drops the second copy once released"
+        );
     }
 }

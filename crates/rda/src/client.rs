@@ -3779,13 +3779,14 @@ impl Client {
                             }
                         }
                         coordinate::Step::Prepare { generation, .. }
-                        | coordinate::Step::CutOver { generation, .. } => {
-                            if generation > current + 1 {
-                                let error = coordinate::left_behind(current, generation);
-                                tracing::error!(error = %error.message, "cannot reshard");
-                                break Some(error.reason);
-                            }
+                        | coordinate::Step::CutOver { generation, .. }
+                            if generation > current + 1 =>
+                        {
+                            let error = coordinate::left_behind(current, generation);
+                            tracing::error!(error = %error.message, "cannot reshard");
+                            break Some(error.reason);
                         }
+                        _ => {}
                     }
                 }
                 acquired = async { acquiring.as_mut().expect("guarded").await },

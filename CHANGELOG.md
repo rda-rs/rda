@@ -61,6 +61,12 @@ All crates in the workspace share one version and one changelog.
   `GenerationWatch` follows the shared generation record and gives up a
   preparation past its deadline. New metrics
   `rda_gateway_shard_generation` and `rda_gateway_reshards_total{outcome}`.
+  `GenerationSteps` and `steps` turn record changes into the
+  `GenerationStep`s a process acts on (prepare, cut over, abandoned),
+  `ReadyWatch` holds a process's new shards until the cut-over and
+  tells when each received `READY` (`report_ready` then reports them),
+  and `GENERATION_EPOCHS` keeps the session epochs of two generations
+  apart.
 
 - The processes of a bot that share a store (Redis or PostgreSQL) share
   one daily session start count: `rda_store::identify::SessionStartLedger`

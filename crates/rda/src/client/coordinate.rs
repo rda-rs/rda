@@ -31,18 +31,17 @@
 //! cut-over the old shards close with code 1000 and their leases are
 //! released.
 
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
+pub(super) use rda_gateway::persist::generation::GenerationStep as Step;
 use rda_gateway::persist::generation::{
-    DEFAULT_CUTOVER_GRACE, GenerationWatch, next_total, preparation_lead, rescale,
+    DEFAULT_CUTOVER_GRACE, GenerationSteps, GenerationWatch, next_total, preparation_lead, rescale,
 };
 use rda_gateway::shard::close::FatalReason;
 use rda_gateway::shard::control::{self, ShardHandle};
-
 use rda_gateway::shard::identify::SessionStartGate;
 use rda_gateway::shard::overlap::{DEFAULT_OVERLAP_WINDOW, Overlap};
 use rda_http::client::Http;
@@ -55,17 +54,6 @@ use crate::config::ShardRange;
 /// How long a failed request for a new generation waits before trying
 /// again.
 const RETRY_AFTER: Duration = Duration::from_secs(10);
-
-/// What changed in the generation record, as a process acts on it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Step {
-    /// Generation `generation` with `total` shards is being prepared.
-    Prepare { generation: u64, total: u32 },
-    /// Generation `generation` with `total` shards took over.
-    CutOver { generation: u64, total: u32 },
-    /// The preparation of generation `generation` was given up.
-    Abandoned { generation: u64 },
-}
 
 /// The leases of this process's part of a generation being prepared, once
 /// taken: `None` when the client stopped first. Without persisted
@@ -94,45 +82,12 @@ pub(super) fn wanted(
         .filter(|(generation, _)| *generation == current + 1)
 }
 
-/// The steps that lead from record `last` to record `now`, in order.
-fn steps(last: Option<&GenerationRecord>, now: &GenerationRecord) -> Vec<Step> {
-    let mut steps = Vec::new();
-    let last_generation = last.map_or(now.generation, |last| last.generation);
-    let last_next = last.and_then(|last| last.next.as_ref());
-    if now.generation > last_generation {
-        steps.push(Step::CutOver {
-            generation: now.generation,
-            total: now.total,
-        });
-    } else if let Some(next) = last_next
-        && now
-            .next
-            .as_ref()
-            .is_none_or(|now| now.generation != next.generation)
-    {
-        steps.push(Step::Abandoned {
-            generation: next.generation,
-        });
-    }
-    if let Some(next) = &now.next
-        && last_next.is_none_or(|last| last.generation != next.generation)
-    {
-        steps.push(Step::Prepare {
-            generation: next.generation,
-            total: next.total,
-        });
-    }
-    steps
-}
-
 /// One process's part in resharding across processes.
 pub(super) struct Coordinator {
     store: GenerationStore,
-    watch: GenerationWatch,
+    steps: GenerationSteps,
     /// The shard range the process was configured with.
     configured: ShardRange,
-    last: Option<GenerationRecord>,
-    pending: VecDeque<Step>,
 }
 
 impl Coordinator {
@@ -144,11 +99,13 @@ impl Coordinator {
         configured: ShardRange,
     ) -> Self {
         Self {
-            watch: GenerationWatch::new(store.clone(), clock, configured.total()),
+            steps: GenerationSteps::new(GenerationWatch::new(
+                store.clone(),
+                clock,
+                configured.total(),
+            )),
             store,
             configured,
-            last: None,
-            pending: VecDeque::new(),
         }
     }
 
@@ -166,7 +123,7 @@ impl Coordinator {
     /// The store's error when the record cannot be read.
     pub(super) async fn start(&mut self) -> Result<GenerationRecord, rda_store::StoreError> {
         let record = self.store.load(self.configured.total()).await?;
-        self.last = Some(GenerationRecord::new(record.generation, record.total));
+        self.steps.start_at(&record);
         Ok(record)
     }
 
@@ -190,19 +147,12 @@ impl Coordinator {
 
     /// Waits for the next change of the record that the process acts on.
     pub(super) async fn step(&mut self) -> Step {
-        loop {
-            if let Some(step) = self.pending.pop_front() {
-                return step;
-            }
-            let now = self.watch.changed().await;
-            self.pending.extend(steps(self.last.as_ref(), &now));
-            self.last = Some(now);
-        }
+        self.steps.next().await
     }
 
     /// The record as last seen.
     pub(super) fn last(&self) -> Option<&GenerationRecord> {
-        self.last.as_ref()
+        self.steps.last()
     }
 
     /// Asks for the generation after `seen`, with the shard count Discord
@@ -360,24 +310,15 @@ pub(super) fn report_ready(
 ) {
     let stop = stop.clone();
     let report = async move {
-        watch.all_ready().await;
-        tracing::info!(
+        rda_gateway::persist::generation::report_ready(
+            &store,
             generation,
-            shards = %slice,
-            "this process's new shards are connected; reporting them ready"
-        );
-        loop {
-            match store
-                .mark_ready(generation, slice.start(), slice.end())
-                .await
-            {
-                Ok(_) => return,
-                Err(error) => {
-                    tracing::warn!(%error, generation, "cannot report the new shards ready; trying again");
-                    clock.sleep(Duration::from_secs(1)).await;
-                }
-            }
-        }
+            slice.start(),
+            slice.end(),
+            &watch,
+            &*clock,
+        )
+        .await;
     };
     // Tracked: it ends with the report or when the generation stops.
     let _ = tracker.spawn(async move {
@@ -489,52 +430,6 @@ mod tests {
     use rda_store::Memory;
 
     use super::*;
-
-    const LEAD: Duration = Duration::from_secs(60);
-
-    #[tokio::test(start_paused = true)]
-    async fn steps_follow_the_record() {
-        let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(1)));
-        let store = GenerationStore::new(Arc::new(Memory::new(clock)));
-        let stable = store.load(4).await.unwrap();
-        assert_eq!(steps(None, &stable), []);
-        assert_eq!(steps(Some(&stable), &stable), []);
-        let prepared = store.request(&stable, 8, LEAD).await.unwrap().record;
-        let prepare = Step::Prepare {
-            generation: 1,
-            total: 8,
-        };
-        assert_eq!(steps(None, &prepared), [prepare]);
-        assert_eq!(steps(Some(&stable), &prepared), [prepare]);
-        let half = store.mark_ready(1, 0, 4).await.unwrap().record;
-        assert_eq!(steps(Some(&prepared), &half), [], "a ready report");
-        let abandoned = store.abort(1).await.unwrap().record;
-        assert_eq!(
-            steps(Some(&half), &abandoned),
-            [Step::Abandoned { generation: 1 }]
-        );
-        let again = store.request(&abandoned, 8, LEAD).await.unwrap().record;
-        let done = store.mark_ready(1, 0, 8).await.unwrap().record;
-        let cut_over = Step::CutOver {
-            generation: 1,
-            total: 8,
-        };
-        assert_eq!(steps(Some(&again), &done), [cut_over]);
-        // A process that missed the preparation sees the cut-over alone;
-        // one that missed the cut-over too sees the next preparation after it.
-        assert_eq!(steps(Some(&stable), &done), [cut_over]);
-        let next = store.request(&done, 16, LEAD).await.unwrap().record;
-        assert_eq!(
-            steps(Some(&stable), &next),
-            [
-                cut_over,
-                Step::Prepare {
-                    generation: 2,
-                    total: 16
-                }
-            ]
-        );
-    }
 
     #[tokio::test(start_paused = true)]
     async fn a_process_runs_its_scaled_share() {

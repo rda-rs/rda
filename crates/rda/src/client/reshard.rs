@@ -23,35 +23,28 @@
 //!    closes; the new generation's cache positions are above every
 //!    position of the old one.
 
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, PoisonError};
 
 use rda_base::metrics::MetricsSink as _;
 use rda_gateway::dispatch::{Dispatch, Envelope, Overflow};
-use rda_gateway::persist::generation::next_total;
+pub(super) use rda_gateway::persist::generation::ReadyWatch;
+use rda_gateway::persist::generation::{GENERATION_EPOCHS, next_total};
 use rda_gateway::pipeline::process;
 use rda_gateway::shard::close::FatalReason;
 use rda_gateway::shard::control::{self, ShardHandle};
 use rda_gateway::shard::identify::SessionStartGate;
 use rda_gateway::shard::interaction::InteractionSender;
 use rda_gateway::shard::overlap::{FrameFilter, Overlap};
-use rda_gateway::shard::peek::peek;
 use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
 use rda_http::client::Http;
 use rda_rt::tokio::{Cancellation, TaskTracker};
 use rda_store::identify::IdentifyQueue;
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::mpsc;
 
 use super::Inner;
 use crate::config::ShardRange;
-
-/// Session epochs reserved for each generation: generation `g` counts its
-/// shards' epochs up from `g * GENERATION_EPOCHS`, so its cache positions
-/// are above the old generation's unless an old shard started more than
-/// this many sessions.
-pub(super) const GENERATION_EPOCHS: u64 = 1 << 16;
 
 /// A shard's exit, with the generation it belonged to and its number.
 pub(super) type Exit = (u64, u32, ShardExit);
@@ -130,17 +123,15 @@ impl Launcher {
         range: ShardRange,
         configure: &mut dyn FnMut(u32, &mut ShardOptions),
     ) -> (Generation, Arc<ReadyWatch>) {
-        let hold = Arc::new(AtomicBool::new(false));
-        let watch = Arc::new(ReadyWatch::new(
+        let watch = Arc::new(ReadyWatch::held(
             self.overlap.clone(),
             range.end() - range.start(),
-            Some(Arc::clone(&hold)),
         ));
         let generation = self.launch_with(
             number,
             range,
             Arc::clone(&watch) as Arc<dyn FrameFilter>,
-            Some(hold),
+            Some(Arc::clone(&watch)),
             configure,
         );
         (generation, watch)
@@ -151,7 +142,7 @@ impl Launcher {
         number: u64,
         range: ShardRange,
         filter: Arc<dyn FrameFilter>,
-        hold: Option<Arc<AtomicBool>>,
+        hold: Option<Arc<ReadyWatch>>,
         configure: &mut dyn FnMut(u32, &mut ShardOptions),
     ) -> Generation {
         let total = range.total();
@@ -202,12 +193,12 @@ impl Launcher {
     /// The event dispatcher as generation `number` sees it: behind the
     /// health monitor, and withholding every event while `hold` is not
     /// set.
-    fn observed(&self, number: u64, hold: Option<Arc<AtomicBool>>) -> Option<Arc<dyn Dispatch>> {
+    fn observed(&self, number: u64, hold: Option<Arc<ReadyWatch>>) -> Option<Arc<dyn Dispatch>> {
         self.executor.clone().map(|dispatch| -> Arc<dyn Dispatch> {
             let inner: Arc<dyn Dispatch> = match hold {
-                Some(released) => Arc::new(Held {
+                Some(watch) => Arc::new(Held {
                     inner: dispatch,
-                    released,
+                    watch,
                 }),
                 None => dispatch,
             };
@@ -368,7 +359,7 @@ impl Launcher {
         );
         self.overlap.open();
         let range = ShardRange::full(total).expect("a shard count of at least one");
-        let watch = Arc::new(ReadyWatch::new(self.overlap.clone(), total, None));
+        let watch = Arc::new(ReadyWatch::new(self.overlap.clone(), total));
         let generation = self.launch(
             number,
             range,
@@ -380,100 +371,17 @@ impl Launcher {
     }
 }
 
-/// The overlap filter of a new generation that also notices when each of
-/// its shards received `READY`.
-///
-/// A held generation's watch (with `hold`) passes every dispatch on but
-/// `INTERACTION_CREATE` until it is [released](Self::release): the
-/// pipeline fills the cache while the dispatcher withholds the events
-/// (see [`Held`]), and an interaction is answered by the generation that
-/// serves its guild. The overlap only sees the generation's frames once
-/// it is released, so a withheld copy never suppresses the copy the
-/// serving generation delivers.
-#[derive(Debug)]
-pub(super) struct ReadyWatch {
-    overlap: Overlap,
-    total: usize,
-    ready: Mutex<HashSet<u32>>,
-    notify: Notify,
-    hold: Option<Arc<AtomicBool>>,
-}
-
-impl ReadyWatch {
-    /// A watch for `total` shards; with `hold`, held until it is set.
-    fn new(overlap: Overlap, total: u32, hold: Option<Arc<AtomicBool>>) -> Self {
-        Self {
-            overlap,
-            total: usize::try_from(total).unwrap_or(usize::MAX),
-            ready: Mutex::default(),
-            notify: Notify::new(),
-            hold,
-        }
-    }
-
-    /// Lets a held generation's events through to the handlers.
-    pub(super) fn release(&self) {
-        if let Some(hold) = &self.hold {
-            hold.store(true, Ordering::Release);
-        }
-    }
-
-    /// Whether the generation is held.
-    fn held(&self) -> bool {
-        self.hold
-            .as_ref()
-            .is_some_and(|hold| !hold.load(Ordering::Acquire))
-    }
-
-    /// Waits until every shard received `READY`.
-    pub(super) async fn all_ready(&self) {
-        loop {
-            let notified = self.notify.notified();
-            if self
-                .ready
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .len()
-                >= self.total
-            {
-                return;
-            }
-            notified.await;
-        }
-    }
-}
-
-impl FrameFilter for ReadyWatch {
-    fn admit(&self, shard: u32, frame: &[u8]) -> bool {
-        let name = peek(frame)
-            .ok()
-            .and_then(|envelope| envelope.event_name(frame));
-        // discord: discord-api-docs developers/events/gateway.mdx: READY
-        // is the first dispatch of a new session.
-        let is_ready = name == Some(b"READY".as_slice());
-        if is_ready {
-            let mut ready = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
-            if ready.insert(shard) && ready.len() >= self.total {
-                self.notify.notify_waiters();
-            }
-        }
-        if self.held() {
-            return name != Some(b"INTERACTION_CREATE".as_slice());
-        }
-        self.overlap.admit(shard, frame)
-    }
-}
-
 /// The dispatcher of a held generation: drops every event (completing its
-/// sequence number) until `released` is set, then passes them on.
+/// sequence number) while `watch` holds the generation, then passes them
+/// on.
 struct Held {
     inner: Arc<dyn Dispatch>,
-    released: Arc<AtomicBool>,
+    watch: Arc<ReadyWatch>,
 }
 
 impl Dispatch for Held {
     fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
-        if self.released.load(Ordering::Acquire) {
+        if !self.watch.is_held() {
             return self.inner.try_dispatch(envelope);
         }
         // Withheld: the generation serving the guild dispatches it.
