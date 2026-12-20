@@ -1098,7 +1098,8 @@ impl ClientBuilder {
     /// chunk. Turn it on only when the bot needs every member cached (a
     /// member list, a search by name); for single members,
     /// [`Client::request_members`] or REST is cheaper. A worker that takes
-    /// its events from a [`source`](Self::source) runs no shards and sends
+    /// its events from an external source (`ClientBuilder::source`, with
+    /// the `unstable-event-source` feature) runs no shards and sends
     /// nothing.
     ///
     /// [`build`](Self::build) fails when this is on but the client lacks

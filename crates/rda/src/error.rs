@@ -123,7 +123,7 @@ pub enum ErrorKind {
         reason: rda_model::permissions::UnknownReason,
     },
     /// The interaction expired: nothing can be sent for it, or a
-    /// [`ReplyHandle`](crate::interaction::ReplyHandle) was used after its
+    /// `ReplyHandle` (with the `framework` feature) was used after its
     /// token expired and its message cannot be reached otherwise.
     InteractionExpired,
     /// An interaction handler ran longer than its time limit and was
