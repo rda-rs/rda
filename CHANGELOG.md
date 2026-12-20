@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::flow::inspect` (feature `test-util`) reads the saved state of a
+  flow instance from the store as a `FlowSnapshot`: its flow and
+  version, its `FlowStatus` (running, finished, timed out or failed),
+  its owner, the keys of the recorded steps, the prompt it waits for and
+  how many prompts it has shown.
 - `OTEL_TRACES_EXPORTER` and `OTEL_METRICS_EXPORTER`: like
   `OTEL_LOGS_EXPORTER`, `otlp` keeps a signal's OTLP export on and
   `none` turns it off, in `Telemetry::from_env` / `telemetry::init()`
