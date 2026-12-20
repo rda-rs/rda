@@ -15,6 +15,9 @@ pub struct Heap {
     pub current: i64,
     /// The most bytes allocated at one time during the closure.
     pub peak: u64,
+    /// Allocations still live when the closure returned (negative when it
+    /// freed more than it allocated).
+    pub live_allocations: i64,
     /// How many allocations the closure made.
     pub allocations: u64,
     /// The bytes of all those allocations together, freed or not.
@@ -35,6 +38,7 @@ pub fn heap<T>(f: impl FnOnce() -> T) -> (T, Heap) {
     let heap = Heap {
         current: info.bytes_current,
         peak: info.bytes_max,
+        live_allocations: info.count_current,
         allocations: info.count_total,
         allocated: info.bytes_total,
     };

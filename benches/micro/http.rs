@@ -1,7 +1,8 @@
 //! `micro-http`: instruction counts of the REST side under Valgrind's
 //! Callgrind (with gungraun): building requests (route, path and JSON
-//! body), reading rate limit headers, encoding interaction responses, and
-//! comparing command sets as command sync and the command lock do.
+//! body), reading rate limit headers, the rate limiter's bookkeeping for
+//! one request, encoding interaction responses, and comparing command sets
+//! as command sync and the command lock do.
 //!
 //! Linux only (Valgrind); elsewhere this builds to a stub. Run it through
 //! the gate, `cargo xtask bench-gate` (see `benches/README.md`).
@@ -10,6 +11,7 @@
 mod linux {
     use std::hint::black_box;
     use std::sync::Arc;
+    use std::time::Duration;
 
     use bytes::Bytes;
     use gungraun::{library_benchmark, library_benchmark_group};
@@ -23,9 +25,11 @@ mod linux {
     };
     use rda_http::builders::component::{Button, Component};
     use rda_http::builders::{Embed, Reply};
-    use rda_http::client::{Body, Http};
+    use rda_http::client::{Body, Http, Priority};
     use rda_http::interaction::InteractionResponse;
-    use rda_http::ratelimit::{RateLimitHeaders, TooMany, classify_429};
+    use rda_http::ratelimit::{
+        DEFAULT_GLOBAL_PER_SECOND, RateLimitHeaders, RateLimiter, TooMany, classify_429,
+    };
     use rda_http::route::{Method, Route, RouteKey};
     use rda_http::transport::{Transport, TransportError, TransportErrorKind};
     use rda_model::command::{ChoiceValue, CommandOption, CommandSpec, OptionKind};
@@ -183,6 +187,87 @@ mod linux {
         benchmarks = create_message, route_recognize, rate_limit_headers, too_many
     );
 
+    /// The rate limiter task of a client on a current-thread runtime, the
+    /// route of `create_message` and the headers of its response.
+    struct Limiter {
+        runtime: Runtime,
+        limiter: RateLimiter,
+        route: Route,
+        headers: RateLimitHeaders,
+    }
+
+    /// One request through the limiter: a permit for `route`, then the
+    /// response's headers reported back. The limiter task runs until it is
+    /// idle again, so both messages are processed.
+    async fn request(limiter: &RateLimiter, route: &Route, headers: &RateLimitHeaders) {
+        let permit = limiter
+            .acquire(route, Priority::Realtime, Duration::ZERO)
+            .await
+            .expect("the bucket has room");
+        permit.complete(Some(headers.clone()), None);
+        // The task handles the report on its next turn.
+        tokio::task::yield_now().await;
+    }
+
+    /// A limiter that has seen no request yet.
+    fn new_limiter() -> Limiter {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .expect("a runtime");
+        let (limiter, _task) = {
+            let _entered = runtime.enter();
+            RateLimiter::spawn(
+                &TokioRuntime::new(TaskTracker::new()),
+                Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+                DEFAULT_GLOBAL_PER_SECOND,
+            )
+        };
+        let route = Route::recognize(Method::Post, &format!("/channels/{CHANNEL}/messages"))
+            .expect("a known route");
+        let headers = response_headers();
+        let headers = RateLimitHeaders::parse(|name| headers.get(name)?.to_str().ok())
+            .expect("bucket headers");
+        Limiter {
+            runtime,
+            limiter,
+            route,
+            headers,
+        }
+    }
+
+    /// A limiter that already learned the route's bucket from one response.
+    fn warm_limiter() -> Limiter {
+        let limiter = new_limiter();
+        limiter
+            .runtime
+            .block_on(request(&limiter.limiter, &limiter.route, &limiter.headers));
+        limiter
+    }
+
+    // The rate limiter's bookkeeping for one request: the permit asked of
+    // the limiter task (bucket lookup, global and route limits), granted
+    // over a oneshot channel, and the response's headers applied to the
+    // bucket. `new_route` is the first request on the route (its bucket is
+    // unknown, so only it may go, and the headers then map the route to
+    // its bucket); `known_bucket` is a later one.
+    #[library_benchmark]
+    #[bench::new_route(args = (), setup = new_limiter)]
+    #[bench::known_bucket(args = (), setup = warm_limiter)]
+    fn rate_limiter(input: Limiter) -> Limiter {
+        input.runtime.block_on(request(
+            black_box(&input.limiter),
+            black_box(&input.route),
+            &input.headers,
+        ));
+        input
+    }
+
+    library_benchmark_group!(
+        name = ratelimit;
+        benchmarks = rate_limiter
+    );
+
     fn message_response(reply: Reply) -> InteractionResponse {
         CreateMessageInteractionCallbackRequest::new(
             InteractionCallbackType::ChannelMessageWithSource,
@@ -304,10 +389,15 @@ mod linux {
 }
 
 #[cfg(target_os = "linux")]
-use linux::{commands, interaction, rest};
+use linux::{commands, interaction, ratelimit, rest};
 
 #[cfg(target_os = "linux")]
-gungraun::main!(library_benchmark_groups = rest, interaction, commands);
+gungraun::main!(
+    library_benchmark_groups = rest,
+    ratelimit,
+    interaction,
+    commands
+);
 
 #[cfg(not(target_os = "linux"))]
 fn main() {

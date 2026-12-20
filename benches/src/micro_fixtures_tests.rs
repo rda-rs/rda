@@ -149,3 +149,58 @@ fn payloads_with_a_wrong_type_fail_but_keep_their_guild() {
         assert_eq!(failed.guild_id(), GuildId::new(GUILD_ID), "{event}");
     }
 }
+
+#[test]
+fn numbered_guilds_and_member_chunks_fill_the_cache() {
+    let size = GuildSize {
+        roles: 20,
+        channels: 30,
+        members: 0,
+        emojis: 10,
+        overwrites: 2,
+    };
+    let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
+    for index in 0..3 {
+        cache.apply(&parse(
+            EventKind::GuildCreate,
+            numbered_guild_create(index, size),
+        ));
+        cache.apply(&parse(
+            EventKind::GuildMembersChunk,
+            members_chunk(index, size, 1_000),
+        ));
+    }
+    let stats = cache.stats();
+    assert_eq!(stats.members, 3_000);
+    // Channel IDs are unique across guilds (30 text channels and a
+    // category each).
+    assert_eq!(stats.channels, 3 * 31);
+    for index in 0..3 {
+        let guild = GuildId::new(FIRST_NUMBERED_GUILD_ID + index as u64).unwrap();
+        let user = UserId::new(FIRST_MEMBER_ID + index as u64 * 10_000_000 + 999).unwrap();
+        assert!(cache.member(guild, user).is_some());
+        assert!(
+            cache
+                .channel(ChannelId::new(numbered_channel_id(index, 29)).unwrap())
+                .is_some()
+        );
+    }
+}
+
+#[test]
+fn typical_messages_differ_only_in_their_ids() {
+    let message = typical_message(1_150_000_000_200_000_001, CHANNEL_ID + 4, FIRST_MEMBER_ID);
+    let DispatchEvent::MessageCreate(message) = parse(EventKind::MessageCreate, message) else {
+        panic!("expected a message");
+    };
+    assert_eq!(message.id.get(), 1_150_000_000_200_000_001);
+    assert_eq!(message.channel_id.get(), CHANNEL_ID + 4);
+}
+
+#[test]
+fn ready_lists_the_numbered_guilds() {
+    let DispatchEvent::Ready(ready) = parse(EventKind::Ready, ready(10)) else {
+        panic!("expected READY");
+    };
+    assert_eq!(ready.guilds.len(), 10);
+}

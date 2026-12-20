@@ -10,10 +10,12 @@
 //! updating the baseline. Improvements beyond the
 //! tolerance pass with a note to update the baseline, so it stays tight.
 //!
-//! It then runs `micro-alloc` ([`ALLOC_BENCH`], no Valgrind), which counts
-//! the heap allocations of the receive path with a counting allocator.
-//! Those counts are exact, so any additional allocation fails the gate; the
-//! allocated bytes fail beyond the same percentage tolerance.
+//! It then runs `micro-alloc` and `micro-mem` ([`ALLOC_BENCHES`], no
+//! Valgrind) with a counting allocator: `micro-alloc` counts the heap
+//! allocations of the receive path, `micro-mem` the allocations and bytes
+//! a filled cache keeps live. Those counts are exact, so any additional
+//! allocation fails the gate; the bytes fail beyond the same percentage
+//! tolerance.
 //!
 //! Instruction counts are deterministic for a given binary up to the
 //! randomly seeded hash maps (the cache benchmarks vary by up to about 50
@@ -49,10 +51,15 @@ pub(crate) const TOLERANCE_PERCENT: f64 = 3.0;
 pub(crate) const NOISE_FLOOR_INSTRUCTIONS: u64 = 100;
 
 /// The instruction-count benchmark targets the gate runs.
-const BENCHES: [&str; 3] = ["micro-gateway", "micro-cache", "micro-http"];
+const BENCHES: [&str; 4] = [
+    "micro-gateway",
+    "micro-cache",
+    "micro-http",
+    "micro-pipeline",
+];
 
-/// The allocation benchmark target the gate runs.
-const ALLOC_BENCH: &str = "micro-alloc";
+/// The allocation and memory benchmark targets the gate runs.
+const ALLOC_BENCHES: [&str; 2] = ["micro-alloc", "micro-mem"];
 
 /// Instruction counts by benchmark name (`<module path>::<id>`).
 pub(crate) type Counts = BTreeMap<String, u64>;
@@ -66,7 +73,8 @@ pub(crate) struct Allocated {
     pub(crate) bytes: u64,
 }
 
-/// Allocation counts by benchmark name (`micro_alloc::<group>::<id>`).
+/// Allocation counts by benchmark name (`micro_alloc::<group>::<id>`,
+/// `micro_mem::<group>::<id>`).
 pub(crate) type Allocations = BTreeMap<String, Allocated>;
 
 /// A baseline file: counts and where they were measured.
@@ -147,8 +155,8 @@ impl Baseline {
             .collect();
         let value = json!({
             "about": "Instruction counts (Callgrind `Ir`) of the micro-gateway, \
-                      micro-cache and micro-http benchmarks, and heap allocations of \
-                      the micro-alloc benchmarks. Checked by `cargo xtask bench-gate`; \
+                      micro-cache, micro-http and micro-pipeline benchmarks, and heap \
+                      allocations of the micro-alloc and micro-mem benchmarks. Checked by `cargo xtask bench-gate`; \
                       rewritten by `cargo xtask bench-gate --update`.",
             "tolerance_percent": self.tolerance_percent,
             "noise_floor_instructions": self.noise_floor_instructions,
@@ -170,13 +178,14 @@ fn allocated(entry: &Value) -> Option<Allocated> {
     })
 }
 
-/// Reads the output of `micro-alloc`: one JSON object per line and
-/// benchmark, with `name`, `allocations` and `bytes`.
+/// Reads the output of `micro-alloc` and `micro-mem`: one JSON object per
+/// line and benchmark, with `name`, `allocations` and `bytes` (other
+/// fields, such as derived per-entry sizes, are ignored).
 pub(crate) fn parse_alloc_output(output: &str) -> Result<Allocations, String> {
     let mut allocations = Allocations::new();
     for line in output.lines().filter(|line| line.starts_with('{')) {
         let entry: Value = serde_json::from_str(line)
-            .map_err(|e| format!("micro-alloc printed a line that is not JSON: {e}"))?;
+            .map_err(|e| format!("an allocation benchmark printed a line that is not JSON: {e}"))?;
         let name = entry["name"]
             .as_str()
             .ok_or("an allocation benchmark has no `name`")?;
@@ -193,7 +202,7 @@ pub(crate) fn parse_alloc_output(output: &str) -> Result<Allocations, String> {
         }
     }
     if allocations.is_empty() {
-        return Err("micro-alloc reported no benchmarks".to_owned());
+        return Err("the allocation benchmarks reported nothing".to_owned());
     }
     Ok(allocations)
 }
@@ -427,7 +436,7 @@ pub(crate) fn run(cargo: &str, root: &Path, update: bool) -> Result<Vec<String>,
         &BENCHES,
         &["--output-format=json"],
     )?)?;
-    let allocations = parse_alloc_output(&run_benches(cargo, root, &[ALLOC_BENCH], &[])?)?;
+    let allocations = parse_alloc_output(&run_benches(cargo, root, &ALLOC_BENCHES, &[])?)?;
     let measured = Baseline {
         tolerance_percent: TOLERANCE_PERCENT,
         noise_floor_instructions: NOISE_FLOOR_INSTRUCTIONS,

@@ -2,7 +2,7 @@
 
 RDA's large-scale simulation and benchmarks. Internal crate, never
 published. The instruction-count and allocation benchmarks of the CI gate
-are bench targets ([below](#instruction-counts-micro-gateway-micro-cache-micro-http)); the
+are bench targets ([below](#instruction-counts-micro-gateway-micro-cache-micro-http-micro-pipeline)); the
 simulation and the other benchmarks run from one binary:
 
 ```sh
@@ -31,9 +31,9 @@ nightly and on demand in the **Benchmarks** workflow
 containers), which uploads the JSON files as an artifact. Choose `full`
 when starting it by hand for the large sizes.
 
-## Instruction counts (`micro-gateway`, `micro-cache`, `micro-http`)
+## Instruction counts (`micro-gateway`, `micro-cache`, `micro-http`, `micro-pipeline`)
 
-Three bench targets count the instructions of the hot paths under
+Four bench targets count the instructions of the hot paths under
 Valgrind's Callgrind with [gungraun](https://crates.io/crates/gungraun)
 (formerly iai-callgrind). Every benchmark runs once, in its own process;
 setup (building payloads, filling the cache) is not counted. The counts
@@ -70,7 +70,29 @@ so CI uses them as a regression gate.
   difference classified) for 100 and 1,000 commands, unchanged and with
   every tenth command changed. The client of the request benchmark runs
   on a tokio runtime that is never driven, so no request is sent and its
-  rate limiter never runs.
+  rate limiter never runs. The rate limiter is measured on its own: one
+  request's permit asked of the limiter task and granted over a oneshot
+  channel, then the response's bucket headers reported back and applied,
+  on a current-thread runtime that runs the task until it is idle; for
+  the first request on a route (bucket unknown) and for a later one.
+- `micro-pipeline` (`micro/pipeline.rs`), group `dispatch`: typical
+  0.9 KB `MESSAGE_CREATE` frames, queued as the shard hands them on
+  (charged to the byte budget, with a sequence token), through the
+  processing task (`pipeline::process::run`) on a current-thread runtime:
+  parsed, applied to a cache holding the medium guild, wrapped in an
+  envelope and handed to a dispatcher whose handler looks at the message
+  and drops the envelope. 0, 1 and 100 messages, and 100 without the
+  cache stage; the difference between 100 messages and none, divided by
+  100, is the cost of one event. The bot client's keyed executor (per-key
+  lanes, async handlers, barriers) is in the `rda` crate, which this
+  crate does not build; these counts are the layer it sits on.
+- `micro-pipeline`, group `startup`: a mid-size bot of 10 guilds the size
+  of the medium guild (100 members each, the same 100 users in every
+  guild; 50 roles, 50 channels, 30 emojis) coming up. Without a snapshot:
+  the `READY` and the 10 `GUILD_CREATE`s (140 KB each) through the
+  processing task into an empty cache that keeps every member. With one:
+  `Cache::restore` of the snapshot of that cache (LZ4 decompression,
+  decoding and rebuilding the guilds, users shared).
 
 ## Allocation counts (`micro-alloc`)
 
@@ -94,6 +116,35 @@ The allocation target for receiving a message, at most 8 allocations,
 applies to the typical message; the rich message is tracked for the cost
 of what it adds (each string longer than 24 bytes and each non-empty list
 is one allocation).
+
+## Steady-state memory (`micro-mem`)
+
+`micro/mem.rs` measures what a filled cache keeps allocated, with the same
+counting allocator: each benchmark builds a cache from gateway events
+(parsed, applied and dropped one by one) and counts the allocations and
+bytes still live once it is built. Like `micro-alloc` it runs twice and
+counts the second run, builds on every platform (`cargo bench -p
+rda-bench --bench micro-mem`) and is gated the same way: one more live
+allocation fails, and so do more than 3% more live bytes.
+
+- 100 community guilds (20 roles, 30 text channels with two overwrites,
+  10 emojis) without members, and the same guilds with 1,000 members each
+  from one `GUILD_MEMBERS_CHUNK` per guild (100,000 members of 100,000
+  different users, every fifth with a nickname, up to 10 roles each). The
+  difference divided by 100,000 is the cost of one member including its
+  user.
+- the medium guild with the message cache on (`MessagePolicy::lru(100)`)
+  and no message yet, then with a full window of 100 typical messages in
+  each of 50 channels (5,000 messages from the guild's members), and
+  after three windows' worth were sent, so the oldest two thirds were
+  evicted. The difference to the empty message cache divided by 5,000 is
+  the cost of one cached message.
+
+The JSON lines carry the derived `bytes_per_member` and
+`bytes_per_message` next to the gated counts.
+The live allocation counts are exact. The bytes after eviction vary by a
+few KB between runs, because the message store's hashing is seeded
+randomly; the 3% tolerance covers that.
 
 The payloads (`micro/fixtures.rs`) are synthetic, made-up data in
 Discord's shapes; `cargo test -p rda-bench` checks on every platform that
@@ -139,31 +190,36 @@ Current counts (Ubuntu 26.04, glibc 2.43, Valgrind 3.26.0, Rust 1.95.0):
 | Benchmark | Instructions |
 |---|---:|
 | peek fast path, 1 KB / 3 KB / 5 MB | 1,384 / 1,384 / 1,362 |
-| peek slow path, 1 KB / 3 KB / 5 MB | 10,582 / 28,418 / 51,209,869 |
+| peek slow path, 1 KB / 3 KB / 5 MB | 10,588 / 28,416 / 51,209,869 |
 | zlib: 3 KB message / 140 KB guild | 125,469 / 1,181,598 |
-| zstd: 3 KB message / 140 KB guild | 86,253 / 666,830 |
-| parse `MESSAGE_CREATE` (2.8 KB) | 180,343 |
-| parse `GUILD_CREATE` S (15 KB) / M (140 KB) / L (560 KB) | 842,880 / 7,738,554 / 31,909,580 |
-| parse `PRESENCE_UPDATE` (0.6 KB) | 22,656 |
-| parse `INTERACTION_CREATE` (2.5 KB) | 81,903 |
-| parse components V2 message (3.6 KB) | 305,230 |
-| member insert / update / delete | 4,290 / 2,463 / 19,696 |
-| shared user: add / remove | 2,268 / 942 |
+| zstd: 3 KB message / 140 KB guild | 86,248 / 666,889 |
+| parse `MESSAGE_CREATE` (2.8 KB) | 180,603 |
+| parse `GUILD_CREATE` S (15 KB) / M (140 KB) / L (560 KB) | 843,059 / 7,738,259 / 31,914,685 |
+| parse `PRESENCE_UPDATE` (0.6 KB) | 22,644 |
+| parse `INTERACTION_CREATE` (2.5 KB) | 81,931 |
+| parse components V2 message (3.6 KB) | 305,462 |
+| member insert / update / delete | 4,290 / 2,463 / 19,578 |
+| shared user: add / remove | 2,285 / 942 |
 | structure rebuild (role update, 51 roles, 51 channels) | 9,895 |
-| snapshot cut / encode (2 guilds, 110 members) | 5,522 / 3,171,408 |
+| snapshot cut / encode (2 guilds, 110 members) | 5,523 / 3,170,576 |
 | permissions (50 roles, 20 overwrites) | 4,469 |
-| guild of an unparsed event, 3 KB message / 140 KB guild | 37,378 / 1,539,767 |
-| member by ID / channel by ID | 454 / 2,687 |
-| member by display name (100 members) | 25,474 |
+| guild of an unparsed event, 3 KB message / 140 KB guild | 37,372 / 1,539,763 |
+| member by ID / channel by ID | 454 / 2,651 |
+| member by display name (100 members) | 25,069 |
 | role hierarchy check (two members, 50 roles) | 5,285 |
 | mutual guilds (2 guilds) | 873 |
-| `create_message` request (route, path, JSON body) | 16,322 |
-| route from a raw path: channel message / interaction edit | 2,876 / 3,410 |
-| rate limit headers / global 429 | 3,749 / 8,976 |
-| interaction response: text / embed and buttons | 3,379 / 42,573 |
-| interaction response: deferred / autocomplete (25 choices) | 602 / 32,483 |
-| command comparison, 100: unchanged / changed | 5,164,319 / 5,684,838 |
-| command comparison, 1,000: unchanged / changed | 52,116,329 / 57,209,426 |
+| `create_message` request (route, path, JSON body) | 16,310 |
+| route from a raw path: channel message / interaction edit | 2,876 / 3,417 |
+| rate limit headers / global 429 | 3,737 / 8,982 |
+| rate limiter, one request: new route / known bucket | 18,918 / 16,183 |
+| interaction response: text / embed and buttons | 3,379 / 42,548 |
+| interaction response: deferred / autocomplete (25 choices) | 604 / 32,443 |
+| command comparison, 100: unchanged / changed | 5,158,858 / 5,677,850 |
+| command comparison, 1,000: unchanged / changed | 52,054,987 / 57,134,092 |
+| processing task, typical messages: 0 / 1 / 100 | 4,496 / 155,115 / 14,942,084 |
+| processing task, 100 typical messages without the cache | 14,796,887 |
+| per typical message: with the cache / without | 149,375 / 147,923 |
+| startup, 10 guilds: `READY` + `GUILD_CREATE`s / snapshot restore | 82,476,350 / 24,549,337 |
 
 Current allocation counts (same environment):
 
@@ -175,6 +231,16 @@ Current allocation counts (same environment):
 | parse `INTERACTION_CREATE` frame (2.5 KB) | 35 | 9,551 |
 | apply `GUILD_CREATE` M (100 members, 50 roles, 50 channels) | 857 | 183,483 |
 | member insert: new user / shared user | 6 / 2 | 736 / 216 |
+
+Current live memory (same environment):
+
+| Benchmark | Live allocations | Live bytes | Per entry |
+|---|---:|---:|---:|
+| 100 guilds, no members | 13,134 | 3,686,228 | |
+| 100 guilds × 1,000 members | 613,246 | 81,950,420 | 783 B per member |
+| message cache on, no messages (medium guild) | 880 | 310,643 | |
+| 5,000 messages (50 channels × 100) | 11,064 | 1,532,475 | 244 B per message |
+| the same after 15,000 sent (10,000 evicted) | 11,064 | 1,540,155 | 246 B per message |
 
 ## Shard simulation (`shards`)
 

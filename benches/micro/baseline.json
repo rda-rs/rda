@@ -1,5 +1,5 @@
 {
-  "about": "Instruction counts (Callgrind `Ir`) of the micro-gateway, micro-cache and micro-http benchmarks, and heap allocations of the micro-alloc benchmarks. Checked by `cargo xtask bench-gate`; rewritten by `cargo xtask bench-gate --update`.",
+  "about": "Instruction counts (Callgrind `Ir`) of the micro-gateway, micro-cache, micro-http and micro-pipeline benchmarks, and heap allocations of the micro-alloc and micro-mem benchmarks. Checked by `cargo xtask bench-gate`; rewritten by `cargo xtask bench-gate --update`.",
   "allocations": {
     "micro_alloc::guild_create::apply_m": {
       "bytes": 183483,
@@ -28,6 +28,26 @@
     "micro_alloc::message_create::receive": {
       "bytes": 16329,
       "count": 20
+    },
+    "micro_mem::cache::guilds_100": {
+      "bytes": 3686228,
+      "count": 13134
+    },
+    "micro_mem::cache::guilds_100_members_1k": {
+      "bytes": 81950420,
+      "count": 613246
+    },
+    "micro_mem::cache::messages_none": {
+      "bytes": 310643,
+      "count": 880
+    },
+    "micro_mem::cache::messages_window_50x100": {
+      "bytes": 1532475,
+      "count": 11064
+    },
+    "micro_mem::cache::messages_window_after_eviction": {
+      "bytes": 1540155,
+      "count": 11064
     }
   },
   "environment": {
@@ -36,52 +56,60 @@
     "valgrind": "valgrind-3.26.0"
   },
   "instructions": {
-    "micro_cache::cache::channel_lookup::medium_guild": 2687,
-    "micro_cache::cache::member::delete": 19696,
+    "micro_cache::cache::channel_lookup::medium_guild": 2651,
+    "micro_cache::cache::member::delete": 19578,
     "micro_cache::cache::member::insert": 4290,
     "micro_cache::cache::member::update": 2463,
     "micro_cache::cache::member_lookup::medium_guild": 454,
-    "micro_cache::cache::member_named::global_name_100_members": 25474,
+    "micro_cache::cache::member_named::global_name_100_members": 25069,
     "micro_cache::cache::member_outranks::roles_50": 5285,
     "micro_cache::cache::mutual_guilds::two_guilds": 873,
     "micro_cache::cache::permissions::roles_50_overwrites_20": 4469,
-    "micro_cache::cache::snapshot_cut::two_guilds": 5522,
-    "micro_cache::cache::snapshot_encode::two_guilds": 3171408,
+    "micro_cache::cache::snapshot_cut::two_guilds": 5523,
+    "micro_cache::cache::snapshot_encode::two_guilds": 3170576,
     "micro_cache::cache::structure_rebuild::role_update": 9895,
-    "micro_cache::cache::user_refcount::acquire": 2268,
+    "micro_cache::cache::user_refcount::acquire": 2285,
     "micro_cache::cache::user_refcount::release": 942,
     "micro_gateway::gateway::decompress::zlib_guild_m": 1181598,
     "micro_gateway::gateway::decompress::zlib_message_3k": 125469,
-    "micro_gateway::gateway::decompress::zstd_guild_m": 666830,
-    "micro_gateway::gateway::decompress::zstd_message_3k": 86253,
-    "micro_gateway::gateway::parse::components_v2_message": 305230,
-    "micro_gateway::gateway::parse::guild_create_l": 31909580,
-    "micro_gateway::gateway::parse::guild_create_m": 7738554,
-    "micro_gateway::gateway::parse::guild_create_s": 842880,
-    "micro_gateway::gateway::parse::interaction_create": 81903,
-    "micro_gateway::gateway::parse::message_create": 180343,
-    "micro_gateway::gateway::parse::presence_update": 22656,
+    "micro_gateway::gateway::decompress::zstd_guild_m": 666889,
+    "micro_gateway::gateway::decompress::zstd_message_3k": 86248,
+    "micro_gateway::gateway::parse::components_v2_message": 305462,
+    "micro_gateway::gateway::parse::guild_create_l": 31914685,
+    "micro_gateway::gateway::parse::guild_create_m": 7738259,
+    "micro_gateway::gateway::parse::guild_create_s": 843059,
+    "micro_gateway::gateway::parse::interaction_create": 81931,
+    "micro_gateway::gateway::parse::message_create": 180603,
+    "micro_gateway::gateway::parse::presence_update": 22644,
     "micro_gateway::gateway::peek_fast::guild_5m": 1362,
     "micro_gateway::gateway::peek_fast::message_1k": 1384,
     "micro_gateway::gateway::peek_fast::message_3k": 1384,
     "micro_gateway::gateway::peek_slow::guild_5m": 51209869,
-    "micro_gateway::gateway::peek_slow::message_1k": 10582,
-    "micro_gateway::gateway::peek_slow::message_3k": 28418,
-    "micro_gateway::gateway::unparsed_guild_id::guild_m": 1539767,
-    "micro_gateway::gateway::unparsed_guild_id::message_3k": 37378,
-    "micro_http::commands::command_diff::changed_100": 5684838,
-    "micro_http::commands::command_diff::changed_1000": 57209426,
-    "micro_http::commands::command_diff::unchanged_100": 5164319,
-    "micro_http::commands::command_diff::unchanged_1000": 52116329,
-    "micro_http::interaction::autocomplete::choices_25": 32483,
-    "micro_http::interaction::deferred": 602,
-    "micro_http::interaction::message_reply::embed_and_buttons": 42573,
+    "micro_gateway::gateway::peek_slow::message_1k": 10588,
+    "micro_gateway::gateway::peek_slow::message_3k": 28416,
+    "micro_gateway::gateway::unparsed_guild_id::guild_m": 1539763,
+    "micro_gateway::gateway::unparsed_guild_id::message_3k": 37372,
+    "micro_http::commands::command_diff::changed_100": 5677850,
+    "micro_http::commands::command_diff::changed_1000": 57134092,
+    "micro_http::commands::command_diff::unchanged_100": 5158858,
+    "micro_http::commands::command_diff::unchanged_1000": 52054987,
+    "micro_http::interaction::autocomplete::choices_25": 32443,
+    "micro_http::interaction::deferred": 604,
+    "micro_http::interaction::message_reply::embed_and_buttons": 42548,
     "micro_http::interaction::message_reply::text": 3379,
-    "micro_http::rest::create_message::rich": 16322,
-    "micro_http::rest::rate_limit_headers::success": 3749,
+    "micro_http::ratelimit::rate_limiter::known_bucket": 16183,
+    "micro_http::ratelimit::rate_limiter::new_route": 18918,
+    "micro_http::rest::create_message::rich": 16310,
+    "micro_http::rest::rate_limit_headers::success": 3737,
     "micro_http::rest::route_recognize::channel_message": 2876,
-    "micro_http::rest::route_recognize::interaction_edit": 3410,
-    "micro_http::rest::too_many::global": 8976
+    "micro_http::rest::route_recognize::interaction_edit": 3417,
+    "micro_http::rest::too_many::global": 8982,
+    "micro_pipeline::dispatch::with_cache::messages_0": 4496,
+    "micro_pipeline::dispatch::with_cache::messages_1": 155115,
+    "micro_pipeline::dispatch::with_cache::messages_100": 14942084,
+    "micro_pipeline::dispatch::without_cache::messages_100": 14796887,
+    "micro_pipeline::startup::ready_and_guild_creates::guilds_10": 82476350,
+    "micro_pipeline::startup::snapshot_restore::guilds_10": 24549337
   },
   "noise_floor_instructions": 100,
   "tolerance_percent": 3.0
