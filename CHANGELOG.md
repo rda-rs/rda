@@ -4330,6 +4330,12 @@ All crates in the workspace share one version and one changelog.
   forwards, takes about a tenth of the instructions: templates are
   grouped by their first segment and pre-split, and nothing but the
   route's own path is allocated. Results are unchanged.
+- Comparing a command lock (`command_lock::compare`, the `rda-test`
+  lock check, `rda check`) takes about a third of the instructions:
+  unchanged commands are recognized in the lock's text without being
+  parsed again, and `CommandSpec::normalized` builds the normalized
+  form directly, which also speeds up command sync. The reported
+  differences are unchanged.
 - `Error::reference` inside an event or interaction handler is now the
   trace's correlation ID, the first six hex digits of the trace ID the
   handler's span records as `trace_id`, so the reference shown to a user

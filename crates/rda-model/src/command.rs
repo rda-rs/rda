@@ -802,28 +802,46 @@ impl CommandSpec {
 
     /// The normalized form command sync compares and sends.
     pub fn normalized(&self) -> NormalizedCommand {
+        // Built in normalized form directly: what normalization would
+        // remove (`false` flags, empty lists and translation maps,
+        // translations equal to the default text) is never inserted, sets
+        // are sorted and whole numbers written as integers here. Building
+        // everything only to clean it up again was most of the cost of
+        // comparing large command sets.
         let mut object = Map::new();
         object.insert("type".into(), self.kind.value().into());
         put_text(&mut object, "name", &self.name);
         put_text(&mut object, "description", &self.description);
-        object.insert(
-            "options".into(),
+        put(
+            &mut object,
+            "options",
             self.options.iter().map(option_json).collect(),
         );
         if let Some(permissions) = self.default_member_permissions {
-            object.insert("default_member_permissions".into(), to_value(&permissions));
+            put(
+                &mut object,
+                "default_member_permissions",
+                to_value(&permissions),
+            );
         }
         if let Some(contexts) = &self.contexts {
-            object.insert("contexts".into(), to_value(contexts));
+            put(&mut object, "contexts", to_value(contexts));
         }
         if let Some(types) = &self.integration_types {
-            object.insert("integration_types".into(), to_value(types));
+            put(&mut object, "integration_types", to_value(types));
         }
-        object.insert("nsfw".into(), self.nsfw.into());
+        put(&mut object, "nsfw", self.nsfw.into());
         if let Some(handler) = self.handler {
             object.insert("handler".into(), handler.value().into());
         }
-        NormalizedCommand::from_value(Value::Object(object))
+        sort_sets(&mut object);
+        let value = Value::Object(object);
+        debug_assert_eq!(
+            NormalizedCommand::from_value(value.clone()).value,
+            value,
+            "a command spec builds its normalized form"
+        );
+        NormalizedCommand { value }
     }
 }
 
@@ -831,14 +849,38 @@ fn to_value(value: &impl serde_core::Serialize) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
+/// Puts `value` under `key` unless normalization removes it ([`kept`]).
+fn put(object: &mut Map<String, Value>, key: &str, value: Value) {
+    if kept(key, &value) {
+        object.insert(key.into(), value);
+    }
+}
+
+/// Puts `text` under `key` and its translations under
+/// `<key>_localizations`, leaving out what normalization removes: an
+/// empty description, translations equal to the default text
+/// ([`drop_default_translations`]) and an empty translation map.
 fn put_text(object: &mut Map<String, Value>, key: &str, text: &Text) {
-    object.insert(key.into(), text.default.clone().into());
-    let localized = text
+    let localized: Map<String, Value> = text
         .localized
         .iter()
-        .map(|(locale, text)| (locale.clone(), Value::from(text.clone())))
+        .filter(|(_, translation)| **translation != text.default)
+        .map(|(locale, translation)| (locale.clone(), Value::from(translation.clone())))
+        .filter(|(locale, translation)| kept(locale, translation))
         .collect();
-    object.insert(format!("{key}_localizations"), Value::Object(localized));
+    if !localized.is_empty() {
+        object.insert(format!("{key}_localizations"), Value::Object(localized));
+    }
+    put(object, key, text.default.clone().into());
+}
+
+/// A number as normalization writes it: a whole number up to 2^53 as an
+/// integer, a number that is not finite as `null` (which is then left
+/// out).
+fn number(value: f64) -> Value {
+    let mut value = Value::from(value);
+    whole_as_integer(&mut value);
+    value
 }
 
 fn option_json(option: &CommandOption) -> Value {
@@ -846,32 +888,37 @@ fn option_json(option: &CommandOption) -> Value {
     object.insert("type".into(), option.kind.value().into());
     put_text(&mut object, "name", &option.name);
     put_text(&mut object, "description", &option.description);
-    object.insert("required".into(), option.required.into());
-    object.insert("autocomplete".into(), option.autocomplete.into());
+    put(&mut object, "required", option.required.into());
+    put(&mut object, "autocomplete", option.autocomplete.into());
     let choices = option.choices.iter().map(|(name, value)| {
         let mut choice = Map::new();
         put_text(&mut choice, "name", name);
         let value = match value {
             ChoiceValue::String(text) => Value::from(text.clone()),
             ChoiceValue::Integer(number) => Value::from(*number),
-            ChoiceValue::Number(number) => Value::from(*number),
+            ChoiceValue::Number(value) => number(*value),
         };
-        choice.insert("value".into(), value);
+        put(&mut choice, "value", value);
         Value::Object(choice)
     });
-    object.insert("choices".into(), choices.collect());
-    object.insert(
-        "options".into(),
+    put(&mut object, "choices", choices.collect());
+    put(
+        &mut object,
+        "options",
         option.options.iter().map(option_json).collect(),
     );
-    object.insert("channel_types".into(), to_value(&option.channel_types));
-    object.insert("file_types".into(), to_value(&option.file_types));
+    if !option.channel_types.is_empty() {
+        object.insert("channel_types".into(), to_value(&option.channel_types));
+    }
+    if !option.file_types.is_empty() {
+        put(&mut object, "file_types", to_value(&option.file_types));
+    }
     for (key, value) in [
         ("min_value", option.min_value),
         ("max_value", option.max_value),
     ] {
         if let Some(value) = value {
-            object.insert(key.into(), Value::from(value));
+            put(&mut object, key, number(value));
         }
     }
     for (key, value) in [
@@ -882,6 +929,7 @@ fn option_json(option: &CommandOption) -> Value {
             object.insert(key.into(), Value::from(value));
         }
     }
+    sort_sets(&mut object);
     Value::Object(object)
 }
 
@@ -1441,32 +1489,42 @@ fn clean(value: &mut Value) {
             }
             drop_default_translations(object);
             sort_sets(object);
-            object.retain(|key, child| match child {
-                Value::Null => false,
-                Value::Bool(false) => !matches!(key.as_str(), "nsfw" | "required" | "autocomplete"),
-                Value::Array(items) => !items.is_empty(),
-                Value::Object(map) => !map.is_empty(),
-                Value::String(text) => !(key == "description" && text.is_empty()),
-                _ => true,
-            });
+            object.retain(|key, child| kept(key, child));
         }
         Value::Array(items) => items.iter_mut().for_each(clean),
-        Value::Number(number) => {
-            // Up to 2^53, the range of a NUMBER option, every whole float
-            // converts to an `i64` exactly.
-            if let Some(float) = number.as_f64().filter(|_| number.is_f64())
-                && float.fract() == 0.0
-                && float.abs() <= 9_007_199_254_740_992.0
-            {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "checked to be a whole number of at most 2^53"
-                )]
-                let whole = float as i64;
-                *value = Value::from(whole);
-            }
-        }
+        Value::Number(_) => whole_as_integer(value),
         _ => {}
+    }
+}
+
+/// Whether normalization keeps `value` under `key`: not `null`, not a
+/// `false` flag, not an empty list or object, not an empty description.
+fn kept(key: &str, value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(false) => !matches!(key, "nsfw" | "required" | "autocomplete"),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(map) => !map.is_empty(),
+        Value::String(text) => !(key == "description" && text.is_empty()),
+        _ => true,
+    }
+}
+
+/// Writes a whole floating-point number up to 2^53 as an integer.
+fn whole_as_integer(value: &mut Value) {
+    // Up to 2^53, the range of a NUMBER option, every whole float
+    // converts to an `i64` exactly.
+    if let Value::Number(number) = value
+        && let Some(float) = number.as_f64().filter(|_| number.is_f64())
+        && float.fract() == 0.0
+        && float.abs() <= 9_007_199_254_740_992.0
+    {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "checked to be a whole number of at most 2^53"
+        )]
+        let whole = float as i64;
+        *value = Value::from(whole);
     }
 }
 
@@ -1477,14 +1535,21 @@ fn clean(value: &mut Value) {
 // will be ignored." Discord never returns them, so keeping them would make
 // a local definition differ from the registered one forever.
 fn drop_default_translations(object: &mut Map<String, Value>) {
-    for key in ["name", "description"] {
-        let Some(Value::String(default)) = object.get(key) else {
+    for (key, translations) in [
+        ("name", "name_localizations"),
+        ("description", "description_localizations"),
+    ] {
+        // Taken out while the default text is borrowed, then put back
+        // with its key, so neither the text nor the key is copied.
+        let Some((translations, mut localized)) = object.remove_entry(translations) else {
             continue;
         };
-        let default = default.clone();
-        if let Some(Value::Object(localized)) = object.get_mut(&format!("{key}_localizations")) {
+        if let (Some(Value::String(default)), Value::Object(localized)) =
+            (object.get(key), &mut localized)
+        {
             localized.retain(|_, text| text.as_str() != Some(default.as_str()));
         }
+        object.insert(translations, localized);
     }
 }
 
@@ -1763,6 +1828,64 @@ mod tests {
         }));
         assert_eq!(local, remote);
         assert!(!local.to_json().contains("en-GB"), "{}", local.to_json());
+    }
+
+    #[test]
+    fn normalized_specs_are_already_clean() {
+        // The builder leaves out what normalization would remove; running
+        // the normalization over its output again must change nothing.
+        let spec = CommandSpec::slash("admin", "")
+            .description_localization("de", "Verwaltung")
+            .description_localization("fr", "")
+            .name_localization("de", "admin")
+            .nsfw()
+            .contexts([InteractionContextType::Guild])
+            .option(
+                CommandSpec::slash("roll", "Roll")
+                    .option(
+                        CommandOption::number("n", "A number")
+                            .value_range(Some(0.0), Some(2.5))
+                            .required(),
+                    )
+                    .option(
+                        CommandOption::new(OptionKind::Integer, "times", "How often")
+                            .choice("One", ChoiceValue::Integer(1))
+                            .choice("Half", ChoiceValue::Number(0.5))
+                            .choice("Two", ChoiceValue::Number(2.0)),
+                    )
+                    .option(CommandOption::channel("where", "Where").channel_types([5, 0, 5]))
+                    .option(CommandOption::string("query", "Query").autocomplete())
+                    .into_option(),
+            );
+        let normalized = spec.normalized();
+        assert_eq!(
+            NormalizedCommand::from_value(normalized.as_value().clone()),
+            normalized
+        );
+        let json = normalized.to_json();
+        assert!(!json.contains(r#""description":"""#), "{json}");
+        assert!(
+            json.contains(r#""description_localizations":{"de":"Verwaltung"}"#),
+            "{json}"
+        );
+        assert!(!json.contains("name_localizations"), "{json}");
+        assert!(
+            json.contains(r#""min_value":0"#) && json.contains(r#""max_value":2.5"#),
+            "{json}"
+        );
+        assert!(
+            json.contains(r#""value":2}"#) && json.contains(r#""value":0.5}"#),
+            "{json}"
+        );
+        assert!(json.contains(r#""channel_types":[0,5]"#), "{json}");
+        assert!(
+            json.contains(r#""autocomplete":true"#) && json.contains(r#""nsfw":true"#),
+            "{json}"
+        );
+        assert!(
+            !json.contains("false") && !json.contains("[]") && !json.contains("{}"),
+            "{json}"
+        );
     }
 
     #[test]
