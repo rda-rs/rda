@@ -26,6 +26,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 mod coordinate;
+mod fatal_tool;
 mod gateway_rest;
 mod jobs_tool;
 mod leader;
@@ -566,9 +567,10 @@ impl ClientBuilder {
     /// [`Fatal`](crate::health::HealthState::Fatal) with the last reason
     /// while liveness still passes. A start with other intents or shards,
     /// or another token, does not wait; the record is deleted once a run
-    /// was fully ready, and expires after a day. Without a store the
-    /// protection lasts for the process only: the exit code and readiness
-    /// tell the orchestrator.
+    /// was fully ready, and expires after a day; `rda fatal clear` deletes
+    /// it by hand once the cause is fixed. Without a store the protection
+    /// lasts for the process only: the exit code and readiness tell the
+    /// orchestrator.
     pub fn store(self, store: crate::store::Store) -> Self {
         self.state(store)
     }
@@ -2488,6 +2490,11 @@ impl Client {
     ///   [`auto_reshard`](ClientBuilder::auto_reshard)), writes the answer
     ///   to the second file and returns `Ok(())` without connecting
     ///   (`rda reshard`). Setting only the first is an error.
+    /// - `RDA_FATAL_REQUEST=<file>` with `RDA_FATAL_RESPONSE=<file>`: shows
+    ///   or deletes the crash-loop marker the client keeps in its
+    ///   [store](ClientBuilder::store) after a fatal error, writes the
+    ///   answer to the second file and returns `Ok(())` without connecting
+    ///   (`rda fatal`). Setting only the first is an error.
     /// - `RDA_STOP_ON_STDIN_EOF=1`: also shuts down gracefully, as on
     ///   Ctrl-C, when standard input ends. `rda dev` stops the bot this way
     ///   before starting the next build, on every platform, so the new
@@ -2610,6 +2617,9 @@ impl Client {
             return result;
         }
         if let Some(result) = reshard_tool::answer_if_requested(self).await {
+            return result;
+        }
+        if let Some(result) = fatal_tool::answer_if_requested(self).await {
             return result;
         }
         let inner = &self.inner;
@@ -2765,7 +2775,8 @@ impl Client {
             wait_secs = wait.remaining.as_secs(),
             "the last run with this token stopped with a fatal error; waiting before connecting \
              to Discord again, so a restart loop does not use up session starts (fix the cause, \
-             or change the intents or shards to start at once)"
+             then run `rda fatal clear` to start at once; other intents or shards also start at \
+             once)"
         );
         inner.health.waiting(format!(
             "{} (the last run stopped with this; connecting again in {} s)",

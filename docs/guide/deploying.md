@@ -1208,8 +1208,11 @@ While it waits, the bot's `/healthz` passes (restarting would only start
 the wait over) and `/readyz` fails with the state `fatal` and the last
 reason. Changing the intents or the shard range, or using another token,
 starts at once; the record is deleted once a run is fully ready and
-expires after a day. Exceeding the session start reserve is not such an
-error: it exits with code 75 and is not delayed.
+expires after a day. Once you fixed the cause, `rda fatal clear` (see
+[the CLI](cli.md#rda-fatal-the-crash-loop-marker)) deletes it by hand so
+the next start connects at once; `rda fatal status` shows it. Exceeding
+the session start reserve is not such an error: it exits with code 75
+and is not delayed.
 
 `rda-proxy gateway` keeps the same record in its Redis, under the same
 key, so a proxy and the bot's workers or clients with the same token and

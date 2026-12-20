@@ -17,6 +17,8 @@
 //! - `RDA_RESHARD_REQUEST` and `RDA_RESHARD_RESPONSE`: `rda reshard` shows
 //!   or requests a shard generation in the bot's store; see
 //!   `reshard_tool`.
+//! - `RDA_FATAL_REQUEST` and `RDA_FATAL_RESPONSE`: `rda fatal` shows or
+//!   deletes the crash-loop marker in the bot's store; see `fatal_tool`.
 //!
 //! They are read only when set; a bot run normally never sees them.
 

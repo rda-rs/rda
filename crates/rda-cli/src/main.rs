@@ -41,6 +41,7 @@ mod commands;
 mod config;
 mod dev;
 mod entitlements;
+mod fatal;
 mod i18n;
 mod invite;
 mod jobs;
@@ -92,6 +93,7 @@ Commands:
   jobs <COMMAND>     List, inspect, retry, cancel and purge the bot's jobs
   reshard status     Show the shard generation of processes resharding together
   reshard request    Ask them to move to a new shard count
+  fatal status       Show the bot's fatal error marker (also clear)
   replay summary     Summarize a recording of the bot's traffic (also dump)
   help               Show this help
 
@@ -141,6 +143,7 @@ fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         Some("webhooks") => webhooks::run(&args[1..], streams),
         Some("jobs") => jobs::run(&args[1..], streams),
         Some("reshard") => reshard::run(&args[1..], streams),
+        Some("fatal") => fatal::run(&args[1..], streams),
         Some("replay") => replay::run(&args[1..], streams),
         Some("help" | "-h" | "--help") => {
             let _ = writeln!(streams.out, "{USAGE}");

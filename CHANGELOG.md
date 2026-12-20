@@ -94,6 +94,10 @@ All crates in the workspace share one version and one changelog.
   tells when each received `READY` (`report_ready` then reports them),
   and `GENERATION_EPOCHS` keeps the session epochs of two generations
   apart.
+- `rda fatal status|clear` shows and deletes the crash-loop marker a
+  bot keeps in its store after a fatal error, so a start after fixing
+  the cause connects at once. The bot's client answers when run with
+  `RDA_FATAL_REQUEST` and `RDA_FATAL_RESPONSE`, without connecting.
 - `rda-proxy fatal status|clear`, with the options of `rda-proxy
   gateway`, shows and deletes the gateway proxy's crash-loop marker
   through Redis only, so a start after fixing the cause connects at

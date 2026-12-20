@@ -5,8 +5,8 @@ a bot: creating a project, a fast edit-and-restart loop, syncing and
 checking commands, permission values and invite links, linked role
 metadata, test entitlements, the SKU lock file, webhook events,
 translation checks, managing the bot's background jobs, resharding a
-bot that runs in several processes and inspecting recordings of its
-traffic.
+bot that runs in several processes, clearing its crash-loop marker and
+inspecting recordings of its traffic.
 
 > `rda-cli` is not on crates.io yet. Until it is, install it from a
 > checkout of the repository:
@@ -368,6 +368,35 @@ already built binary, such as the deployed one.
 Exit codes: `0` on success, `1` when the bot reported an error or the
 request was not written (the record changed meanwhile), `2` for usage or
 setup errors.
+
+## `rda fatal`: the crash-loop marker
+
+```sh
+rda fatal status
+rda fatal clear
+```
+
+When a run stops with an error only its owner can fix (a rejected token,
+privileged intents that are not enabled, a wrong shard setting), a bot
+with a store records it, and the next start with the same token, intents
+and shards waits before it connects to Discord: 1 minute, doubling up to
+30 minutes (see [Restart loops](deploying.md#restart-loops)). `status`
+shows the record: what went wrong, how many times in a row, and how long
+a start with the bot's current settings still waits. Once the cause is
+fixed, `clear` deletes it so the next start connects at once. `--json`
+prints the answer as JSON.
+
+Like `rda jobs`, the tool builds the bot and runs it, here with
+`RDA_FATAL_REQUEST` set: the client answers through its own store and
+exits without connecting. The store must be reachable from here;
+`--exec <PATH>` runs an already built binary, such as the deployed one.
+A gateway proxy keeps the same record in its Redis: clients with the
+same token and key prefix see it, and `rda-proxy fatal clear` (with the
+proxy's options or `RDA_PROXY_*` variables) deletes it from the proxy's
+side.
+
+Exit codes: `0` on success, `1` when the bot reported an error (for
+example it has no store), `2` for usage or setup errors.
 
 ## `rda replay`: inspect a recording
 
