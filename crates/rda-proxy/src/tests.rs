@@ -160,6 +160,50 @@ async fn forwards_with_the_bot_token_and_only_safe_headers() {
     }
 }
 
+#[cfg(feature = "otel-033")]
+#[tokio::test]
+async fn the_request_span_is_exported_below_the_client_span() {
+    use rda_base::trace::TraceContext;
+    use rda_http::otlp::{OtlpConfig, OtlpPipeline};
+
+    use crate::telemetry::tests::{collector, contains, subscriber};
+
+    let discord = Discord::ok();
+    let proxy = proxy(&discord, 10_000);
+    let (endpoint, received) = collector();
+    let pipeline = OtlpPipeline::start(
+        &OtlpConfig::new(endpoint)
+            .service_name("rda-proxy-rest")
+            .metrics(false),
+    )
+    .unwrap();
+    let client = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    {
+        // The test runtime runs everything on this thread.
+        let _subscriber = tracing::subscriber::set_default(subscriber(&pipeline));
+        let response = send(
+            &proxy,
+            request("GET", "/api/v10/channels/1").header("traceparent", client),
+        )
+        .await;
+        assert_eq!(response.status(), 200);
+    }
+    pipeline.flush();
+    let (line, body) = tokio::task::spawn_blocking(move || {
+        received.recv_timeout(Duration::from_secs(20)).unwrap()
+    })
+    .await
+    .unwrap();
+    assert_eq!(line, "POST /v1/traces HTTP/1.1");
+    assert!(contains(&body, b"proxy.request"));
+    assert!(contains(&body, b"rda-proxy-rest"));
+    // In the client's trace, with the client's span as its parent.
+    let client = TraceContext::from_traceparent(client).unwrap();
+    assert!(contains(&body, &client.trace_id().to_be_bytes()));
+    assert!(contains(&body, &client.span_id().to_be_bytes()));
+    pipeline.shutdown();
+}
+
 #[tokio::test]
 async fn webhook_token_routes_go_without_the_bot_token() {
     let discord = Discord::ok();

@@ -188,6 +188,7 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
         "RDA_PROXY_PROJECTION_TTL",
         "Seconds a guild stays in the projection after its last event [default: 86400]",
     ),
+    crate::telemetry::OTLP_OPTION,
 ];
 
 /// The settings of the cache projection.
@@ -320,6 +321,8 @@ pub(crate) struct GatewayConfig {
     /// How long after publishing an interaction no worker has read is
     /// deferred by the proxy; `None` when it never is.
     pub(crate) auto_defer_after: Option<Duration>,
+    /// Span export, if configured.
+    pub(crate) otlp: Option<crate::telemetry::Otlp>,
 }
 
 impl GatewayConfig {
@@ -642,6 +645,7 @@ impl GatewayConfig {
             metrics_listen,
             snapshot_secret,
             tls,
+            otlp: crate::telemetry::load(&value, sources.env, "rda-proxy-gateway")?,
         })
     }
 }

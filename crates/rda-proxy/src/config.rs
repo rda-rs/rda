@@ -114,6 +114,7 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
         "RDA_PROXY_REDIS_UNAVAILABLE",
         "While a cluster cannot reach Redis: `local` (a 1/cluster-size share of the global limit) or `refuse` (503) [default: local]",
     ),
+    crate::telemetry::OTLP_OPTION,
 ];
 
 /// The most proxies a cluster is configured for; the fallback share of the
@@ -167,6 +168,8 @@ pub(crate) struct RestConfig {
     /// (in the Redis of [`shared`](Self::shared)): what to do while Redis
     /// cannot be reached.
     pub(crate) cluster: Option<Unavailable>,
+    /// Span export, if configured.
+    pub(crate) otlp: Option<crate::telemetry::Otlp>,
 }
 
 /// Why the settings were refused. The message names options, variables
@@ -292,6 +295,7 @@ impl RestConfig {
             upstream,
             shared,
             cluster,
+            otlp: crate::telemetry::load(&value, sources.env, "rda-proxy-rest")?,
         };
         config.check_exposure()?;
         Ok(config)

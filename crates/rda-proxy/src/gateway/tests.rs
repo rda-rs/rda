@@ -95,6 +95,7 @@ fn config_for(url: &str, prefix: &str, gateway_url: &str) -> GatewayConfig {
         allow_mass_identify: false,
         session_start_reserve: None,
         auto_defer_after: None,
+        otlp: None,
     }
 }
 

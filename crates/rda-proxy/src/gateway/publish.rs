@@ -23,7 +23,6 @@ use std::time::Duration;
 
 use rda_base::metrics::Registry;
 use rda_base::time::Clock;
-use rda_base::trace::TraceContext;
 use rda_cache::{Cache, EventPosition};
 use rda_gateway::dispatch::Payload;
 use rda_gateway::persist::generation::ReadyWatch;
@@ -359,9 +358,16 @@ fn envelope(
         clock.wall(),
     );
     // The event's trace starts here, where the gateway received it; the
-    // worker that handles it continues the trace.
-    let trace = TraceContext::new_root();
-    tracing::trace!(trace_id = %format_args!("{:032x}", trace.trace_id()), t = %envelope.t, "gateway.receive");
+    // worker that handles it continues the trace below this span (the one
+    // exported, with span export on).
+    let span = tracing::info_span!(
+        "gateway.receive",
+        shard,
+        event = %envelope.t,
+        seq = number,
+        trace_id = tracing::field::Empty,
+    );
+    let trace = crate::telemetry::begin(&span, None);
     envelope.traceparent = Some(trace.traceparent().into());
     Some(envelope)
 }
@@ -526,6 +532,7 @@ async fn publish(
 mod tests {
     use rda_base::metrics::{self, Registry};
     use rda_base::time::Wall;
+    use rda_base::trace::TraceContext;
 
     use super::*;
 
@@ -579,6 +586,57 @@ mod tests {
         let (first, second) = (make(), make());
         assert!(first.is_sampled());
         assert_ne!(first.trace_id(), second.trace_id());
+    }
+
+    #[cfg(feature = "otel-033")]
+    #[tokio::test]
+    async fn the_receive_span_is_exported_with_the_ids_workers_continue() {
+        use std::time::Duration;
+
+        use rda_gateway::source::log::{LogBroker, MemoryLog};
+        use rda_http::otlp::{OtlpConfig, OtlpPipeline};
+        use rda_rt::test::TestClock;
+        use rda_store::Memory;
+
+        use crate::telemetry::tests::{collector, contains, subscriber};
+
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let store = Arc::new(Memory::new(Arc::new(clock.clone())));
+        let bus = Bus::Log(LogBroker::new(
+            Arc::new(MemoryLog::new()),
+            store.clone(),
+            store,
+        ));
+        let frame = bytes::Bytes::from_static(br#"{"op":0,"s":5,"t":"TYPING_START","d":{}}"#);
+        let (endpoint, received) = collector();
+        let pipeline = OtlpPipeline::start(
+            &OtlpConfig::new(endpoint)
+                .service_name("rda-proxy-gateway")
+                .metrics(false),
+        )
+        .unwrap();
+        let trace = tracing::subscriber::with_default(subscriber(&pipeline), || {
+            envelope(0, &bus, &frame, None, &mut None, &Routes::default(), &clock)
+                .unwrap()
+                .traceparent
+                .and_then(|value| TraceContext::from_traceparent(&value))
+                .unwrap()
+        });
+        pipeline.flush();
+        let (line, body) = tokio::task::spawn_blocking(move || {
+            received.recv_timeout(Duration::from_secs(20)).unwrap()
+        })
+        .await
+        .unwrap();
+        assert_eq!(line, "POST /v1/traces HTTP/1.1");
+        assert!(contains(&body, b"gateway.receive"));
+        assert!(contains(&body, b"rda-proxy-gateway"));
+        // The exported span is the parent the worker's spans name: its
+        // trace ID and span ID are the envelope's, as raw protobuf bytes.
+        assert!(contains(&body, &trace.trace_id().to_be_bytes()));
+        assert!(contains(&body, &trace.span_id().to_be_bytes()));
+        assert!(trace.is_sampled());
+        pipeline.shutdown();
     }
 
     #[test]

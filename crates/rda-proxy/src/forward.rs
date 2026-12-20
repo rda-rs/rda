@@ -25,6 +25,7 @@ use rda_http::ratelimit::{
 use rda_http::route::{Method, Route, RouteKind};
 use rda_http::transport::{Transport, TransportErrorKind};
 use rda_model::secret::Token;
+use tracing::Instrument as _;
 
 use crate::cluster::{Cluster, Held, Passed, SharedBot, Unavailable};
 use crate::metrics::Metrics;
@@ -254,18 +255,35 @@ impl Proxy {
             Some(priority) => priority,
             None => Priority::Interaction,
         };
-        // The client's trace, so the proxy's log lines for the request
-        // carry the trace ID of the handler that made it. Never forwarded
-        // to Discord (see `FORWARDED`).
+        // The client's trace: the request's span continues it, so the
+        // proxy's log lines carry the trace ID of the handler that made
+        // the request and an exported span sits below the client's. Never
+        // forwarded to Discord (see `FORWARDED`).
         let trace = header(TRACEPARENT).and_then(TraceContext::from_traceparent);
-        let span = tracing::debug_span!(
+        let span = tracing::info_span!(
             "proxy.request",
             bot = %bot.tag,
             method = %route.method(),
             route = route.template(),
-            trace_id = trace.map(|trace| format!("{:032x}", trace.trace_id())),
+            trace_id = tracing::field::Empty,
         );
-        let _entered = span.enter();
+        crate::telemetry::begin(&span, trace);
+        self.exchange(bot, route, interaction, priority, request)
+            .instrument(span)
+            .await
+    }
+
+    /// Sends a request that passed the checks of [`forward`](Self::forward)
+    /// to Discord within the rate limits, and prepares Discord's answer for
+    /// the client.
+    async fn exchange(
+        &self,
+        bot: &Bot,
+        route: Route,
+        interaction: bool,
+        priority: Priority,
+        request: Request<Bytes>,
+    ) -> Result<Response<Bytes>, Refusal> {
         self.brake(interaction, priority)?;
         let deadline = self.clock.mono() + priority.default_max_wait();
         let permit = bot

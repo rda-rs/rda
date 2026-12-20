@@ -31,6 +31,7 @@ mod forward;
 mod gateway;
 mod metrics;
 mod server;
+mod telemetry;
 mod tls;
 
 #[cfg(test)]
@@ -42,7 +43,6 @@ use std::sync::Arc;
 use rda_http::transport::{ReqwestTransport, TransportConfig};
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 use tokio::net::TcpListener;
-use tracing_subscriber::EnvFilter;
 
 use crate::config::{ConfigError, OPTIONS, RestConfig, Sources};
 use crate::forward::Proxy;
@@ -205,7 +205,9 @@ fn rest_usage() -> String {
         ));
     }
     text.push_str(
-        "\nLogs go to standard error; set RUST_LOG (default `info`) to change the level.",
+        "\nLogs go to standard error; set RUST_LOG (default `info`) to change the level.\n\
+         With --otlp-endpoint, spans also go to that OpenTelemetry collector, as service\n\
+         OTEL_SERVICE_NAME (default `rda-proxy-rest`).",
     );
     text
 }
@@ -224,7 +226,9 @@ fn gateway_usage() -> String {
         ));
     }
     text.push_str(
-        "\nLogs go to standard error; set RUST_LOG (default `info`) to change the level.\n\n\
+        "\nLogs go to standard error; set RUST_LOG (default `info`) to change the level.\n\
+         With --otlp-endpoint, spans also go to that OpenTelemetry collector, as service\n\
+         OTEL_SERVICE_NAME (default `rda-proxy-gateway`).\n\n\
          Exit codes: 0 after a clean shutdown, 1 when it failed, 2 for a wrong command line,\n\
          75 when the daily session start limit does not allow the shards to start before it\n\
          resets (start again later), 78 for a wrong setting.",
@@ -238,7 +242,9 @@ fn gateway(args: &[String]) -> u8 {
         Ok(config) => config,
         Err(code) => return code,
     };
-    init_logs();
+    let Some(logs) = init_logs(config.otlp.as_ref()) else {
+        return EXIT_CONFIG;
+    };
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -249,7 +255,7 @@ fn gateway(args: &[String]) -> u8 {
             return EXIT_FAILED;
         }
     };
-    runtime.block_on(async {
+    let code = runtime.block_on(async {
         let clock = Arc::new(RealClock::new());
         let stats = Arc::new(gateway::GatewayStats::default());
         let management = match TcpListener::bind(config.metrics_listen).await {
@@ -312,7 +318,10 @@ fn gateway(args: &[String]) -> u8 {
                 EXIT_TEMPFAIL
             }
         }
-    })
+    });
+    // The spans of the last events, before the process ends.
+    logs.finish();
+    code
 }
 
 /// Reads the settings of `rda-proxy gateway` from `args` and the
@@ -338,15 +347,18 @@ fn load_gateway_config(args: &[String]) -> Result<gateway::GatewayConfig, u8> {
     })
 }
 
-/// Sends logs to standard error, filtered by `RUST_LOG`.
-fn init_logs() {
-    // h2 and hyper traces can show header contents; keep them quiet.
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("info,hyper=warn,h2=warn,reqwest=warn,rustls=warn"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .init();
+/// Sends logs to standard error, filtered by `RUST_LOG`, and spans to
+/// the collector of `otlp`, if set; `None` (after logging why) when span
+/// export cannot be set up.
+fn init_logs(otlp: Option<&telemetry::Otlp>) -> Option<telemetry::Logs> {
+    let (logs, failed) = telemetry::init(otlp);
+    match failed {
+        None => Some(logs),
+        Some(error) => {
+            tracing::error!("{error}");
+            None
+        }
+    }
 }
 
 /// Runs `rda-proxy rest` and returns the exit code.
@@ -372,7 +384,9 @@ fn rest(args: &[String]) -> u8 {
             };
         }
     };
-    init_logs();
+    let Some(logs) = init_logs(config.otlp.as_ref()) else {
+        return EXIT_CONFIG;
+    };
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -383,7 +397,9 @@ fn rest(args: &[String]) -> u8 {
             return EXIT_FAILED;
         }
     };
-    runtime.block_on(run(config))
+    let code = runtime.block_on(run(config));
+    logs.finish();
+    code
 }
 
 /// Serves until a shutdown signal, then drains.
