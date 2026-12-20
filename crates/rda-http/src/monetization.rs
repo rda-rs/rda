@@ -20,8 +20,11 @@ use crate::route::{Major, Method, Route, RouteKind};
 
 /// Routes written by hand that are missing from Discord's OpenAPI
 /// description, so that [`Route::recognize`] knows them too.
-pub(crate) static ROUTES: &[(Method, &str)] =
-    &[(Method::Get, "/applications/{application_id}/skus")];
+pub(crate) static ROUTES: &[crate::route::Template] = &[(
+    Method::Get,
+    "/applications/{application_id}/skus",
+    &["applications", "{application_id}", "skus"],
+)];
 
 impl FromResponse for Vec<Sku> {
     fn from_response(route: &Route, response: RawResponse) -> Result<Self, HttpError> {
