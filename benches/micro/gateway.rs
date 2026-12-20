@@ -1,6 +1,7 @@
 //! `micro-gateway`: instruction counts of the gateway's per-message hot
 //! path under Valgrind's Callgrind (with gungraun): the peek scanner, the
-//! transport decompressors and the parse of the most frequent events.
+//! transport decompressors, the parse of the most frequent events and the
+//! guild finder for events that failed to parse.
 //!
 //! Linux only (Valgrind); elsewhere this builds to a stub. Run it through
 //! the gate, `cargo xtask bench-gate` (see `benches/README.md`).
@@ -14,10 +15,15 @@ mod linux {
     use std::hint::black_box;
     use std::io::Write as _;
 
+    use bytes::Bytes;
     use gungraun::{library_benchmark, library_benchmark_group};
+    use rda_gateway::dispatch::{DispatchParseError, Payload};
+    use rda_gateway::pipeline::process;
     use rda_gateway::shard::compress::{Decompressor, Inflated, Scheme};
     use rda_gateway::shard::peek::{Envelope, peek};
     use rda_model::gateway::{DispatchEvent, EventKind};
+    use rda_model::id::GuildId;
+    use serde_json::json;
 
     use crate::fixtures::{self, GUILD_ID, GuildSize};
 
@@ -223,9 +229,46 @@ mod linux {
         (data, event)
     }
 
+    /// The parse error of `event` with payload `data`, whose `field` has
+    /// the wrong type.
+    fn parse_error(event: &str, data: &[u8], field: &str) -> Box<DispatchParseError> {
+        let data = fixtures::with_wrong_type(data, field, json!(true));
+        let frame = fixtures::dispatch(event, 42, &data);
+        match process::parse(Bytes::from(frame)) {
+            Payload::ParseError(failed) => failed,
+            _ => panic!("the payload parsed"),
+        }
+    }
+
+    fn message_parse_error() -> Box<DispatchParseError> {
+        parse_error("MESSAGE_CREATE", &fixtures::message_create(), "channel_id")
+    }
+
+    fn guild_parse_error() -> Box<DispatchParseError> {
+        parse_error(
+            "GUILD_CREATE",
+            &fixtures::guild_create(GUILD_ID, GuildSize::MEDIUM),
+            "roles",
+        )
+    }
+
+    // The guild of an event that failed to parse, read from its raw frame
+    // to repair the cache: the payload is stepped over except for its
+    // top-level `id` and `guild_id`.
+    #[library_benchmark]
+    #[bench::message_3k(args = (), setup = message_parse_error)]
+    #[bench::guild_m(args = (), setup = guild_parse_error)]
+    fn unparsed_guild_id(
+        failed: Box<DispatchParseError>,
+    ) -> (Box<DispatchParseError>, Option<GuildId>) {
+        let guild = black_box(&failed).guild_id();
+        assert_eq!(guild.map(GuildId::get), Some(GUILD_ID));
+        (failed, guild)
+    }
+
     library_benchmark_group!(
         name = gateway;
-        benchmarks = peek_fast, peek_slow, decompress, parse
+        benchmarks = peek_fast, peek_slow, decompress, parse, unparsed_guild_id
     );
 }
 

@@ -112,3 +112,26 @@ fn member_events_and_permissions_apply_to_the_cache() {
     ));
     assert!(cache.member(guild, user).is_none());
 }
+
+#[test]
+fn payloads_with_a_wrong_type_fail_but_keep_their_guild() {
+    use rda_gateway::dispatch::Payload;
+    use rda_gateway::pipeline::process;
+
+    let cases = [
+        ("MESSAGE_CREATE", message_create(), "channel_id"),
+        (
+            "GUILD_CREATE",
+            guild_create(GUILD_ID, GuildSize::MEDIUM),
+            "roles",
+        ),
+    ];
+    for (event, data, field) in cases {
+        let data = with_wrong_type(&data, field, serde_json::json!(true));
+        let frame = dispatch(event, 42, &data);
+        let Payload::ParseError(failed) = process::parse(bytes::Bytes::from(frame)) else {
+            panic!("{event} with a wrong `{field}` parsed");
+        };
+        assert_eq!(failed.guild_id(), GuildId::new(GUILD_ID), "{event}");
+    }
+}

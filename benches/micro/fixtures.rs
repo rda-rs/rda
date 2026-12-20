@@ -98,6 +98,15 @@ pub(crate) fn dispatch_data_first(event: &str, seq: u64, data: &[u8]) -> Vec<u8>
     message
 }
 
+/// The `d` payload `data` (a JSON object) with `field` set to `value`, a
+/// value of the wrong type, so that the event no longer parses: what
+/// Discord sends when it changes a field's type.
+pub(crate) fn with_wrong_type(data: &[u8], field: &str, value: Value) -> Vec<u8> {
+    let mut object: Value = serde_json::from_slice(data).expect("a fixture is JSON");
+    object[field] = value;
+    object.to_string().into_bytes()
+}
+
 /// A user object.
 pub(crate) fn user(id: u64) -> Value {
     json!({

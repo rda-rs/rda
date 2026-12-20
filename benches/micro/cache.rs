@@ -1,7 +1,8 @@
 //! `micro-cache`: instruction counts of the cache's hot operations under
 //! Valgrind's Callgrind (with gungraun): member insert, update and
 //! delete, the shared user entries' reference counting, the copy-on-write
-//! rebuild of a guild's structure, snapshots and permission computation.
+//! rebuild of a guild's structure, snapshots, permission computation and
+//! the lookups handlers make (by ID, by name, role hierarchy).
 //!
 //! Linux only (Valgrind); elsewhere this builds to a stub. Run it through
 //! the gate, `cargo xtask bench-gate` (see `benches/README.md`).
@@ -18,7 +19,7 @@ mod linux {
     use gungraun::{library_benchmark, library_benchmark_group};
     use rda_base::time::Wall;
     use rda_cache::snapshot::CacheSnapshot;
-    use rda_cache::{Cache, CacheEvent, CachePolicy, CachedMember, MemberPolicy};
+    use rda_cache::{Cache, CacheEvent, CachePolicy, CachedChannel, CachedMember, MemberPolicy};
     use rda_model::gateway::{DispatchEvent, EventKind};
     use rda_model::id::{ChannelId, GuildId, UserId};
     use rda_model::permissions::ChannelPermissions;
@@ -189,10 +190,87 @@ mod linux {
         (cache, member, permissions)
     }
 
+    fn guild_id() -> GuildId {
+        GuildId::new(GUILD_ID).expect("not zero")
+    }
+
+    // A member by ID: the guild, then its member map.
+    #[library_benchmark]
+    #[bench::medium_guild(args = (), setup = cache)]
+    fn member_lookup(cache: Cache) -> (Cache, Option<Arc<CachedMember>>) {
+        let user = UserId::new(black_box(FIRST_MEMBER_ID + 40)).expect("not zero");
+        let member = cache.member(guild_id(), user);
+        assert!(member.is_some());
+        (cache, member)
+    }
+
+    // A channel by ID alone: the channel index, then the guild's
+    // structure.
+    #[library_benchmark]
+    #[bench::medium_guild(args = (), setup = cache)]
+    fn channel_lookup(cache: Cache) -> (Cache, Option<CachedChannel>) {
+        let channel = cache.channel(ChannelId::new(black_box(CHANNEL_ID + 7)).expect("not zero"));
+        assert!(channel.is_some());
+        (cache, channel)
+    }
+
+    // A member by name, matched by the last of the three kinds of name
+    // (global display name): three passes over the guild's 100 members.
+    #[library_benchmark]
+    #[bench::global_name_100_members(args = (), setup = cache)]
+    fn member_named(cache: Cache) -> (Cache, Option<Arc<CachedMember>>) {
+        let guild = cache.guild(guild_id()).expect("a cached guild");
+        let member = guild.member_named(black_box("Member 40"));
+        assert!(member.is_some());
+        (cache, member)
+    }
+
+    /// The permission guild and two of its members with 10 roles each.
+    fn two_members() -> (Cache, Arc<CachedMember>, Arc<CachedMember>) {
+        let (cache, moderator, _) = permission_input();
+        let target = cache
+            .member(
+                guild_id(),
+                UserId::new(FIRST_MEMBER_ID + 2).expect("not zero"),
+            )
+            .expect("a cached member");
+        (cache, moderator, target)
+    }
+
+    // Whether one member outranks another (the moderation check): the
+    // highest of each member's 10 roles among the guild's 50.
+    #[library_benchmark]
+    #[bench::roles_50(args = (), setup = two_members)]
+    fn member_outranks(
+        input: (Cache, Arc<CachedMember>, Arc<CachedMember>),
+    ) -> (Cache, Arc<CachedMember>, Arc<CachedMember>, bool) {
+        let (cache, moderator, target) = input;
+        let guild = cache.guild(guild_id()).expect("a cached guild");
+        let outranks = guild.structure().member_outranks(
+            moderator.user_id,
+            black_box(&moderator.roles),
+            target.user_id,
+            black_box(&target.roles),
+        );
+        (cache, moderator, target, outranks)
+    }
+
+    // The guilds a user shares with the bot: a member lookup in every
+    // cached guild (2 here).
+    #[library_benchmark]
+    #[bench::two_guilds(args = (), setup = cache)]
+    fn mutual_guilds(cache: Cache) -> (Cache, Vec<GuildId>) {
+        let user = UserId::new(black_box(FIRST_MEMBER_ID + 3)).expect("not zero");
+        let guilds = cache.mutual_guilds(user);
+        assert_eq!(guilds.len(), 2);
+        (cache, guilds)
+    }
+
     library_benchmark_group!(
         name = cache;
         benchmarks = member, user_refcount, structure_rebuild, snapshot_cut, snapshot_encode,
-            permissions
+            permissions, member_lookup, channel_lookup, member_named, member_outranks,
+            mutual_guilds
     );
 }
 
