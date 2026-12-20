@@ -1013,7 +1013,9 @@ impl ClientBuilder {
     /// [`METRICS_COLLECT_INTERVAL`] while it runs, for push-based systems
     /// that never scrape.
     ///
-    /// A later call replaces the sink.
+    /// A later call replaces the sink. Without one, a client built after
+    /// `rda::telemetry::init_with` with OTLP export (feature `otel-033`)
+    /// sends its metrics there.
     ///
     /// [`Registry::with_forward`]: rda_base::metrics::Registry::with_forward
     ///
@@ -1624,7 +1626,10 @@ impl ClientBuilder {
                 strict_accessibility: self.strict_accessibility,
                 health,
                 health_address: self.health_address,
-                metrics: metrics::ClientMetrics::new(self.metrics_public, self.metrics_sink),
+                metrics: metrics::ClientMetrics::new(
+                    self.metrics_public,
+                    self.metrics_sink.or_else(metrics::telemetry_sink),
+                ),
                 owners: self.owners,
                 capabilities: std::sync::Mutex::new(None),
                 clock_skew,
@@ -2671,6 +2676,9 @@ impl Client {
         if let Some(pool) = pool {
             pool.shutdown().await;
         }
+        // Export what the run recorded before the program exits.
+        #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+        let _ = tokio::task::spawn_blocking(crate::telemetry::flush).await;
         result
     }
 

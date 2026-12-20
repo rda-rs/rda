@@ -205,6 +205,16 @@ impl Client {
     }
 }
 
+/// The sink of the OTLP export `telemetry::init_with` set up, for a client
+/// built without a sink of its own.
+pub(super) fn telemetry_sink() -> Option<Arc<dyn MetricsSink>> {
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    if let Some(sink) = crate::telemetry::meter_sink() {
+        return Some(Arc::new(sink));
+    }
+    None
+}
+
 /// How often a client with a [metrics sink](super::ClientBuilder::metrics_sink)
 /// reads the gauges that describe its state, so the sink receives them
 /// without a `/metrics` scrape.

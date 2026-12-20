@@ -53,6 +53,8 @@
 //! | `webhook-events` | Discord's webhook events received over HTTP |
 //! | `i18n` | Command localization and translated messages from Fluent files |
 //! | `telemetry` | `telemetry::init()`: one-call log setup |
+//! | `metrics-025` | `metrics::MetricsFacade`: RDA's metrics through the `metrics` 0.25 facade (`ClientBuilder::metrics_sink`) |
+//! | `otel-033` | OpenTelemetry 0.33: `metrics::OtelMeterSink`, and OTLP export in `telemetry` (`Telemetry::otlp`); includes `telemetry` |
 //! | `flows` | Flows: one `async fn` that spans several interactions |
 //! | `config-file` | Reading `rda.toml` with typed user sections |
 //! | `persist` | Saving gateway sessions on shutdown and resuming them at the next start |

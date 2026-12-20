@@ -10,6 +10,20 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Feature `otel-033` of `rda`: OTLP export in `rda::telemetry`.
+  `Telemetry::otlp(endpoint)` (with `service_name`,
+  `resource_attribute` and `otlp_metrics`) makes `init_with` start an
+  OpenTelemetry meter provider that sends metrics to
+  `{endpoint}/v1/metrics` over OTLP/HTTP with protobuf bodies, through
+  rda-http's own transport and TLS settings (no second HTTP client), and
+  installs it as the global meter provider; nothing else installs
+  global providers. `Telemetry::from_env` also reads
+  `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_SERVICE_NAME`. Clients built
+  afterwards send their metrics there unless given a `metrics_sink`
+  (`telemetry::meter_sink`), and flush the export when they shut down;
+  `telemetry::flush` and `telemetry::shutdown` do it by hand.
+  `TelemetryError` explains an invalid endpoint. The export runs on
+  native targets only.
 - Feature `otel-033` of `rda-base`: `OtelMeterSink`, a `MetricsSink`
   that records RDA's metrics into an OpenTelemetry 0.33 `Meter`, one
   instrument per catalog metric (`u64` counters, `f64` gauges, `f64`

@@ -26,11 +26,49 @@
 //! The subscriber is process-wide, so call one of them once, at the start
 //! of `main`, before anything logs. A program that sets up `tracing` itself
 //! (with its own layers or exporters) does not need this module at all.
+//!
+//! # OpenTelemetry export (feature `otel-033`)
+//!
+//! [`Telemetry::otlp`] adds export to an OpenTelemetry collector over
+//! OTLP/HTTP (protobuf), next to the log lines:
+//!
+//! ```no_run
+//! # #[cfg(feature = "otel-033")]
+//! # fn main() -> rda::Result {
+//! use rda::telemetry::{self, Telemetry};
+//!
+//! telemetry::init_with(
+//!     Telemetry::json()
+//!         .otlp("http://otel-collector:4318")
+//!         .service_name("music-bot"),
+//! )?;
+//! // ... build and run the client ...
+//! telemetry::shutdown();
+//! # Ok(()) }
+//! # #[cfg(not(feature = "otel-033"))]
+//! # fn main() {}
+//! ```
+//!
+//! Metrics: a client built after this call sends its metrics (the
+//! `rda_*` catalog) to the collector every 60 seconds, besides serving
+//! them on `/metrics`; see [`meter_sink`]. Requests go through RDA's own
+//! HTTP client and TLS settings, on a thread of their own.
+//!
+//! Like the subscriber, OTLP export is process-wide: `init_with` installs
+//! the OpenTelemetry global meter provider, and nothing else in RDA
+//! installs global providers. A client flushes the export when it shuts
+//! down; [`shutdown`] at the end of `main` sends what is left. On wasm32
+//! there is no OTLP export.
 
 use std::fmt;
 
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::MakeWriter;
+
+#[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+mod otlp;
+#[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+pub use self::otlp::{flush, meter_sink, shutdown};
 
 /// The filter used when neither [`Telemetry::filter`] nor `RUST_LOG` sets
 /// one: warnings and errors from everything, and RDA's own lifecycle
@@ -60,6 +98,8 @@ pub struct Telemetry {
     filter: Option<String>,
     ansi: Option<bool>,
     targets: bool,
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    otlp: otlp::OtlpSettings,
 }
 
 impl Default for Telemetry {
@@ -76,6 +116,8 @@ impl Telemetry {
             filter: None,
             ansi: None,
             targets: true,
+            #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+            otlp: otlp::OtlpSettings::new(),
         }
     }
 
@@ -100,19 +142,41 @@ impl Telemetry {
     /// The format named by the `RDA_LOG_FORMAT` environment variable:
     /// `text` (the default when it is unset), `pretty` or `json`.
     ///
+    /// With the `otel-033` feature it also reads the standard
+    /// OpenTelemetry variables: `OTEL_EXPORTER_OTLP_ENDPOINT` turns on
+    /// [OTLP export](Self::otlp) to that base URL, and
+    /// `OTEL_SERVICE_NAME` sets the [service name](Self::service_name).
+    ///
     /// # Errors
     ///
     /// [`TelemetryError`] when `RDA_LOG_FORMAT` holds another value.
     pub fn from_env() -> Result<Self, TelemetryError> {
-        match std::env::var("RDA_LOG_FORMAT") {
-            Err(_) => Ok(Self::text()),
+        let telemetry = match std::env::var("RDA_LOG_FORMAT") {
+            Err(_) => Self::text(),
             Ok(value) => match value.trim().to_ascii_lowercase().as_str() {
-                "" | "text" => Ok(Self::text()),
-                "pretty" => Ok(Self::pretty()),
-                "json" => Ok(Self::json()),
-                _ => Err(TelemetryError(Kind::Format(value))),
+                "" | "text" => Self::text(),
+                "pretty" => Self::pretty(),
+                "json" => Self::json(),
+                _ => return Err(TelemetryError(Kind::Format(value))),
             },
-        }
+        };
+        #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+        let telemetry = {
+            let variable = |name| {
+                std::env::var(name)
+                    .ok()
+                    .filter(|value| !value.trim().is_empty())
+            };
+            let mut telemetry = telemetry;
+            if let Some(endpoint) = variable("OTEL_EXPORTER_OTLP_ENDPOINT") {
+                telemetry = telemetry.otlp(endpoint);
+            }
+            if let Some(name) = variable("OTEL_SERVICE_NAME") {
+                telemetry = telemetry.service_name(name);
+            }
+            telemetry
+        };
+        Ok(telemetry)
     }
 
     /// The format and filter of a [`Config`](crate::config::Config):
@@ -170,6 +234,52 @@ impl Telemetry {
     /// The format.
     pub fn format(&self) -> LogFormat {
         self.format
+    }
+
+    /// Exports to the OpenTelemetry collector at `endpoint` over
+    /// OTLP/HTTP with protobuf bodies (feature `otel-033`).
+    ///
+    /// `endpoint` is the collector's base URL, as in the standard
+    /// `OTEL_EXPORTER_OTLP_ENDPOINT` variable, such as
+    /// `http://localhost:4318` (the OTLP/HTTP port): metrics go to
+    /// `{endpoint}/v1/metrics`. `https://` URLs use RDA's TLS settings.
+    /// The URL is checked by [`init_with`].
+    ///
+    /// See the [module documentation](self#opentelemetry-export-feature-otel-033)
+    /// for what is exported.
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    pub fn otlp(mut self, endpoint: impl Into<String>) -> Self {
+        self.otlp.endpoint = Some(endpoint.into());
+        self
+    }
+
+    /// The `service.name` resource attribute of everything exported over
+    /// [OTLP](Self::otlp), such as `music-bot`: how the collector and
+    /// its backends name the program. Without it the OpenTelemetry SDK
+    /// uses `unknown_service`.
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    pub fn service_name(mut self, name: impl Into<String>) -> Self {
+        self.otlp.service_name = Some(name.into());
+        self
+    }
+
+    /// Adds a resource attribute to everything exported over
+    /// [OTLP](Self::otlp), such as `deployment.environment` = `staging`
+    /// or `service.instance.id` = the pod name. Use the OpenTelemetry
+    /// semantic convention names where one fits. A later value for the
+    /// same key wins.
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    pub fn resource_attribute(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.otlp.attributes.push((key.into(), value.into()));
+        self
+    }
+
+    /// Whether RDA's metrics are exported over [OTLP](Self::otlp) (on by
+    /// default). Turn it off when Prometheus scrapes `/metrics` instead.
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    pub fn otlp_metrics(mut self, exported: bool) -> Self {
+        self.otlp.metrics = exported;
+        self
     }
 
     /// The filter the subscriber would use: the one set with
@@ -233,17 +343,35 @@ pub fn init() -> Result<(), TelemetryError> {
 /// Installs the process-wide log subscriber described by `telemetry`,
 /// writing to standard error.
 ///
+/// With [OTLP export](Telemetry::otlp) (feature `otel-033`) it also
+/// starts the exporters and installs the OpenTelemetry global meter
+/// provider; see the [module documentation](self).
+///
 /// # Errors
 ///
-/// [`TelemetryError`] for an invalid filter, or when a subscriber is
-/// already installed (by an earlier call or by other code).
+/// [`TelemetryError`] for an invalid filter, an OTLP endpoint that is not
+/// a valid URL, or when a subscriber is already installed (by an earlier
+/// call or by other code). Nothing is installed then.
 pub fn init_with(telemetry: Telemetry) -> Result<(), TelemetryError> {
     let subscriber = telemetry.build(std::io::stderr)?;
-    tracing::subscriber::set_global_default(subscriber)
-        .map_err(|_| TelemetryError(Kind::AlreadySet))
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    let pipeline = match telemetry.otlp.endpoint {
+        Some(_) => Some(otlp::Pipeline::start(&telemetry.otlp)?),
+        None => None,
+    };
+    let installed = tracing::subscriber::set_global_default(subscriber)
+        .map_err(|_| TelemetryError(Kind::AlreadySet));
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    if let Some(pipeline) = pipeline {
+        match installed {
+            Ok(()) => pipeline.install(),
+            Err(_) => pipeline.discard(),
+        }
+    }
+    installed
 }
 
-/// The log subscriber could not be installed.
+/// The log subscriber (or OTLP export) could not be installed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TelemetryError(Kind);
 
@@ -252,6 +380,11 @@ enum Kind {
     Format(String),
     Filter(String, String),
     AlreadySet,
+    #[cfg_attr(
+        not(all(feature = "otel-033", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    Otlp(String),
 }
 
 impl fmt::Display for TelemetryError {
@@ -267,6 +400,11 @@ impl fmt::Display for TelemetryError {
             ),
             Kind::AlreadySet => f.write_str(
                 "a log subscriber is already installed; call telemetry::init once, at the start of main",
+            ),
+            Kind::Otlp(error) => write!(
+                f,
+                "OTLP export could not be set up ({error}); give `Telemetry::otlp` the \
+                 collector's base URL, such as `http://localhost:4318`"
             ),
         }
     }
