@@ -597,7 +597,7 @@ mod tests {
         use rda_rt::test::TestClock;
         use rda_store::Memory;
 
-        use crate::telemetry::tests::{collector, contains, subscriber};
+        use crate::telemetry::tests::{collector, contains, subscriber, wait_for};
 
         let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
         let store = Arc::new(Memory::new(Arc::new(clock.clone())));
@@ -623,7 +623,7 @@ mod tests {
         });
         pipeline.flush();
         let (line, body) = tokio::task::spawn_blocking(move || {
-            received.recv_timeout(Duration::from_secs(20)).unwrap()
+            wait_for(&received, "POST /v1/traces ", Duration::from_secs(20))
         })
         .await
         .unwrap();

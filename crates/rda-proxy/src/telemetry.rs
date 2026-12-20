@@ -254,39 +254,81 @@ pub(crate) mod tests {
 
     use super::*;
 
-    /// A collector on a local port that answers one request with `200`
-    /// and passes on its request line and body.
+    /// A collector on a local port that answers every request with `200`
+    /// and passes on each request line and body, over any number of
+    /// connections (the exporters of different signals may each open
+    /// their own, in any order). Pair it with [`wait_for`].
     pub(crate) fn collector() -> (String, mpsc::Receiver<(String, Vec<u8>)>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let (sender, received) = mpsc::channel();
         std::thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream);
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { return };
+                let sender = sender.clone();
+                std::thread::spawn(move || serve(stream, &sender));
+            }
+        });
+        (format!("http://{address}"), received)
+    }
+
+    /// Answers the requests of one keep-alive connection until it closes.
+    fn serve(stream: std::net::TcpStream, sender: &mpsc::Sender<(String, Vec<u8>)>) {
+        let mut reader = BufReader::new(stream);
+        loop {
             let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                return;
+            }
             let mut length = 0;
             loop {
                 let mut header = String::new();
-                reader.read_line(&mut header).unwrap();
+                if reader.read_line(&mut header).unwrap_or(0) == 0 {
+                    return;
+                }
                 let header = header.trim_end();
                 if header.is_empty() {
                     break;
                 }
-                let (name, value) = header.split_once(':').unwrap();
-                if name.eq_ignore_ascii_case("content-length") {
-                    length = value.trim().parse().unwrap();
+                if let Some((name, value)) = header.split_once(':')
+                    && name.eq_ignore_ascii_case("content-length")
+                {
+                    length = value.trim().parse().unwrap_or(0);
                 }
             }
             let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
-            reader
+            if reader.read_exact(&mut body).is_err() {
+                return;
+            }
+            if reader
                 .get_mut()
                 .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n")
-                .unwrap();
-            let _ = sender.send((line.trim_end().to_owned(), body));
-        });
-        (format!("http://{address}"), received)
+                .is_err()
+            {
+                return;
+            }
+            if sender.send((line.trim_end().to_owned(), body)).is_err() {
+                return;
+            }
+        }
+    }
+
+    /// Returns the first request whose request line starts with `prefix`,
+    /// skipping the other signals' requests; each wait for the next
+    /// request is bounded by `timeout`.
+    pub(crate) fn wait_for(
+        received: &mpsc::Receiver<(String, Vec<u8>)>,
+        prefix: &str,
+        timeout: std::time::Duration,
+    ) -> (String, Vec<u8>) {
+        loop {
+            let (line, body) = received
+                .recv_timeout(timeout)
+                .unwrap_or_else(|error| panic!("no `{prefix}` request: {error}"));
+            if line.starts_with(prefix) {
+                return (line, body);
+            }
+        }
     }
 
     /// Whether `body` holds `needle`.
@@ -422,9 +464,11 @@ pub(crate) mod tests {
             pipeline: Some(pipeline),
         };
         logs.finish();
-        let (line, body) = received
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .unwrap();
+        let (line, body) = wait_for(
+            &received,
+            "POST /v1/logs ",
+            std::time::Duration::from_secs(20),
+        );
         assert_eq!(line, "POST /v1/logs HTTP/1.1");
         assert!(contains(&body, b"the event was published late"));
         // The record carries the trace it was written in.
@@ -445,9 +489,11 @@ pub(crate) mod tests {
         metrics.refusal(ProxyRefusal::Auth);
         // Shutting down sends the values left.
         logs.finish();
-        let (line, body) = received
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .unwrap();
+        let (line, body) = wait_for(
+            &received,
+            "POST /v1/metrics ",
+            std::time::Duration::from_secs(20),
+        );
         assert!(line.starts_with("POST /v1/metrics "), "{line}");
         assert!(contains(&body, b"rda_proxy_refusals_total"));
         assert!(contains(&body, b"rda_proxy_upstream_errors_total"));

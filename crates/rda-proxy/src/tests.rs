@@ -166,7 +166,7 @@ async fn the_request_span_is_exported_below_the_client_span() {
     use rda_base::trace::TraceContext;
     use rda_http::otlp::{OtlpConfig, OtlpPipeline};
 
-    use crate::telemetry::tests::{collector, contains, subscriber};
+    use crate::telemetry::tests::{collector, contains, subscriber, wait_for};
 
     let discord = Discord::ok();
     let proxy = proxy(&discord, 10_000);
@@ -190,7 +190,7 @@ async fn the_request_span_is_exported_below_the_client_span() {
     }
     pipeline.flush();
     let (line, body) = tokio::task::spawn_blocking(move || {
-        received.recv_timeout(Duration::from_secs(20)).unwrap()
+        wait_for(&received, "POST /v1/traces ", Duration::from_secs(20))
     })
     .await
     .unwrap();
