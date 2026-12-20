@@ -128,6 +128,17 @@
 //! An error returned by a run, or a panic, is logged with the task's name;
 //! the task runs again at its next tick.
 //!
+//! # Tracing
+//!
+//! Every run of a plain or [singleton](TaskOptions::singleton) task is a
+//! `task.run` span that starts a trace of its own (nothing outside asked
+//! for the run), recording the task's name (`task`), its own `trace_id`
+//! and its `outcome` (`ok` or `error`, with the span status `ERROR`). The
+//! run's log lines and REST requests carry that trace. An occurrence of
+//! a cluster task runs as a job, so its trace starts with the job's
+//! `job.run` span (see [`jobs`](crate::jobs#tracing)), with a `task.run`
+//! span inside.
+//!
 //! # Shutdown
 //!
 //! When the runner stops, no new runs start, and running ones are told so

@@ -15,9 +15,10 @@ use rda_rt::tokio::Cancellation;
 #[cfg(target_arch = "wasm32")]
 use rda_rt::wasm::Cancellation;
 use rda_store::queue::ClaimedJob;
+use tracing::Instrument as _;
 
 use super::settle::{self, Finished, Outcome, Start};
-use super::{JobCtx, Jobs, random, store_time};
+use super::{JobCtx, Jobs, random, span, store_time};
 use crate::error::{Error, Result};
 use crate::interaction::ctx::States;
 use crate::sync::{Either, first};
@@ -267,6 +268,7 @@ impl Drain {
                 return;
             }
         }
+        let (span, trace) = span::run_span(&claim, name, store.backend());
         let ctx = JobCtx::new(
             claim.clone(),
             Arc::new(AtomicU64::new(claim.claim)),
@@ -286,12 +288,14 @@ impl Drain {
         let run = match ready.handler.start(ctx, ready.version, ready.body) {
             Ok(run) => run,
             Err(error) => {
-                let write = settle::undecodable(&claim, name, &error);
+                let write = span.in_scope(|| settle::undecodable(&claim, name, &error));
+                span::record_write(&span, &write);
                 return settle::apply(jobs, queues, self.sink(), &claim, write).await;
             }
         };
+        let run = CatchUnwind(Box::pin(trace.scope(run).instrument(span.clone())));
         let started = clock.mono();
-        let outcome = match first(CatchUnwind(run), clock.sleep(options.timeout)).await {
+        let outcome = match first(run, clock.sleep(options.timeout)).await {
             Either::Left(Ok(Ok(()))) => Outcome::Done,
             Either::Left(Ok(Err(error))) => Outcome::Failed(error),
             Either::Left(Err(())) => Outcome::Panicked,
@@ -306,7 +310,8 @@ impl Drain {
             stop_signalled: false,
             adopted: false,
         };
-        let write = settle::finish(outcome, &finished, jobs.store_now());
+        let write = span.in_scope(|| settle::finish(outcome, &finished, jobs.store_now()));
+        span::record_write(&span, &write);
         let took = clock.mono().saturating_duration_since(started);
         settle::observe_run(self.sink(), name, claim.attempt, took, &write);
         settle::apply(jobs, queues, self.sink(), &claim, write).await;

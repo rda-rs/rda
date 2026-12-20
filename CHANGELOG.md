@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Job and task spans in `rda::jobs` and `rda::tasks`: every job run is
+  a `job.run` span (kind `consumer`) that starts a trace of its own with
+  an OpenTelemetry link to the trace that enqueued the job, recording
+  the job's name, ID, attempt, queue, store kind, the linked trace ID
+  and the run's outcome (`completed`, `retry`, `dead`, `snoozed`,
+  `expired`, `released`, `lost` or `interrupted`; failed runs get the
+  status `ERROR`). Enqueueing saves the current trace context with the
+  job. Runs of plain and singleton tasks are root `task.run` spans; an
+  occurrence of a cluster task runs inside its job's `job.run` span.
+  `rda_http::otlp::link_span` adds such a link to any span.
 - Jobs keep the trace context of the work that enqueued them:
   `NewJob::trace` saves a W3C `traceparent` with the job and
   `ClaimedJob::trace` hands it back with every claim, also after a

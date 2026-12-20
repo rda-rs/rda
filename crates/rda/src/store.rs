@@ -83,6 +83,9 @@ struct Inner {
     #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
     postgres: Option<rda_postgres::PostgresStore>,
     clock: Arc<dyn Clock>,
+    /// The kind of backend, for spans and logs: `memory`, `local`,
+    /// `redis`, `postgres`, or `custom` for one given to [`Store::new`].
+    backend: &'static str,
     /// The cache TTL in nanoseconds, shared by every clone.
     ttl: AtomicU64,
     cache: Mutex<Cache>,
@@ -152,6 +155,7 @@ impl Store {
                 #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
                 postgres: None,
                 clock,
+                backend: "custom",
                 ttl: AtomicU64::new(nanos(DEFAULT_CACHE_TTL)),
                 cache: Mutex::default(),
             }),
@@ -163,7 +167,7 @@ impl Store {
     /// built with, so expiry and the cache follow the test's time; a bot
     /// uses [`in_memory`](Self::in_memory), which needs no clock.
     pub fn memory(clock: Arc<dyn Clock>) -> Self {
-        Self::new(Memory::new(Arc::clone(&clock)), clock)
+        Self::new(Memory::new(Arc::clone(&clock)), clock).named("memory")
     }
 
     /// A store in memory ([`Memory`]) on the system clock: fast and gone
@@ -242,7 +246,7 @@ impl Store {
             rda_rt::tokio::TaskTracker::new(),
         ));
         let backend = rda_store::LocalStore::open(path, Arc::clone(&clock), runtime)?;
-        Ok(Self::new(backend, clock))
+        Ok(Self::new(backend, clock).named("local"))
     }
 
     /// Connects to the Redis server at `url` and uses it as the store
@@ -301,7 +305,7 @@ impl Store {
                 max_concurrency,
             ))
         });
-        Self::with_identify(store, clock, Some(identify))
+        Self::with_identify(store, clock, Some(identify)).named("redis")
     }
 
     /// Connects to the Postgres database at `url` and uses it as the store
@@ -379,7 +383,7 @@ impl Store {
             ))
         });
         let postgres = store.clone();
-        let mut made = Self::with_identify(store, clock, Some(identify));
+        let mut made = Self::with_identify(store, clock, Some(identify)).named("postgres");
         // Just made, so not shared yet.
         if let Some(inner) = Arc::get_mut(&mut made.inner) {
             inner.postgres = Some(postgres);
@@ -492,6 +496,7 @@ impl Store {
                 #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
                 postgres: self.inner.postgres.clone(),
                 clock: Arc::clone(&self.inner.clock),
+                backend: self.inner.backend,
                 ttl: AtomicU64::new(self.inner.ttl.load(Ordering::Relaxed)),
                 cache: Mutex::default(),
             }),
@@ -511,10 +516,33 @@ impl Store {
                 #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
                 postgres: self.inner.postgres.clone(),
                 clock: Arc::clone(&self.inner.clock),
+                backend: self.inner.backend,
                 ttl: AtomicU64::new(self.inner.ttl.load(Ordering::Relaxed)),
                 cache: Mutex::default(),
             }),
         }
+    }
+
+    /// Names the kind of backend of a store just made.
+    fn named(mut self, backend: &'static str) -> Self {
+        // Just made, so not shared yet.
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.backend = backend;
+        }
+        self
+    }
+
+    /// The kind of backend: `memory`, `local`, `redis`, `postgres`, or
+    /// `custom` for one given to [`Store::new`]. Job spans record it.
+    #[cfg_attr(
+        not(any(
+            all(feature = "gateway", not(target_arch = "wasm32")),
+            all(feature = "worker-09", target_arch = "wasm32")
+        )),
+        allow(dead_code)
+    )]
+    pub(crate) fn backend(&self) -> &'static str {
+        self.inner.backend
     }
 
     /// The clock the store was made with.

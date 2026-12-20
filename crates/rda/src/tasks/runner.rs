@@ -12,6 +12,7 @@ use rda_base::time::{Clock, Mono, Wall};
 use rda_http::client::{Http, Priority};
 use rda_rt::tokio::Cancellation;
 use tokio::task::{JoinError, JoinSet};
+use tracing::Instrument as _;
 
 use super::ctx::Run;
 use super::{Entry, Overlap, TaskCtx, Tasks, Trigger};
@@ -269,15 +270,28 @@ pub(super) async fn schedule(
                     () = ctx.stopping() => return,
                 }
             }
+            // Each run is a trace of its own: nothing outside asked for it.
+            let span = tracing::info_span!(
+                parent: None,
+                "task.run",
+                task = &*name,
+                outcome = tracing::field::Empty,
+                otel.status_code = tracing::field::Empty,
+                trace_id = tracing::field::Empty,
+            );
+            let trace = crate::traces::begin(&span, None);
             // A task is background work: its requests yield to event
             // handlers under contention unless they set a priority.
-            let outcome = match Priority::Background.scope(handler.run(ctx)).await {
+            let run = Priority::Background.scope(handler.run(ctx));
+            let outcome = match trace.scope(run).instrument(span.clone()).await {
                 Ok(()) => "ok",
                 Err(error) => {
-                    tracing::error!(task = %name, %error, "task run failed");
+                    span.in_scope(|| tracing::error!(task = %name, %error, "task run failed"));
+                    span.record("otel.status_code", "ERROR");
                     "error"
                 }
             };
+            span.record("outcome", outcome);
             record_run(Some(&http), &name, outcome);
         });
     };

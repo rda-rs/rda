@@ -239,6 +239,36 @@ fn adopted_spans_continue_the_carried_trace() {
 }
 
 #[test]
+fn linked_spans_start_a_trace_of_their_own_that_points_back() {
+    let enqueuer =
+        TraceContext::from_traceparent("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
+            .unwrap();
+    let (subscriber, exporter, _provider) = recording(Sampler::default());
+    let run = tracing::subscriber::with_default(subscriber, || {
+        let span = tracing::info_span!(parent: None, "job.run");
+        link_span(&span, enqueuer);
+        adopt_span(&span, None).unwrap()
+    });
+    assert_ne!(run.trace_id(), enqueuer.trace_id(), "a trace of its own");
+    let spans = exporter.get_finished_spans().unwrap();
+    assert_eq!(spans.len(), 1);
+    let links = &spans[0].links.links;
+    assert_eq!(links.len(), 1);
+    let link = &links[0].span_context;
+    assert_eq!(
+        u128::from_be_bytes(link.trace_id().to_bytes()),
+        enqueuer.trace_id()
+    );
+    assert_eq!(
+        u64::from_be_bytes(link.span_id().to_bytes()),
+        enqueuer.span_id()
+    );
+    assert!(link.is_remote());
+    // Without a layer it does nothing.
+    link_span(&tracing::info_span!("work"), enqueuer);
+}
+
+#[test]
 fn the_sampler_decides_for_new_traces_and_parents_for_the_rest() {
     let sampled =
         TraceContext::from_traceparent("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")

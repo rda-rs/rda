@@ -8,15 +8,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rda_base::metrics::{self, MetricsSink};
+use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono, Wall};
 use rda_http::client::Http;
 use rda_rt::tokio::Cancellation;
 use rda_store::queue::{ClaimedJob, QueueListener, Retry};
 use rda_store::{QueueStore, StoreError};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
+use tracing::Instrument as _;
 
 use super::settle::{self, Finished, Outcome, Start, Write};
-use super::{DEFAULT_QUEUE, JobCtx, JobId, JobOptions, Jobs, cap, queues, random, store_time};
+use super::{
+    DEFAULT_QUEUE, JobCtx, JobId, JobOptions, Jobs, cap, queues, random, span, store_time,
+};
 use crate::interaction::ctx::States;
 use crate::unwind::CatchUnwind;
 
@@ -123,6 +127,8 @@ struct Running {
     options: JobOptions,
     stop: Cancellation,
     abort: AbortHandle,
+    /// The run's `job.run` span, which records the outcome.
+    span: tracing::Span,
 }
 
 impl Worker {
@@ -511,6 +517,7 @@ impl Pool<'_> {
             }
         };
         let (name, options, late_by) = (ready.name, ready.options, ready.late_by);
+        let (span, trace) = span::run_span(&claim, name, jobs.store().backend());
         let stop = Cancellation::new();
         let token = Arc::new(AtomicU64::new(claim.claim));
         let ctx = JobCtx::new(
@@ -531,10 +538,13 @@ impl Pool<'_> {
         let run = match ready.handler.start(ctx, ready.version, ready.body) {
             Ok(run) => run,
             Err(error) => {
-                let write = settle::undecodable(&claim, name, &error);
+                let write = span.in_scope(|| settle::undecodable(&claim, name, &error));
+                span::record_write(&span, &write);
                 return self.write(&claim, write).await;
             }
         };
+        let run: BoxFuture<'static, crate::Result> =
+            Box::pin(trace.scope(run).instrument(span.clone()));
         let id = claim.id;
         self.runs += 1;
         let number = self.runs;
@@ -564,6 +574,7 @@ impl Pool<'_> {
                 options,
                 stop,
                 abort,
+                span,
             },
         );
     }
@@ -593,7 +604,10 @@ impl Pool<'_> {
             stop_signalled: run.stop.is_cancelled(),
             adopted: run.adopted,
         };
-        let write = settle::finish(outcome, &finished, self.store_now());
+        let write = run
+            .span
+            .in_scope(|| settle::finish(outcome, &finished, self.store_now()));
+        span::record_write(&run.span, &write);
         let took = self.clock.mono().saturating_duration_since(run.started);
         settle::observe_run(self.sink(), run.name, run.attempt, took, &write);
         self.write(&run.claim, write).await;
@@ -708,6 +722,7 @@ impl Pool<'_> {
         if let Some(sink) = self.sink() {
             sink.increment(metrics::JOB_LEASE_LOST_TOTAL, &[run.name]);
         }
+        span::record(&run.span, "lost", true);
         run.stop.cancel();
         run.abort.abort();
     }
@@ -741,6 +756,7 @@ impl Pool<'_> {
         let now = self.store_now();
         for (id, run) in std::mem::take(&mut self.running) {
             tracing::info!(job = %id, name = run.name, "job did not finish within the shutdown grace; it runs again later");
+            span::record(&run.span, "interrupted", false);
             self.write(&run.claim, Write::Release(Retry::at(now).refund()))
                 .await;
         }

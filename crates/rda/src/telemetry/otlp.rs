@@ -258,6 +258,66 @@ mod tests {
         pipeline.discard();
     }
 
+    /// A job run exports its `job.run` span in a trace of its own, with a
+    /// link to the trace that enqueued the job.
+    #[cfg(feature = "gateway")]
+    #[test]
+    fn job_runs_are_exported_with_a_link_to_the_enqueuer() {
+        use std::sync::Arc;
+
+        use rda_base::trace::TraceContext;
+        use tracing_subscriber::layer::SubscriberExt as _;
+
+        use crate::jobs::{JobCtx, JobHandler, Jobs};
+
+        struct Quick;
+        impl JobHandler for Quick {
+            type Payload = ();
+            const NAME: &'static str = "quick";
+            fn run(&self, _ctx: JobCtx, (): ()) -> rda_base::rt::BoxFuture<'static, crate::Result> {
+                Box::pin(async { Ok(()) })
+            }
+        }
+
+        let enqueuer = TraceContext::from_traceparent(
+            "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+        )
+        .unwrap();
+        let (endpoint, received) = collector();
+        let mut settings = OtlpSettings::new();
+        settings.endpoint = Some(endpoint);
+        settings.metrics = false;
+        settings.logs = false;
+        let pipeline = Pipeline::start(&settings).unwrap().unwrap();
+        let layer = pipeline.layer(EnvFilter::new("info")).unwrap();
+        let subscriber = tracing_subscriber::registry().with(layer);
+        tracing::subscriber::with_default(subscriber, || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async {
+                let clock = Arc::new(rda_rt::test::TestClock::new(
+                    rda_base::time::Wall::from_unix_millis(1_800_000_000_000),
+                ));
+                let jobs = Jobs::new(crate::store::Store::memory(clock)).register(Quick);
+                let enqueue = std::future::IntoFuture::into_future(jobs.enqueue_as::<Quick>(()));
+                enqueuer.scope(enqueue).await.unwrap();
+                let http =
+                    rda_http::client::Http::new(rda_model::secret::Token::new("token").unwrap());
+                jobs.drain(http).run().await.unwrap();
+            });
+        });
+        pipeline.0.flush();
+        let (line, body) = received.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(line, "POST /v1/traces HTTP/1.1");
+        assert!(contains(&body, b"job.run"));
+        // The link holds the enqueuer's trace and span ID as raw bytes.
+        assert!(contains(&body, &enqueuer.trace_id().to_be_bytes()));
+        assert!(contains(&body, &enqueuer.span_id().to_be_bytes()));
+        pipeline.discard();
+    }
+
     #[test]
     fn log_records_follow_the_log_filter() {
         use tracing_subscriber::layer::SubscriberExt as _;

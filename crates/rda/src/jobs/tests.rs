@@ -2020,3 +2020,141 @@ mod drain {
         assert_eq!(listed.items[0].attempt, 0);
     }
 }
+
+mod tracing_spans {
+    use rda_base::trace::TraceContext;
+
+    use super::*;
+
+    /// The enqueuer's context in these tests.
+    fn enqueuer() -> TraceContext {
+        TraceContext::from_traceparent("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
+            .unwrap()
+    }
+
+    /// A job that notes the trace context it runs in.
+    struct Traced(Arc<Mutex<Vec<Option<TraceContext>>>>);
+
+    impl JobHandler for Traced {
+        type Payload = ();
+        const NAME: &'static str = "traced";
+
+        fn run(&self, _ctx: JobCtx, (): ()) -> BoxFuture<'static, Result> {
+            let seen = Arc::clone(&self.0);
+            Box::pin(async move {
+                seen.lock().unwrap().push(rda_base::trace::current());
+                Ok(())
+            })
+        }
+    }
+
+    fn traced() -> (Jobs, Arc<Mutex<Vec<Option<TraceContext>>>>) {
+        let clock = TestClock::new(Wall::from_unix_millis(START));
+        let seen = Arc::default();
+        let jobs = Jobs::new(Store::memory(Arc::new(clock))).register(Traced(Arc::clone(&seen)));
+        (jobs, seen)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_enqueued_job_keeps_the_enqueuers_trace_context() {
+        let (jobs, _) = traced();
+        let enqueue = jobs.enqueue_as::<Traced>(()).into_future();
+        enqueuer().scope(enqueue).await.unwrap();
+        jobs.enqueue_as::<Traced>(()).await.unwrap();
+        let queue = queues::store_queue(DEFAULT_QUEUE, None);
+        let claimed = jobs
+            .store()
+            .queues()
+            .claim(&queue, "w", 2, secs(10))
+            .await
+            .unwrap();
+        let traces: Vec<_> = claimed.iter().map(|job| job.trace).collect();
+        assert_eq!(traces, [Some(enqueuer()), None]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_run_is_a_trace_of_its_own() {
+        let (jobs, seen) = traced();
+        enqueuer()
+            .scope(jobs.enqueue_as::<Traced>(()).into_future())
+            .await
+            .unwrap();
+        jobs.drain(test_http()).run().await.unwrap();
+        let seen = seen.lock().unwrap().clone();
+        let run = seen[0].expect("the run has a trace context");
+        assert_ne!(run.trace_id(), enqueuer().trace_id());
+    }
+
+    /// The `job.run` span records the enqueuer's trace ID and the outcome.
+    #[cfg(feature = "telemetry")]
+    #[test]
+    fn the_run_span_names_the_linked_trace_and_the_outcome() {
+        use std::collections::HashMap;
+        use tracing::field::{Field, Visit};
+        use tracing_subscriber::layer::{Context, SubscriberExt as _};
+
+        type Fields = Arc<Mutex<HashMap<String, String>>>;
+
+        struct Record(Fields);
+
+        impl Visit for Record {
+            fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+                let text = format!("{value:?}").trim_matches('"').to_owned();
+                self.0.lock().unwrap().insert(field.name().to_owned(), text);
+            }
+        }
+
+        struct Capture(Fields);
+
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Capture {
+            fn on_new_span(
+                &self,
+                attrs: &tracing::span::Attributes<'_>,
+                _id: &tracing::span::Id,
+                _ctx: Context<'_, S>,
+            ) {
+                if attrs.metadata().name() == "job.run" {
+                    attrs.record(&mut Record(Arc::clone(&self.0)));
+                }
+            }
+
+            fn on_record(
+                &self,
+                _id: &tracing::span::Id,
+                values: &tracing::span::Record<'_>,
+                _ctx: Context<'_, S>,
+            ) {
+                values.record(&mut Record(Arc::clone(&self.0)));
+            }
+        }
+
+        let fields = Fields::default();
+        let subscriber = tracing_subscriber::registry().with(Capture(Arc::clone(&fields)));
+        tracing::subscriber::with_default(subscriber, || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()
+                .unwrap();
+            runtime.block_on(async {
+                let (jobs, _) = traced();
+                enqueuer()
+                    .scope(jobs.enqueue_as::<Traced>(()).into_future())
+                    .await
+                    .unwrap();
+                jobs.drain(test_http()).run().await.unwrap();
+            });
+        });
+        let fields = fields.lock().unwrap();
+        assert_eq!(
+            fields["linked_trace_id"],
+            "0af7651916cd43dd8448eb211c80319c"
+        );
+        assert_eq!(fields["name"], "traced");
+        assert_eq!(fields["store"], "memory");
+        assert_eq!(fields["queue"], DEFAULT_QUEUE);
+        assert_eq!(fields["attempt"], "1");
+        assert_eq!(fields["outcome"], "completed");
+        assert_ne!(fields["trace_id"], fields["linked_trace_id"]);
+    }
+}

@@ -257,6 +257,29 @@
 //! Jobs are kept by the store: with [`Store::memory`] they are lost when
 //! the process ends; a durable backend keeps them across restarts.
 //!
+//! # Tracing
+//!
+//! Enqueueing saves the trace context of the work that enqueues (the
+//! handler's, for a job enqueued from a command) with the job. Every run
+//! gets a `job.run` span: a new trace of its own, not a continuation of
+//! the enqueuer's, with an OpenTelemetry *link* to it. A job may run long
+//! after it was enqueued, several times and in another process; linking
+//! keeps each attempt a short, complete trace while a tracing backend
+//! still leads from the run to the enqueuer and back, as the
+//! OpenTelemetry conventions for messaging recommend for deferred work.
+//!
+//! The span records the job's type (`name`), ID (`job`), `attempt`,
+//! `queue`, the kind of [store](Store) (`store`: `memory`, `local`,
+//! `redis`, `postgres` or `custom`), its own `trace_id`, the enqueuer's
+//! trace ID (`linked_trace_id`) and, once the run is over, its
+//! `outcome`: `completed`, `retry`, `dead`, `snoozed`, `expired`,
+//! `released`, `lost` (the claim was taken over) or `interrupted` (by a
+//! shutdown). A run that failed has the span status `ERROR`. The job's
+//! log lines and REST requests carry the run's trace, and errors take
+//! their reference from it. Without OpenTelemetry export (feature
+//! `otel-033`) there is no link, but `linked_trace_id` still names the
+//! enqueuer's trace in the log lines.
+//!
 //! # Without a worker
 //!
 //! Where nothing stays up between events (a Cloudflare Worker, a
@@ -281,6 +304,7 @@ mod manage;
 mod pacer;
 mod queues;
 mod settle;
+mod span;
 mod store_time;
 #[cfg(not(target_arch = "wasm32"))]
 mod worker;
@@ -1448,8 +1472,10 @@ impl<J: JobHandler> Schedule<'_, J> {
                 .unique_args
                 .then(|| String::from_utf8_lossy(&payload).into_owned())
         });
-        let mut job =
-            NewJob::new(envelope::encode(J::NAME, J::VERSION, &payload)).priority(priority);
+        // The run links its trace back to the work enqueueing it.
+        let mut job = NewJob::new(envelope::encode(J::NAME, J::VERSION, &payload))
+            .priority(priority)
+            .trace(rda_base::trace::current());
         match self.at {
             When::Now => {}
             // The store compares run times with its own clock.

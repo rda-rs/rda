@@ -650,13 +650,7 @@ pub fn adopt_span(span: &tracing::Span, parent: Option<TraceContext>) -> Option<
         return None;
     }
     if let Some(parent) = parent {
-        let remote = SpanContext::new(
-            TraceId::from(parent.trace_id()),
-            SpanId::from(parent.span_id()),
-            TraceFlags::new(u8::from(parent.is_sampled())),
-            true,
-            TraceState::default(),
-        );
+        let remote = remote_context(parent);
         // Fails only when no OpenTelemetry layer records the span.
         let _ = span.set_parent(opentelemetry::Context::new().with_remote_span_context(remote));
     }
@@ -669,6 +663,29 @@ pub fn adopt_span(span: &tracing::Span, parent: Option<TraceContext>) -> Option<
         u128::from_be_bytes(own.trace_id().to_bytes()),
         u64::from_be_bytes(own.span_id().to_bytes()),
         own.is_sampled(),
+    )
+}
+
+/// Adds a link from `span` to `linked`, a trace context of earlier work
+/// that `span` follows from without being part of it: what OpenTelemetry
+/// recommends for deferred work such as a queued job, which runs in a
+/// trace of its own and points back to the trace that enqueued it.
+///
+/// Call it before `span` is first entered and before [`adopt_span`], so
+/// the link is there when the span starts (a sampler sees it). It does
+/// nothing when no OpenTelemetry layer records `span`.
+pub fn link_span(span: &tracing::Span, linked: TraceContext) {
+    span.add_link(remote_context(linked));
+}
+
+/// `context` as the span context of a span in another process.
+fn remote_context(context: TraceContext) -> SpanContext {
+    SpanContext::new(
+        TraceId::from(context.trace_id()),
+        SpanId::from(context.span_id()),
+        TraceFlags::new(u8::from(context.is_sampled())),
+        true,
+        TraceState::default(),
     )
 }
 

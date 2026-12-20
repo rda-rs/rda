@@ -8,6 +8,7 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
 use rda_rt::tokio::Cancellation;
 use rda_store::{Expect, Kv, StoreError};
+use tracing::Instrument as _;
 
 use super::ctx::Run;
 use super::runner::{Common, jitter};
@@ -110,7 +111,10 @@ impl JobHandler for TaskOccurrences {
                 None,
                 clock,
             );
-            entry.handler.run(task_ctx).await
+            // Inside the occurrence's `job.run` span, a root trace: the
+            // scheduler enqueued it outside any trace.
+            let span = tracing::info_span!("task.run", task = &*entry.name);
+            entry.handler.run(task_ctx).instrument(span).await
         })
     }
 }
