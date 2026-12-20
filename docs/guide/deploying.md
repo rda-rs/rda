@@ -1435,7 +1435,7 @@ The trace crosses processes in a split deployment, as a W3C
   its `proxy.request` span. The header is never forwarded to Discord.
 
 This works without any OpenTelemetry dependency. With the `otel-033`
-feature, `Telemetry::otlp` also exports metrics and spans to an
+feature, `Telemetry::otlp` also exports metrics, spans and logs to an
 OpenTelemetry collector over OTLP/HTTP (protobuf), through RDA's own HTTP
 client and TLS settings:
 
@@ -1453,8 +1453,9 @@ telemetry::shutdown(); // send what is left before the process exits
 ```
 
 `telemetry::init()` does the same from the standard
-`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`
-and `OTEL_TRACES_SAMPLER_ARG` variables.
+`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`,
+`OTEL_TRACES_SAMPLER_ARG`, `OTEL_LOGS_EXPORTER` and
+`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` variables.
 
 - Metrics: the `rda_*` catalog, every 60 seconds, to
   `{endpoint}/v1/metrics`. A client built after `init_with` sends them on
@@ -1466,6 +1467,18 @@ and `OTEL_TRACES_SAMPLER_ARG` variables.
   independently of the log filter, or turn span export off with
   `.otlp_traces(false)`. The exported trace IDs are the ones the log
   lines and error references show.
+- Logs: to `{endpoint}/v1/logs` (or the full URL in
+  `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` / `.otlp_logs_endpoint(...)`), every
+  event the log filter passes, as an OTLP log record with its message,
+  level, target and fields. An event inside an exported span carries the
+  span's trace and span ID, so the backend (Loki, Elasticsearch, ...)
+  links it to the trace. Records go out in batches (the standard
+  `OTEL_BLRP_SCHEDULE_DELAY`, `OTEL_BLRP_MAX_QUEUE_SIZE`,
+  `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE` and `OTEL_BLRP_EXPORT_TIMEOUT`
+  variables tune them) and on `telemetry::shutdown()`. Turn log export
+  off with `.otlp_logs(false)` or `OTEL_LOGS_EXPORTER=none` when a log
+  shipper already collects standard error; the log lines are written
+  either way.
 
 ### Sampling
 

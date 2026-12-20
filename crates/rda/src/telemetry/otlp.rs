@@ -29,6 +29,11 @@ pub(super) struct OtlpSettings {
     pub(super) metrics: bool,
     /// Whether spans are exported.
     pub(super) traces: bool,
+    /// Whether log records are exported.
+    pub(super) logs: bool,
+    /// The full URL log records are posted to, if not
+    /// `{endpoint}/v1/logs`.
+    pub(super) logs_endpoint: Option<String>,
     /// The filter of the exported spans, if not the default.
     pub(super) trace_filter: Option<String>,
     /// How traces are sampled.
@@ -36,11 +41,13 @@ pub(super) struct OtlpSettings {
 }
 
 impl OtlpSettings {
-    /// Settings that export to nothing yet, with metrics and spans on.
+    /// Settings that export to nothing yet, with metrics, spans and log
+    /// records on.
     pub(super) fn new() -> Self {
         Self {
             metrics: true,
             traces: true,
+            logs: true,
             ..Self::default()
         }
     }
@@ -50,7 +57,11 @@ impl OtlpSettings {
         let mut config = OtlpConfig::new(self.endpoint.clone()?)
             .metrics(self.metrics)
             .traces(self.traces)
+            .logs(self.logs)
             .sampler(self.sampler);
+        if let Some(url) = &self.logs_endpoint {
+            config = config.logs_endpoint(url.clone());
+        }
         if let Some(name) = &self.service_name {
             config = config.service_name(name.clone());
         }
@@ -88,6 +99,12 @@ impl Pipeline {
         Some(self.0.layer::<Registry>(SCOPE)?.with_filter(filter).boxed())
     }
 
+    /// The layer that turns `tracing` events into OTLP log records,
+    /// limited to the events `filter` passes; `None` without log export.
+    pub(super) fn log_layer(&self, filter: EnvFilter) -> Option<BoxedLayer> {
+        Some(self.0.log_layer()?.with_filter(filter).boxed())
+    }
+
     /// Installs the pipeline: the global meter and tracer providers, the
     /// W3C trace context propagator, and the pipeline itself for
     /// [`flush`] and [`shutdown`].
@@ -123,9 +140,9 @@ pub fn meter_sink() -> Option<OtelMeterSink> {
     Some(OtelMeterSink::new(meter.meter(SCOPE)))
 }
 
-/// Exports the metrics and spans recorded so far, waiting until the
-/// collector answered or the export timed out. Does nothing without
-/// OTLP export.
+/// Exports the metrics, spans and log records recorded so far, waiting
+/// until the collector answered or the export timed out. Does nothing
+/// without OTLP export.
 ///
 /// A client calls it when it shuts down. It blocks the calling thread:
 /// from async code, call it through `spawn_blocking`.
@@ -238,6 +255,44 @@ mod tests {
             !contains(&body, b"filtered.out"),
             "the trace filter applies"
         );
+        pipeline.discard();
+    }
+
+    #[test]
+    fn log_records_follow_the_log_filter() {
+        use tracing_subscriber::layer::SubscriberExt as _;
+
+        let (endpoint, received) = collector();
+        let mut settings = OtlpSettings::new();
+        settings.endpoint = Some(endpoint);
+        settings.service_name = Some("test-bot".to_owned());
+        settings.metrics = false;
+        settings.traces = false;
+        let pipeline = Pipeline::start(&settings).unwrap().unwrap();
+        let layer = pipeline.log_layer(EnvFilter::new("warn")).unwrap();
+        let subscriber = tracing_subscriber::registry().with(layer);
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::warn!(shard = 3_u64, "the shard is resuming");
+            tracing::info!("filtered out");
+        });
+        // Shutting down sends the records left.
+        pipeline.discard();
+        let (line, body) = received.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(line, "POST /v1/logs HTTP/1.1");
+        assert!(contains(&body, b"the shard is resuming"));
+        assert!(contains(&body, b"test-bot"));
+        assert!(!contains(&body, b"filtered out"), "the log filter applies");
+    }
+
+    #[test]
+    fn turned_off_log_export_has_no_layer() {
+        let mut settings = OtlpSettings::new();
+        settings.endpoint = Some("http://127.0.0.1:9".to_owned());
+        settings.metrics = false;
+        settings.logs = false;
+        let pipeline = Pipeline::start(&settings).unwrap().unwrap();
+        assert!(pipeline.log_layer(EnvFilter::new("info")).is_none());
+        assert!(pipeline.layer(EnvFilter::new("info")).is_some());
         pipeline.discard();
     }
 

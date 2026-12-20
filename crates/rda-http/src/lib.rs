@@ -21,8 +21,8 @@
 //!   with a user's access token ([`OAuthHttp`](oauth::OAuthHttp)) and linked
 //!   roles.
 //! - `otlp` (feature `otel-033`, native targets): OpenTelemetry export of
-//!   metrics and spans over OTLP/HTTP through this crate's transport, used
-//!   by `rda::telemetry` and the `rda-proxy` binaries.
+//!   metrics, spans and log records over OTLP/HTTP through this crate's
+//!   transport, used by `rda::telemetry` and the `rda-proxy` binaries.
 //! - [`paginate`]: lazy pagers over lists Discord returns a page at a time,
 //!   such as [`AnswerVoters`](paginate::AnswerVoters) for poll voters.
 //! - [`positions`]: reordering a guild's roles and channels in bulk

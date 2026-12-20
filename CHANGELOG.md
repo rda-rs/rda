@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Log export over OTLP in `rda::telemetry` (`otel-033`): with
+  `Telemetry::otlp`, every event the log filter passes is also exported
+  as an OTLP log record carrying the trace and span ID of its exported
+  span. `Telemetry::otlp_logs(false)` or `OTEL_LOGS_EXPORTER=none` turns
+  it off; `Telemetry::otlp_logs_endpoint` and
+  `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` send the records elsewhere.
+  `telemetry::flush` and `telemetry::shutdown` include them.
 - OTLP log export in `rda_http::otlp` (feature `otel-033`):
   `OtlpPipeline::log_layer` turns `tracing` events into OTLP log records
   posted to `{endpoint}/v1/logs`, carrying the trace and span ID of the
