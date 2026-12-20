@@ -25,6 +25,12 @@ All crates in the workspace share one version and one changelog.
   60 seconds (`OTEL_METRIC_EXPORT_INTERVAL`) and once more on shutdown.
 - `rda_http::otlp::OtlpPipeline::meter`: a meter of the pipeline's meter
   provider, for `rda_base::metrics::OtelMeterSink`.
+- NATS and Kafka consumers take an event's trace context from the
+  message's `traceparent` header when it is valid, and fall back to the
+  envelope's copy, like the Redis broker's stream field; a quarantined
+  event keeps the header. `rda_gateway::source::log::LogEntry` has a
+  `traceparent` field (`LogEntry::with_traceparent`) for logs that read
+  headers, and `MemoryLog` keeps the header too.
 - Span export from `rda-proxy rest` and `rda-proxy gateway`:
   `--otlp-endpoint` (or `OTEL_EXPORTER_OTLP_ENDPOINT`), named by
   `OTEL_SERVICE_NAME` (default `rda-proxy-rest` / `rda-proxy-gateway`).

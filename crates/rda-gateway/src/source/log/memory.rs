@@ -121,7 +121,10 @@ impl PartitionLog for MemoryLog {
                     .partitions
                     .entry((topic, record.partition))
                     .or_default()
-                    .push(LogEntry::new(offset, Bytes::copy_from_slice(record.data)));
+                    .push(
+                        LogEntry::new(offset, Bytes::copy_from_slice(record.data))
+                            .with_traceparent(record.traceparent.map(str::to_owned)),
+                    );
                 if let Some(id) = record.id
                     && state.window > 0
                 {

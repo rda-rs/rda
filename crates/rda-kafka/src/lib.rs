@@ -72,6 +72,11 @@
 //! acknowledgement stores it twice; workers drop the copy through the log
 //! broker's window of recent `(shard, session, seq)` keys.
 //!
+//! An event with a trace context also gets a `traceparent` record header
+//! (W3C trace context), so tools that read the topic see the trace.
+//! Workers take the trace from that header when it is valid UTF-8 and a
+//! valid `traceparent`, and from the envelope's copy otherwise.
+//!
 //! # Security
 //!
 //! Anyone who can produce to the topics can make workers handle events of
@@ -542,11 +547,12 @@ impl LogReader for Reader {
                     if record.record.key.as_deref() != Some(self.key.as_slice()) {
                         continue;
                     }
+                    let traceparent = traceparent(&record.record.headers);
                     let data = Bytes::from(record.record.value.unwrap_or_default());
-                    out.push(LogEntry::new(
-                        u64::try_from(record.offset).unwrap_or(0),
-                        data,
-                    ));
+                    out.push(
+                        LogEntry::new(u64::try_from(record.offset).unwrap_or(0), data)
+                            .with_traceparent(traceparent),
+                    );
                 }
                 if !out.is_empty() {
                     return Ok(out);
@@ -554,6 +560,13 @@ impl LogReader for Reader {
             }
         })
     }
+}
+
+/// The `traceparent` header of a record, if it has one in UTF-8; the
+/// consumer checks that it is valid before it prefers it to the
+/// envelope's copy.
+fn traceparent(headers: &BTreeMap<String, Vec<u8>>) -> Option<String> {
+    String::from_utf8(headers.get(TRACEPARENT)?.clone()).ok()
 }
 
 /// Kafka partition (of `count`) and record key of broker partition (or
@@ -621,6 +634,17 @@ mod tests {
         assert_eq!(place(256, 7), (7, b"7".to_vec()));
         assert_eq!(place(16, 300), (12, b"300".to_vec()));
         assert_eq!(place(1, 5).0, 0);
+    }
+
+    #[test]
+    fn the_traceparent_header_is_read() {
+        const TRACE: &str = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        let mut headers = BTreeMap::new();
+        assert_eq!(traceparent(&headers), None);
+        headers.insert(TRACEPARENT.to_owned(), TRACE.as_bytes().to_vec());
+        assert_eq!(traceparent(&headers).as_deref(), Some(TRACE));
+        headers.insert(TRACEPARENT.to_owned(), vec![0xff, 0xfe]);
+        assert_eq!(traceparent(&headers), None, "not UTF-8");
     }
 
     #[test]

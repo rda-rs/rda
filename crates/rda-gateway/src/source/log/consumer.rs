@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono};
+use rda_base::trace::TraceContext;
 use rda_rt::tokio::Cancellation;
 use rda_store::{Expect, Lease, StoreError};
 use tokio::sync::mpsc;
@@ -18,7 +19,9 @@ use super::record::{Commit, decode_members, encode_members};
 use super::{Append, LogEntry, Topic};
 use crate::pipeline::watermark::SeqToken;
 use crate::source::command::CommandSink;
-use crate::source::{Deliveries, Delivery, EventSource, PartitionHooks, SourceError, codec};
+use crate::source::{
+    Deliveries, Delivery, EventEnvelope, EventSource, PartitionHooks, SourceError, codec,
+};
 
 /// How long a stopping consumer waits for events still being handled.
 const ACK_GRACE: Duration = Duration::from_secs(10);
@@ -877,7 +880,8 @@ impl Run {
             "a broker event failed too often and was quarantined"
         );
         let id = format!("{}:{partition}:{}", self.config.group, entry.offset);
-        let record = [Append::new(partition, Some(&id), &entry.data)];
+        let record = [Append::new(partition, Some(&id), &entry.data)
+            .with_traceparent(entry.traceparent.as_deref())];
         self.broker().log.append(Topic::Quarantine, &record).await?;
         self.config
             .stats
@@ -1067,6 +1071,7 @@ impl Run {
         };
         envelope.partition = partition;
         envelope.attempt = attempt;
+        prefer_header(&mut envelope, entry.traceparent.as_deref());
         let key = (envelope.shard, envelope.session_id.clone(), envelope.seq);
         let repeat = {
             let mut progress = part.progress();
@@ -1210,6 +1215,16 @@ impl Run {
     }
 }
 
+/// Takes the trace context of `envelope` from the record's `traceparent`
+/// header when it holds a valid one; the envelope keeps its own copy
+/// otherwise (no header: an older publisher or a log without headers; or
+/// a value that does not parse).
+fn prefer_header(envelope: &mut EventEnvelope, header: Option<&str>) {
+    if let Some(header) = header.filter(|value| TraceContext::from_traceparent(value).is_some()) {
+        envelope.traceparent = Some(header.into());
+    }
+}
+
 /// A number unique in the store, for a default consumer name.
 async fn next_number(broker: &LogBroker) -> Result<u64, StoreError> {
     let key = broker.key("consumers");
@@ -1237,5 +1252,38 @@ async fn next_number(broker: &LogBroker) -> Result<u64, StoreError> {
             Err(error) if error.is_conflict() => {}
             Err(error) => return Err(error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use rda_base::time::Wall;
+
+    use super::*;
+
+    #[test]
+    fn a_valid_header_replaces_the_envelopes_trace_context() {
+        const INSIDE: &str = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        const HEADER: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00";
+        let envelope = |traceparent: Option<&str>| {
+            let mut envelope =
+                EventEnvelope::new(0, "s", 1, 1, 0, "X", Bytes::new(), Wall::UNIX_EPOCH);
+            envelope.traceparent = traceparent.map(Into::into);
+            envelope
+        };
+        let after = |inside: Option<&str>, header: Option<&str>| {
+            let mut envelope = envelope(inside);
+            prefer_header(&mut envelope, header);
+            envelope.traceparent.map(String::from)
+        };
+        assert_eq!(after(Some(INSIDE), Some(HEADER)).as_deref(), Some(HEADER));
+        assert_eq!(after(None, Some(HEADER)).as_deref(), Some(HEADER));
+        assert_eq!(after(Some(INSIDE), None).as_deref(), Some(INSIDE));
+        assert_eq!(
+            after(Some(INSIDE), Some("garbage")).as_deref(),
+            Some(INSIDE)
+        );
+        assert_eq!(after(None, Some("")), None);
     }
 }
