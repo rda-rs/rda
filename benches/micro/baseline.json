@@ -1,0 +1,38 @@
+{
+  "about": "Instruction counts (Callgrind `Ir`) of the micro-gateway and micro-cache benchmarks. Checked by `cargo xtask bench-gate`; rewritten by `cargo xtask bench-gate --update`.",
+  "environment": {
+    "libc": "ldd (Ubuntu GLIBC 2.43-2ubuntu2.8) 2.43",
+    "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+    "valgrind": "valgrind-3.26.0"
+  },
+  "instructions": {
+    "micro_cache::cache::member::delete": 19515,
+    "micro_cache::cache::member::insert": 4569,
+    "micro_cache::cache::member::update": 2475,
+    "micro_cache::cache::permissions::roles_50_overwrites_20": 4469,
+    "micro_cache::cache::snapshot_cut::two_guilds": 5581,
+    "micro_cache::cache::snapshot_encode::two_guilds": 3126569,
+    "micro_cache::cache::structure_rebuild::role_update": 10076,
+    "micro_cache::cache::user_refcount::acquire": 2267,
+    "micro_cache::cache::user_refcount::release": 955,
+    "micro_gateway::gateway::decompress::zlib_guild_m": 1181598,
+    "micro_gateway::gateway::decompress::zlib_message_3k": 125795,
+    "micro_gateway::gateway::decompress::zstd_guild_m": 666889,
+    "micro_gateway::gateway::decompress::zstd_message_3k": 86330,
+    "micro_gateway::gateway::parse::components_v2_message": 302543,
+    "micro_gateway::gateway::parse::guild_create_l": 32114749,
+    "micro_gateway::gateway::parse::guild_create_m": 7794713,
+    "micro_gateway::gateway::parse::guild_create_s": 847372,
+    "micro_gateway::gateway::parse::interaction_create": 83907,
+    "micro_gateway::gateway::parse::message_create": 187589,
+    "micro_gateway::gateway::parse::presence_update": 22434,
+    "micro_gateway::gateway::peek_fast::guild_5m": 1362,
+    "micro_gateway::gateway::peek_fast::message_1k": 1384,
+    "micro_gateway::gateway::peek_fast::message_3k": 1384,
+    "micro_gateway::gateway::peek_slow::guild_5m": 51209869,
+    "micro_gateway::gateway::peek_slow::message_1k": 10588,
+    "micro_gateway::gateway::peek_slow::message_3k": 28416
+  },
+  "noise_floor_instructions": 100,
+  "tolerance_percent": 3.0
+}

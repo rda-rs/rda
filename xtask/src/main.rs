@@ -8,10 +8,12 @@
 //! |---|---|
 //! | `check-layers` | Verifies the crate dependency rules (see `layers.rs`) and the layer order inside `rda-model` (see `model_layers.rs`) |
 //! | `publish-check` | Verifies that the published crates are ready for `cargo publish` and prints the publish order (see `publish.rs`); no network access |
+//! | `bench-gate` | Runs the instruction-count benchmarks under Valgrind and fails on a regression against `benches/micro/baseline.json`; `--update` rewrites the baseline (see `bench_gate.rs`; Linux only) |
 
 // A command-line tool reports its results on the terminal.
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
+mod bench_gate;
 #[cfg(test)]
 mod deploy;
 #[cfg(test)]
@@ -27,13 +29,29 @@ usage: cargo xtask <task>
 
 tasks:
   check-layers   verify the crate dependency rules and the rda-model layer order
-  publish-check  verify the published crates' manifests and print the publish order";
+  publish-check  verify the published crates' manifests and print the publish order
+  bench-gate     run the instruction-count benchmarks (Linux, Valgrind) and compare
+                 them with benches/micro/baseline.json; `--update` rewrites it";
 
 fn main() -> ExitCode {
     let task = std::env::args().nth(1);
     match task.as_deref() {
         Some("check-layers") => report("check-layers", check_layers()),
         Some("publish-check") => report("publish-check", publish_check()),
+        Some("bench-gate") => {
+            let update = match std::env::args().nth(2).as_deref() {
+                None => false,
+                Some("--update") => true,
+                Some(other) => {
+                    eprintln!("unknown bench-gate option `{other}`\n\n{USAGE}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            report(
+                "bench-gate",
+                bench_gate::run(&cargo(), &workspace_root(), update),
+            )
+        }
         Some("help" | "-h" | "--help") => {
             println!("{USAGE}");
             ExitCode::SUCCESS
@@ -52,6 +70,12 @@ fn main() -> ExitCode {
 /// The `cargo` binary that invoked this task, so the same toolchain is used.
 fn cargo() -> String {
     std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned())
+}
+
+/// The workspace root: the parent of this crate's directory.
+fn workspace_root() -> std::path::PathBuf {
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest_dir.parent().unwrap_or(manifest_dir).to_path_buf()
 }
 
 /// Runs `cargo metadata --no-deps` for the workspace and parses its output.
