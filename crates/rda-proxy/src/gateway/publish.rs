@@ -18,7 +18,6 @@
 
 use std::borrow::Cow;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use rda_base::metrics::Registry;
@@ -289,7 +288,7 @@ pub(crate) async fn run(
         {
             let events: Vec<_> = projected.iter().map(|(event, at)| (event, *at)).collect();
             if let Err(error) = projection.apply(&events).await {
-                stats.projection_failures.fetch_add(1, Ordering::Relaxed);
+                stats.projection_failure();
                 tracing::warn!(
                     %error,
                     shard,
@@ -511,11 +510,11 @@ async fn publish(
         match broker.publish(envelopes).await {
             Ok(ids) => {
                 let count = u64::try_from(envelopes.len()).unwrap_or(u64::MAX);
-                stats.published.fetch_add(count, Ordering::Relaxed);
+                stats.published(count);
                 return Some(ids);
             }
             Err(error) => {
-                stats.failures.fetch_add(1, Ordering::Relaxed);
+                stats.publish_failure();
                 tracing::warn!(%error, events = envelopes.len(), "publishing to the broker failed; retrying");
             }
         }

@@ -27,9 +27,9 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use rda_base::metrics::{MetricsSink as _, PROXY_GATEWAY_AUTO_DEFER_TOTAL, Registry};
 use rda_base::time::{Clock, Mono};
 use rda_http::api::{CreateMessageInteractionCallbackRequest, IncomingWebhookInteractionRequest};
 use rda_http::client::Http;
@@ -59,25 +59,88 @@ const SLOTS: usize = 4096;
 /// Interactions being checked and deferred at once at most.
 const IN_FLIGHT: usize = 64;
 
-/// The outcomes counted in `rda_proxy_gateway_auto_defer_total{outcome}`.
-#[derive(Debug, Default)]
-pub(crate) struct DeferStats {
-    /// Defers sent and accepted by Discord.
-    pub(crate) sent: AtomicU64,
-    /// Defers Discord refused, or that could not be sent; their claims
-    /// were released for the workers.
-    pub(crate) failed: AtomicU64,
+/// One outcome counted in `rda_proxy_gateway_auto_defer_total{outcome}`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    /// A defer sent and accepted by Discord.
+    Sent,
+    /// A defer Discord refused, or that could not be sent; its claim was
+    /// released for the workers.
+    Failed,
     /// A worker had read the interaction in time.
-    pub(crate) read: AtomicU64,
+    Read,
     /// A worker had answered the interaction first (it held the claim).
-    pub(crate) answered: AtomicU64,
+    Answered,
     /// The checks did not finish before the response window closed, or
     /// Redis failed.
-    pub(crate) late: AtomicU64,
-    /// Interactions the registry does not let the proxy defer.
-    pub(crate) skipped: AtomicU64,
-    /// Interactions dropped because too many were waiting.
-    pub(crate) dropped: AtomicU64,
+    Late,
+    /// The registry does not let the proxy defer the interaction.
+    Skipped,
+    /// Dropped because too many interactions were waiting.
+    Dropped,
+}
+
+impl Outcome {
+    /// Every outcome, in the order they are documented.
+    pub(crate) const ALL: [Self; 7] = [
+        Self::Sent,
+        Self::Failed,
+        Self::Read,
+        Self::Answered,
+        Self::Late,
+        Self::Skipped,
+        Self::Dropped,
+    ];
+
+    /// The `outcome` label value.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Sent => "sent",
+            Self::Failed => "failed",
+            Self::Read => "read",
+            Self::Answered => "answered",
+            Self::Late => "late",
+            Self::Skipped => "skipped",
+            Self::Dropped => "dropped",
+        }
+    }
+}
+
+/// The counters of the automatic defer, in the proxy's registry.
+#[derive(Debug)]
+pub(crate) struct DeferStats {
+    metrics: Arc<Registry>,
+}
+
+impl Default for DeferStats {
+    fn default() -> Self {
+        Self::new(Arc::new(Registry::new()))
+    }
+}
+
+impl DeferStats {
+    /// Counters in `metrics`, every outcome starting at `0`.
+    pub(crate) fn new(metrics: Arc<Registry>) -> Self {
+        for outcome in Outcome::ALL {
+            metrics.add(PROXY_GATEWAY_AUTO_DEFER_TOTAL, &[outcome.as_str()], 0);
+        }
+        Self { metrics }
+    }
+
+    /// Counts one interaction with `outcome`.
+    pub(crate) fn count(&self, outcome: Outcome) {
+        self.metrics
+            .increment(PROXY_GATEWAY_AUTO_DEFER_TOTAL, &[outcome.as_str()]);
+    }
+
+    /// How many interactions had `outcome`.
+    #[cfg(test)]
+    pub(crate) fn get(&self, outcome: Outcome) -> u64 {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        self.metrics
+            .value(PROXY_GATEWAY_AUTO_DEFER_TOTAL, &[outcome.as_str()])
+            .map_or(0, |value| value as u64)
+    }
 }
 
 /// An interaction waiting for its delay.
@@ -157,7 +220,7 @@ impl DeferQueue {
             published: self.clock.mono(),
         };
         if self.sender.try_send(pending).is_err() {
-            self.stats.dropped.fetch_add(1, Ordering::Relaxed);
+            self.stats.count(Outcome::Dropped);
         }
     }
 }
@@ -229,15 +292,15 @@ impl Deferrer {
                     break;
                 };
                 let Some(registry) = (*registry).clone() else {
-                    this.stats.skipped.fetch_add(1, Ordering::Relaxed);
+                    this.stats.count(Outcome::Skipped);
                     continue;
                 };
                 let Some(holder) = registry.defer_for(&pending.interaction.facts()) else {
-                    this.stats.skipped.fetch_add(1, Ordering::Relaxed);
+                    this.stats.count(Outcome::Skipped);
                     continue;
                 };
                 let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else {
-                    this.stats.dropped.fetch_add(1, Ordering::Relaxed);
+                    this.stats.count(Outcome::Dropped);
                     continue;
                 };
                 let this = Arc::clone(&this);
@@ -274,13 +337,13 @@ impl Deferrer {
             .await
         {
             Ok(true) => {
-                stats.read.fetch_add(1, Ordering::Relaxed);
+                stats.count(Outcome::Read);
                 return;
             }
             Ok(false) => {}
             Err(error) => {
                 tracing::debug!(%error, "cannot tell whether a worker read the interaction; not deferring it");
-                stats.late.fetch_add(1, Ordering::Relaxed);
+                stats.count(Outcome::Late);
                 return;
             }
         }
@@ -294,18 +357,18 @@ impl Deferrer {
             return;
         };
         if !in_time(&*self.clock) {
-            stats.late.fetch_add(1, Ordering::Relaxed);
+            stats.count(Outcome::Late);
             return;
         }
         match self.claims.claim(id.get(), holder).await {
             Ok(ClaimOutcome::Taken) => {}
             Ok(_) => {
-                stats.answered.fetch_add(1, Ordering::Relaxed);
+                stats.count(Outcome::Answered);
                 return;
             }
             Err(error) => {
                 tracing::debug!(%error, "cannot claim the interaction; not deferring it");
-                stats.late.fetch_add(1, Ordering::Relaxed);
+                stats.count(Outcome::Late);
                 return;
             }
         }
@@ -351,25 +414,27 @@ impl Deferrer {
                     // it as held once they waited long enough.
                     tracing::debug!(interaction = id.get(), %error, "cannot confirm the interaction's claim");
                 }
-                stats.sent.fetch_add(1, Ordering::Relaxed);
+                stats.count(Outcome::Sent);
                 return;
             }
             // discord: developers/topics/opcodes-and-status-codes.mdx,
             // "JSON Error Codes": 40060 "Interaction has already been
             // acknowledged". Answered after all (a worker that could not
             // reach Redis); the proxy sent nothing, so its claim goes.
-            Err(error) if error.code() == Some(INTERACTION_ALREADY_ACKNOWLEDGED) => &stats.answered,
+            Err(error) if error.code() == Some(INTERACTION_ALREADY_ACKNOWLEDGED) => {
+                Outcome::Answered
+            }
             // Refused (10062 "Unknown interaction" once the window
             // closed), or the request did not get through. A defer whose
             // request failed in transit may still have arrived; a worker
             // that then answers is told "already acknowledged".
             Err(error) => {
                 tracing::warn!(interaction = id.get(), %error, "the automatic defer failed");
-                &stats.failed
+                Outcome::Failed
             }
         };
         self.release(id, holder).await;
-        outcome.fetch_add(1, Ordering::Relaxed);
+        stats.count(outcome);
     }
 
     /// Releases the proxy's claim of `id` after its defer failed, so a
@@ -491,17 +556,11 @@ mod tests {
     async fn settled(stats: &DeferStats, count: u64) {
         timeout(LIMIT, async {
             loop {
-                let total = [
-                    &stats.sent,
-                    &stats.failed,
-                    &stats.read,
-                    &stats.answered,
-                    &stats.late,
-                    &stats.skipped,
-                ]
-                .iter()
-                .map(|value| value.load(Ordering::Relaxed))
-                .sum::<u64>();
+                let total = Outcome::ALL
+                    .into_iter()
+                    .filter(|outcome| *outcome != Outcome::Dropped)
+                    .map(|outcome| stats.get(outcome))
+                    .sum::<u64>();
                 if total >= count {
                     return;
                 }
@@ -545,8 +604,8 @@ mod tests {
         )
         .await;
         settled(&setup.stats, 4).await;
-        assert_eq!(setup.stats.sent.load(Ordering::Relaxed), 2);
-        assert_eq!(setup.stats.skipped.load(Ordering::Relaxed), 2);
+        assert_eq!(setup.stats.get(Outcome::Sent), 2);
+        assert_eq!(setup.stats.get(Outcome::Skipped), 2);
         let bodies: Vec<String> = setup
             .discord
             .calls_to(Method::Post, CALLBACK)
@@ -605,7 +664,7 @@ mod tests {
         )
         .await;
         settled(&setup.stats, 2).await;
-        assert_eq!(setup.stats.failed.load(Ordering::Relaxed), 2);
+        assert_eq!(setup.stats.get(Outcome::Failed), 2);
         assert_eq!(setup.discord.calls_to(Method::Post, CALLBACK).len(), 2);
         // A worker that gets there now sends the initial response itself.
         let claims = setup.broker.interaction_claims();
@@ -649,7 +708,7 @@ mod tests {
         )
         .await;
         settled(&setup.stats, 1).await;
-        assert_eq!(setup.stats.answered.load(Ordering::Relaxed), 1);
+        assert_eq!(setup.stats.get(Outcome::Answered), 1);
         // Read: the group's consumer took it before the delay passed.
         publish(
             &setup,
@@ -667,7 +726,7 @@ mod tests {
             .await
             .unwrap();
         settled(&setup.stats, 2).await;
-        assert_eq!(setup.stats.read.load(Ordering::Relaxed), 1);
+        assert_eq!(setup.stats.get(Outcome::Read), 1);
         assert!(setup.discord.calls().is_empty());
         setup.cancel.cancel();
         cleanup(&setup.url, &setup.prefix).await;

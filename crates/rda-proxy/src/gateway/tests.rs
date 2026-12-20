@@ -591,7 +591,7 @@ async fn an_interaction_no_worker_reads_is_claimed_and_deferred() {
     // No worker reads it: the proxy claims it and sends the defer (to an
     // upstream that is not there, so it fails and the claim is released).
     timeout(LIMIT, async {
-        while proxy.stats.defer.failed.load(Ordering::Relaxed) == 0 {
+        while proxy.stats.defer.get(super::defer::Outcome::Failed) == 0 {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })

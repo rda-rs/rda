@@ -4339,6 +4339,9 @@ All crates in the workspace share one version and one changelog.
   `/metrics` lists metrics in name order and series in label order, and
   a metric without any series yet is left out instead of shown as an
   empty header. Names, labels, help texts and values are unchanged.
+- `rda-proxy gateway` records its own counters and gauges into the same
+  registry as its shards' metrics; `/metrics` is likewise in name order,
+  with unchanged names, labels, help texts and values.
 - `Error::reference` inside an event or interaction handler is now the
   trace's correlation ID, the first six hex digits of the trace ID the
   handler's span records as `trace_id`, so the reference shown to a user

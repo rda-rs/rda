@@ -338,14 +338,7 @@ async fn workers_send_presence_and_member_requests_through_the_proxy() {
         .unwrap();
     let chunks = timeout(LIMIT, asking).await.unwrap().unwrap().unwrap();
     assert_eq!((chunks.nonce(), chunks.chunks().len()), (nonce.as_str(), 1));
-    assert_eq!(
-        proxy
-            .stats
-            .commands
-            .sent
-            .load(std::sync::atomic::Ordering::Relaxed),
-        2
-    );
+    assert_eq!(proxy.stats.commands.get("sent"), 2);
     let metrics = get(address, "/metrics").await;
     assert!(
         metrics.contains("rda_proxy_gateway_commands_total{outcome=\"sent\"} 2"),
