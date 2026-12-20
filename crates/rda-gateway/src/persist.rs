@@ -32,6 +32,10 @@
 //! [`generation`] holds the process side of resharding a bot whose shards
 //! run in several processes: they agree on a new shard generation through
 //! their shared store.
+//!
+//! [`fatal`] keeps a restart loop from reconnecting to Discord after a
+//! fatal error (a rejected token, intents Discord refuses): a marker in the
+//! shared store makes the next start wait.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -44,6 +48,7 @@ use rda_store::session::SessionRecord;
 use crate::pipeline::watermark::Watermark;
 use crate::shard::session::ShardId;
 
+pub mod fatal;
 pub mod generation;
 pub mod lease;
 

@@ -26,7 +26,6 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 mod coordinate;
-mod fatal;
 mod gateway_rest;
 mod jobs_tool;
 mod leader;
@@ -47,6 +46,7 @@ use crate::interaction::mention::CommandIds;
 
 use rda_base::metrics::MetricsSink as _;
 use rda_base::time::Clock;
+use rda_gateway::persist::fatal;
 use rda_gateway::pipeline::parse_pool::ParsePool;
 use rda_gateway::pipeline::process::Stages;
 use rda_gateway::shard::close::FatalReason;
@@ -2736,14 +2736,13 @@ impl Client {
     /// The crash-loop marker of this bot, when it has a durable
     /// [`Store`](crate::store::Store) (see [`fatal`]).
     fn fatal_markers(&self) -> Option<Arc<fatal::FatalMarkers>> {
-        let inner = &self.inner;
-        let store = inner.router.states().get::<crate::store::Store>().ok()?;
-        Some(Arc::new(fatal::FatalMarkers::new(
-            Arc::clone(store.kv()),
-            &inner.token,
-            inner.intents,
-            inner.shard_range,
-        )))
+        let store = self
+            .inner
+            .router
+            .states()
+            .get::<crate::store::Store>()
+            .ok()?;
+        Some(Arc::new(fatal_markers_in(&self.inner, &store)))
     }
 
     /// Waits as long as `markers` asks after an earlier run's fatal error,
@@ -4241,6 +4240,16 @@ fn views_key_from(
             secret.len()
         )
     })
+}
+
+/// The crash-loop marker of the client in `inner` in `store`: its token,
+/// its intents and the shard range set in code or configuration.
+fn fatal_markers_in(inner: &Inner, store: &crate::store::Store) -> fatal::FatalMarkers {
+    let markers = fatal::FatalMarkers::new(Arc::clone(store.kv()), &inner.token, inner.intents);
+    match inner.shard_range {
+        Some(range) => markers.shards(range.start(), range.end(), range.total()),
+        None => markers,
+    }
 }
 
 fn shard_multiple_problem(total: u32, multiple: u32) -> String {

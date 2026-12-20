@@ -94,6 +94,12 @@ All crates in the workspace share one version and one changelog.
   tells when each received `READY` (`report_ready` then reports them),
   and `GENERATION_EPOCHS` keeps the session epochs of two generations
   apart.
+- `rda_gateway::persist::fatal`: the crash-loop marker protocol of the
+  client as a shared building block. `FatalMarkers` reads (`pending`),
+  records, clears and, for operator tools, shows (`status`) and deletes
+  (`remove`) the fatal error marker of a token in any `Kv`; `delay`,
+  `FIRST_DELAY`, `MAX_DELAY` and `MARKER_TTL` describe the backoff. The
+  client now uses it; its behaviour is unchanged.
 
 - The processes of a bot that share a store (Redis or PostgreSQL) share
   one daily session start count: `rda_store::identify::SessionStartLedger`
