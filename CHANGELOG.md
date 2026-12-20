@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Feature `otel-033` of `rda-base`: `OtelMeterSink`, a `MetricsSink`
+  that records RDA's metrics into an OpenTelemetry 0.33 `Meter`, one
+  instrument per catalog metric (`u64` counters, `f64` gauges, `f64`
+  histograms with the catalog's bucket bounds), with the catalog's help
+  text, unit (`s`, `By`) and label names as attribute keys. It only uses
+  the meter it is given.
 - Feature `metrics-025` (`rda-base`, forwarded by `rda`):
   `MetricsFacade`, a `MetricsSink` that forwards RDA's metrics to the
   `metrics` 0.25 facade with their catalog names, label names, help

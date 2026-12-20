@@ -15,13 +15,19 @@ categories = ["api-bindings", "asynchronous"]
 # `MetricsFacade`: a `MetricsSink` that forwards to the `metrics` 0.25
 # facade (and from there to any `metrics` exporter).
 metrics-025 = ["dep:metrics"]
+# `OtelMeterSink`: a `MetricsSink` that records into an OpenTelemetry 0.33
+# `Meter` (the API crate only; the SDK and exporters are the program's).
+otel-033 = ["dep:opentelemetry", "opentelemetry/metrics"]
 
 [dependencies]
 serde_core = { workspace = true }
 metrics = { workspace = true, optional = true }
+opentelemetry = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+# The in-memory exporter of the `otel-033` adapter's tests.
+opentelemetry_sdk = { workspace = true, features = ["metrics", "testing"] }
 
 [lints]
 workspace = true
