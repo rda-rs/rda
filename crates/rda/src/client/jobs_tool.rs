@@ -81,7 +81,7 @@ pub(crate) async fn answer_if_requested(client: &Client) -> Option<Result> {
 }
 
 /// Reads and parses the request file.
-fn read_request(path: &Path) -> std::result::Result<BTreeMap<String, String>, String> {
+pub(super) fn read_request(path: &Path) -> std::result::Result<BTreeMap<String, String>, String> {
     let mut bytes = std::fs::read(path)
         .map_err(|error| format!("cannot read the request {}: {error}", path.display()))?;
     let request: BTreeMap<String, String> = rda_model::json::from_slice(&mut bytes)
@@ -97,7 +97,7 @@ fn read_request(path: &Path) -> std::result::Result<BTreeMap<String, String>, St
 }
 
 /// The response text for `outcome`.
-fn render(outcome: std::result::Result<Json, String>) -> String {
+pub(super) fn render(outcome: std::result::Result<Json, String>) -> String {
     let mut fields = vec![("format", Json::Int(FORMAT.into()))];
     match outcome {
         Ok(result) => fields.extend([("ok", Json::Bool(true)), ("result", result)]),
@@ -377,7 +377,7 @@ fn text(bytes: &[u8]) -> Json {
 /// A JSON value, written by hand: the crate has no JSON writer for
 /// untyped values.
 #[derive(Debug)]
-enum Json {
+pub(super) enum Json {
     Null,
     Bool(bool),
     Int(i128),
@@ -387,11 +387,11 @@ enum Json {
 }
 
 impl Json {
-    fn object(fields: impl IntoIterator<Item = (&'static str, Json)>) -> Self {
+    pub(super) fn object(fields: impl IntoIterator<Item = (&'static str, Json)>) -> Self {
         Self::Object(fields.into_iter().collect())
     }
 
-    fn write(&self, out: &mut String) {
+    pub(super) fn write(&self, out: &mut String) {
         match self {
             Self::Null => out.push_str("null"),
             Self::Bool(value) => out.push_str(if *value { "true" } else { "false" }),

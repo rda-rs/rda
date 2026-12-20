@@ -35,6 +35,7 @@ mod presence;
 #[cfg(feature = "cache")]
 mod refresh;
 mod reshard;
+mod reshard_tool;
 mod tooling;
 #[cfg(feature = "unstable-event-source")]
 mod worker;
@@ -2480,6 +2481,13 @@ impl Client {
     ///   [`Jobs`](crate::jobs::Jobs) and its store, writes the answer to
     ///   the second and returns `Ok(())` without connecting (`rda jobs`).
     ///   Setting only the first is an error.
+    /// - `RDA_RESHARD_REQUEST=<file>` with `RDA_RESHARD_RESPONSE=<file>`:
+    ///   shows the shard generation record in the client's
+    ///   [store](ClientBuilder::store), or asks for the next generation
+    ///   with a given shard count (see
+    ///   [`auto_reshard`](ClientBuilder::auto_reshard)), writes the answer
+    ///   to the second file and returns `Ok(())` without connecting
+    ///   (`rda reshard`). Setting only the first is an error.
     /// - `RDA_STOP_ON_STDIN_EOF=1`: also shuts down gracefully, as on
     ///   Ctrl-C, when standard input ends. `rda dev` stops the bot this way
     ///   before starting the next build, on every platform, so the new
@@ -2599,6 +2607,9 @@ impl Client {
             return result;
         }
         if let Some(result) = jobs_tool::answer_if_requested(self).await {
+            return result;
+        }
+        if let Some(result) = reshard_tool::answer_if_requested(self).await {
             return result;
         }
         let inner = &self.inner;

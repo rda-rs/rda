@@ -52,6 +52,12 @@ All crates in the workspace share one version and one changelog.
   during or after a reshard resumes the right sessions. After the
   cut-over the old shards close with code 1000 and release their leases.
 
+- `rda reshard status` shows the shard generation of processes that
+  reshard together on a shared store, and `rda reshard request --shards
+  N` asks them to move to N shards ahead of a 4011. The bot's client
+  answers through its store when run with `RDA_RESHARD_REQUEST` and
+  `RDA_RESHARD_RESPONSE`, without connecting.
+
 - `rda-proxy gateway` reshards together with the bot's other gateway
   processes instead of stopping on 4011 (unless `--gateway-url` is set):
   it follows the shard generation record in Redis, starts its scaled

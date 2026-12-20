@@ -4,8 +4,9 @@ The `rda-cli` crate builds a binary named `rda` with tools for working on
 a bot: creating a project, a fast edit-and-restart loop, syncing and
 checking commands, permission values and invite links, linked role
 metadata, test entitlements, the SKU lock file, webhook events,
-translation checks, managing the bot's background jobs and inspecting
-recordings of its traffic.
+translation checks, managing the bot's background jobs, resharding a
+bot that runs in several processes and inspecting recordings of its
+traffic.
 
 > `rda-cli` is not on crates.io yet. Until it is, install it from a
 > checkout of the repository:
@@ -338,6 +339,35 @@ included; the tool cannot ask a bot that does not connect.
 
 Exit codes: `0` on success, `1` when the job was not found (or not
 changed) or the bot reported an error, `2` for usage or setup errors.
+
+## `rda reshard`: shard generations
+
+```sh
+rda reshard status
+rda reshard request --shards 32
+```
+
+For a bot whose shard ranges run in several processes on a shared store
+(Redis or Postgres), processes that
+[reshard together](deploying.md#resharding-across-processes) (gateway
+proxies included). `status` shows the shard generation they run and the
+one being prepared, with how many of its shards are ready; `request`
+asks them to move to a new shard count. They also ask by themselves when
+Discord closes a shard with 4011; a request by hand is for growing ahead
+of that. A request is refused while another generation is being
+prepared, and it does not check Discord's session start limit: make sure
+the limit allows the new shards' identifies. `--json` prints the answer
+as JSON.
+
+Like `rda jobs`, the tool builds the bot and runs it, here with
+`RDA_RESHARD_REQUEST` set: the client answers through its own store and
+exits without connecting. The bot must run a shard range (`shards(..)`
+on its client builder) on a shared store; `--exec <PATH>` runs an
+already built binary, such as the deployed one.
+
+Exit codes: `0` on success, `1` when the bot reported an error or the
+request was not written (the record changed meanwhile), `2` for usage or
+setup errors.
 
 ## `rda replay`: inspect a recording
 

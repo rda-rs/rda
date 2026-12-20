@@ -14,6 +14,9 @@
 //!
 //! - `RDA_JOBS_REQUEST` and `RDA_JOBS_RESPONSE`: `rda jobs` manages the
 //!   bot's jobs through the bot's own store; see `jobs_tool`.
+//! - `RDA_RESHARD_REQUEST` and `RDA_RESHARD_RESPONSE`: `rda reshard` shows
+//!   or requests a shard generation in the bot's store; see
+//!   `reshard_tool`.
 //!
 //! They are read only when set; a bot run normally never sees them.
 

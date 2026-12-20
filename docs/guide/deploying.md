@@ -341,6 +341,15 @@ shard generations. `rda_gateway_shard_generation` shows the generation a
 process serves, and `rda_gateway_reshards_total{outcome}` counts
 `requested`, `cut_over` and `aborted`.
 
+To grow ahead of Discord's 4011 (before a launch that will add many
+guilds, say), ask for the next generation by hand with
+[`rda reshard`](cli.md#rda-reshard-shard-generations):
+`rda reshard request --shards 32` writes the request the processes then
+follow as above, and `rda reshard status` shows the generation they run
+and how far a prepared one is. The request by hand allows the longest
+preparation (one identify at a time); it does not check the session
+start limit, so make sure it allows the new shards' identifies.
+
 With [persisted sessions](#zero-downtime-deploys), every generation
 keeps its own session records and leases (shard 0 of the old and of the
 new generation never share one). A process takes the leases of its new

@@ -48,6 +48,7 @@ mod linked_roles;
 mod new;
 mod perms;
 mod replay;
+mod reshard;
 mod rest;
 mod skus;
 mod webhooks;
@@ -89,6 +90,8 @@ Commands:
   skus pull          Write the application's SKUs into skus.lock
   webhooks enable    Turn on webhook events (also disable, status)
   jobs <COMMAND>     List, inspect, retry, cancel and purge the bot's jobs
+  reshard status     Show the shard generation of processes resharding together
+  reshard request    Ask them to move to a new shard count
   replay summary     Summarize a recording of the bot's traffic (also dump)
   help               Show this help
 
@@ -137,6 +140,7 @@ fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         Some("skus") => skus::run(&args[1..], streams),
         Some("webhooks") => webhooks::run(&args[1..], streams),
         Some("jobs") => jobs::run(&args[1..], streams),
+        Some("reshard") => reshard::run(&args[1..], streams),
         Some("replay") => replay::run(&args[1..], streams),
         Some("help" | "-h" | "--help") => {
             let _ = writeln!(streams.out, "{USAGE}");

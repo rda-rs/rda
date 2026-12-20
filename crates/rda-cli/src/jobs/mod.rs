@@ -89,8 +89,17 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         }
         Err(message) => return usage_error(streams, USAGE, &message),
     };
-    let response =
-        Settings::load(Path::new(".")).and_then(|settings| ask(&options, settings.file_vars()));
+    let response = Settings::load(Path::new(".")).and_then(|settings| {
+        ask(
+            &Bot {
+                exec: options.exec.as_deref(),
+                target: &options.target,
+                tool: "jobs",
+            },
+            &options.request,
+            settings.file_vars(),
+        )
+    });
     let response = match response {
         Ok(response) => response,
         Err(message) => {
@@ -255,38 +264,59 @@ fn age_secs(text: &str) -> Result<u64, String> {
         .ok_or_else(|| format!("--older-than: `{text}` is too large"))
 }
 
-/// Runs the bot with the request and returns its answer.
-fn ask(options: &Options, vars: &[(String, String)]) -> Result<Value, String> {
-    let executable = match &options.exec {
-        Some(path) => path.clone(),
+/// The bot binary a tool request goes to.
+pub(crate) struct Bot<'a> {
+    /// A binary to run instead of building one.
+    pub(crate) exec: Option<&'a Path>,
+    pub(crate) target: &'a Target,
+    /// The tool, as in `rda <tool>`: names the environment variables
+    /// (`RDA_<TOOL>_REQUEST`, `RDA_<TOOL>_RESPONSE`) and the messages.
+    pub(crate) tool: &'static str,
+}
+
+/// Runs the bot with `request` (written to the file named by
+/// `RDA_<TOOL>_REQUEST`) and returns its answer (read from the file named
+/// by `RDA_<TOOL>_RESPONSE`), with its format checked.
+pub(crate) fn ask(
+    bot: &Bot<'_>,
+    request: &BTreeMap<String, String>,
+    vars: &[(String, String)],
+) -> Result<Value, String> {
+    let executable = match bot.exec {
+        Some(path) => path.to_owned(),
         None => {
-            let outcome = build::run_cargo(&options.target.cargo_args())?;
+            let outcome = build::run_cargo(&bot.target.cargo_args())?;
             if !outcome.success {
                 return Err("the build failed; fix the errors above and try again".to_owned());
             }
-            build::pick(&outcome, options.target.bin.as_deref())?.path
+            build::pick(&outcome, bot.target.bin.as_deref())?.path
         }
     };
-    let dir = std::env::temp_dir().join(format!("rda-jobs-{}", std::process::id()));
+    let upper = bot.tool.to_ascii_uppercase();
+    let (request_env, response_env) = (
+        format!("RDA_{upper}_REQUEST"),
+        format!("RDA_{upper}_RESPONSE"),
+    );
+    let dir = std::env::temp_dir().join(format!("rda-{}-{}", bot.tool, std::process::id()));
     std::fs::create_dir_all(&dir)
         .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
     let request_path = dir.join("request.json");
     let response_path = dir.join("response.json");
     let result = (|| {
-        let request = serde_json::to_string(&options.request).map_err(|error| error.to_string())?;
+        let request = serde_json::to_string(request).map_err(|error| error.to_string())?;
         std::fs::write(&request_path, request)
             .map_err(|error| format!("cannot write {}: {error}", request_path.display()))?;
         let finished = manifest::run_hooked(
             &executable,
             &[
-                ("RDA_JOBS_REQUEST", request_path.as_os_str()),
-                ("RDA_JOBS_RESPONSE", response_path.as_os_str()),
+                (request_env.as_str(), request_path.as_os_str()),
+                (response_env.as_str(), response_path.as_os_str()),
             ],
             vars,
         )?;
         match std::fs::read_to_string(&response_path) {
             Ok(text) => parse_response(&text),
-            Err(_) => Err(not_answered(&executable, finished)),
+            Err(_) => Err(not_answered(&executable, finished, bot.tool)),
         }
     })();
     let _ = std::fs::remove_dir_all(&dir);
@@ -294,7 +324,7 @@ fn ask(options: &Options, vars: &[(String, String)]) -> Result<Value, String> {
 }
 
 /// Checks the answer's format and returns it.
-fn parse_response(text: &str) -> Result<Value, String> {
+pub(crate) fn parse_response(text: &str) -> Result<Value, String> {
     let value: Value = serde_json::from_str(text)
         .map_err(|error| format!("the bot's answer is not valid JSON: {error}"))?;
     match value["format"].as_u64() {
@@ -307,8 +337,8 @@ fn parse_response(text: &str) -> Result<Value, String> {
     }
 }
 
-/// Explains a bot run that wrote no answer.
-fn not_answered(executable: &Path, finished: bool) -> String {
+/// Explains a bot run that wrote no answer to `rda <tool>`.
+fn not_answered(executable: &Path, finished: bool, tool: &str) -> String {
     let what = if finished {
         format!("`{}` exited without answering", executable.display())
     } else {
@@ -322,7 +352,7 @@ fn not_answered(executable: &Path, finished: bool) -> String {
         "{what}. The bot answers when it calls `run` (or `run_until`, `run_with_http`) on \
          its client, so the code before it must succeed: check the errors above (an \
          unreachable store, or a local store file a running bot holds, are common causes). \
-         Bots built with an RDA version without `rda jobs` support stop without answering"
+         Bots built with an RDA version without `rda {tool}` support stop without answering"
     )
 }
 

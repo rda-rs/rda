@@ -146,8 +146,8 @@ fn answers_are_checked_for_their_format() {
             .contains("format 2")
     );
     assert!(parse_response("{}").unwrap_err().contains("no `format`"));
-    assert!(not_answered(Path::new("bot"), true).contains("exited without answering"));
-    assert!(not_answered(Path::new("bot"), false).contains("within 60s"));
+    assert!(not_answered(Path::new("bot"), true, "jobs").contains("exited without answering"));
+    assert!(not_answered(Path::new("bot"), false, "jobs").contains("within 60s"));
 }
 
 /// Shows `response` for `args`; returns the exit code and the output.
@@ -342,6 +342,11 @@ fn a_binary_that_cannot_run_is_a_setup_error() {
     let options = parse_args(&["stats", "--exec", "no-such-bot-binary"])
         .unwrap()
         .unwrap();
-    let error = ask(&options, &[]).unwrap_err();
+    let bot = Bot {
+        exec: options.exec.as_deref(),
+        target: &options.target,
+        tool: "jobs",
+    };
+    let error = ask(&bot, &options.request, &[]).unwrap_err();
     assert!(error.contains("cannot run no-such-bot-binary"), "{error}");
 }
