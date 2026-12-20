@@ -20,10 +20,10 @@ use rda_gateway::source::command::{self, CommandKind, CommandSink, ShardCommand}
 use rda_gateway::source::partition::PartitionKey;
 use rda_store::StoreError;
 use redis::Value;
-use redis::aio::ConnectionManager;
 
 use super::consumer::streams;
 use super::{FIELD, RedisBroker};
+use crate::connection::Connection;
 use crate::unavailable;
 
 /// How many commands each shard's stream keeps; commands are read within
@@ -168,7 +168,7 @@ impl RedisBroker {
 pub struct CommandReader {
     broker: RedisBroker,
     shards: Range<u32>,
-    reader: ConnectionManager,
+    reader: Connection,
     block: Duration,
     /// Whether the entries an earlier process read but did not finish are
     /// still to be read.

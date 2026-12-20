@@ -636,7 +636,7 @@ mod tests {
     }
 
     async fn claims(name: &str) -> Option<(RedisBroker, InteractionClaims)> {
-        let url = std::env::var("RDA_TEST_REDIS_URL").ok()?;
+        let url = crate::test_url()?;
         let clock = rda_rt::tokio::RealClock::new();
         let prefix = format!(
             "rda-test:claims-{name}:{}:",

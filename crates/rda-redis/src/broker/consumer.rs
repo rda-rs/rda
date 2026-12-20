@@ -15,12 +15,12 @@ use rda_gateway::source::{
 };
 use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::{Lease, LeaseStore, StoreError, StoreErrorKind};
-use redis::aio::ConnectionManager;
 use redis::{Script, Value};
 use tokio::sync::{Notify, mpsc};
 
 use super::command::{Owned, RedisCommands};
 use super::{EntryId, FIELD, RedisBroker};
+use crate::connection::Connection;
 use crate::{corrupt, millis, reply, script, unavailable};
 
 /// `KEYS[1]` members; `ARGV[2]` this consumer, `ARGV[3]` TTL in ms. Marks
@@ -639,7 +639,7 @@ struct Run {
     delivered: Delivered,
     /// A connection of its own: blocking reads would hold up the shared
     /// one.
-    reader: ConnectionManager,
+    reader: Connection,
     /// Notified when a held partition starts being given up or is lost:
     /// the delivering loop then stops handing out its entries, also while
     /// it waits for room in a full pipeline.
@@ -1876,7 +1876,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_partition_whose_lease_is_not_renewed_is_not_read() {
-        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        let Some(url) = crate::test_url() else {
             return;
         };
         let clock = RealClock::new();
@@ -1943,7 +1943,7 @@ mod tests {
 
     #[tokio::test]
     async fn events_whose_acknowledgement_failed_are_read_again() {
-        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        let Some(url) = crate::test_url() else {
             return;
         };
         let clock = RealClock::new();
@@ -2108,7 +2108,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_partition_is_not_given_up_while_a_read_lists_it() {
-        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        let Some(url) = crate::test_url() else {
             return;
         };
         let clock = RealClock::new();
@@ -2162,7 +2162,7 @@ mod tests {
 
     #[tokio::test]
     async fn entries_a_late_read_of_the_previous_owner_took_are_delivered_first() {
-        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        let Some(url) = crate::test_url() else {
             return;
         };
         let (store, prefix) = connect(&url, "broker-handover-late").await;
@@ -2209,7 +2209,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_partition_given_up_behind_a_full_pipeline_moves_at_once() {
-        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        let Some(url) = crate::test_url() else {
             return;
         };
         let (store, prefix) = connect(&url, "broker-handover-blocked").await;
