@@ -4379,6 +4379,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Gateway events are parsed straight into the box their `DispatchEvent`
+  variant holds, and boxed fields (such as `referenced_message`) into
+  theirs: a large payload is copied into the heap once, where the parser
+  builds it, instead of being moved by value through every layer of the
+  parse first. A typical `MESSAGE_CREATE` (an 11 KB value) takes about a
+  third of the instructions through the processing task (52,000 instead
+  of 155,000) and about 45% fewer to parse alone. Public types and
+  parse results are unchanged.
 - `rda-proxy rest` keeps its counters in an `rda_base::metrics::Registry`:
   `/metrics` lists metrics in name order and series in label order, and
   a metric without any series yet is left out instead of shown as an

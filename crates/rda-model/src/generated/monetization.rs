@@ -471,6 +471,22 @@ impl<'de> crate::de::Decode<'de> for Entitlement {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl Entitlement {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_id" => 0u16,
@@ -490,16 +506,20 @@ impl<'de> crate::de::Decode<'de> for Entitlement {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = Entitlement;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<Entitlement>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord Entitlement object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<Entitlement, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
@@ -545,33 +565,41 @@ impl<'de> crate::de::Decode<'de> for Entitlement {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(Entitlement {
-                    application_id: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "application_id",
-                        ))?,
-                    consumed: field_1,
-                    deleted: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("deleted"))?,
-                    ends_at: field_3,
-                    fulfilled_at: field_4,
-                    fulfillment_status: field_5,
-                    gifter_user_id: field_6,
-                    guild_id: field_7,
-                    id: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    parent_id: field_9,
-                    sku_id: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field("sku_id"))?,
-                    starts_at: field_11,
-                    kind: field_12
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    user_id: field_13,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(Entitlement {
+                        application_id: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "application_id",
+                            ))?,
+                        consumed: field_1,
+                        deleted: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "deleted",
+                            ))?,
+                        ends_at: field_3,
+                        fulfilled_at: field_4,
+                        fulfillment_status: field_5,
+                        gifter_user_id: field_6,
+                        guild_id: field_7,
+                        id: field_8
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        parent_id: field_9,
+                        sku_id: field_10
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "sku_id",
+                            ))?,
+                        starts_at: field_11,
+                        kind: field_12
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        user_id: field_13,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A user's recurring subscription to one or more SKUs of an application.
@@ -651,6 +679,22 @@ impl<'de> crate::de::Decode<'de> for Subscription {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl Subscription {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "canceled_at" => 0u16,
@@ -666,16 +710,20 @@ impl<'de> crate::de::Decode<'de> for Subscription {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = Subscription;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<Subscription>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord Subscription object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<Subscription, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::timestamp::Timestamp> = None;
                 let mut field_1: Option<crate::str::Str> = None;
@@ -715,34 +763,42 @@ impl<'de> crate::de::Decode<'de> for Subscription {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(Subscription {
-                    canceled_at: field_0,
-                    country: field_1,
-                    current_period_end: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "current_period_end",
-                        ))?,
-                    current_period_start: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "current_period_start",
-                        ))?,
-                    entitlement_ids: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "entitlement_ids",
-                        ))?,
-                    id: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    renewal_sku_ids: field_6,
-                    sku_ids: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field("sku_ids"))?,
-                    status: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field("status"))?,
-                    user_id: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field("user_id"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(Subscription {
+                        canceled_at: field_0,
+                        country: field_1,
+                        current_period_end: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "current_period_end",
+                            ))?,
+                        current_period_start: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "current_period_start",
+                            ))?,
+                        entitlement_ids: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "entitlement_ids",
+                            ))?,
+                        id: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        renewal_sku_ids: field_6,
+                        sku_ids: field_7
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "sku_ids",
+                            ))?,
+                        status: field_8
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "status",
+                            ))?,
+                        user_id: field_9
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "user_id",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }

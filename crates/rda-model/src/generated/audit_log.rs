@@ -599,6 +599,22 @@ impl<'de> crate::de::Decode<'de> for AuditLogEntry {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl AuditLogEntry {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "action_type" => 0u16,
@@ -611,16 +627,20 @@ impl<'de> crate::de::Decode<'de> for AuditLogEntry {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = AuditLogEntry;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<AuditLogEntry>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord AuditLogEntry object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<AuditLogEntry, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::audit_log::AuditLogActionType> = None;
                 let mut field_1: Option<Vec<crate::audit_log::AuditLogObjectChange>> = None;
@@ -650,20 +670,22 @@ impl<'de> crate::de::Decode<'de> for AuditLogEntry {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(AuditLogEntry {
-                    action_type: field_0,
-                    changes: field_1,
-                    id: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    options: field_3,
-                    reason: field_4,
-                    target_id: field_5,
-                    user_id: field_6,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(AuditLogEntry {
+                        action_type: field_0,
+                        changes: field_1,
+                        id: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        options: field_3,
+                        reason: field_4,
+                        target_id: field_5,
+                        user_id: field_6,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// One changed field of an audit log entry, with its value before and after the change.
@@ -744,6 +766,22 @@ impl<'de> crate::de::Decode<'de> for AuditLogObjectChange {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl AuditLogObjectChange {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "key" => 0u16,
@@ -752,16 +790,20 @@ impl<'de> crate::de::Decode<'de> for AuditLogObjectChange {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = AuditLogObjectChange;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<AuditLogObjectChange>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord AuditLogObjectChange object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<AuditLogObjectChange, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::raw::RawValue> = None;
@@ -777,15 +819,17 @@ impl<'de> crate::de::Decode<'de> for AuditLogObjectChange {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(AuditLogObjectChange {
-                    key: field_0,
-                    new_value: field_1,
-                    old_value: field_2,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(AuditLogObjectChange {
+                        key: field_0,
+                        new_value: field_1,
+                        old_value: field_2,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A page of a guild's audit log: the entries, with the users, webhooks, threads and other objects they refer to.
@@ -854,6 +898,22 @@ impl<'de> crate::de::Decode<'de> for GuildAuditLog {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl GuildAuditLog {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_commands" => 0u16,
@@ -867,16 +927,20 @@ impl<'de> crate::de::Decode<'de> for GuildAuditLog {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = GuildAuditLog;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<GuildAuditLog>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord GuildAuditLog object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<GuildAuditLog, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::interaction::ApplicationCommand>> = None;
                 let mut field_1: Option<Vec<crate::audit_log::AuditLogEntry>> = None;
@@ -922,39 +986,45 @@ impl<'de> crate::de::Decode<'de> for GuildAuditLog {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(GuildAuditLog {
-                    application_commands: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "application_commands",
-                        ))?,
-                    audit_log_entries: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "audit_log_entries",
-                        ))?,
-                    auto_moderation_rules: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "auto_moderation_rules",
-                        ))?,
-                    guild_scheduled_events: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "guild_scheduled_events",
-                        ))?,
-                    integrations: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "integrations",
-                        ))?,
-                    threads: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field("threads"))?,
-                    users: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field("users"))?,
-                    webhooks: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "webhooks",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(GuildAuditLog {
+                        application_commands: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "application_commands",
+                            ))?,
+                        audit_log_entries: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "audit_log_entries",
+                            ))?,
+                        auto_moderation_rules: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "auto_moderation_rules",
+                            ))?,
+                        guild_scheduled_events: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "guild_scheduled_events",
+                            ))?,
+                        integrations: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "integrations",
+                            ))?,
+                        threads: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "threads",
+                            ))?,
+                        users: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "users",
+                            ))?,
+                        webhooks: field_7
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "webhooks",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }

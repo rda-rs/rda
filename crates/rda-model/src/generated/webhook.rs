@@ -149,6 +149,22 @@ impl<'de> crate::de::Decode<'de> for ApplicationIncomingWebhook {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ApplicationIncomingWebhook {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_id" => 0u16,
@@ -162,16 +178,22 @@ impl<'de> crate::de::Decode<'de> for ApplicationIncomingWebhook {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = ApplicationIncomingWebhook;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<ApplicationIncomingWebhook>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ApplicationIncomingWebhook object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<ApplicationIncomingWebhook, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
@@ -203,22 +225,26 @@ impl<'de> crate::de::Decode<'de> for ApplicationIncomingWebhook {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(ApplicationIncomingWebhook {
-                    application_id: field_0,
-                    avatar: field_1,
-                    channel_id: field_2,
-                    guild_id: field_3,
-                    id: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_5,
-                    kind: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    user: field_7,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(ApplicationIncomingWebhook {
+                        application_id: field_0,
+                        avatar: field_1,
+                        channel_id: field_2,
+                        guild_id: field_3,
+                        id: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        name: field_5,
+                        kind: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        user: field_7,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A webhook Discord creates when a channel follows an announcement channel, to repost its messages.
@@ -308,6 +334,22 @@ impl<'de> crate::de::Decode<'de> for ChannelFollowerWebhook {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ChannelFollowerWebhook {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_id" => 0u16,
@@ -323,16 +365,22 @@ impl<'de> crate::de::Decode<'de> for ChannelFollowerWebhook {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = ChannelFollowerWebhook;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<ChannelFollowerWebhook>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ChannelFollowerWebhook object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<ChannelFollowerWebhook, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
@@ -368,24 +416,28 @@ impl<'de> crate::de::Decode<'de> for ChannelFollowerWebhook {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(ChannelFollowerWebhook {
-                    application_id: field_0,
-                    avatar: field_1,
-                    channel_id: field_2,
-                    guild_id: field_3,
-                    id: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_5,
-                    source_channel: field_6,
-                    source_guild: field_7,
-                    kind: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    user: field_9,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(ChannelFollowerWebhook {
+                        application_id: field_0,
+                        avatar: field_1,
+                        channel_id: field_2,
+                        guild_id: field_3,
+                        id: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        name: field_5,
+                        source_channel: field_6,
+                        source_guild: field_7,
+                        kind: field_8
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        user: field_9,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// An incoming webhook: posts messages to a guild channel for anyone who has its token.
@@ -495,6 +547,22 @@ impl<'de> crate::de::Decode<'de> for GuildIncomingWebhook {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl GuildIncomingWebhook {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_id" => 0u16,
@@ -510,16 +578,20 @@ impl<'de> crate::de::Decode<'de> for GuildIncomingWebhook {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = GuildIncomingWebhook;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<GuildIncomingWebhook>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord GuildIncomingWebhook object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<GuildIncomingWebhook, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
@@ -555,24 +627,28 @@ impl<'de> crate::de::Decode<'de> for GuildIncomingWebhook {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(GuildIncomingWebhook {
-                    application_id: field_0,
-                    avatar: field_1,
-                    channel_id: field_2,
-                    guild_id: field_3,
-                    id: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_5,
-                    token: field_6,
-                    kind: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    url: field_8,
-                    user: field_9,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(GuildIncomingWebhook {
+                        application_id: field_0,
+                        avatar: field_1,
+                        channel_id: field_2,
+                        guild_id: field_3,
+                        id: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        name: field_5,
+                        token: field_6,
+                        kind: field_7
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        url: field_8,
+                        user: field_9,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The announcement channel a channel follower webhook follows, as a partial channel.
@@ -620,6 +696,22 @@ impl<'de> crate::de::Decode<'de> for WebhookSourceChannel {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl WebhookSourceChannel {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "id" => 0u16,
@@ -627,16 +719,20 @@ impl<'de> crate::de::Decode<'de> for WebhookSourceChannel {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = WebhookSourceChannel;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<WebhookSourceChannel>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord WebhookSourceChannel object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<WebhookSourceChannel, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -652,16 +748,20 @@ impl<'de> crate::de::Decode<'de> for WebhookSourceChannel {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(WebhookSourceChannel {
-                    id: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(WebhookSourceChannel {
+                        id: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        name: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The guild of the channel a channel follower webhook follows, as a partial guild.
@@ -714,6 +814,22 @@ impl<'de> crate::de::Decode<'de> for WebhookSourceGuild {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl WebhookSourceGuild {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "icon" => 0u16,
@@ -722,16 +838,20 @@ impl<'de> crate::de::Decode<'de> for WebhookSourceGuild {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = WebhookSourceGuild;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<WebhookSourceGuild>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord WebhookSourceGuild object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<WebhookSourceGuild, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::image_hash::ImageHash> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
@@ -747,17 +867,21 @@ impl<'de> crate::de::Decode<'de> for WebhookSourceGuild {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(WebhookSourceGuild {
-                    icon: field_0,
-                    id: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(WebhookSourceGuild {
+                        icon: field_0,
+                        id: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        name: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A webhook, chosen by its `type`: one that posts messages through its token
@@ -835,6 +959,22 @@ impl<'de> crate::de::Decode<'de> for Webhook {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl Webhook {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_id" => 0u16,
@@ -862,16 +1002,20 @@ impl<'de> crate::de::Decode<'de> for Webhook {
                 _ => u16::MAX,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = Webhook;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<Webhook>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord Webhook object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<Webhook, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
@@ -947,148 +1091,150 @@ impl<'de> crate::de::Decode<'de> for Webhook {
                 let tag = field_6
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
                 Ok(
-                    match variant_of(&tag) {
-                        0u16 => {
-                            Webhook::ApplicationIncoming(crate::webhook::ApplicationIncomingWebhook {
-                                application_id: field_0,
-                                avatar: field_1,
-                                channel_id: field_2,
-                                guild_id: field_3,
-                                id: field_4
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_5,
-                                kind: tag,
-                                user: field_7,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        1u16 => {
-                            Webhook::ChannelFollower(crate::webhook::ChannelFollowerWebhook {
-                                application_id: field_0,
-                                avatar: field_1,
-                                channel_id: field_2,
-                                guild_id: field_3,
-                                id: field_4
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_5,
-                                source_channel: field_8,
-                                source_guild: field_9,
-                                kind: tag,
-                                user: field_7,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        2u16 => {
-                            Webhook::GuildIncoming(crate::webhook::GuildIncomingWebhook {
-                                application_id: field_0,
-                                avatar: field_1,
-                                channel_id: field_2,
-                                guild_id: field_3,
-                                id: field_4
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_5,
-                                token: field_10,
-                                kind: tag,
-                                url: field_11,
-                                user: field_7,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        _ => {
-                            let mut entries = Vec::with_capacity(12usize + other.len());
-                            entries
-                                .push((
-                                    crate::str::Str::new("type"),
-                                    crate::de::to_raw::<_, A::Error>(&tag)?,
-                                ));
-                            if let Some(value) = &field_0 {
+                    O::wrap(
+                        match variant_of(&tag) {
+                            0u16 => {
+                                Webhook::ApplicationIncoming(crate::webhook::ApplicationIncomingWebhook {
+                                    application_id: field_0,
+                                    avatar: field_1,
+                                    channel_id: field_2,
+                                    guild_id: field_3,
+                                    id: field_4
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    name: field_5,
+                                    kind: tag,
+                                    user: field_7,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            1u16 => {
+                                Webhook::ChannelFollower(crate::webhook::ChannelFollowerWebhook {
+                                    application_id: field_0,
+                                    avatar: field_1,
+                                    channel_id: field_2,
+                                    guild_id: field_3,
+                                    id: field_4
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    name: field_5,
+                                    source_channel: field_8,
+                                    source_guild: field_9,
+                                    kind: tag,
+                                    user: field_7,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            2u16 => {
+                                Webhook::GuildIncoming(crate::webhook::GuildIncomingWebhook {
+                                    application_id: field_0,
+                                    avatar: field_1,
+                                    channel_id: field_2,
+                                    guild_id: field_3,
+                                    id: field_4
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    name: field_5,
+                                    token: field_10,
+                                    kind: tag,
+                                    url: field_11,
+                                    user: field_7,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            _ => {
+                                let mut entries = Vec::with_capacity(12usize + other.len());
                                 entries
                                     .push((
-                                        crate::str::Str::new("application_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                        crate::str::Str::new("type"),
+                                        crate::de::to_raw::<_, A::Error>(&tag)?,
                                     ));
+                                if let Some(value) = &field_0 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("application_id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_1 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("avatar"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_2 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("channel_id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_3 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("guild_id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_4 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_5 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("name"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_7 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("user"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_8 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("source_channel"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_9 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("source_guild"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_10 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("token"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_11 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("url"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                entries.extend(other);
+                                crate::de::unknown_variant(cx, "Webhook");
+                                Webhook::Unknown {
+                                    kind: tag,
+                                    raw: crate::raw::RawValue::Object(entries),
+                                }
                             }
-                            if let Some(value) = &field_1 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("avatar"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_2 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("channel_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_3 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("guild_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_4 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_5 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("name"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_7 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("user"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_8 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("source_channel"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_9 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("source_guild"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_10 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("token"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_11 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("url"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            entries.extend(other);
-                            crate::de::unknown_variant(cx, "Webhook");
-                            Webhook::Unknown {
-                                kind: tag,
-                                raw: crate::raw::RawValue::Object(entries),
-                            }
-                        }
-                    },
+                        },
+                    ),
                 )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }

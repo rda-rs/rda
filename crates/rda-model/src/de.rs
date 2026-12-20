@@ -307,6 +307,45 @@ pub(crate) trait Decode<'de>: Sized {
         deserializer: D,
         cx: &mut Context,
     ) -> Result<Self, D::Error>;
+
+    /// Parses a value into a box, noting degradations in `cx`.
+    ///
+    /// The default boxes what [`decode`](Self::decode) returns. Generated
+    /// structs and unions override it to box the value where their
+    /// visitor builds it: a large payload (a message is several kilobytes)
+    /// is then copied into the heap once, and only the pointer travels
+    /// back through the deserializer, the seeds and the `Result`s of every
+    /// layer of the parse, each of which would otherwise move the whole
+    /// value again.
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode(deserializer, cx).map(Box::new)
+    }
+}
+
+/// How a generated visitor hands over the value it built: as it is, or
+/// boxed (see [`Decode::decode_boxed`]). The visitor is generic over this,
+/// so the boxed variant is only compiled for the types that are parsed
+/// into a box.
+pub(crate) trait Wrap<T> {
+    /// Wraps the value the visitor built.
+    fn wrap(value: T) -> Self;
+}
+
+impl<T> Wrap<T> for T {
+    #[inline(always)]
+    fn wrap(value: T) -> T {
+        value
+    }
+}
+
+impl<T> Wrap<T> for Box<T> {
+    #[inline(always)]
+    fn wrap(value: T) -> Box<T> {
+        Box::new(value)
+    }
 }
 
 /// A type whose lists are tolerant: in a salvaging parse, an element that
@@ -460,7 +499,7 @@ impl<'de, T: Decode<'de>> Decode<'de> for Box<T> {
         deserializer: D,
         cx: &mut Context,
     ) -> Result<Self, D::Error> {
-        T::decode(deserializer, cx).map(Box::new)
+        T::decode_boxed(deserializer, cx)
     }
 }
 

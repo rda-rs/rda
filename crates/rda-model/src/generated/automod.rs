@@ -339,6 +339,22 @@ impl<'de> crate::de::Decode<'de> for BlockMessageAction {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl BlockMessageAction {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "metadata" => 0u16,
@@ -346,16 +362,20 @@ impl<'de> crate::de::Decode<'de> for BlockMessageAction {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = BlockMessageAction;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<BlockMessageAction>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord BlockMessageAction object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<BlockMessageAction, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::automod::BlockMessageActionMetadata> = None;
                 let mut field_1: Option<crate::automod::AutomodActionType> = None;
@@ -369,18 +389,22 @@ impl<'de> crate::de::Decode<'de> for BlockMessageAction {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(BlockMessageAction {
-                    metadata: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "metadata",
-                        ))?,
-                    kind: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(BlockMessageAction {
+                        metadata: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "metadata",
+                            ))?,
+                        kind: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The settings of an auto moderation action that blocks messages.
@@ -428,22 +452,44 @@ impl<'de> crate::de::Decode<'de> for BlockMessageActionMetadata {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl BlockMessageActionMetadata {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "custom_message" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = BlockMessageActionMetadata;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<BlockMessageActionMetadata>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord BlockMessageActionMetadata object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<BlockMessageActionMetadata, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut extra = crate::de::Extra::default();
@@ -455,13 +501,15 @@ impl<'de> crate::de::Decode<'de> for BlockMessageActionMetadata {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(BlockMessageActionMetadata {
-                    custom_message: field_0,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(BlockMessageActionMetadata {
+                        custom_message: field_0,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The trigger settings of an auto moderation rule that uses Discord's predefined word lists.
@@ -509,6 +557,22 @@ impl<'de> crate::de::Decode<'de> for DefaultKeywordListTriggerMetadata {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl DefaultKeywordListTriggerMetadata {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "allow_list" => 0u16,
@@ -516,16 +580,22 @@ impl<'de> crate::de::Decode<'de> for DefaultKeywordListTriggerMetadata {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = DefaultKeywordListTriggerMetadata;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<DefaultKeywordListTriggerMetadata>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord DefaultKeywordListTriggerMetadata object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<DefaultKeywordListTriggerMetadata, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::str::Str>> = None;
                 let mut field_1: Option<Vec<crate::automod::AutomodKeywordPresetType>> = None;
@@ -539,18 +609,22 @@ impl<'de> crate::de::Decode<'de> for DefaultKeywordListTriggerMetadata {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(DefaultKeywordListTriggerMetadata {
-                    allow_list: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "allow_list",
-                        ))?,
-                    presets: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("presets"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(DefaultKeywordListTriggerMetadata {
+                        allow_list: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "allow_list",
+                            ))?,
+                        presets: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "presets",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// An auto moderation rule that checks messages against Discord's predefined word lists. A guild can have one.
@@ -626,6 +700,22 @@ impl<'de> crate::de::Decode<'de> for DefaultKeywordRule {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl DefaultKeywordRule {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "actions" => 0u16,
@@ -642,16 +732,20 @@ impl<'de> crate::de::Decode<'de> for DefaultKeywordRule {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = DefaultKeywordRule;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<DefaultKeywordRule>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord DefaultKeywordRule object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<DefaultKeywordRule, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::automod::AutoModerationAction>> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
@@ -691,48 +785,56 @@ impl<'de> crate::de::Decode<'de> for DefaultKeywordRule {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(DefaultKeywordRule {
-                    actions: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("actions"))?,
-                    creator_id: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "creator_id",
-                        ))?,
-                    enabled: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
-                    event_type: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "event_type",
-                        ))?,
-                    exempt_channels: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "exempt_channels",
-                        ))?,
-                    exempt_roles: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "exempt_roles",
-                        ))?,
-                    guild_id: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "guild_id",
-                        ))?,
-                    id: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    trigger_metadata: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "trigger_metadata",
-                        ))?,
-                    trigger_type: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "trigger_type",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(DefaultKeywordRule {
+                        actions: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "actions",
+                            ))?,
+                        creator_id: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "creator_id",
+                            ))?,
+                        enabled: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "enabled",
+                            ))?,
+                        event_type: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "event_type",
+                            ))?,
+                        exempt_channels: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "exempt_channels",
+                            ))?,
+                        exempt_roles: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "exempt_roles",
+                            ))?,
+                        guild_id: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "guild_id",
+                            ))?,
+                        id: field_7
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        name: field_8
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        trigger_metadata: field_9
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "trigger_metadata",
+                            ))?,
+                        trigger_type: field_10
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "trigger_type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// An auto moderation action that posts an alert with the member's content to a channel.
@@ -780,6 +882,22 @@ impl<'de> crate::de::Decode<'de> for FlagToChannelAction {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl FlagToChannelAction {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "metadata" => 0u16,
@@ -787,16 +905,20 @@ impl<'de> crate::de::Decode<'de> for FlagToChannelAction {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = FlagToChannelAction;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<FlagToChannelAction>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord FlagToChannelAction object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<FlagToChannelAction, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::automod::FlagToChannelActionMetadata> = None;
                 let mut field_1: Option<crate::automod::AutomodActionType> = None;
@@ -810,18 +932,22 @@ impl<'de> crate::de::Decode<'de> for FlagToChannelAction {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(FlagToChannelAction {
-                    metadata: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "metadata",
-                        ))?,
-                    kind: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(FlagToChannelAction {
+                        metadata: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "metadata",
+                            ))?,
+                        kind: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The settings of an auto moderation action that posts alerts to a channel.
@@ -866,22 +992,44 @@ impl<'de> crate::de::Decode<'de> for FlagToChannelActionMetadata {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl FlagToChannelActionMetadata {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "channel_id" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = FlagToChannelActionMetadata;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<FlagToChannelActionMetadata>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord FlagToChannelActionMetadata object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<FlagToChannelActionMetadata, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -895,16 +1043,18 @@ impl<'de> crate::de::Decode<'de> for FlagToChannelActionMetadata {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(FlagToChannelActionMetadata {
-                    channel_id: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "channel_id",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(FlagToChannelActionMetadata {
+                        channel_id: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "channel_id",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// An auto moderation rule that checks messages against its own keywords and regular expressions. A guild can have six.
@@ -980,6 +1130,22 @@ impl<'de> crate::de::Decode<'de> for KeywordRule {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl KeywordRule {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "actions" => 0u16,
@@ -996,16 +1162,20 @@ impl<'de> crate::de::Decode<'de> for KeywordRule {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = KeywordRule;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<KeywordRule>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord KeywordRule object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<KeywordRule, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::automod::AutoModerationAction>> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
@@ -1043,48 +1213,56 @@ impl<'de> crate::de::Decode<'de> for KeywordRule {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(KeywordRule {
-                    actions: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("actions"))?,
-                    creator_id: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "creator_id",
-                        ))?,
-                    enabled: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
-                    event_type: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "event_type",
-                        ))?,
-                    exempt_channels: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "exempt_channels",
-                        ))?,
-                    exempt_roles: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "exempt_roles",
-                        ))?,
-                    guild_id: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "guild_id",
-                        ))?,
-                    id: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    trigger_metadata: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "trigger_metadata",
-                        ))?,
-                    trigger_type: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "trigger_type",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(KeywordRule {
+                        actions: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "actions",
+                            ))?,
+                        creator_id: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "creator_id",
+                            ))?,
+                        enabled: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "enabled",
+                            ))?,
+                        event_type: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "event_type",
+                            ))?,
+                        exempt_channels: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "exempt_channels",
+                            ))?,
+                        exempt_roles: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "exempt_roles",
+                            ))?,
+                        guild_id: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "guild_id",
+                            ))?,
+                        id: field_7
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        name: field_8
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        trigger_metadata: field_9
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "trigger_metadata",
+                            ))?,
+                        trigger_type: field_10
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "trigger_type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The trigger settings of an auto moderation rule with its own keywords and regular expressions.
@@ -1138,6 +1316,22 @@ impl<'de> crate::de::Decode<'de> for KeywordTriggerMetadata {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl KeywordTriggerMetadata {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "allow_list" => 0u16,
@@ -1146,16 +1340,22 @@ impl<'de> crate::de::Decode<'de> for KeywordTriggerMetadata {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = KeywordTriggerMetadata;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<KeywordTriggerMetadata>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord KeywordTriggerMetadata object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<KeywordTriggerMetadata, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::str::Str>> = None;
                 let mut field_1: Option<Vec<crate::str::Str>> = None;
@@ -1171,24 +1371,26 @@ impl<'de> crate::de::Decode<'de> for KeywordTriggerMetadata {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(KeywordTriggerMetadata {
-                    allow_list: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "allow_list",
-                        ))?,
-                    keyword_filter: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "keyword_filter",
-                        ))?,
-                    regex_patterns: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "regex_patterns",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(KeywordTriggerMetadata {
+                        allow_list: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "allow_list",
+                            ))?,
+                        keyword_filter: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "keyword_filter",
+                            ))?,
+                        regex_patterns: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "regex_patterns",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// An auto moderation rule that checks messages for too many mentions. A guild can have one.
@@ -1264,6 +1466,22 @@ impl<'de> crate::de::Decode<'de> for MentionSpamRule {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl MentionSpamRule {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "actions" => 0u16,
@@ -1280,16 +1498,20 @@ impl<'de> crate::de::Decode<'de> for MentionSpamRule {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = MentionSpamRule;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<MentionSpamRule>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MentionSpamRule object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<MentionSpamRule, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::automod::AutoModerationAction>> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
@@ -1327,48 +1549,56 @@ impl<'de> crate::de::Decode<'de> for MentionSpamRule {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(MentionSpamRule {
-                    actions: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("actions"))?,
-                    creator_id: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "creator_id",
-                        ))?,
-                    enabled: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
-                    event_type: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "event_type",
-                        ))?,
-                    exempt_channels: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "exempt_channels",
-                        ))?,
-                    exempt_roles: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "exempt_roles",
-                        ))?,
-                    guild_id: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "guild_id",
-                        ))?,
-                    id: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    trigger_metadata: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "trigger_metadata",
-                        ))?,
-                    trigger_type: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "trigger_type",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(MentionSpamRule {
+                        actions: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "actions",
+                            ))?,
+                        creator_id: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "creator_id",
+                            ))?,
+                        enabled: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "enabled",
+                            ))?,
+                        event_type: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "event_type",
+                            ))?,
+                        exempt_channels: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "exempt_channels",
+                            ))?,
+                        exempt_roles: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "exempt_roles",
+                            ))?,
+                        guild_id: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "guild_id",
+                            ))?,
+                        id: field_7
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        name: field_8
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        trigger_metadata: field_9
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "trigger_metadata",
+                            ))?,
+                        trigger_type: field_10
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "trigger_type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The trigger settings of an auto moderation rule that checks for too many mentions.
@@ -1420,6 +1650,22 @@ impl<'de> crate::de::Decode<'de> for MentionSpamTriggerMetadata {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl MentionSpamTriggerMetadata {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "mention_raid_protection_enabled" => 0u16,
@@ -1427,16 +1673,22 @@ impl<'de> crate::de::Decode<'de> for MentionSpamTriggerMetadata {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = MentionSpamTriggerMetadata;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<MentionSpamTriggerMetadata>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MentionSpamTriggerMetadata object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<MentionSpamTriggerMetadata, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<bool> = None;
                 let mut field_1: Option<i64> = None;
@@ -1450,20 +1702,22 @@ impl<'de> crate::de::Decode<'de> for MentionSpamTriggerMetadata {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(MentionSpamTriggerMetadata {
-                    mention_raid_protection_enabled: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "mention_raid_protection_enabled",
-                        ))?,
-                    mention_total_limit: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "mention_total_limit",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(MentionSpamTriggerMetadata {
+                        mention_raid_protection_enabled: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "mention_raid_protection_enabled",
+                            ))?,
+                        mention_total_limit: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "mention_total_limit",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// An auto moderation rule that checks messages with Discord's spam detection. A guild can have one.
@@ -1539,6 +1793,22 @@ impl<'de> crate::de::Decode<'de> for MlSpamRule {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl MlSpamRule {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "actions" => 0u16,
@@ -1555,16 +1825,20 @@ impl<'de> crate::de::Decode<'de> for MlSpamRule {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = MlSpamRule;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<MlSpamRule>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MlSpamRule object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<MlSpamRule, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::automod::AutoModerationAction>> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
@@ -1602,48 +1876,56 @@ impl<'de> crate::de::Decode<'de> for MlSpamRule {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(MlSpamRule {
-                    actions: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("actions"))?,
-                    creator_id: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "creator_id",
-                        ))?,
-                    enabled: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
-                    event_type: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "event_type",
-                        ))?,
-                    exempt_channels: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "exempt_channels",
-                        ))?,
-                    exempt_roles: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "exempt_roles",
-                        ))?,
-                    guild_id: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "guild_id",
-                        ))?,
-                    id: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    trigger_metadata: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "trigger_metadata",
-                        ))?,
-                    trigger_type: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "trigger_type",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(MlSpamRule {
+                        actions: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "actions",
+                            ))?,
+                        creator_id: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "creator_id",
+                            ))?,
+                        enabled: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "enabled",
+                            ))?,
+                        event_type: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "event_type",
+                            ))?,
+                        exempt_channels: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "exempt_channels",
+                            ))?,
+                        exempt_roles: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "exempt_roles",
+                            ))?,
+                        guild_id: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "guild_id",
+                            ))?,
+                        id: field_7
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        name: field_8
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        trigger_metadata: field_9
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "trigger_metadata",
+                            ))?,
+                        trigger_type: field_10
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "trigger_type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The trigger settings of an auto moderation rule that checks for spam; Discord defines no fields for it.
@@ -1685,30 +1967,52 @@ impl<'de> crate::de::Decode<'de> for MlSpamTriggerMetadata {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl MlSpamTriggerMetadata {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(_: &str) -> u16 {
             crate::de::OTHER_FIELD
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = MlSpamTriggerMetadata;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<MlSpamTriggerMetadata>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord MlSpamTriggerMetadata object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<MlSpamTriggerMetadata, A::Error> {
+            ) -> Result<O, A::Error> {
                 let _ = self.0;
                 let mut extra = crate::de::Extra::default();
                 while map.next_key_seed(crate::de::Key(field, &mut extra))?.is_some() {
                     extra.value(&mut map)?;
                 }
-                Ok(MlSpamTriggerMetadata {
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(MlSpamTriggerMetadata {
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// An auto moderation action that keeps a member from sending messages, joining voice and other interactions.
@@ -1756,6 +2060,22 @@ impl<'de> crate::de::Decode<'de> for QuarantineUserAction {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl QuarantineUserAction {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "metadata" => 0u16,
@@ -1763,16 +2083,20 @@ impl<'de> crate::de::Decode<'de> for QuarantineUserAction {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = QuarantineUserAction;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<QuarantineUserAction>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord QuarantineUserAction object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<QuarantineUserAction, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::automod::QuarantineUserActionMetadata> = None;
                 let mut field_1: Option<crate::automod::AutomodActionType> = None;
@@ -1786,18 +2110,22 @@ impl<'de> crate::de::Decode<'de> for QuarantineUserAction {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(QuarantineUserAction {
-                    metadata: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "metadata",
-                        ))?,
-                    kind: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(QuarantineUserAction {
+                        metadata: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "metadata",
+                            ))?,
+                        kind: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The settings of an auto moderation action that blocks a member's interactions; Discord defines no fields for it.
@@ -1839,30 +2167,54 @@ impl<'de> crate::de::Decode<'de> for QuarantineUserActionMetadata {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl QuarantineUserActionMetadata {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(_: &str) -> u16 {
             crate::de::OTHER_FIELD
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = QuarantineUserActionMetadata;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<QuarantineUserActionMetadata>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord QuarantineUserActionMetadata object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<QuarantineUserActionMetadata, A::Error> {
+            ) -> Result<O, A::Error> {
                 let _ = self.0;
                 let mut extra = crate::de::Extra::default();
                 while map.next_key_seed(crate::de::Key(field, &mut extra))?.is_some() {
                     extra.value(&mut map)?;
                 }
-                Ok(QuarantineUserActionMetadata {
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(QuarantineUserActionMetadata {
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// An auto moderation action that times the member out for a set duration.
@@ -1910,6 +2262,22 @@ impl<'de> crate::de::Decode<'de> for UserCommunicationDisabledAction {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl UserCommunicationDisabledAction {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "metadata" => 0u16,
@@ -1917,16 +2285,22 @@ impl<'de> crate::de::Decode<'de> for UserCommunicationDisabledAction {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = UserCommunicationDisabledAction;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<UserCommunicationDisabledAction>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord UserCommunicationDisabledAction object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<UserCommunicationDisabledAction, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::user::UserCommunicationDisabledActionMetadata,
@@ -1942,18 +2316,22 @@ impl<'de> crate::de::Decode<'de> for UserCommunicationDisabledAction {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(UserCommunicationDisabledAction {
-                    metadata: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "metadata",
-                        ))?,
-                    kind: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(UserCommunicationDisabledAction {
+                        metadata: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "metadata",
+                            ))?,
+                        kind: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// An auto moderation rule that checks member profiles against its own keywords and regular expressions. A guild can have one.
@@ -2029,6 +2407,22 @@ impl<'de> crate::de::Decode<'de> for UserProfileRule {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl UserProfileRule {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "actions" => 0u16,
@@ -2045,16 +2439,20 @@ impl<'de> crate::de::Decode<'de> for UserProfileRule {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = UserProfileRule;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<UserProfileRule>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord UserProfileRule object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<UserProfileRule, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::automod::AutoModerationAction>> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
@@ -2092,48 +2490,56 @@ impl<'de> crate::de::Decode<'de> for UserProfileRule {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(UserProfileRule {
-                    actions: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("actions"))?,
-                    creator_id: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "creator_id",
-                        ))?,
-                    enabled: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
-                    event_type: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "event_type",
-                        ))?,
-                    exempt_channels: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "exempt_channels",
-                        ))?,
-                    exempt_roles: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "exempt_roles",
-                        ))?,
-                    guild_id: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "guild_id",
-                        ))?,
-                    id: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    trigger_metadata: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "trigger_metadata",
-                        ))?,
-                    trigger_type: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "trigger_type",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(UserProfileRule {
+                        actions: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "actions",
+                            ))?,
+                        creator_id: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "creator_id",
+                            ))?,
+                        enabled: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "enabled",
+                            ))?,
+                        event_type: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "event_type",
+                            ))?,
+                        exempt_channels: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "exempt_channels",
+                            ))?,
+                        exempt_roles: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "exempt_roles",
+                            ))?,
+                        guild_id: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "guild_id",
+                            ))?,
+                        id: field_7
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        name: field_8
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        trigger_metadata: field_9
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "trigger_metadata",
+                            ))?,
+                        trigger_type: field_10
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "trigger_type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// An action an auto moderation rule takes, chosen by its `type`: block the
@@ -2193,6 +2599,22 @@ impl<'de> crate::de::Decode<'de> for AutoModerationAction {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl AutoModerationAction {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "metadata" => 0u16,
@@ -2211,16 +2633,20 @@ impl<'de> crate::de::Decode<'de> for AutoModerationAction {
                 _ => u16::MAX,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = AutoModerationAction;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<AutoModerationAction>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord AutoModerationAction object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<AutoModerationAction, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::raw::RawValue> = None;
                 let mut field_0_0: Option<crate::automod::BlockMessageActionMetadata> = None;
@@ -2269,105 +2695,107 @@ impl<'de> crate::de::Decode<'de> for AutoModerationAction {
                 let tag = field_1
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
                 Ok(
-                    match variant_of(&tag) {
-                        0u16 => {
-                            AutoModerationAction::BlockMessage(crate::automod::BlockMessageAction {
-                                metadata: match field_0_0 {
-                                    Some(value) => Some(value),
-                                    None => {
-                                        crate::de::from_raw_in::<
-                                            crate::automod::BlockMessageActionMetadata,
-                                            A::Error,
-                                        >(field_0, cx)?
+                    O::wrap(
+                        match variant_of(&tag) {
+                            0u16 => {
+                                AutoModerationAction::BlockMessage(crate::automod::BlockMessageAction {
+                                    metadata: match field_0_0 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::automod::BlockMessageActionMetadata,
+                                                A::Error,
+                                            >(field_0, cx)?
+                                        }
                                     }
-                                }
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "metadata",
-                                    ))?,
-                                kind: tag,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        1u16 => {
-                            AutoModerationAction::FlagToChannel(crate::automod::FlagToChannelAction {
-                                metadata: match field_0_1 {
-                                    Some(value) => Some(value),
-                                    None => {
-                                        crate::de::from_raw_in::<
-                                            crate::automod::FlagToChannelActionMetadata,
-                                            A::Error,
-                                        >(field_0, cx)?
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "metadata",
+                                        ))?,
+                                    kind: tag,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            1u16 => {
+                                AutoModerationAction::FlagToChannel(crate::automod::FlagToChannelAction {
+                                    metadata: match field_0_1 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::automod::FlagToChannelActionMetadata,
+                                                A::Error,
+                                            >(field_0, cx)?
+                                        }
                                     }
-                                }
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "metadata",
-                                    ))?,
-                                kind: tag,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        2u16 => {
-                            AutoModerationAction::QuarantineUser(crate::automod::QuarantineUserAction {
-                                metadata: match field_0_2 {
-                                    Some(value) => Some(value),
-                                    None => {
-                                        crate::de::from_raw_in::<
-                                            crate::automod::QuarantineUserActionMetadata,
-                                            A::Error,
-                                        >(field_0, cx)?
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "metadata",
+                                        ))?,
+                                    kind: tag,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            2u16 => {
+                                AutoModerationAction::QuarantineUser(crate::automod::QuarantineUserAction {
+                                    metadata: match field_0_2 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::automod::QuarantineUserActionMetadata,
+                                                A::Error,
+                                            >(field_0, cx)?
+                                        }
                                     }
-                                }
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "metadata",
-                                    ))?,
-                                kind: tag,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        3u16 => {
-                            AutoModerationAction::UserCommunicationDisabled(crate::automod::UserCommunicationDisabledAction {
-                                metadata: match field_0_3 {
-                                    Some(value) => Some(value),
-                                    None => {
-                                        crate::de::from_raw_in::<
-                                            crate::user::UserCommunicationDisabledActionMetadata,
-                                            A::Error,
-                                        >(field_0, cx)?
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "metadata",
+                                        ))?,
+                                    kind: tag,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            3u16 => {
+                                AutoModerationAction::UserCommunicationDisabled(crate::automod::UserCommunicationDisabledAction {
+                                    metadata: match field_0_3 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::user::UserCommunicationDisabledActionMetadata,
+                                                A::Error,
+                                            >(field_0, cx)?
+                                        }
                                     }
-                                }
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "metadata",
-                                    ))?,
-                                kind: tag,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        _ => {
-                            let mut entries = Vec::with_capacity(2usize + other.len());
-                            entries
-                                .push((
-                                    crate::str::Str::new("type"),
-                                    crate::de::to_raw::<_, A::Error>(&tag)?,
-                                ));
-                            if let Some(value) = &field_0 {
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "metadata",
+                                        ))?,
+                                    kind: tag,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            _ => {
+                                let mut entries = Vec::with_capacity(2usize + other.len());
                                 entries
                                     .push((
-                                        crate::str::Str::new("metadata"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                        crate::str::Str::new("type"),
+                                        crate::de::to_raw::<_, A::Error>(&tag)?,
                                     ));
+                                if let Some(value) = &field_0 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("metadata"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                entries.extend(other);
+                                crate::de::unknown_variant(cx, "AutoModerationAction");
+                                AutoModerationAction::Unknown {
+                                    kind: tag,
+                                    raw: crate::raw::RawValue::Object(entries),
+                                }
                             }
-                            entries.extend(other);
-                            crate::de::unknown_variant(cx, "AutoModerationAction");
-                            AutoModerationAction::Unknown {
-                                kind: tag,
-                                raw: crate::raw::RawValue::Object(entries),
-                            }
-                        }
-                    },
+                        },
+                    ),
                 )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// An auto moderation rule of a guild, chosen by its `trigger_type`: custom
@@ -2430,6 +2858,22 @@ impl<'de> crate::de::Decode<'de> for AutoModerationRule {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl AutoModerationRule {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "actions" => 0u16,
@@ -2458,16 +2902,20 @@ impl<'de> crate::de::Decode<'de> for AutoModerationRule {
                 _ => u16::MAX,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = AutoModerationRule;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<AutoModerationRule>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord AutoModerationRule object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<AutoModerationRule, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::automod::AutoModerationAction>> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
@@ -2575,395 +3023,397 @@ impl<'de> crate::de::Decode<'de> for AutoModerationRule {
                         "trigger_type",
                     ))?;
                 Ok(
-                    match variant_of(&tag) {
-                        0u16 => {
-                            AutoModerationRule::DefaultKeywordList(crate::automod::DefaultKeywordRule {
-                                actions: field_0
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "actions",
-                                    ))?,
-                                creator_id: field_1
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "creator_id",
-                                    ))?,
-                                enabled: field_2
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "enabled",
-                                    ))?,
-                                event_type: field_3
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "event_type",
-                                    ))?,
-                                exempt_channels: field_4
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "exempt_channels",
-                                    ))?,
-                                exempt_roles: field_5
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "exempt_roles",
-                                    ))?,
-                                guild_id: field_6
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "guild_id",
-                                    ))?,
-                                id: match field_7_0 {
-                                    Some(value) => Some(value),
-                                    None => {
-                                        crate::de::from_raw_in::<
-                                            crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-                                            A::Error,
-                                        >(field_7, cx)?
+                    O::wrap(
+                        match variant_of(&tag) {
+                            0u16 => {
+                                AutoModerationRule::DefaultKeywordList(crate::automod::DefaultKeywordRule {
+                                    actions: field_0
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "actions",
+                                        ))?,
+                                    creator_id: field_1
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "creator_id",
+                                        ))?,
+                                    enabled: field_2
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "enabled",
+                                        ))?,
+                                    event_type: field_3
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "event_type",
+                                        ))?,
+                                    exempt_channels: field_4
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "exempt_channels",
+                                        ))?,
+                                    exempt_roles: field_5
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "exempt_roles",
+                                        ))?,
+                                    guild_id: field_6
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "guild_id",
+                                        ))?,
+                                    id: match field_7_0 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+                                                A::Error,
+                                            >(field_7, cx)?
+                                        }
                                     }
-                                }
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_8
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "name",
-                                    ))?,
-                                trigger_metadata: match field_9_0 {
-                                    Some(value) => Some(value),
-                                    None => {
-                                        crate::de::from_raw_in::<
-                                            crate::automod::DefaultKeywordListTriggerMetadata,
-                                            A::Error,
-                                        >(field_9, cx)?
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    name: field_8
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "name",
+                                        ))?,
+                                    trigger_metadata: match field_9_0 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::automod::DefaultKeywordListTriggerMetadata,
+                                                A::Error,
+                                            >(field_9, cx)?
+                                        }
                                     }
-                                }
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "trigger_metadata",
-                                    ))?,
-                                trigger_type: tag,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        1u16 => {
-                            AutoModerationRule::Keyword(crate::automod::KeywordRule {
-                                actions: field_0
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "actions",
-                                    ))?,
-                                creator_id: field_1
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "creator_id",
-                                    ))?,
-                                enabled: field_2
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "enabled",
-                                    ))?,
-                                event_type: field_3
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "event_type",
-                                    ))?,
-                                exempt_channels: field_4
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "exempt_channels",
-                                    ))?,
-                                exempt_roles: field_5
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "exempt_roles",
-                                    ))?,
-                                guild_id: field_6
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "guild_id",
-                                    ))?,
-                                id: match field_7_0 {
-                                    Some(value) => Some(value),
-                                    None => {
-                                        crate::de::from_raw_in::<
-                                            crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-                                            A::Error,
-                                        >(field_7, cx)?
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "trigger_metadata",
+                                        ))?,
+                                    trigger_type: tag,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            1u16 => {
+                                AutoModerationRule::Keyword(crate::automod::KeywordRule {
+                                    actions: field_0
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "actions",
+                                        ))?,
+                                    creator_id: field_1
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "creator_id",
+                                        ))?,
+                                    enabled: field_2
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "enabled",
+                                        ))?,
+                                    event_type: field_3
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "event_type",
+                                        ))?,
+                                    exempt_channels: field_4
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "exempt_channels",
+                                        ))?,
+                                    exempt_roles: field_5
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "exempt_roles",
+                                        ))?,
+                                    guild_id: field_6
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "guild_id",
+                                        ))?,
+                                    id: match field_7_0 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+                                                A::Error,
+                                            >(field_7, cx)?
+                                        }
                                     }
-                                }
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_8
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "name",
-                                    ))?,
-                                trigger_metadata: match field_9_1 {
-                                    Some(value) => Some(value),
-                                    None => {
-                                        crate::de::from_raw_in::<
-                                            crate::automod::KeywordTriggerMetadata,
-                                            A::Error,
-                                        >(field_9, cx)?
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    name: field_8
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "name",
+                                        ))?,
+                                    trigger_metadata: match field_9_1 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::automod::KeywordTriggerMetadata,
+                                                A::Error,
+                                            >(field_9, cx)?
+                                        }
                                     }
-                                }
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "trigger_metadata",
-                                    ))?,
-                                trigger_type: tag,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        2u16 => {
-                            AutoModerationRule::MlSpam(crate::automod::MlSpamRule {
-                                actions: field_0
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "actions",
-                                    ))?,
-                                creator_id: field_1
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "creator_id",
-                                    ))?,
-                                enabled: field_2
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "enabled",
-                                    ))?,
-                                event_type: field_3
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "event_type",
-                                    ))?,
-                                exempt_channels: field_4
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "exempt_channels",
-                                    ))?,
-                                exempt_roles: field_5
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "exempt_roles",
-                                    ))?,
-                                guild_id: field_6
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "guild_id",
-                                    ))?,
-                                id: match field_7_0 {
-                                    Some(value) => Some(value),
-                                    None => {
-                                        crate::de::from_raw_in::<
-                                            crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-                                            A::Error,
-                                        >(field_7, cx)?
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "trigger_metadata",
+                                        ))?,
+                                    trigger_type: tag,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            2u16 => {
+                                AutoModerationRule::MlSpam(crate::automod::MlSpamRule {
+                                    actions: field_0
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "actions",
+                                        ))?,
+                                    creator_id: field_1
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "creator_id",
+                                        ))?,
+                                    enabled: field_2
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "enabled",
+                                        ))?,
+                                    event_type: field_3
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "event_type",
+                                        ))?,
+                                    exempt_channels: field_4
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "exempt_channels",
+                                        ))?,
+                                    exempt_roles: field_5
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "exempt_roles",
+                                        ))?,
+                                    guild_id: field_6
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "guild_id",
+                                        ))?,
+                                    id: match field_7_0 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+                                                A::Error,
+                                            >(field_7, cx)?
+                                        }
                                     }
-                                }
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_8
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "name",
-                                    ))?,
-                                trigger_metadata: match field_9_2 {
-                                    Some(value) => Some(value),
-                                    None => {
-                                        crate::de::from_raw_in::<
-                                            crate::automod::MlSpamTriggerMetadata,
-                                            A::Error,
-                                        >(field_9, cx)?
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    name: field_8
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "name",
+                                        ))?,
+                                    trigger_metadata: match field_9_2 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::automod::MlSpamTriggerMetadata,
+                                                A::Error,
+                                            >(field_9, cx)?
+                                        }
                                     }
-                                }
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "trigger_metadata",
-                                    ))?,
-                                trigger_type: tag,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        3u16 => {
-                            AutoModerationRule::MentionSpam(crate::automod::MentionSpamRule {
-                                actions: field_0
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "actions",
-                                    ))?,
-                                creator_id: field_1
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "creator_id",
-                                    ))?,
-                                enabled: field_2
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "enabled",
-                                    ))?,
-                                event_type: field_3
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "event_type",
-                                    ))?,
-                                exempt_channels: field_4
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "exempt_channels",
-                                    ))?,
-                                exempt_roles: field_5
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "exempt_roles",
-                                    ))?,
-                                guild_id: field_6
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "guild_id",
-                                    ))?,
-                                id: match field_7_0 {
-                                    Some(value) => Some(value),
-                                    None => {
-                                        crate::de::from_raw_in::<
-                                            crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
-                                            A::Error,
-                                        >(field_7, cx)?
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "trigger_metadata",
+                                        ))?,
+                                    trigger_type: tag,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            3u16 => {
+                                AutoModerationRule::MentionSpam(crate::automod::MentionSpamRule {
+                                    actions: field_0
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "actions",
+                                        ))?,
+                                    creator_id: field_1
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "creator_id",
+                                        ))?,
+                                    enabled: field_2
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "enabled",
+                                        ))?,
+                                    event_type: field_3
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "event_type",
+                                        ))?,
+                                    exempt_channels: field_4
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "exempt_channels",
+                                        ))?,
+                                    exempt_roles: field_5
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "exempt_roles",
+                                        ))?,
+                                    guild_id: field_6
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "guild_id",
+                                        ))?,
+                                    id: match field_7_0 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+                                                A::Error,
+                                            >(field_7, cx)?
+                                        }
                                     }
-                                }
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_8
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "name",
-                                    ))?,
-                                trigger_metadata: match field_9_3 {
-                                    Some(value) => Some(value),
-                                    None => {
-                                        crate::de::from_raw_in::<
-                                            crate::automod::MentionSpamTriggerMetadata,
-                                            A::Error,
-                                        >(field_9, cx)?
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    name: field_8
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "name",
+                                        ))?,
+                                    trigger_metadata: match field_9_3 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::automod::MentionSpamTriggerMetadata,
+                                                A::Error,
+                                            >(field_9, cx)?
+                                        }
                                     }
-                                }
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "trigger_metadata",
-                                    ))?,
-                                trigger_type: tag,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        4u16 => {
-                            AutoModerationRule::UserProfile(crate::automod::UserProfileRule {
-                                actions: field_0
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "actions",
-                                    ))?,
-                                creator_id: field_1
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "creator_id",
-                                    ))?,
-                                enabled: field_2
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "enabled",
-                                    ))?,
-                                event_type: field_3
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "event_type",
-                                    ))?,
-                                exempt_channels: field_4
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "exempt_channels",
-                                    ))?,
-                                exempt_roles: field_5
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "exempt_roles",
-                                    ))?,
-                                guild_id: field_6
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "guild_id",
-                                    ))?,
-                                id: match field_7_1 {
-                                    Some(value) => Some(value),
-                                    None => {
-                                        crate::de::from_raw_in::<
-                                            crate::id::Id<crate::id::marker::GenericMarker>,
-                                            A::Error,
-                                        >(field_7, cx)?
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "trigger_metadata",
+                                        ))?,
+                                    trigger_type: tag,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            4u16 => {
+                                AutoModerationRule::UserProfile(crate::automod::UserProfileRule {
+                                    actions: field_0
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "actions",
+                                        ))?,
+                                    creator_id: field_1
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "creator_id",
+                                        ))?,
+                                    enabled: field_2
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "enabled",
+                                        ))?,
+                                    event_type: field_3
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "event_type",
+                                        ))?,
+                                    exempt_channels: field_4
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "exempt_channels",
+                                        ))?,
+                                    exempt_roles: field_5
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "exempt_roles",
+                                        ))?,
+                                    guild_id: field_6
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "guild_id",
+                                        ))?,
+                                    id: match field_7_1 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::id::Id<crate::id::marker::GenericMarker>,
+                                                A::Error,
+                                            >(field_7, cx)?
+                                        }
                                     }
-                                }
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_8
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "name",
-                                    ))?,
-                                trigger_metadata: match field_9_4 {
-                                    Some(value) => Some(value),
-                                    None => {
-                                        crate::de::from_raw_in::<
-                                            crate::user::UserProfileMetadata,
-                                            A::Error,
-                                        >(field_9, cx)?
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    name: field_8
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "name",
+                                        ))?,
+                                    trigger_metadata: match field_9_4 {
+                                        Some(value) => Some(value),
+                                        None => {
+                                            crate::de::from_raw_in::<
+                                                crate::user::UserProfileMetadata,
+                                                A::Error,
+                                            >(field_9, cx)?
+                                        }
                                     }
-                                }
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "trigger_metadata",
-                                    ))?,
-                                trigger_type: tag,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        _ => {
-                            let mut entries = Vec::with_capacity(11usize + other.len());
-                            entries
-                                .push((
-                                    crate::str::Str::new("trigger_type"),
-                                    crate::de::to_raw::<_, A::Error>(&tag)?,
-                                ));
-                            if let Some(value) = &field_0 {
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "trigger_metadata",
+                                        ))?,
+                                    trigger_type: tag,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            _ => {
+                                let mut entries = Vec::with_capacity(11usize + other.len());
                                 entries
                                     .push((
-                                        crate::str::Str::new("actions"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                        crate::str::Str::new("trigger_type"),
+                                        crate::de::to_raw::<_, A::Error>(&tag)?,
                                     ));
+                                if let Some(value) = &field_0 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("actions"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_1 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("creator_id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_2 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("enabled"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_3 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("event_type"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_4 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("exempt_channels"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_5 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("exempt_roles"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_6 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("guild_id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_7 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_8 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("name"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_9 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("trigger_metadata"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                entries.extend(other);
+                                crate::de::unknown_variant(cx, "AutoModerationRule");
+                                AutoModerationRule::Unknown {
+                                    kind: tag,
+                                    raw: crate::raw::RawValue::Object(entries),
+                                }
                             }
-                            if let Some(value) = &field_1 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("creator_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_2 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("enabled"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_3 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("event_type"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_4 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("exempt_channels"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_5 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("exempt_roles"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_6 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("guild_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_7 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_8 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("name"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_9 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("trigger_metadata"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            entries.extend(other);
-                            crate::de::unknown_variant(cx, "AutoModerationRule");
-                            AutoModerationRule::Unknown {
-                                kind: tag,
-                                raw: crate::raw::RawValue::Object(entries),
-                            }
-                        }
-                    },
+                        },
+                    ),
                 )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }

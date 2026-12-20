@@ -720,6 +720,22 @@ impl<'de> crate::de::Decode<'de> for ChannelFollower {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ChannelFollower {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "channel_id" => 0u16,
@@ -727,16 +743,20 @@ impl<'de> crate::de::Decode<'de> for ChannelFollower {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = ChannelFollower;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<ChannelFollower>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ChannelFollower object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<ChannelFollower, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -754,20 +774,22 @@ impl<'de> crate::de::Decode<'de> for ChannelFollower {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(ChannelFollower {
-                    channel_id: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "channel_id",
-                        ))?,
-                    webhook_id: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "webhook_id",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(ChannelFollower {
+                        channel_id: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "channel_id",
+                            ))?,
+                        webhook_id: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "webhook_id",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// Permissions granted and taken away for one role or member in a channel, on top of their guild permissions.
@@ -821,6 +843,22 @@ impl<'de> crate::de::Decode<'de> for ChannelPermissionOverwrite {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ChannelPermissionOverwrite {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "allow" => 0u16,
@@ -830,16 +868,22 @@ impl<'de> crate::de::Decode<'de> for ChannelPermissionOverwrite {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = ChannelPermissionOverwrite;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<ChannelPermissionOverwrite>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ChannelPermissionOverwrite object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<ChannelPermissionOverwrite, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::permissions::Permissions> = None;
                 let mut field_1: Option<crate::permissions::Permissions> = None;
@@ -859,20 +903,28 @@ impl<'de> crate::de::Decode<'de> for ChannelPermissionOverwrite {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(ChannelPermissionOverwrite {
-                    allow: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("allow"))?,
-                    deny: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("deny"))?,
-                    id: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    kind: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(ChannelPermissionOverwrite {
+                        allow: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "allow",
+                            ))?,
+                        deny: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "deny",
+                            ))?,
+                        id: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        kind: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A select menu in a message that lets the user choose channels.
@@ -949,6 +1001,22 @@ impl<'de> crate::de::Decode<'de> for ChannelSelectComponent {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ChannelSelectComponent {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "channel_types" => 0u16,
@@ -963,16 +1031,22 @@ impl<'de> crate::de::Decode<'de> for ChannelSelectComponent {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = ChannelSelectComponent;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<ChannelSelectComponent>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ChannelSelectComponent object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<ChannelSelectComponent, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::channel::ChannelType>> = None;
                 let mut field_1: Option<crate::str::Str> = None;
@@ -1002,32 +1076,36 @@ impl<'de> crate::de::Decode<'de> for ChannelSelectComponent {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(ChannelSelectComponent {
-                    channel_types: field_0,
-                    custom_id: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "custom_id",
-                        ))?,
-                    default_values: field_2,
-                    disabled: field_3,
-                    id: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    max_values: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "max_values",
-                        ))?,
-                    min_values: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "min_values",
-                        ))?,
-                    placeholder: field_7,
-                    kind: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(ChannelSelectComponent {
+                        channel_types: field_0,
+                        custom_id: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "custom_id",
+                            ))?,
+                        default_values: field_2,
+                        disabled: field_3,
+                        id: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        max_values: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "max_values",
+                            ))?,
+                        min_values: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "min_values",
+                            ))?,
+                        placeholder: field_7,
+                        kind: field_8
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A channel a channel select menu has selected when it is shown.
@@ -1075,6 +1153,22 @@ impl<'de> crate::de::Decode<'de> for ChannelSelectDefaultValue {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ChannelSelectDefaultValue {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "id" => 0u16,
@@ -1082,16 +1176,22 @@ impl<'de> crate::de::Decode<'de> for ChannelSelectDefaultValue {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = ChannelSelectDefaultValue;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<ChannelSelectDefaultValue>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ChannelSelectDefaultValue object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<ChannelSelectDefaultValue, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
@@ -1109,16 +1209,20 @@ impl<'de> crate::de::Decode<'de> for ChannelSelectDefaultValue {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(ChannelSelectDefaultValue {
-                    id: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    kind: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(ChannelSelectDefaultValue {
+                        id: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        kind: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A thread as Discord returns it after creating it.
@@ -1259,6 +1363,22 @@ impl<'de> crate::de::Decode<'de> for CreatedThread {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl CreatedThread {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "applied_tags" => 0u16,
@@ -1285,16 +1405,20 @@ impl<'de> crate::de::Decode<'de> for CreatedThread {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = CreatedThread;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<CreatedThread>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord CreatedThread object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<CreatedThread, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     Vec<crate::id::Id<crate::id::marker::TagMarker>>,
@@ -1354,55 +1478,63 @@ impl<'de> crate::de::Decode<'de> for CreatedThread {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(CreatedThread {
-                    applied_tags: field_0,
-                    bitrate: field_1,
-                    flags: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
-                    guild_id: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "guild_id",
-                        ))?,
-                    id: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    last_message_id: field_5,
-                    last_pin_timestamp: field_6,
-                    member: field_7,
-                    member_count: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "member_count",
-                        ))?,
-                    message_count: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "message_count",
-                        ))?,
-                    name: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    owner_id: field_11
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "owner_id",
-                        ))?,
-                    parent_id: field_12,
-                    permissions: field_13,
-                    rate_limit_per_user: field_14,
-                    rtc_region: field_15,
-                    thread_metadata: field_16
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "thread_metadata",
-                        ))?,
-                    total_message_sent: field_17
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "total_message_sent",
-                        ))?,
-                    kind: field_18
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    user_limit: field_19,
-                    video_quality_mode: field_20,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(CreatedThread {
+                        applied_tags: field_0,
+                        bitrate: field_1,
+                        flags: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "flags",
+                            ))?,
+                        guild_id: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "guild_id",
+                            ))?,
+                        id: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        last_message_id: field_5,
+                        last_pin_timestamp: field_6,
+                        member: field_7,
+                        member_count: field_8
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "member_count",
+                            ))?,
+                        message_count: field_9
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "message_count",
+                            ))?,
+                        name: field_10
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        owner_id: field_11
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "owner_id",
+                            ))?,
+                        parent_id: field_12,
+                        permissions: field_13,
+                        rate_limit_per_user: field_14,
+                        rtc_region: field_15,
+                        thread_metadata: field_16
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "thread_metadata",
+                            ))?,
+                        total_message_sent: field_17
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "total_message_sent",
+                            ))?,
+                        kind: field_18
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        user_limit: field_19,
+                        video_quality_mode: field_20,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The emoji of the reaction button shown on the posts of a forum or media channel.
@@ -1454,6 +1586,22 @@ impl<'de> crate::de::Decode<'de> for DefaultReactionEmoji {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl DefaultReactionEmoji {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "emoji_id" => 0u16,
@@ -1461,16 +1609,20 @@ impl<'de> crate::de::Decode<'de> for DefaultReactionEmoji {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = DefaultReactionEmoji;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<DefaultReactionEmoji>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord DefaultReactionEmoji object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<DefaultReactionEmoji, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::id::Id<crate::id::marker::EmojiMarker>> = None;
                 let mut field_1: Option<crate::str::Str> = None;
@@ -1484,14 +1636,16 @@ impl<'de> crate::de::Decode<'de> for DefaultReactionEmoji {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(DefaultReactionEmoji {
-                    emoji_id: field_0,
-                    emoji_name: field_1,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(DefaultReactionEmoji {
+                        emoji_id: field_0,
+                        emoji_name: field_1,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A tag that can be applied to the posts of a forum or media channel.
@@ -1552,6 +1706,22 @@ impl<'de> crate::de::Decode<'de> for ForumTag {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ForumTag {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "emoji_id" => 0u16,
@@ -1562,16 +1732,20 @@ impl<'de> crate::de::Decode<'de> for ForumTag {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = ForumTag;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<ForumTag>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ForumTag object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<ForumTag, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::id::Id<crate::id::marker::EmojiMarker>> = None;
                 let mut field_1: Option<crate::str::Str> = None;
@@ -1591,22 +1765,26 @@ impl<'de> crate::de::Decode<'de> for ForumTag {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(ForumTag {
-                    emoji_id: field_0,
-                    emoji_name: field_1,
-                    id: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    moderated: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "moderated",
-                        ))?,
-                    name: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(ForumTag {
+                        emoji_id: field_0,
+                        emoji_name: field_1,
+                        id: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        moderated: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "moderated",
+                            ))?,
+                        name: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A direct message channel between the bot and one user.
@@ -1674,6 +1852,22 @@ impl<'de> crate::de::Decode<'de> for PrivateChannel {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl PrivateChannel {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "flags" => 0u16,
@@ -1685,16 +1879,20 @@ impl<'de> crate::de::Decode<'de> for PrivateChannel {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = PrivateChannel;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<PrivateChannel>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord PrivateChannel object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<PrivateChannel, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut field_1: Option<
@@ -1728,25 +1926,34 @@ impl<'de> crate::de::Decode<'de> for PrivateChannel {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(PrivateChannel {
-                    flags: crate::de::or_default(field_0, cx, "PrivateChannel", "flags"),
-                    id: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    last_message_id: field_2,
-                    last_pin_timestamp: field_3,
-                    recipients: crate::de::or_default(
-                        field_4,
-                        cx,
-                        "PrivateChannel",
-                        "recipients",
-                    ),
-                    kind: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(PrivateChannel {
+                        flags: crate::de::or_default(
+                            field_0,
+                            cx,
+                            "PrivateChannel",
+                            "flags",
+                        ),
+                        id: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        last_message_id: field_2,
+                        last_pin_timestamp: field_3,
+                        recipients: crate::de::or_default(
+                            field_4,
+                            cx,
+                            "PrivateChannel",
+                            "recipients",
+                        ),
+                        kind: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The direct or group direct message an embedded activity instance runs in.
@@ -1797,6 +2004,22 @@ impl<'de> crate::de::Decode<'de> for PrivateChannelLocation {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl PrivateChannelLocation {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "channel_id" => 0u16,
@@ -1805,16 +2028,22 @@ impl<'de> crate::de::Decode<'de> for PrivateChannelLocation {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = PrivateChannelLocation;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<PrivateChannelLocation>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord PrivateChannelLocation object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<PrivateChannelLocation, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -1834,20 +2063,24 @@ impl<'de> crate::de::Decode<'de> for PrivateChannelLocation {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(PrivateChannelLocation {
-                    channel_id: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "channel_id",
-                        ))?,
-                    id: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    kind: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("kind"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(PrivateChannelLocation {
+                        channel_id: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "channel_id",
+                            ))?,
+                        id: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        kind: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "kind",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A group direct message channel between several users.
@@ -1938,6 +2171,22 @@ impl<'de> crate::de::Decode<'de> for PrivateGroupChannel {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl PrivateGroupChannel {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_id" => 0u16,
@@ -1954,16 +2203,20 @@ impl<'de> crate::de::Decode<'de> for PrivateGroupChannel {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = PrivateGroupChannel;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<PrivateGroupChannel>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord PrivateGroupChannel object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<PrivateGroupChannel, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
@@ -2009,38 +2262,42 @@ impl<'de> crate::de::Decode<'de> for PrivateGroupChannel {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(PrivateGroupChannel {
-                    application_id: field_0,
-                    flags: crate::de::or_default(
-                        field_1,
-                        cx,
-                        "PrivateGroupChannel",
-                        "flags",
-                    ),
-                    icon: field_2,
-                    id: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    last_message_id: field_4,
-                    last_pin_timestamp: field_5,
-                    managed: field_6,
-                    name: field_7,
-                    owner_id: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "owner_id",
-                        ))?,
-                    recipients: crate::de::or_default(
-                        field_9,
-                        cx,
-                        "PrivateGroupChannel",
-                        "recipients",
-                    ),
-                    kind: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(PrivateGroupChannel {
+                        application_id: field_0,
+                        flags: crate::de::or_default(
+                            field_1,
+                            cx,
+                            "PrivateGroupChannel",
+                            "flags",
+                        ),
+                        icon: field_2,
+                        id: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        last_message_id: field_4,
+                        last_pin_timestamp: field_5,
+                        managed: field_6,
+                        name: field_7,
+                        owner_id: field_8
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "owner_id",
+                            ))?,
+                        recipients: crate::de::or_default(
+                            field_9,
+                            cx,
+                            "PrivateGroupChannel",
+                            "recipients",
+                        ),
+                        kind: field_10
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A live stage: the topic and visibility of a stage channel while it is live.
@@ -2107,6 +2364,22 @@ impl<'de> crate::de::Decode<'de> for StageInstance {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl StageInstance {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "channel_id" => 0u16,
@@ -2119,16 +2392,20 @@ impl<'de> crate::de::Decode<'de> for StageInstance {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = StageInstance;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<StageInstance>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord StageInstance object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<StageInstance, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -2158,33 +2435,37 @@ impl<'de> crate::de::Decode<'de> for StageInstance {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(StageInstance {
-                    channel_id: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "channel_id",
-                        ))?,
-                    discoverable_disabled: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "discoverable_disabled",
-                        ))?,
-                    guild_id: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "guild_id",
-                        ))?,
-                    guild_scheduled_event_id: field_3,
-                    id: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    privacy_level: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "privacy_level",
-                        ))?,
-                    topic: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field("topic"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(StageInstance {
+                        channel_id: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "channel_id",
+                            ))?,
+                        discoverable_disabled: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "discoverable_disabled",
+                            ))?,
+                        guild_id: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "guild_id",
+                            ))?,
+                        guild_scheduled_event_id: field_3,
+                        id: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        privacy_level: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "privacy_level",
+                            ))?,
+                        topic: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "topic",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A thread: a sub-channel of a text, announcement, forum or media channel.
@@ -2328,6 +2609,22 @@ impl<'de> crate::de::Decode<'de> for Thread {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl Thread {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "applied_tags" => 0u16,
@@ -2354,16 +2651,20 @@ impl<'de> crate::de::Decode<'de> for Thread {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = Thread;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<Thread>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord Thread object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<Thread, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     Vec<crate::id::Id<crate::id::marker::TagMarker>>,
@@ -2423,59 +2724,63 @@ impl<'de> crate::de::Decode<'de> for Thread {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(Thread {
-                    applied_tags: field_0,
-                    bitrate: field_1,
-                    flags: crate::de::or_default(field_2, cx, "Thread", "flags"),
-                    guild_id: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "guild_id",
-                        ))?,
-                    id: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    last_message_id: field_5,
-                    last_pin_timestamp: field_6,
-                    member: field_7,
-                    member_count: crate::de::or_default(
-                        field_8,
-                        cx,
-                        "Thread",
-                        "member_count",
-                    ),
-                    message_count: crate::de::or_default(
-                        field_9,
-                        cx,
-                        "Thread",
-                        "message_count",
-                    ),
-                    name: crate::de::or_default(field_10, cx, "Thread", "name"),
-                    owner_id: field_11
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "owner_id",
-                        ))?,
-                    parent_id: field_12,
-                    permissions: field_13,
-                    rate_limit_per_user: field_14,
-                    rtc_region: field_15,
-                    thread_metadata: field_16
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "thread_metadata",
-                        ))?,
-                    total_message_sent: crate::de::or_default(
-                        field_17,
-                        cx,
-                        "Thread",
-                        "total_message_sent",
-                    ),
-                    kind: field_18
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    user_limit: field_19,
-                    video_quality_mode: field_20,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(Thread {
+                        applied_tags: field_0,
+                        bitrate: field_1,
+                        flags: crate::de::or_default(field_2, cx, "Thread", "flags"),
+                        guild_id: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "guild_id",
+                            ))?,
+                        id: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        last_message_id: field_5,
+                        last_pin_timestamp: field_6,
+                        member: field_7,
+                        member_count: crate::de::or_default(
+                            field_8,
+                            cx,
+                            "Thread",
+                            "member_count",
+                        ),
+                        message_count: crate::de::or_default(
+                            field_9,
+                            cx,
+                            "Thread",
+                            "message_count",
+                        ),
+                        name: crate::de::or_default(field_10, cx, "Thread", "name"),
+                        owner_id: field_11
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "owner_id",
+                            ))?,
+                        parent_id: field_12,
+                        permissions: field_13,
+                        rate_limit_per_user: field_14,
+                        rtc_region: field_15,
+                        thread_metadata: field_16
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "thread_metadata",
+                            ))?,
+                        total_message_sent: crate::de::or_default(
+                            field_17,
+                            cx,
+                            "Thread",
+                            "total_message_sent",
+                        ),
+                        kind: field_18
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        user_limit: field_19,
+                        video_quality_mode: field_20,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A user who has joined a thread.
@@ -2539,6 +2844,22 @@ impl<'de> crate::de::Decode<'de> for ThreadMember {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ThreadMember {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "flags" => 0u16,
@@ -2549,16 +2870,20 @@ impl<'de> crate::de::Decode<'de> for ThreadMember {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = ThreadMember;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<ThreadMember>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ThreadMember object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<ThreadMember, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut field_1: Option<
@@ -2580,21 +2905,25 @@ impl<'de> crate::de::Decode<'de> for ThreadMember {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(ThreadMember {
-                    flags: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
-                    id: field_1,
-                    join_timestamp: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "join_timestamp",
-                        ))?,
-                    member: field_3,
-                    user_id: field_4,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(ThreadMember {
+                        flags: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "flags",
+                            ))?,
+                        id: field_1,
+                        join_timestamp: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "join_timestamp",
+                            ))?,
+                        member: field_3,
+                        user_id: field_4,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The state only threads have: archiving, locking and invitations.
@@ -2662,6 +2991,22 @@ impl<'de> crate::de::Decode<'de> for ThreadMetadata {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ThreadMetadata {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "archive_timestamp" => 0u16,
@@ -2673,16 +3018,20 @@ impl<'de> crate::de::Decode<'de> for ThreadMetadata {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = ThreadMetadata;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<ThreadMetadata>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ThreadMetadata object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<ThreadMetadata, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::timestamp::Timestamp> = None;
                 let mut field_1: Option<bool> = None;
@@ -2704,25 +3053,29 @@ impl<'de> crate::de::Decode<'de> for ThreadMetadata {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(ThreadMetadata {
-                    archive_timestamp: field_0,
-                    archived: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "archived",
-                        ))?,
-                    auto_archive_duration: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "auto_archive_duration",
-                        ))?,
-                    create_timestamp: field_3,
-                    invitable: field_4,
-                    locked: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field("locked"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(ThreadMetadata {
+                        archive_timestamp: field_0,
+                        archived: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "archived",
+                            ))?,
+                        auto_archive_duration: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "auto_archive_duration",
+                            ))?,
+                        create_timestamp: field_3,
+                        invitable: field_4,
+                        locked: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "locked",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// One page of the threads found by a thread search.
@@ -2781,6 +3134,22 @@ impl<'de> crate::de::Decode<'de> for ThreadSearch {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ThreadSearch {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "first_messages" => 0u16,
@@ -2791,16 +3160,20 @@ impl<'de> crate::de::Decode<'de> for ThreadSearch {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = ThreadSearch;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<ThreadSearch>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ThreadSearch object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<ThreadSearch, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::message::Message>> = None;
                 let mut field_1: Option<bool> = None;
@@ -2834,25 +3207,31 @@ impl<'de> crate::de::Decode<'de> for ThreadSearch {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(ThreadSearch {
-                    first_messages: field_0,
-                    has_more: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "has_more",
-                        ))?,
-                    members: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("members"))?,
-                    threads: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("threads"))?,
-                    total_results: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "total_results",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(ThreadSearch {
+                        first_messages: field_0,
+                        has_more: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "has_more",
+                            ))?,
+                        members: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "members",
+                            ))?,
+                        threads: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "threads",
+                            ))?,
+                        total_results: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "total_results",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A list of threads, such as the active threads of a guild or one page of the archived threads of a channel, with the bot's memberships in them.
@@ -2911,6 +3290,22 @@ impl<'de> crate::de::Decode<'de> for Threads {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl Threads {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "first_messages" => 0u16,
@@ -2920,16 +3315,20 @@ impl<'de> crate::de::Decode<'de> for Threads {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = Threads;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<Threads>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord Threads object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<Threads, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::message::Message>> = None;
                 let mut field_1: Option<bool> = None;
@@ -2961,16 +3360,33 @@ impl<'de> crate::de::Decode<'de> for Threads {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(Threads {
-                    first_messages: field_0,
-                    has_more: crate::de::or_default(field_1, cx, "Threads", "has_more"),
-                    members: crate::de::or_default(field_2, cx, "Threads", "members"),
-                    threads: crate::de::or_default(field_3, cx, "Threads", "threads"),
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(Threads {
+                        first_messages: field_0,
+                        has_more: crate::de::or_default(
+                            field_1,
+                            cx,
+                            "Threads",
+                            "has_more",
+                        ),
+                        members: crate::de::or_default(
+                            field_2,
+                            cx,
+                            "Threads",
+                            "members",
+                        ),
+                        threads: crate::de::or_default(
+                            field_3,
+                            cx,
+                            "Threads",
+                            "threads",
+                        ),
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// Discord's answer to starting the typing indicator in a channel; it carries no fields.
@@ -3012,30 +3428,52 @@ impl<'de> crate::de::Decode<'de> for TypingIndicator {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl TypingIndicator {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(_: &str) -> u16 {
             crate::de::OTHER_FIELD
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = TypingIndicator;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<TypingIndicator>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord TypingIndicator object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<TypingIndicator, A::Error> {
+            ) -> Result<O, A::Error> {
                 let _ = self.0;
                 let mut extra = crate::de::Extra::default();
                 while map.next_key_seed(crate::de::Key(field, &mut extra))?.is_some() {
                     extra.value(&mut map)?;
                 }
-                Ok(TypingIndicator {
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(TypingIndicator {
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// Any channel, chosen by its `type`: a guild channel such as a text, voice,
@@ -3096,6 +3534,22 @@ impl<'de> crate::de::Decode<'de> for Channel {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl Channel {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "available_tags" => 0u16,
@@ -3148,16 +3602,20 @@ impl<'de> crate::de::Decode<'de> for Channel {
                 _ => u16::MAX,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = Channel;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<Channel>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord Channel object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<Channel, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::channel::ForumTag>> = None;
                 let mut field_1: Option<i64> = None;
@@ -3339,428 +3797,430 @@ impl<'de> crate::de::Decode<'de> for Channel {
                 let tag = field_22
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
                 Ok(
-                    match variant_of(&tag) {
-                        0u16 => {
-                            Channel::Guild(crate::guild::GuildChannel {
-                                available_tags: field_0,
-                                bitrate: field_1,
-                                default_auto_archive_duration: field_2,
-                                default_forum_layout: field_3,
-                                default_reaction_emoji: field_4,
-                                default_sort_order: field_5,
-                                default_tag_setting: field_6,
-                                default_thread_rate_limit_per_user: field_7,
-                                flags: crate::de::or_default(
-                                    field_8,
-                                    cx,
-                                    "GuildChannel",
-                                    "flags",
-                                ),
-                                guild_id: field_9
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "guild_id",
-                                    ))?,
-                                id: field_10
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                last_message_id: field_11,
-                                last_pin_timestamp: field_12,
-                                name: crate::de::or_default(
-                                    field_13,
-                                    cx,
-                                    "GuildChannel",
-                                    "name",
-                                ),
-                                nsfw: field_14,
-                                parent_id: field_15,
-                                permission_overwrites: field_16,
-                                permissions: field_17,
-                                position: crate::de::or_default(
-                                    field_18,
-                                    cx,
-                                    "GuildChannel",
-                                    "position",
-                                ),
-                                rate_limit_per_user: field_19,
-                                rtc_region: field_20,
-                                topic: field_21,
-                                kind: tag,
-                                user_limit: field_23,
-                                video_quality_mode: field_24,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        1u16 => {
-                            Channel::Dm(crate::channel::PrivateChannel {
-                                flags: crate::de::or_default(
-                                    field_8,
-                                    cx,
-                                    "PrivateChannel",
-                                    "flags",
-                                ),
-                                id: field_10
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                last_message_id: field_11,
-                                last_pin_timestamp: field_12,
-                                recipients: crate::de::or_default(
-                                    field_25,
-                                    cx,
-                                    "PrivateChannel",
-                                    "recipients",
-                                ),
-                                kind: tag,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        2u16 => {
-                            Channel::GroupDm(crate::channel::PrivateGroupChannel {
-                                application_id: field_26,
-                                flags: crate::de::or_default(
-                                    field_8,
-                                    cx,
-                                    "PrivateGroupChannel",
-                                    "flags",
-                                ),
-                                icon: field_27,
-                                id: field_10
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                last_message_id: field_11,
-                                last_pin_timestamp: field_12,
-                                managed: field_28,
-                                name: field_13,
-                                owner_id: field_29
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "owner_id",
-                                    ))?,
-                                recipients: crate::de::or_default(
-                                    field_25,
-                                    cx,
-                                    "PrivateGroupChannel",
-                                    "recipients",
-                                ),
-                                kind: tag,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        3u16 => {
-                            Channel::Thread(crate::channel::Thread {
-                                applied_tags: field_30,
-                                bitrate: field_1,
-                                flags: crate::de::or_default(
-                                    field_8,
-                                    cx,
-                                    "Thread",
-                                    "flags",
-                                ),
-                                guild_id: field_9
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "guild_id",
-                                    ))?,
-                                id: field_10
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                last_message_id: field_11,
-                                last_pin_timestamp: field_12,
-                                member: field_31,
-                                member_count: crate::de::or_default(
-                                    field_32,
-                                    cx,
-                                    "Thread",
-                                    "member_count",
-                                ),
-                                message_count: crate::de::or_default(
-                                    field_33,
-                                    cx,
-                                    "Thread",
-                                    "message_count",
-                                ),
-                                name: crate::de::or_default(field_13, cx, "Thread", "name"),
-                                owner_id: field_29
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "owner_id",
-                                    ))?,
-                                parent_id: field_15,
-                                permissions: field_17,
-                                rate_limit_per_user: field_19,
-                                rtc_region: field_20,
-                                thread_metadata: field_34
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "thread_metadata",
-                                    ))?,
-                                total_message_sent: crate::de::or_default(
-                                    field_35,
-                                    cx,
-                                    "Thread",
-                                    "total_message_sent",
-                                ),
-                                kind: tag,
-                                user_limit: field_23,
-                                video_quality_mode: field_24,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        _ => {
-                            let mut entries = Vec::with_capacity(36usize + other.len());
-                            entries
-                                .push((
-                                    crate::str::Str::new("type"),
-                                    crate::de::to_raw::<_, A::Error>(&tag)?,
-                                ));
-                            if let Some(value) = &field_0 {
+                    O::wrap(
+                        match variant_of(&tag) {
+                            0u16 => {
+                                Channel::Guild(crate::guild::GuildChannel {
+                                    available_tags: field_0,
+                                    bitrate: field_1,
+                                    default_auto_archive_duration: field_2,
+                                    default_forum_layout: field_3,
+                                    default_reaction_emoji: field_4,
+                                    default_sort_order: field_5,
+                                    default_tag_setting: field_6,
+                                    default_thread_rate_limit_per_user: field_7,
+                                    flags: crate::de::or_default(
+                                        field_8,
+                                        cx,
+                                        "GuildChannel",
+                                        "flags",
+                                    ),
+                                    guild_id: field_9
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "guild_id",
+                                        ))?,
+                                    id: field_10
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    last_message_id: field_11,
+                                    last_pin_timestamp: field_12,
+                                    name: crate::de::or_default(
+                                        field_13,
+                                        cx,
+                                        "GuildChannel",
+                                        "name",
+                                    ),
+                                    nsfw: field_14,
+                                    parent_id: field_15,
+                                    permission_overwrites: field_16,
+                                    permissions: field_17,
+                                    position: crate::de::or_default(
+                                        field_18,
+                                        cx,
+                                        "GuildChannel",
+                                        "position",
+                                    ),
+                                    rate_limit_per_user: field_19,
+                                    rtc_region: field_20,
+                                    topic: field_21,
+                                    kind: tag,
+                                    user_limit: field_23,
+                                    video_quality_mode: field_24,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            1u16 => {
+                                Channel::Dm(crate::channel::PrivateChannel {
+                                    flags: crate::de::or_default(
+                                        field_8,
+                                        cx,
+                                        "PrivateChannel",
+                                        "flags",
+                                    ),
+                                    id: field_10
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    last_message_id: field_11,
+                                    last_pin_timestamp: field_12,
+                                    recipients: crate::de::or_default(
+                                        field_25,
+                                        cx,
+                                        "PrivateChannel",
+                                        "recipients",
+                                    ),
+                                    kind: tag,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            2u16 => {
+                                Channel::GroupDm(crate::channel::PrivateGroupChannel {
+                                    application_id: field_26,
+                                    flags: crate::de::or_default(
+                                        field_8,
+                                        cx,
+                                        "PrivateGroupChannel",
+                                        "flags",
+                                    ),
+                                    icon: field_27,
+                                    id: field_10
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    last_message_id: field_11,
+                                    last_pin_timestamp: field_12,
+                                    managed: field_28,
+                                    name: field_13,
+                                    owner_id: field_29
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "owner_id",
+                                        ))?,
+                                    recipients: crate::de::or_default(
+                                        field_25,
+                                        cx,
+                                        "PrivateGroupChannel",
+                                        "recipients",
+                                    ),
+                                    kind: tag,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            3u16 => {
+                                Channel::Thread(crate::channel::Thread {
+                                    applied_tags: field_30,
+                                    bitrate: field_1,
+                                    flags: crate::de::or_default(
+                                        field_8,
+                                        cx,
+                                        "Thread",
+                                        "flags",
+                                    ),
+                                    guild_id: field_9
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "guild_id",
+                                        ))?,
+                                    id: field_10
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    last_message_id: field_11,
+                                    last_pin_timestamp: field_12,
+                                    member: field_31,
+                                    member_count: crate::de::or_default(
+                                        field_32,
+                                        cx,
+                                        "Thread",
+                                        "member_count",
+                                    ),
+                                    message_count: crate::de::or_default(
+                                        field_33,
+                                        cx,
+                                        "Thread",
+                                        "message_count",
+                                    ),
+                                    name: crate::de::or_default(field_13, cx, "Thread", "name"),
+                                    owner_id: field_29
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "owner_id",
+                                        ))?,
+                                    parent_id: field_15,
+                                    permissions: field_17,
+                                    rate_limit_per_user: field_19,
+                                    rtc_region: field_20,
+                                    thread_metadata: field_34
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "thread_metadata",
+                                        ))?,
+                                    total_message_sent: crate::de::or_default(
+                                        field_35,
+                                        cx,
+                                        "Thread",
+                                        "total_message_sent",
+                                    ),
+                                    kind: tag,
+                                    user_limit: field_23,
+                                    video_quality_mode: field_24,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            _ => {
+                                let mut entries = Vec::with_capacity(36usize + other.len());
                                 entries
                                     .push((
-                                        crate::str::Str::new("available_tags"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                        crate::str::Str::new("type"),
+                                        crate::de::to_raw::<_, A::Error>(&tag)?,
                                     ));
+                                if let Some(value) = &field_0 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("available_tags"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_1 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("bitrate"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_2 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("default_auto_archive_duration"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_3 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("default_forum_layout"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_4 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("default_reaction_emoji"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_5 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("default_sort_order"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_6 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("default_tag_setting"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_7 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("default_thread_rate_limit_per_user"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_8 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("flags"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_9 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("guild_id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_10 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_11 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("last_message_id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_12 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("last_pin_timestamp"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_13 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("name"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_14 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("nsfw"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_15 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("parent_id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_16 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("permission_overwrites"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_17 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("permissions"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_18 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("position"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_19 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("rate_limit_per_user"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_20 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("rtc_region"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_21 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("topic"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_23 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("user_limit"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_24 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("video_quality_mode"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_25 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("recipients"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_26 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("application_id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_27 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("icon"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_28 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("managed"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_29 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("owner_id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_30 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("applied_tags"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_31 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("member"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_32 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("member_count"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_33 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("message_count"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_34 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("thread_metadata"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_35 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("total_message_sent"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                entries.extend(other);
+                                crate::de::unknown_variant(cx, "Channel");
+                                Channel::Unknown {
+                                    kind: tag,
+                                    raw: crate::raw::RawValue::Object(entries),
+                                }
                             }
-                            if let Some(value) = &field_1 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("bitrate"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_2 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("default_auto_archive_duration"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_3 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("default_forum_layout"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_4 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("default_reaction_emoji"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_5 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("default_sort_order"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_6 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("default_tag_setting"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_7 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("default_thread_rate_limit_per_user"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_8 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("flags"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_9 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("guild_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_10 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_11 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("last_message_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_12 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("last_pin_timestamp"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_13 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("name"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_14 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("nsfw"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_15 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("parent_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_16 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("permission_overwrites"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_17 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("permissions"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_18 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("position"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_19 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("rate_limit_per_user"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_20 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("rtc_region"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_21 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("topic"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_23 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("user_limit"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_24 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("video_quality_mode"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_25 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("recipients"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_26 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("application_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_27 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("icon"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_28 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("managed"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_29 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("owner_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_30 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("applied_tags"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_31 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("member"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_32 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("member_count"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_33 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("message_count"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_34 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("thread_metadata"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_35 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("total_message_sent"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            entries.extend(other);
-                            crate::de::unknown_variant(cx, "Channel");
-                            Channel::Unknown {
-                                kind: tag,
-                                raw: crate::raw::RawValue::Object(entries),
-                            }
-                        }
-                    },
+                        },
+                    ),
                 )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A private channel, chosen by its `type`: a DM with one user
@@ -3813,6 +4273,22 @@ impl<'de> crate::de::Decode<'de> for DmChannel {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl DmChannel {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "flags" => 0u16,
@@ -3838,16 +4314,20 @@ impl<'de> crate::de::Decode<'de> for DmChannel {
                 _ => u16::MAX,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = DmChannel;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<DmChannel>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord DmChannel object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<DmChannel, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut field_1: Option<
@@ -3923,147 +4403,149 @@ impl<'de> crate::de::Decode<'de> for DmChannel {
                 let tag = field_5
                     .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
                 Ok(
-                    match variant_of(&tag) {
-                        0u16 => {
-                            DmChannel::Dm(crate::channel::PrivateChannel {
-                                flags: crate::de::or_default(
-                                    field_0,
-                                    cx,
-                                    "PrivateChannel",
-                                    "flags",
-                                ),
-                                id: field_1
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                last_message_id: field_2,
-                                last_pin_timestamp: field_3,
-                                recipients: crate::de::or_default(
-                                    field_4,
-                                    cx,
-                                    "PrivateChannel",
-                                    "recipients",
-                                ),
-                                kind: tag,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        1u16 => {
-                            DmChannel::GroupDm(crate::channel::PrivateGroupChannel {
-                                application_id: field_6,
-                                flags: crate::de::or_default(
-                                    field_0,
-                                    cx,
-                                    "PrivateGroupChannel",
-                                    "flags",
-                                ),
-                                icon: field_7,
-                                id: field_1
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                last_message_id: field_2,
-                                last_pin_timestamp: field_3,
-                                managed: field_8,
-                                name: field_9,
-                                owner_id: field_10
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "owner_id",
-                                    ))?,
-                                recipients: crate::de::or_default(
-                                    field_4,
-                                    cx,
-                                    "PrivateGroupChannel",
-                                    "recipients",
-                                ),
-                                kind: tag,
-                                extra: crate::de::extra(other),
-                            })
-                        }
-                        _ => {
-                            let mut entries = Vec::with_capacity(11usize + other.len());
-                            entries
-                                .push((
-                                    crate::str::Str::new("type"),
-                                    crate::de::to_raw::<_, A::Error>(&tag)?,
-                                ));
-                            if let Some(value) = &field_0 {
+                    O::wrap(
+                        match variant_of(&tag) {
+                            0u16 => {
+                                DmChannel::Dm(crate::channel::PrivateChannel {
+                                    flags: crate::de::or_default(
+                                        field_0,
+                                        cx,
+                                        "PrivateChannel",
+                                        "flags",
+                                    ),
+                                    id: field_1
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    last_message_id: field_2,
+                                    last_pin_timestamp: field_3,
+                                    recipients: crate::de::or_default(
+                                        field_4,
+                                        cx,
+                                        "PrivateChannel",
+                                        "recipients",
+                                    ),
+                                    kind: tag,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            1u16 => {
+                                DmChannel::GroupDm(crate::channel::PrivateGroupChannel {
+                                    application_id: field_6,
+                                    flags: crate::de::or_default(
+                                        field_0,
+                                        cx,
+                                        "PrivateGroupChannel",
+                                        "flags",
+                                    ),
+                                    icon: field_7,
+                                    id: field_1
+                                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                    last_message_id: field_2,
+                                    last_pin_timestamp: field_3,
+                                    managed: field_8,
+                                    name: field_9,
+                                    owner_id: field_10
+                                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                                            "owner_id",
+                                        ))?,
+                                    recipients: crate::de::or_default(
+                                        field_4,
+                                        cx,
+                                        "PrivateGroupChannel",
+                                        "recipients",
+                                    ),
+                                    kind: tag,
+                                    extra: crate::de::extra(other),
+                                })
+                            }
+                            _ => {
+                                let mut entries = Vec::with_capacity(11usize + other.len());
                                 entries
                                     .push((
-                                        crate::str::Str::new("flags"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                        crate::str::Str::new("type"),
+                                        crate::de::to_raw::<_, A::Error>(&tag)?,
                                     ));
+                                if let Some(value) = &field_0 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("flags"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_1 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_2 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("last_message_id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_3 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("last_pin_timestamp"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_4 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("recipients"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_6 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("application_id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_7 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("icon"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_8 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("managed"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_9 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("name"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                if let Some(value) = &field_10 {
+                                    entries
+                                        .push((
+                                            crate::str::Str::new("owner_id"),
+                                            crate::de::to_raw::<_, A::Error>(value)?,
+                                        ));
+                                }
+                                entries.extend(other);
+                                crate::de::unknown_variant(cx, "DmChannel");
+                                DmChannel::Unknown {
+                                    kind: tag,
+                                    raw: crate::raw::RawValue::Object(entries),
+                                }
                             }
-                            if let Some(value) = &field_1 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_2 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("last_message_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_3 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("last_pin_timestamp"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_4 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("recipients"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_6 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("application_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_7 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("icon"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_8 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("managed"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_9 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("name"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_10 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("owner_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            entries.extend(other);
-                            crate::de::unknown_variant(cx, "DmChannel");
-                            DmChannel::Unknown {
-                                kind: tag,
-                                raw: crate::raw::RawValue::Object(entries),
-                            }
-                        }
-                    },
+                        },
+                    ),
                 )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }

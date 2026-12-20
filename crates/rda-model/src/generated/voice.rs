@@ -55,6 +55,22 @@ impl<'de> crate::de::Decode<'de> for VoiceRegion {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl VoiceRegion {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "custom" => 0u16,
@@ -65,16 +81,20 @@ impl<'de> crate::de::Decode<'de> for VoiceRegion {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = VoiceRegion;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<VoiceRegion>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord VoiceRegion object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<VoiceRegion, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<bool> = None;
                 let mut field_1: Option<bool> = None;
@@ -94,24 +114,32 @@ impl<'de> crate::de::Decode<'de> for VoiceRegion {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(VoiceRegion {
-                    custom: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("custom"))?,
-                    deprecated: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "deprecated",
-                        ))?,
-                    id: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    optimal: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("optimal"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(VoiceRegion {
+                        custom: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "custom",
+                            ))?,
+                        deprecated: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "deprecated",
+                            ))?,
+                        id: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        name: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        optimal: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "optimal",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A user's connection to voice: the channel and the mute, deafen, video
@@ -204,6 +232,22 @@ impl<'de> crate::de::Decode<'de> for VoiceState {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl VoiceState {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "channel_id" => 0u16,
@@ -222,16 +266,20 @@ impl<'de> crate::de::Decode<'de> for VoiceState {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = VoiceState;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<VoiceState>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord VoiceState object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<VoiceState, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -269,42 +317,50 @@ impl<'de> crate::de::Decode<'de> for VoiceState {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(VoiceState {
-                    channel_id: field_0,
-                    deaf: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("deaf"))?,
-                    guild_id: field_2,
-                    member: field_3,
-                    mute: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("mute"))?,
-                    request_to_speak_timestamp: field_5,
-                    self_deaf: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "self_deaf",
-                        ))?,
-                    self_mute: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "self_mute",
-                        ))?,
-                    self_stream: field_8,
-                    self_video: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "self_video",
-                        ))?,
-                    session_id: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "session_id",
-                        ))?,
-                    suppress: field_11
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "suppress",
-                        ))?,
-                    user_id: field_12
-                        .ok_or_else(|| serde_core::de::Error::missing_field("user_id"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(VoiceState {
+                        channel_id: field_0,
+                        deaf: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "deaf",
+                            ))?,
+                        guild_id: field_2,
+                        member: field_3,
+                        mute: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "mute",
+                            ))?,
+                        request_to_speak_timestamp: field_5,
+                        self_deaf: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "self_deaf",
+                            ))?,
+                        self_mute: field_7
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "self_mute",
+                            ))?,
+                        self_stream: field_8,
+                        self_video: field_9
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "self_video",
+                            ))?,
+                        session_id: field_10
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "session_id",
+                            ))?,
+                        suppress: field_11
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "suppress",
+                            ))?,
+                        user_id: field_12
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "user_id",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }

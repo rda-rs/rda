@@ -634,6 +634,61 @@ pub fn emit_union(
         quote! {}
     };
 
+    let decode_as_impl = crate::emit::decode_as(
+        &name,
+        quote! {
+                fn field(key: &str) -> u16 {
+                    match key {
+                        #( #lookups )*
+                        _ => crate::de::OTHER_FIELD,
+                    }
+                }
+
+                /// The variant index for a discriminator value; `u16::MAX`
+                /// for a value no variant has.
+                fn variant_of(tag: &#kind_ty) -> u16 {
+                    match tag.value() {
+                        #( #dispatch_arms )*
+                        _ => u16::MAX,
+                    }
+                }
+        },
+        quote! {
+                    fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                        f.write_str(#expecting)
+                    }
+
+                    fn visit_map<A: serde_core::de::MapAccess<'de>>(self, mut map: A) -> Result<O, A::Error> {
+                        let cx = self.0;
+                        #( #locals )*
+                        // The variant, once the discriminator has been read.
+                        let mut variant: Option<u16> = None;
+                        let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                        while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))? {
+                            match key {
+                                #( #read_arms )*
+                                crate::de::UnionKey::Field(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                                crate::de::UnionKey::Other(key) => other.push((key, map.next_value()?)),
+                            }
+                        }
+                        let tag = #kind_var.ok_or_else(|| serde_core::de::Error::missing_field(#discriminator))?;
+                        Ok(O::wrap(match variant_of(&tag) {
+                            #( #build_arms )*
+                            _ => {
+                                let mut entries = Vec::with_capacity(#capacity + other.len());
+                                entries.push((crate::str::Str::new(#discriminator), crate::de::to_raw::<_, A::Error>(&tag)?));
+                                #( #raw_pushes )*
+                                entries.extend(other);
+                                crate::de::unknown_variant(cx, #union_label);
+                                #name::Unknown { kind: tag, raw: crate::raw::RawValue::Object(entries) }
+                            }
+                        }))
+                    }
+        },
+    );
+
     Ok(quote! {
         #type_docs
         #derives
@@ -676,64 +731,15 @@ pub fn emit_union(
 
         impl<'de> crate::de::Decode<'de> for #name {
             fn decode<D: serde_core::Deserializer<'de>>(deserializer: D, cx: &mut crate::decode::Context) -> Result<Self, D::Error> {
-                fn field(key: &str) -> u16 {
-                    match key {
-                        #( #lookups )*
-                        _ => crate::de::OTHER_FIELD,
-                    }
-                }
+                Self::decode_as(deserializer, cx)
+            }
 
-                /// The variant index for a discriminator value; `u16::MAX`
-                /// for a value no variant has.
-                fn variant_of(tag: &#kind_ty) -> u16 {
-                    match tag.value() {
-                        #( #dispatch_arms )*
-                        _ => u16::MAX,
-                    }
-                }
-
-                struct Visitor<'c>(&'c mut crate::decode::Context);
-
-                impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-                    type Value = #name;
-
-                    fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                        f.write_str(#expecting)
-                    }
-
-                    fn visit_map<A: serde_core::de::MapAccess<'de>>(self, mut map: A) -> Result<#name, A::Error> {
-                        let cx = self.0;
-                        #( #locals )*
-                        // The variant, once the discriminator has been read.
-                        let mut variant: Option<u16> = None;
-                        let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
-                        while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))? {
-                            match key {
-                                #( #read_arms )*
-                                crate::de::UnionKey::Field(_) => {
-                                    map.next_value::<serde_core::de::IgnoredAny>()?;
-                                }
-                                crate::de::UnionKey::Other(key) => other.push((key, map.next_value()?)),
-                            }
-                        }
-                        let tag = #kind_var.ok_or_else(|| serde_core::de::Error::missing_field(#discriminator))?;
-                        Ok(match variant_of(&tag) {
-                            #( #build_arms )*
-                            _ => {
-                                let mut entries = Vec::with_capacity(#capacity + other.len());
-                                entries.push((crate::str::Str::new(#discriminator), crate::de::to_raw::<_, A::Error>(&tag)?));
-                                #( #raw_pushes )*
-                                entries.extend(other);
-                                crate::de::unknown_variant(cx, #union_label);
-                                #name::Unknown { kind: tag, raw: crate::raw::RawValue::Object(entries) }
-                            }
-                        })
-                    }
-                }
-
-                deserializer.deserialize_map(Visitor(cx))
+            fn decode_boxed<D: serde_core::Deserializer<'de>>(deserializer: D, cx: &mut crate::decode::Context) -> Result<Box<Self>, D::Error> {
+                Self::decode_as(deserializer, cx)
             }
         }
+
+        #decode_as_impl
     })
 }
 

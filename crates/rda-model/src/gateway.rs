@@ -119,7 +119,7 @@ impl GuildCreate {
             fields: GUILD_CREATE_FILLED,
         };
         data.decode_within("GUILD_CREATE", &within)
-            .map(|guild| Self::Available(Box::new(guild)))
+            .map(Self::Available)
     }
 }
 
@@ -296,3 +296,50 @@ impl From<&AvailableGuild> for crate::guild::Guild {
 
 // The member payloads read like every other member.
 crate::guild::member_data!(GuildMemberAdd, GuildMemberUpdate);
+
+#[cfg(test)]
+mod tests {
+    use std::fmt;
+
+    use crate::decode::DecodeReport;
+
+    /// Parses `json` as `T` and as `Box<T>` (through `decode_boxed`) and
+    /// checks that both give the same value and the same degradations.
+    fn boxed_matches_value<T>(json: &[u8], target: &'static str) -> DecodeReport
+    where
+        T: for<'a> crate::de::Decode<'a> + PartialEq + fmt::Debug,
+    {
+        let mut by_value = DecodeReport::new();
+        let value = crate::json::decode_reported::<T>(json, target, &mut by_value).unwrap();
+        let mut boxed = DecodeReport::new();
+        let boxed_value = crate::json::decode_reported::<Box<T>>(json, target, &mut boxed).unwrap();
+        assert_eq!(*boxed_value, value);
+        assert_eq!(boxed, by_value);
+        boxed
+    }
+
+    #[test]
+    fn boxed_parses_match_parses_by_value() {
+        boxed_matches_value::<crate::user::User>(
+            br#"{"id": "80351110224678912", "username": "Nelly", "discriminator": "0"}"#,
+            "User",
+        );
+        let report = boxed_matches_value::<crate::channel::Channel>(
+            br#"{"id": "41771983423143937", "type": 99}"#,
+            "Channel",
+        );
+        let unknown = crate::decode::Degradation::UnknownVariant {
+            type_name: "Channel",
+        };
+        assert_eq!(report.count(unknown), 1);
+        boxed_matches_value::<crate::gateway::MessageCreate>(
+            br#"{"id": "334385199974967042", "channel_id": "290926798999357250",
+                "author": {"id": "53908099506183680", "username": "Mason",
+                           "discriminator": "0", "flags": 0, "public_flags": 0},
+                "content": "Supa Hot", "timestamp": "2017-07-11T17:27:07.299000+00:00",
+                "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [],
+                "attachments": [], "embeds": [], "pinned": false, "type": 0}"#,
+            "MessageCreate",
+        );
+    }
+}

@@ -96,8 +96,11 @@ pub fn emit(events: &Events, spec: &Spec, payloads: &Payloads<'_>) -> Result<Tok
                     }
                     Payload::Raw | Payload::None => quote! { crate::raw::RawValue },
                 };
+                // Typed payloads are parsed straight into their box (see
+                // `Decode::decode_boxed`), so a large one is not moved
+                // through every layer of the parse.
                 let parse = match (&payload, &event.context) {
-                    (Payload::Custom(_), _) => quote! { #ty::from_dispatch(data)? },
+                    (Payload::Custom(_), _) => quote! { Box::new(#ty::from_dispatch(data)?) },
                     (_, Some(context)) => {
                         let (from, key) = (&context.from, &context.key);
                         let fields = &context.fields;
@@ -114,7 +117,7 @@ pub fn emit(events: &Events, spec: &Spec, payloads: &Payloads<'_>) -> Result<Tok
                 variants.push(quote! { #[doc = #doc] #variant(Box<#ty>), });
                 kind_arms.push(quote! { Self::#variant(_) => EventKind::#variant, });
                 parse_arms.push(quote! {
-                    EventKind::#variant => Self::#variant(Box::new(#parse)),
+                    EventKind::#variant => Self::#variant(#parse),
                 });
                 // A key that is a constant does not read the payload.
                 let binding = if matches!(

@@ -193,20 +193,20 @@ Current counts (Ubuntu 26.04, glibc 2.43, Valgrind 3.26.0, Rust 1.95.0):
 | peek slow path, 1 KB / 3 KB / 5 MB | 10,588 / 28,416 / 51,209,869 |
 | zlib: 3 KB message / 140 KB guild | 125,469 / 1,181,598 |
 | zstd: 3 KB message / 140 KB guild | 86,248 / 666,889 |
-| parse `MESSAGE_CREATE` (2.8 KB) | 180,603 |
-| parse `GUILD_CREATE` S (15 KB) / M (140 KB) / L (560 KB) | 843,059 / 7,738,259 / 31,914,685 |
-| parse `PRESENCE_UPDATE` (0.6 KB) | 22,644 |
-| parse `INTERACTION_CREATE` (2.5 KB) | 81,931 |
-| parse components V2 message (3.6 KB) | 305,462 |
-| member insert / update / delete | 4,290 / 2,463 / 19,578 |
-| shared user: add / remove | 2,285 / 942 |
+| parse `MESSAGE_CREATE` (2.8 KB) | 100,415 |
+| parse `GUILD_CREATE` S (15 KB) / M (140 KB) / L (560 KB) | 842,141 / 7,737,785 / 31,914,162 |
+| parse `PRESENCE_UPDATE` (0.6 KB) | 22,201 |
+| parse `INTERACTION_CREATE` (2.5 KB) | 81,851 |
+| parse components V2 message (3.6 KB) | 226,305 |
+| member insert / update / delete | 4,201 / 2,476 / 19,267 |
+| shared user: add / remove | 2,270 / 942 |
 | structure rebuild (role update, 51 roles, 51 channels) | 9,895 |
-| snapshot cut / encode (2 guilds, 110 members) | 5,523 / 3,170,576 |
+| snapshot cut / encode (2 guilds, 110 members) | 5,523 / 3,146,205 |
 | permissions (50 roles, 20 overwrites) | 4,469 |
 | guild of an unparsed event, 3 KB message / 140 KB guild | 37,372 / 1,539,763 |
-| member by ID / channel by ID | 454 / 2,651 |
-| member by display name (100 members) | 25,069 |
-| role hierarchy check (two members, 50 roles) | 5,285 |
+| member by ID / channel by ID | 454 / 2,705 |
+| member by display name (100 members) | 25,579 |
+| role hierarchy check (two members, 50 roles) | 5,297 |
 | mutual guilds (2 guilds) | 873 |
 | `create_message` request (route, path, JSON body) | 16,310 |
 | route from a raw path: channel message / interaction edit | 2,876 / 3,417 |
@@ -214,12 +214,12 @@ Current counts (Ubuntu 26.04, glibc 2.43, Valgrind 3.26.0, Rust 1.95.0):
 | rate limiter, one request: new route / known bucket | 18,918 / 16,183 |
 | interaction response: text / embed and buttons | 3,379 / 42,548 |
 | interaction response: deferred / autocomplete (25 choices) | 604 / 32,443 |
-| command comparison, 100: unchanged / changed | 5,158,858 / 5,677,850 |
-| command comparison, 1,000: unchanged / changed | 52,054,987 / 57,134,092 |
-| processing task, typical messages: 0 / 1 / 100 | 4,496 / 155,115 / 14,942,084 |
-| processing task, 100 typical messages without the cache | 14,796,887 |
-| per typical message: with the cache / without | 149,375 / 147,923 |
-| startup, 10 guilds: `READY` + `GUILD_CREATE`s / snapshot restore | 82,476,350 / 24,549,337 |
+| command comparison, 100: unchanged / changed | 5,111,856 / 5,626,485 |
+| command comparison, 1,000: unchanged / changed | 51,596,415 / 56,630,901 |
+| processing task, typical messages: 0 / 1 / 100 | 4,496 / 52,042 / 4,634,625 |
+| processing task, 100 typical messages without the cache | 4,489,142 |
+| per typical message: with the cache / without | 46,301 / 44,846 |
+| startup, 10 guilds: `READY` + `GUILD_CREATE`s / snapshot restore | 82,453,858 / 24,420,310 |
 
 Current allocation counts (same environment):
 
@@ -240,7 +240,7 @@ Current live memory (same environment):
 | 100 guilds × 1,000 members | 613,246 | 81,950,420 | 783 B per member |
 | message cache on, no messages (medium guild) | 880 | 310,643 | |
 | 5,000 messages (50 channels × 100) | 11,064 | 1,532,475 | 244 B per message |
-| the same after 15,000 sent (10,000 evicted) | 11,064 | 1,540,155 | 246 B per message |
+| the same after 15,000 sent (10,000 evicted) | 11,064 | 1,545,275 | 247 B per message |
 
 ## Shard simulation (`shards`)
 

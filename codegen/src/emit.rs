@@ -530,6 +530,26 @@ pub fn emit_struct(def: &StructDef, tolerant: &Tolerant) -> Result<TokenStream, 
         quote! {}
     };
 
+    let decode_as_impl = decode_as(
+        &name,
+        quote! {
+            #key_fn
+        },
+        quote! {
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str(#expecting)
+            }
+
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(self, mut map: A) -> Result<O, A::Error> {
+                #cx_binding
+                #( #locals )*
+                let mut extra = crate::de::Extra::default();
+                #read_loop
+                Ok(O::wrap(#name { #( #inits )* }))
+            }
+        },
+    );
+
     Ok(quote! {
         #type_docs
         #derives
@@ -557,30 +577,43 @@ pub fn emit_struct(def: &StructDef, tolerant: &Tolerant) -> Result<TokenStream, 
 
         impl<'de> crate::de::Decode<'de> for #name {
             fn decode<D: serde_core::Deserializer<'de>>(deserializer: D, cx: &mut crate::decode::Context) -> Result<Self, D::Error> {
-                #key_fn
+                Self::decode_as(deserializer, cx)
+            }
 
-                struct Visitor<'c>(&'c mut crate::decode::Context);
-
-                impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-                    type Value = #name;
-
-                    fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                        f.write_str(#expecting)
-                    }
-
-                    fn visit_map<A: serde_core::de::MapAccess<'de>>(self, mut map: A) -> Result<#name, A::Error> {
-                        #cx_binding
-                        #( #locals )*
-                        let mut extra = crate::de::Extra::default();
-                        #read_loop
-                        Ok(#name { #( #inits )* })
-                    }
-                }
-
-                deserializer.deserialize_map(Visitor(cx))
+            fn decode_boxed<D: serde_core::Deserializer<'de>>(deserializer: D, cx: &mut crate::decode::Context) -> Result<Box<Self>, D::Error> {
+                Self::decode_as(deserializer, cx)
             }
         }
+
+        #decode_as_impl
     })
+}
+
+/// The inherent `decode_as` of a generated struct or union: its parser,
+/// generic over what the visitor returns (the value, or a box of it; see
+/// `Decode::decode_boxed` in `rda-model`). `items` go before the visitor
+/// (lookup functions); `visitor` holds the visitor's methods, which see
+/// the context as `self.0` and return `O`, built with `O::wrap`.
+pub(crate) fn decode_as(name: &Ident, items: TokenStream, visitor: TokenStream) -> TokenStream {
+    quote! {
+        impl #name {
+            /// Parses the object into `O`: the value itself, or a box the
+            /// value is moved into once, where it is built.
+            fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(deserializer: D, cx: &mut crate::decode::Context) -> Result<O, D::Error> {
+                #items
+
+                struct Visitor<'c, O>(&'c mut crate::decode::Context, core::marker::PhantomData<fn() -> O>);
+
+                impl<'de, O: crate::de::Wrap<#name>> serde_core::de::Visitor<'de> for Visitor<'_, O> {
+                    type Value = O;
+
+                    #visitor
+                }
+
+                deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
+            }
+        }
+    }
 }
 
 /// Formats a token stream as a Rust file with the generated-code header.

@@ -700,332 +700,278 @@ impl DispatchEvent {
             match kind {
                 EventKind::ApplicationCommandPermissionsUpdate => {
                     Self::ApplicationCommandPermissionsUpdate(
-                        Box::new(data.decode("APPLICATION_COMMAND_PERMISSIONS_UPDATE")?),
+                        data.decode("APPLICATION_COMMAND_PERMISSIONS_UPDATE")?,
                     )
                 }
                 EventKind::AutoModerationActionExecution => {
                     Self::AutoModerationActionExecution(
-                        Box::new(data.decode("AUTO_MODERATION_ACTION_EXECUTION")?),
+                        data.decode("AUTO_MODERATION_ACTION_EXECUTION")?,
                     )
                 }
                 EventKind::AutoModerationRuleCreate => {
                     Self::AutoModerationRuleCreate(
-                        Box::new(data.decode("AUTO_MODERATION_RULE_CREATE")?),
+                        data.decode("AUTO_MODERATION_RULE_CREATE")?,
                     )
                 }
                 EventKind::AutoModerationRuleDelete => {
                     Self::AutoModerationRuleDelete(
-                        Box::new(data.decode("AUTO_MODERATION_RULE_DELETE")?),
+                        data.decode("AUTO_MODERATION_RULE_DELETE")?,
                     )
                 }
                 EventKind::AutoModerationRuleUpdate => {
                     Self::AutoModerationRuleUpdate(
-                        Box::new(data.decode("AUTO_MODERATION_RULE_UPDATE")?),
+                        data.decode("AUTO_MODERATION_RULE_UPDATE")?,
                     )
                 }
                 EventKind::ChannelCreate => {
-                    Self::ChannelCreate(Box::new(data.decode("CHANNEL_CREATE")?))
+                    Self::ChannelCreate(data.decode("CHANNEL_CREATE")?)
                 }
                 EventKind::ChannelDelete => {
-                    Self::ChannelDelete(Box::new(data.decode("CHANNEL_DELETE")?))
+                    Self::ChannelDelete(data.decode("CHANNEL_DELETE")?)
                 }
-                EventKind::ChannelInfo => {
-                    Self::ChannelInfo(Box::new(data.decode("CHANNEL_INFO")?))
-                }
+                EventKind::ChannelInfo => Self::ChannelInfo(data.decode("CHANNEL_INFO")?),
                 EventKind::ChannelPinsUpdate => {
-                    Self::ChannelPinsUpdate(
-                        Box::new(data.decode("CHANNEL_PINS_UPDATE")?),
-                    )
+                    Self::ChannelPinsUpdate(data.decode("CHANNEL_PINS_UPDATE")?)
                 }
                 EventKind::ChannelUpdate => {
-                    Self::ChannelUpdate(Box::new(data.decode("CHANNEL_UPDATE")?))
+                    Self::ChannelUpdate(data.decode("CHANNEL_UPDATE")?)
                 }
                 EventKind::EntitlementCreate => {
-                    Self::EntitlementCreate(Box::new(data.decode("ENTITLEMENT_CREATE")?))
+                    Self::EntitlementCreate(data.decode("ENTITLEMENT_CREATE")?)
                 }
                 EventKind::EntitlementDelete => {
-                    Self::EntitlementDelete(Box::new(data.decode("ENTITLEMENT_DELETE")?))
+                    Self::EntitlementDelete(data.decode("ENTITLEMENT_DELETE")?)
                 }
                 EventKind::EntitlementUpdate => {
-                    Self::EntitlementUpdate(Box::new(data.decode("ENTITLEMENT_UPDATE")?))
+                    Self::EntitlementUpdate(data.decode("ENTITLEMENT_UPDATE")?)
                 }
                 EventKind::GuildAuditLogEntryCreate => {
                     Self::GuildAuditLogEntryCreate(
-                        Box::new(data.decode("GUILD_AUDIT_LOG_ENTRY_CREATE")?),
+                        data.decode("GUILD_AUDIT_LOG_ENTRY_CREATE")?,
                     )
                 }
                 EventKind::GuildBanAdd => {
-                    Self::GuildBanAdd(Box::new(data.decode("GUILD_BAN_ADD")?))
+                    Self::GuildBanAdd(data.decode("GUILD_BAN_ADD")?)
                 }
                 EventKind::GuildBanRemove => {
-                    Self::GuildBanRemove(Box::new(data.decode("GUILD_BAN_REMOVE")?))
+                    Self::GuildBanRemove(data.decode("GUILD_BAN_REMOVE")?)
                 }
                 EventKind::GuildCreate => {
                     Self::GuildCreate(
                         Box::new(crate::gateway::GuildCreate::from_dispatch(data)?),
                     )
                 }
-                EventKind::GuildDelete => {
-                    Self::GuildDelete(Box::new(data.decode("GUILD_DELETE")?))
-                }
+                EventKind::GuildDelete => Self::GuildDelete(data.decode("GUILD_DELETE")?),
                 EventKind::GuildEmojisUpdate => {
-                    Self::GuildEmojisUpdate(
-                        Box::new(data.decode("GUILD_EMOJIS_UPDATE")?),
-                    )
+                    Self::GuildEmojisUpdate(data.decode("GUILD_EMOJIS_UPDATE")?)
                 }
                 EventKind::GuildIntegrationsUpdate => {
                     Self::GuildIntegrationsUpdate(
-                        Box::new(data.decode("GUILD_INTEGRATIONS_UPDATE")?),
+                        data.decode("GUILD_INTEGRATIONS_UPDATE")?,
                     )
                 }
                 EventKind::GuildMembersChunk => {
-                    Self::GuildMembersChunk(
-                        Box::new(data.decode("GUILD_MEMBERS_CHUNK")?),
-                    )
+                    Self::GuildMembersChunk(data.decode("GUILD_MEMBERS_CHUNK")?)
                 }
                 EventKind::GuildMemberAdd => {
-                    Self::GuildMemberAdd(Box::new(data.decode("GUILD_MEMBER_ADD")?))
+                    Self::GuildMemberAdd(data.decode("GUILD_MEMBER_ADD")?)
                 }
                 EventKind::GuildMemberRemove => {
-                    Self::GuildMemberRemove(
-                        Box::new(data.decode("GUILD_MEMBER_REMOVE")?),
-                    )
+                    Self::GuildMemberRemove(data.decode("GUILD_MEMBER_REMOVE")?)
                 }
                 EventKind::GuildMemberUpdate => {
-                    Self::GuildMemberUpdate(
-                        Box::new(data.decode("GUILD_MEMBER_UPDATE")?),
-                    )
+                    Self::GuildMemberUpdate(data.decode("GUILD_MEMBER_UPDATE")?)
                 }
                 EventKind::GuildRoleCreate => {
-                    Self::GuildRoleCreate(Box::new(data.decode("GUILD_ROLE_CREATE")?))
+                    Self::GuildRoleCreate(data.decode("GUILD_ROLE_CREATE")?)
                 }
                 EventKind::GuildRoleDelete => {
-                    Self::GuildRoleDelete(Box::new(data.decode("GUILD_ROLE_DELETE")?))
+                    Self::GuildRoleDelete(data.decode("GUILD_ROLE_DELETE")?)
                 }
                 EventKind::GuildRoleUpdate => {
-                    Self::GuildRoleUpdate(Box::new(data.decode("GUILD_ROLE_UPDATE")?))
+                    Self::GuildRoleUpdate(data.decode("GUILD_ROLE_UPDATE")?)
                 }
                 EventKind::GuildScheduledEventCreate => {
                     Self::GuildScheduledEventCreate(
-                        Box::new(data.decode("GUILD_SCHEDULED_EVENT_CREATE")?),
+                        data.decode("GUILD_SCHEDULED_EVENT_CREATE")?,
                     )
                 }
                 EventKind::GuildScheduledEventDelete => {
                     Self::GuildScheduledEventDelete(
-                        Box::new(data.decode("GUILD_SCHEDULED_EVENT_DELETE")?),
+                        data.decode("GUILD_SCHEDULED_EVENT_DELETE")?,
                     )
                 }
                 EventKind::GuildScheduledEventUpdate => {
                     Self::GuildScheduledEventUpdate(
-                        Box::new(data.decode("GUILD_SCHEDULED_EVENT_UPDATE")?),
+                        data.decode("GUILD_SCHEDULED_EVENT_UPDATE")?,
                     )
                 }
                 EventKind::GuildScheduledEventUserAdd => {
                     Self::GuildScheduledEventUserAdd(
-                        Box::new(data.decode("GUILD_SCHEDULED_EVENT_USER_ADD")?),
+                        data.decode("GUILD_SCHEDULED_EVENT_USER_ADD")?,
                     )
                 }
                 EventKind::GuildScheduledEventUserRemove => {
                     Self::GuildScheduledEventUserRemove(
-                        Box::new(data.decode("GUILD_SCHEDULED_EVENT_USER_REMOVE")?),
+                        data.decode("GUILD_SCHEDULED_EVENT_USER_REMOVE")?,
                     )
                 }
                 EventKind::GuildSoundboardSoundsUpdate => {
                     Self::GuildSoundboardSoundsUpdate(
-                        Box::new(data.decode("GUILD_SOUNDBOARD_SOUNDS_UPDATE")?),
+                        data.decode("GUILD_SOUNDBOARD_SOUNDS_UPDATE")?,
                     )
                 }
                 EventKind::GuildSoundboardSoundCreate => {
                     Self::GuildSoundboardSoundCreate(
-                        Box::new(data.decode("GUILD_SOUNDBOARD_SOUND_CREATE")?),
+                        data.decode("GUILD_SOUNDBOARD_SOUND_CREATE")?,
                     )
                 }
                 EventKind::GuildSoundboardSoundDelete => {
                     Self::GuildSoundboardSoundDelete(
-                        Box::new(data.decode("GUILD_SOUNDBOARD_SOUND_DELETE")?),
+                        data.decode("GUILD_SOUNDBOARD_SOUND_DELETE")?,
                     )
                 }
                 EventKind::GuildSoundboardSoundUpdate => {
                     Self::GuildSoundboardSoundUpdate(
-                        Box::new(data.decode("GUILD_SOUNDBOARD_SOUND_UPDATE")?),
+                        data.decode("GUILD_SOUNDBOARD_SOUND_UPDATE")?,
                     )
                 }
                 EventKind::GuildStickersUpdate => {
-                    Self::GuildStickersUpdate(
-                        Box::new(data.decode("GUILD_STICKERS_UPDATE")?),
-                    )
+                    Self::GuildStickersUpdate(data.decode("GUILD_STICKERS_UPDATE")?)
                 }
-                EventKind::GuildUpdate => {
-                    Self::GuildUpdate(Box::new(data.decode("GUILD_UPDATE")?))
-                }
+                EventKind::GuildUpdate => Self::GuildUpdate(data.decode("GUILD_UPDATE")?),
                 EventKind::IntegrationCreate => {
-                    Self::IntegrationCreate(Box::new(data.decode("INTEGRATION_CREATE")?))
+                    Self::IntegrationCreate(data.decode("INTEGRATION_CREATE")?)
                 }
                 EventKind::IntegrationDelete => {
-                    Self::IntegrationDelete(Box::new(data.decode("INTEGRATION_DELETE")?))
+                    Self::IntegrationDelete(data.decode("INTEGRATION_DELETE")?)
                 }
                 EventKind::IntegrationUpdate => {
-                    Self::IntegrationUpdate(Box::new(data.decode("INTEGRATION_UPDATE")?))
+                    Self::IntegrationUpdate(data.decode("INTEGRATION_UPDATE")?)
                 }
                 EventKind::InteractionCreate => {
-                    Self::InteractionCreate(Box::new(data.decode("INTERACTION_CREATE")?))
+                    Self::InteractionCreate(data.decode("INTERACTION_CREATE")?)
                 }
                 EventKind::InviteCreate => {
-                    Self::InviteCreate(Box::new(data.decode("INVITE_CREATE")?))
+                    Self::InviteCreate(data.decode("INVITE_CREATE")?)
                 }
                 EventKind::InviteDelete => {
-                    Self::InviteDelete(Box::new(data.decode("INVITE_DELETE")?))
+                    Self::InviteDelete(data.decode("INVITE_DELETE")?)
                 }
                 EventKind::MessageCreate => {
-                    Self::MessageCreate(Box::new(data.decode("MESSAGE_CREATE")?))
+                    Self::MessageCreate(data.decode("MESSAGE_CREATE")?)
                 }
                 EventKind::MessageDelete => {
-                    Self::MessageDelete(Box::new(data.decode("MESSAGE_DELETE")?))
+                    Self::MessageDelete(data.decode("MESSAGE_DELETE")?)
                 }
                 EventKind::MessageDeleteBulk => {
-                    Self::MessageDeleteBulk(
-                        Box::new(data.decode("MESSAGE_DELETE_BULK")?),
-                    )
+                    Self::MessageDeleteBulk(data.decode("MESSAGE_DELETE_BULK")?)
                 }
                 EventKind::MessagePollVoteAdd => {
-                    Self::MessagePollVoteAdd(
-                        Box::new(data.decode("MESSAGE_POLL_VOTE_ADD")?),
-                    )
+                    Self::MessagePollVoteAdd(data.decode("MESSAGE_POLL_VOTE_ADD")?)
                 }
                 EventKind::MessagePollVoteRemove => {
-                    Self::MessagePollVoteRemove(
-                        Box::new(data.decode("MESSAGE_POLL_VOTE_REMOVE")?),
-                    )
+                    Self::MessagePollVoteRemove(data.decode("MESSAGE_POLL_VOTE_REMOVE")?)
                 }
                 EventKind::MessageReactionAdd => {
-                    Self::MessageReactionAdd(
-                        Box::new(data.decode("MESSAGE_REACTION_ADD")?),
-                    )
+                    Self::MessageReactionAdd(data.decode("MESSAGE_REACTION_ADD")?)
                 }
                 EventKind::MessageReactionRemove => {
-                    Self::MessageReactionRemove(
-                        Box::new(data.decode("MESSAGE_REACTION_REMOVE")?),
-                    )
+                    Self::MessageReactionRemove(data.decode("MESSAGE_REACTION_REMOVE")?)
                 }
                 EventKind::MessageReactionRemoveAll => {
                     Self::MessageReactionRemoveAll(
-                        Box::new(data.decode("MESSAGE_REACTION_REMOVE_ALL")?),
+                        data.decode("MESSAGE_REACTION_REMOVE_ALL")?,
                     )
                 }
                 EventKind::MessageReactionRemoveEmoji => {
                     Self::MessageReactionRemoveEmoji(
-                        Box::new(data.decode("MESSAGE_REACTION_REMOVE_EMOJI")?),
+                        data.decode("MESSAGE_REACTION_REMOVE_EMOJI")?,
                     )
                 }
                 EventKind::MessageUpdate => {
-                    Self::MessageUpdate(Box::new(data.decode("MESSAGE_UPDATE")?))
+                    Self::MessageUpdate(data.decode("MESSAGE_UPDATE")?)
                 }
                 EventKind::PresenceUpdate => {
-                    Self::PresenceUpdate(Box::new(data.decode("PRESENCE_UPDATE")?))
+                    Self::PresenceUpdate(data.decode("PRESENCE_UPDATE")?)
                 }
-                EventKind::RateLimited => {
-                    Self::RateLimited(Box::new(data.decode("RATE_LIMITED")?))
-                }
-                EventKind::Ready => Self::Ready(Box::new(data.decode("READY")?)),
+                EventKind::RateLimited => Self::RateLimited(data.decode("RATE_LIMITED")?),
+                EventKind::Ready => Self::Ready(data.decode("READY")?),
                 EventKind::Resumed => Self::Resumed,
                 EventKind::SoundboardSounds => {
-                    Self::SoundboardSounds(Box::new(data.decode("SOUNDBOARD_SOUNDS")?))
+                    Self::SoundboardSounds(data.decode("SOUNDBOARD_SOUNDS")?)
                 }
                 EventKind::StageInstanceCreate => {
-                    Self::StageInstanceCreate(
-                        Box::new(data.decode("STAGE_INSTANCE_CREATE")?),
-                    )
+                    Self::StageInstanceCreate(data.decode("STAGE_INSTANCE_CREATE")?)
                 }
                 EventKind::StageInstanceDelete => {
-                    Self::StageInstanceDelete(
-                        Box::new(data.decode("STAGE_INSTANCE_DELETE")?),
-                    )
+                    Self::StageInstanceDelete(data.decode("STAGE_INSTANCE_DELETE")?)
                 }
                 EventKind::StageInstanceUpdate => {
-                    Self::StageInstanceUpdate(
-                        Box::new(data.decode("STAGE_INSTANCE_UPDATE")?),
-                    )
+                    Self::StageInstanceUpdate(data.decode("STAGE_INSTANCE_UPDATE")?)
                 }
                 EventKind::SubscriptionCreate => {
-                    Self::SubscriptionCreate(
-                        Box::new(data.decode("SUBSCRIPTION_CREATE")?),
-                    )
+                    Self::SubscriptionCreate(data.decode("SUBSCRIPTION_CREATE")?)
                 }
                 EventKind::SubscriptionDelete => {
-                    Self::SubscriptionDelete(
-                        Box::new(data.decode("SUBSCRIPTION_DELETE")?),
-                    )
+                    Self::SubscriptionDelete(data.decode("SUBSCRIPTION_DELETE")?)
                 }
                 EventKind::SubscriptionUpdate => {
-                    Self::SubscriptionUpdate(
-                        Box::new(data.decode("SUBSCRIPTION_UPDATE")?),
-                    )
+                    Self::SubscriptionUpdate(data.decode("SUBSCRIPTION_UPDATE")?)
                 }
                 EventKind::ThreadCreate => {
-                    Self::ThreadCreate(Box::new(data.decode("THREAD_CREATE")?))
+                    Self::ThreadCreate(data.decode("THREAD_CREATE")?)
                 }
                 EventKind::ThreadDelete => {
-                    Self::ThreadDelete(Box::new(data.decode("THREAD_DELETE")?))
+                    Self::ThreadDelete(data.decode("THREAD_DELETE")?)
                 }
                 EventKind::ThreadListSync => {
                     Self::ThreadListSync(
-                        Box::new(
-                            data
-                                .decode_within(
-                                    "THREAD_LIST_SYNC",
-                                    &crate::json::Within {
-                                        from: "guild_id",
-                                        key: "guild_id",
-                                        fields: &["threads"],
-                                    },
-                                )?,
-                        ),
+                        data
+                            .decode_within(
+                                "THREAD_LIST_SYNC",
+                                &crate::json::Within {
+                                    from: "guild_id",
+                                    key: "guild_id",
+                                    fields: &["threads"],
+                                },
+                            )?,
                     )
                 }
                 EventKind::ThreadMembersUpdate => {
-                    Self::ThreadMembersUpdate(
-                        Box::new(data.decode("THREAD_MEMBERS_UPDATE")?),
-                    )
+                    Self::ThreadMembersUpdate(data.decode("THREAD_MEMBERS_UPDATE")?)
                 }
                 EventKind::ThreadMemberUpdate => {
-                    Self::ThreadMemberUpdate(
-                        Box::new(data.decode("THREAD_MEMBER_UPDATE")?),
-                    )
+                    Self::ThreadMemberUpdate(data.decode("THREAD_MEMBER_UPDATE")?)
                 }
                 EventKind::ThreadUpdate => {
-                    Self::ThreadUpdate(Box::new(data.decode("THREAD_UPDATE")?))
+                    Self::ThreadUpdate(data.decode("THREAD_UPDATE")?)
                 }
-                EventKind::TypingStart => {
-                    Self::TypingStart(Box::new(data.decode("TYPING_START")?))
-                }
-                EventKind::UserUpdate => {
-                    Self::UserUpdate(Box::new(data.decode("USER_UPDATE")?))
-                }
+                EventKind::TypingStart => Self::TypingStart(data.decode("TYPING_START")?),
+                EventKind::UserUpdate => Self::UserUpdate(data.decode("USER_UPDATE")?),
                 EventKind::VoiceChannelEffectSend => {
                     Self::VoiceChannelEffectSend(
-                        Box::new(data.decode("VOICE_CHANNEL_EFFECT_SEND")?),
+                        data.decode("VOICE_CHANNEL_EFFECT_SEND")?,
                     )
                 }
                 EventKind::VoiceChannelStartTimeUpdate => {
                     Self::VoiceChannelStartTimeUpdate(
-                        Box::new(data.decode("VOICE_CHANNEL_START_TIME_UPDATE")?),
+                        data.decode("VOICE_CHANNEL_START_TIME_UPDATE")?,
                     )
                 }
                 EventKind::VoiceChannelStatusUpdate => {
                     Self::VoiceChannelStatusUpdate(
-                        Box::new(data.decode("VOICE_CHANNEL_STATUS_UPDATE")?),
+                        data.decode("VOICE_CHANNEL_STATUS_UPDATE")?,
                     )
                 }
                 EventKind::VoiceServerUpdate => {
-                    Self::VoiceServerUpdate(
-                        Box::new(data.decode("VOICE_SERVER_UPDATE")?),
-                    )
+                    Self::VoiceServerUpdate(data.decode("VOICE_SERVER_UPDATE")?)
                 }
                 EventKind::VoiceStateUpdate => {
-                    Self::VoiceStateUpdate(Box::new(data.decode("VOICE_STATE_UPDATE")?))
+                    Self::VoiceStateUpdate(data.decode("VOICE_STATE_UPDATE")?)
                 }
                 EventKind::WebhooksUpdate => {
-                    Self::WebhooksUpdate(Box::new(data.decode("WEBHOOKS_UPDATE")?))
+                    Self::WebhooksUpdate(data.decode("WEBHOOKS_UPDATE")?)
                 }
             },
         )

@@ -70,6 +70,22 @@ impl<'de> crate::de::Decode<'de> for Lobby {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl Lobby {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_id" => 0u16,
@@ -82,16 +98,20 @@ impl<'de> crate::de::Decode<'de> for Lobby {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = Lobby;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<Lobby>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord Lobby object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<Lobby, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
@@ -119,25 +139,31 @@ impl<'de> crate::de::Decode<'de> for Lobby {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(Lobby {
-                    application_id: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "application_id",
-                        ))?,
-                    flags: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
-                    id: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    linked_channel: field_3,
-                    members: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("members"))?,
-                    metadata: field_5,
-                    override_event_webhooks_url: field_6,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(Lobby {
+                        application_id: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "application_id",
+                            ))?,
+                        flags: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "flags",
+                            ))?,
+                        id: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        linked_channel: field_3,
+                        members: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "members",
+                            ))?,
+                        metadata: field_5,
+                        override_event_webhooks_url: field_6,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A guild invite to a lobby's linked channel.
@@ -183,22 +209,42 @@ impl<'de> crate::de::Decode<'de> for LobbyGuildInvite {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl LobbyGuildInvite {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "code" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = LobbyGuildInvite;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<LobbyGuildInvite>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord LobbyGuildInvite object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<LobbyGuildInvite, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut extra = crate::de::Extra::default();
@@ -210,14 +256,18 @@ impl<'de> crate::de::Decode<'de> for LobbyGuildInvite {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(LobbyGuildInvite {
-                    code: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("code"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(LobbyGuildInvite {
+                        code: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "code",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A member of a lobby, with the metadata and flags the application set on them.
@@ -282,6 +332,22 @@ impl<'de> crate::de::Decode<'de> for LobbyMember {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl LobbyMember {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "additional_name" => 0u16,
@@ -291,16 +357,20 @@ impl<'de> crate::de::Decode<'de> for LobbyMember {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = LobbyMember;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<LobbyMember>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord LobbyMember object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<LobbyMember, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<i64> = None;
@@ -322,17 +392,19 @@ impl<'de> crate::de::Decode<'de> for LobbyMember {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(LobbyMember {
-                    additional_name: field_0,
-                    flags: field_1,
-                    id: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    metadata: field_3,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(LobbyMember {
+                        additional_name: field_0,
+                        flags: field_1,
+                        id: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        metadata: field_3,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A message sent in a lobby.
@@ -419,6 +491,22 @@ impl<'de> crate::de::Decode<'de> for LobbyMessage {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl LobbyMessage {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application_id" => 0u16,
@@ -435,16 +523,20 @@ impl<'de> crate::de::Decode<'de> for LobbyMessage {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = LobbyMessage;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<LobbyMessage>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord LobbyMessage object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<LobbyMessage, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
@@ -486,33 +578,43 @@ impl<'de> crate::de::Decode<'de> for LobbyMessage {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(LobbyMessage {
-                    application_id: field_0,
-                    author: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("author"))?,
-                    channel_id: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "channel_id",
-                        ))?,
-                    content: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("content"))?,
-                    flags: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
-                    id: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    lobby_id: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "lobby_id",
-                        ))?,
-                    lobby_member: field_7,
-                    metadata: field_8,
-                    moderation_metadata: field_9,
-                    kind: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(LobbyMessage {
+                        application_id: field_0,
+                        author: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "author",
+                            ))?,
+                        channel_id: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "channel_id",
+                            ))?,
+                        content: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "content",
+                            ))?,
+                        flags: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "flags",
+                            ))?,
+                        id: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        lobby_id: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "lobby_id",
+                            ))?,
+                        lobby_member: field_7,
+                        metadata: field_8,
+                        moderation_metadata: field_9,
+                        kind: field_10
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }

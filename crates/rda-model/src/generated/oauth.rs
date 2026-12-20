@@ -54,6 +54,22 @@ impl<'de> crate::de::Decode<'de> for OAuth2GetAuthorization {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl OAuth2GetAuthorization {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "application" => 0u16,
@@ -63,16 +79,22 @@ impl<'de> crate::de::Decode<'de> for OAuth2GetAuthorization {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = OAuth2GetAuthorization;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<OAuth2GetAuthorization>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord OAuth2GetAuthorization object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<OAuth2GetAuthorization, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::application::Application> = None;
                 let mut field_1: Option<crate::timestamp::Timestamp> = None;
@@ -90,21 +112,27 @@ impl<'de> crate::de::Decode<'de> for OAuth2GetAuthorization {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(OAuth2GetAuthorization {
-                    application: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "application",
-                        ))?,
-                    expires: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("expires"))?,
-                    scopes: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("scopes"))?,
-                    user: field_3,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(OAuth2GetAuthorization {
+                        application: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "application",
+                            ))?,
+                        expires: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "expires",
+                            ))?,
+                        scopes: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "scopes",
+                            ))?,
+                        user: field_3,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The JSON Web Key Set Discord signs its OpenID Connect ID tokens with.
@@ -149,22 +177,42 @@ impl<'de> crate::de::Decode<'de> for OAuth2GetKeys {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl OAuth2GetKeys {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "keys" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = OAuth2GetKeys;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<OAuth2GetKeys>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord OAuth2GetKeys object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<OAuth2GetKeys, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::oauth::OAuth2Key>> = None;
                 let mut extra = crate::de::Extra::default();
@@ -176,14 +224,18 @@ impl<'de> crate::de::Decode<'de> for OAuth2GetKeys {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(OAuth2GetKeys {
-                    keys: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("keys"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(OAuth2GetKeys {
+                        keys: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "keys",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The OpenID Connect claims about the user an access token belongs to.
@@ -259,6 +311,22 @@ impl<'de> crate::de::Decode<'de> for OAuth2GetOpenIdConnectUserInfo {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl OAuth2GetOpenIdConnectUserInfo {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "email" => 0u16,
@@ -271,16 +339,22 @@ impl<'de> crate::de::Decode<'de> for OAuth2GetOpenIdConnectUserInfo {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = OAuth2GetOpenIdConnectUserInfo;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<OAuth2GetOpenIdConnectUserInfo>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord OAuth2GetOpenIdConnectUserInfo object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<OAuth2GetOpenIdConnectUserInfo, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<bool> = None;
@@ -304,20 +378,22 @@ impl<'de> crate::de::Decode<'de> for OAuth2GetOpenIdConnectUserInfo {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(OAuth2GetOpenIdConnectUserInfo {
-                    email: field_0,
-                    email_verified: field_1,
-                    locale: field_2,
-                    nickname: field_3,
-                    picture: field_4,
-                    preferred_username: field_5,
-                    sub: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field("sub"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(OAuth2GetOpenIdConnectUserInfo {
+                        email: field_0,
+                        email_verified: field_1,
+                        locale: field_2,
+                        nickname: field_3,
+                        picture: field_4,
+                        preferred_username: field_5,
+                        sub: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field("sub"))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A public key of Discord's OpenID Connect key set, in JSON Web Key form.
@@ -377,6 +453,22 @@ impl<'de> crate::de::Decode<'de> for OAuth2Key {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl OAuth2Key {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "alg" => 0u16,
@@ -388,16 +480,20 @@ impl<'de> crate::de::Decode<'de> for OAuth2Key {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = OAuth2Key;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<OAuth2Key>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord OAuth2Key object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<OAuth2Key, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::str::Str> = None;
@@ -419,22 +515,26 @@ impl<'de> crate::de::Decode<'de> for OAuth2Key {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(OAuth2Key {
-                    alg: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("alg"))?,
-                    e: field_1.ok_or_else(|| serde_core::de::Error::missing_field("e"))?,
-                    kid: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("kid"))?,
-                    kty: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("kty"))?,
-                    n: field_4.ok_or_else(|| serde_core::de::Error::missing_field("n"))?,
-                    key_use: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field("use"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(OAuth2Key {
+                        alg: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field("alg"))?,
+                        e: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field("e"))?,
+                        kid: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field("kid"))?,
+                        kty: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field("kty"))?,
+                        n: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field("n"))?,
+                        key_use: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field("use"))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The tokens Discord issues for a provisional account of the Social SDK, which exists without a full Discord account.
@@ -527,6 +627,22 @@ impl<'de> crate::de::Decode<'de> for ProvisionalToken {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ProvisionalToken {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "access_token" => 0u16,
@@ -540,16 +656,20 @@ impl<'de> crate::de::Decode<'de> for ProvisionalToken {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = ProvisionalToken;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<ProvisionalToken>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ProvisionalToken object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<ProvisionalToken, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<i64> = None;
@@ -575,32 +695,36 @@ impl<'de> crate::de::Decode<'de> for ProvisionalToken {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(ProvisionalToken {
-                    access_token: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "access_token",
-                        ))?,
-                    expires_at_s: field_1,
-                    expires_in: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "expires_in",
-                        ))?,
-                    id_token: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "id_token",
-                        ))?,
-                    refresh_token: field_4,
-                    scope: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field("scope"))?,
-                    scopes: field_6,
-                    token_type: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "token_type",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(ProvisionalToken {
+                        access_token: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "access_token",
+                            ))?,
+                        expires_at_s: field_1,
+                        expires_in: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "expires_in",
+                            ))?,
+                        id_token: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "id_token",
+                            ))?,
+                        refresh_token: field_4,
+                        scope: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "scope",
+                            ))?,
+                        scopes: field_6,
+                        token_type: field_7
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "token_type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }

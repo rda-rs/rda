@@ -923,6 +923,22 @@ impl<'de> crate::de::Decode<'de> for ConnectedAccount {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ConnectedAccount {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "friend_sync" => 0u16,
@@ -938,16 +954,20 @@ impl<'de> crate::de::Decode<'de> for ConnectedAccount {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = ConnectedAccount;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<ConnectedAccount>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ConnectedAccount object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<ConnectedAccount, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<bool> = None;
                 let mut field_1: Option<crate::str::Str> = None;
@@ -977,39 +997,43 @@ impl<'de> crate::de::Decode<'de> for ConnectedAccount {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(ConnectedAccount {
-                    friend_sync: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "friend_sync",
-                        ))?,
-                    id: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    integrations: field_2,
-                    name: field_3,
-                    revoked: field_4,
-                    show_activity: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "show_activity",
-                        ))?,
-                    two_way_link: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "two_way_link",
-                        ))?,
-                    kind: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    verified: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "verified",
-                        ))?,
-                    visibility: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "visibility",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(ConnectedAccount {
+                        friend_sync: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "friend_sync",
+                            ))?,
+                        id: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        integrations: field_2,
+                        name: field_3,
+                        revoked: field_4,
+                        show_activity: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "show_activity",
+                            ))?,
+                        two_way_link: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "two_way_link",
+                            ))?,
+                        kind: field_7
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        verified: field_8
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "verified",
+                            ))?,
+                        visibility: field_9
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "visibility",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The guild an integration of a connected account is in.
@@ -1062,6 +1086,22 @@ impl<'de> crate::de::Decode<'de> for ConnectedAccountGuild {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ConnectedAccountGuild {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "icon" => 0u16,
@@ -1070,16 +1110,20 @@ impl<'de> crate::de::Decode<'de> for ConnectedAccountGuild {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = ConnectedAccountGuild;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<ConnectedAccountGuild>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ConnectedAccountGuild object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<ConnectedAccountGuild, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::image_hash::ImageHash> = None;
                 let mut field_1: Option<
@@ -1097,17 +1141,21 @@ impl<'de> crate::de::Decode<'de> for ConnectedAccountGuild {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(ConnectedAccountGuild {
-                    icon: field_0,
-                    id: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(ConnectedAccountGuild {
+                        icon: field_0,
+                        id: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        name: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "name",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A guild integration that uses a user's connected account.
@@ -1161,6 +1209,22 @@ impl<'de> crate::de::Decode<'de> for ConnectedAccountIntegration {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl ConnectedAccountIntegration {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "account" => 0u16,
@@ -1170,16 +1234,22 @@ impl<'de> crate::de::Decode<'de> for ConnectedAccountIntegration {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = ConnectedAccountIntegration;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<ConnectedAccountIntegration>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord ConnectedAccountIntegration object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<ConnectedAccountIntegration, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::guild::Account> = None;
                 let mut field_1: Option<crate::user::ConnectedAccountGuild> = None;
@@ -1197,20 +1267,28 @@ impl<'de> crate::de::Decode<'de> for ConnectedAccountIntegration {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(ConnectedAccountIntegration {
-                    account: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("account"))?,
-                    guild: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("guild"))?,
-                    id: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    kind: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(ConnectedAccountIntegration {
+                        account: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "account",
+                            ))?,
+                        guild: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "guild",
+                            ))?,
+                        id: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        kind: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A Discord user: a person or a bot.
@@ -1341,6 +1419,22 @@ impl<'de> crate::de::Decode<'de> for User {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl User {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "accent_color" => 0u16,
@@ -1362,16 +1456,20 @@ impl<'de> crate::de::Decode<'de> for User {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = User;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<User>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord User object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<User, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut field_1: Option<crate::image_hash::ImageHash> = None;
@@ -1413,34 +1511,41 @@ impl<'de> crate::de::Decode<'de> for User {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(User {
-                    accent_color: field_0,
-                    avatar: field_1,
-                    avatar_decoration_data: field_2,
-                    banner: field_3,
-                    bot: field_4,
-                    collectibles: field_5,
-                    discriminator: crate::de::or_default(
-                        field_6,
-                        cx,
-                        "User",
-                        "discriminator",
-                    ),
-                    flags: field_7,
-                    global_name: field_8,
-                    id: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    primary_guild: field_10,
-                    public_flags: field_11,
-                    system: field_12,
-                    username: crate::de::or_default(field_13, cx, "User", "username"),
-                    email: field_14,
-                    verified: field_15,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(User {
+                        accent_color: field_0,
+                        avatar: field_1,
+                        avatar_decoration_data: field_2,
+                        banner: field_3,
+                        bot: field_4,
+                        collectibles: field_5,
+                        discriminator: crate::de::or_default(
+                            field_6,
+                            cx,
+                            "User",
+                            "discriminator",
+                        ),
+                        flags: field_7,
+                        global_name: field_8,
+                        id: field_9
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        primary_guild: field_10,
+                        public_flags: field_11,
+                        system: field_12,
+                        username: crate::de::or_default(
+                            field_13,
+                            cx,
+                            "User",
+                            "username",
+                        ),
+                        email: field_14,
+                        verified: field_15,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// An avatar decoration: an image shown around a user's avatar.
@@ -1490,6 +1595,22 @@ impl<'de> crate::de::Decode<'de> for UserAvatarDecoration {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl UserAvatarDecoration {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "asset" => 0u16,
@@ -1497,16 +1618,20 @@ impl<'de> crate::de::Decode<'de> for UserAvatarDecoration {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = UserAvatarDecoration;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<UserAvatarDecoration>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord UserAvatarDecoration object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<UserAvatarDecoration, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
@@ -1520,15 +1645,19 @@ impl<'de> crate::de::Decode<'de> for UserAvatarDecoration {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(UserAvatarDecoration {
-                    asset: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("asset"))?,
-                    sku_id: field_1,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(UserAvatarDecoration {
+                        asset: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "asset",
+                            ))?,
+                        sku_id: field_1,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The collectibles a user shows on their profile, apart from avatar decorations and profile effects.
@@ -1575,22 +1704,42 @@ impl<'de> crate::de::Decode<'de> for UserCollectibles {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl UserCollectibles {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "nameplate" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = UserCollectibles;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<UserCollectibles>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord UserCollectibles object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<UserCollectibles, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::user::UserNameplate> = None;
                 let mut extra = crate::de::Extra::default();
@@ -1602,13 +1751,15 @@ impl<'de> crate::de::Decode<'de> for UserCollectibles {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(UserCollectibles {
-                    nameplate: field_0,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(UserCollectibles {
+                        nameplate: field_0,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The details of an auto moderation action that times a member out.
@@ -1654,22 +1805,44 @@ impl<'de> crate::de::Decode<'de> for UserCommunicationDisabledActionMetadata {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl UserCommunicationDisabledActionMetadata {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "duration_seconds" => 0u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = UserCommunicationDisabledActionMetadata;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<UserCommunicationDisabledActionMetadata>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord UserCommunicationDisabledActionMetadata object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<UserCommunicationDisabledActionMetadata, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut extra = crate::de::Extra::default();
@@ -1681,16 +1854,18 @@ impl<'de> crate::de::Decode<'de> for UserCommunicationDisabledActionMetadata {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(UserCommunicationDisabledActionMetadata {
-                    duration_seconds: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "duration_seconds",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(UserCommunicationDisabledActionMetadata {
+                        duration_seconds: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "duration_seconds",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The onboarding flow of a guild, as Discord returns it on request.
@@ -1749,6 +1924,22 @@ impl<'de> crate::de::Decode<'de> for UserGuildOnboarding {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl UserGuildOnboarding {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "default_channel_ids" => 0u16,
@@ -1759,16 +1950,20 @@ impl<'de> crate::de::Decode<'de> for UserGuildOnboarding {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = UserGuildOnboarding;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<UserGuildOnboarding>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord UserGuildOnboarding object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<UserGuildOnboarding, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
@@ -1790,26 +1985,34 @@ impl<'de> crate::de::Decode<'de> for UserGuildOnboarding {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(UserGuildOnboarding {
-                    default_channel_ids: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "default_channel_ids",
-                        ))?,
-                    enabled: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
-                    guild_id: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "guild_id",
-                        ))?,
-                    mode: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("mode"))?,
-                    prompts: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("prompts"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(UserGuildOnboarding {
+                        default_channel_ids: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "default_channel_ids",
+                            ))?,
+                        enabled: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "enabled",
+                            ))?,
+                        guild_id: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "guild_id",
+                            ))?,
+                        mode: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "mode",
+                            ))?,
+                        prompts: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "prompts",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A nameplate: a background shown behind a user's name in the member list.
@@ -1865,6 +2068,22 @@ impl<'de> crate::de::Decode<'de> for UserNameplate {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl UserNameplate {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "asset" => 0u16,
@@ -1874,16 +2093,20 @@ impl<'de> crate::de::Decode<'de> for UserNameplate {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = UserNameplate;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<UserNameplate>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord UserNameplate object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<UserNameplate, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::str::Str> = None;
@@ -1901,19 +2124,27 @@ impl<'de> crate::de::Decode<'de> for UserNameplate {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(UserNameplate {
-                    asset: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("asset"))?,
-                    label: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("label"))?,
-                    palette: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("palette"))?,
-                    sku_id: field_3,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(UserNameplate {
+                        asset: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "asset",
+                            ))?,
+                        label: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "label",
+                            ))?,
+                        palette: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "palette",
+                            ))?,
+                        sku_id: field_3,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The current user, with the private fields that only they can see, such as their email address.
@@ -2055,6 +2286,22 @@ impl<'de> crate::de::Decode<'de> for UserPii {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl UserPii {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "accent_color" => 0u16,
@@ -2079,16 +2326,20 @@ impl<'de> crate::de::Decode<'de> for UserPii {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = UserPii;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<UserPii>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord UserPii object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<UserPii, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<i64> = None;
                 let mut field_1: Option<crate::image_hash::ImageHash> = None;
@@ -2136,42 +2387,46 @@ impl<'de> crate::de::Decode<'de> for UserPii {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(UserPii {
-                    accent_color: field_0,
-                    avatar: field_1,
-                    avatar_decoration_data: field_2,
-                    banner: field_3,
-                    bot: field_4,
-                    collectibles: field_5,
-                    discriminator: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "discriminator",
-                        ))?,
-                    email: field_7,
-                    flags: field_8,
-                    global_name: field_9,
-                    id: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    locale: field_11
-                        .ok_or_else(|| serde_core::de::Error::missing_field("locale"))?,
-                    mfa_enabled: field_12
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "mfa_enabled",
-                        ))?,
-                    premium_type: field_13,
-                    primary_guild: field_14,
-                    public_flags: field_15,
-                    system: field_16,
-                    username: field_17
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "username",
-                        ))?,
-                    verified: field_18,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(UserPii {
+                        accent_color: field_0,
+                        avatar: field_1,
+                        avatar_decoration_data: field_2,
+                        banner: field_3,
+                        bot: field_4,
+                        collectibles: field_5,
+                        discriminator: field_6
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "discriminator",
+                            ))?,
+                        email: field_7,
+                        flags: field_8,
+                        global_name: field_9,
+                        id: field_10
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        locale: field_11
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "locale",
+                            ))?,
+                        mfa_enabled: field_12
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "mfa_enabled",
+                            ))?,
+                        premium_type: field_13,
+                        primary_guild: field_14,
+                        public_flags: field_15,
+                        system: field_16,
+                        username: field_17
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "username",
+                            ))?,
+                        verified: field_18,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The server tag a user shows next to their name, and the guild it comes from.
@@ -2235,6 +2490,22 @@ impl<'de> crate::de::Decode<'de> for UserPrimaryGuild {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl UserPrimaryGuild {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "badge" => 0u16,
@@ -2244,16 +2515,20 @@ impl<'de> crate::de::Decode<'de> for UserPrimaryGuild {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = UserPrimaryGuild;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<UserPrimaryGuild>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord UserPrimaryGuild object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<UserPrimaryGuild, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::image_hash::ImageHash> = None;
                 let mut field_1: Option<bool> = None;
@@ -2271,16 +2546,18 @@ impl<'de> crate::de::Decode<'de> for UserPrimaryGuild {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(UserPrimaryGuild {
-                    badge: field_0,
-                    identity_enabled: field_1,
-                    identity_guild_id: field_2,
-                    tag: field_3,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(UserPrimaryGuild {
+                        badge: field_0,
+                        identity_enabled: field_1,
+                        identity_guild_id: field_2,
+                        tag: field_3,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// The trigger settings of an auto moderation rule that checks member profiles.
@@ -2335,6 +2612,22 @@ impl<'de> crate::de::Decode<'de> for UserProfileMetadata {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl UserProfileMetadata {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "allow_list" => 0u16,
@@ -2343,16 +2636,20 @@ impl<'de> crate::de::Decode<'de> for UserProfileMetadata {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = UserProfileMetadata;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<UserProfileMetadata>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord UserProfileMetadata object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<UserProfileMetadata, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::str::Str>> = None;
                 let mut field_1: Option<Vec<crate::str::Str>> = None;
@@ -2368,24 +2665,26 @@ impl<'de> crate::de::Decode<'de> for UserProfileMetadata {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(UserProfileMetadata {
-                    allow_list: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "allow_list",
-                        ))?,
-                    keyword_filter: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "keyword_filter",
-                        ))?,
-                    regex_patterns: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "regex_patterns",
-                        ))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(UserProfileMetadata {
+                        allow_list: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "allow_list",
+                            ))?,
+                        keyword_filter: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "keyword_filter",
+                            ))?,
+                        regex_patterns: field_2
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "regex_patterns",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A select menu in a message that lets the user choose users.
@@ -2457,6 +2756,22 @@ impl<'de> crate::de::Decode<'de> for UserSelectComponent {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl UserSelectComponent {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "custom_id" => 0u16,
@@ -2470,16 +2785,20 @@ impl<'de> crate::de::Decode<'de> for UserSelectComponent {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = UserSelectComponent;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<'de, O: crate::de::Wrap<UserSelectComponent>> serde_core::de::Visitor<'de>
+        for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord UserSelectComponent object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<UserSelectComponent, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<Vec<crate::user::UserSelectDefaultValue>> = None;
@@ -2505,31 +2824,35 @@ impl<'de> crate::de::Decode<'de> for UserSelectComponent {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(UserSelectComponent {
-                    custom_id: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "custom_id",
-                        ))?,
-                    default_values: field_1,
-                    disabled: field_2,
-                    id: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    max_values: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "max_values",
-                        ))?,
-                    min_values: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "min_values",
-                        ))?,
-                    placeholder: field_6,
-                    kind: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(UserSelectComponent {
+                        custom_id: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "custom_id",
+                            ))?,
+                        default_values: field_1,
+                        disabled: field_2,
+                        id: field_3
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        max_values: field_4
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "max_values",
+                            ))?,
+                        min_values: field_5
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "min_values",
+                            ))?,
+                        placeholder: field_6,
+                        kind: field_7
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
 /// A user a user select menu has selected when it is shown.
@@ -2577,6 +2900,22 @@ impl<'de> crate::de::Decode<'de> for UserSelectDefaultValue {
         deserializer: D,
         cx: &mut crate::decode::Context,
     ) -> Result<Self, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+    fn decode_boxed<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Box<Self>, D::Error> {
+        Self::decode_as(deserializer, cx)
+    }
+}
+impl UserSelectDefaultValue {
+    /// Parses the object into `O`: the value itself, or a box the
+    /// value is moved into once, where it is built.
+    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<O, D::Error> {
         fn field(key: &str) -> u16 {
             match key {
                 "id" => 0u16,
@@ -2584,16 +2923,22 @@ impl<'de> crate::de::Decode<'de> for UserSelectDefaultValue {
                 _ => crate::de::OTHER_FIELD,
             }
         }
-        struct Visitor<'c>(&'c mut crate::decode::Context);
-        impl<'de> serde_core::de::Visitor<'de> for Visitor<'_> {
-            type Value = UserSelectDefaultValue;
+        struct Visitor<'c, O>(
+            &'c mut crate::decode::Context,
+            core::marker::PhantomData<fn() -> O>,
+        );
+        impl<
+            'de,
+            O: crate::de::Wrap<UserSelectDefaultValue>,
+        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
+            type Value = O;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a Discord UserSelectDefaultValue object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<UserSelectDefaultValue, A::Error> {
+            ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
@@ -2611,15 +2956,19 @@ impl<'de> crate::de::Decode<'de> for UserSelectDefaultValue {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(UserSelectDefaultValue {
-                    id: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    kind: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    extra: extra.finish(),
-                })
+                Ok(
+                    O::wrap(UserSelectDefaultValue {
+                        id: field_0
+                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                        kind: field_1
+                            .ok_or_else(|| serde_core::de::Error::missing_field(
+                                "type",
+                            ))?,
+                        extra: extra.finish(),
+                    }),
+                )
             }
         }
-        deserializer.deserialize_map(Visitor(cx))
+        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
     }
 }
