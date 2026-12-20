@@ -12,6 +12,7 @@ use http::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, PROXY_AUTHORIZATION
 use http::{Request, Response, StatusCode};
 use rda_base::rt::{Runtime, TaskHandle};
 use rda_base::time::Clock;
+use rda_base::trace::{TRACEPARENT, TraceContext};
 use rda_http::client::Priority;
 use rda_http::proxy::{
     INVALID_REQUESTS_HEADER, PRIORITY_HEADER, PROXY_HEADER, ProxyRefusal, ProxySecret,
@@ -253,11 +254,16 @@ impl Proxy {
             Some(priority) => priority,
             None => Priority::Interaction,
         };
+        // The client's trace, so the proxy's log lines for the request
+        // carry the trace ID of the handler that made it. Never forwarded
+        // to Discord (see `FORWARDED`).
+        let trace = header(TRACEPARENT).and_then(TraceContext::from_traceparent);
         let span = tracing::debug_span!(
             "proxy.request",
             bot = %bot.tag,
             method = %route.method(),
             route = route.template(),
+            trace_id = trace.map(|trace| format!("{:032x}", trace.trace_id())),
         );
         let _entered = span.enter();
         self.brake(interaction, priority)?;

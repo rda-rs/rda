@@ -9,8 +9,11 @@
 //!
 //! - sends every request made with the bot token to the proxy, with its
 //!   usual `Authorization` header, plus `Proxy-Authorization: Bearer`
-//!   with the [`ProxySecret`] when one is set and [`PRIORITY_HEADER`] with
-//!   the request's [`Priority`](crate::client::Priority);
+//!   with the [`ProxySecret`] when one is set, [`PRIORITY_HEADER`] with
+//!   the request's [`Priority`](crate::client::Priority), and the W3C
+//!   `traceparent` of the [current trace](rda_base::trace::current) when
+//!   the request is made inside one (an event or interaction handler), so
+//!   the proxy's log lines for it carry the same trace ID;
 //! - does not rate limit those requests itself (the proxy does, so two
 //!   limiters would only add delay);
 //! - sends interaction callbacks and follow-ups straight to Discord, with

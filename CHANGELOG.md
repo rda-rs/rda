@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- A client set up with `HttpBuilder::rest_proxy` sends the W3C
+  `traceparent` of the current trace with requests to the proxy, and
+  `rda-proxy rest` records its trace ID as `trace_id` on the
+  `proxy.request` span. The header is never forwarded to Discord.
 - Event handlers and interaction handlers run in a trace: the one
   their event carried from the gateway proxy (a child span of it), or a
   new one. The `event.dispatch` and `handler` spans record it as

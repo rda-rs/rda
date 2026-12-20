@@ -131,6 +131,10 @@ async fn forwards_with_the_bot_token_and_only_safe_headers() {
         request("PATCH", "/api/v10/guilds/3/members/4?x=1")
             .header("x-audit-log-reason", "spam")
             .header("x-rda-priority", "background")
+            .header(
+                "traceparent",
+                "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            )
             .header("cookie", "a=b"),
     )
     .await;
@@ -146,7 +150,12 @@ async fn forwards_with_the_bot_token_and_only_safe_headers() {
     assert_eq!(headers["authorization"], format!("Bot {TOKEN}").as_str());
     assert!(headers["authorization"].is_sensitive());
     assert_eq!(headers["x-audit-log-reason"], "spam");
-    for absent in ["proxy-authorization", "x-rda-priority", "cookie"] {
+    for absent in [
+        "proxy-authorization",
+        "x-rda-priority",
+        "traceparent",
+        "cookie",
+    ] {
         assert!(!headers.contains_key(absent), "{absent} was forwarded");
     }
 }
