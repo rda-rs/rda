@@ -26,6 +26,7 @@ use rda_store::session::{SessionStore, SnapshotStore};
 use rda_store::{Lease, Memory};
 
 use super::config::{GatewayConfig, Shards};
+use super::fatal::{Manage, manage};
 use super::leases::ShardLeases;
 use super::leases::tests::{CONFLICT, RENEW, UNAVAILABLE, Unreliable};
 use super::{GatewayStats, SESSION_LEASE, Stopped, resumable, run, save};
@@ -663,6 +664,13 @@ async fn a_rejected_token_makes_the_next_start_wait_until_the_settings_change() 
     proxy.stop.send(()).unwrap();
     let stopped = timeout(LIMIT, proxy.running).await.unwrap().unwrap();
     assert!(matches!(stopped, Stopped::Clean), "{stopped:?}");
+    let shown = manage(&config(&url, &prefix, &gateway), Manage::Status)
+        .await
+        .unwrap();
+    assert!(
+        shown.contains("(1 in a row)") && shown.contains("rda-proxy fatal clear"),
+        "{shown}"
+    );
 
     // Other intents start at once.
     let mut other = config(&url, &prefix, &gateway);
@@ -685,5 +693,22 @@ async fn a_rejected_token_makes_the_next_start_wait_until_the_settings_change() 
     .await
     .expect("the marker is cleared once the proxy is ready");
     stop(proxy, &mut connection).await;
+
+    // By hand.
+    markers.record("the bot token is invalid").await;
+    let settings = config(&url, &prefix, &gateway);
+    assert!(
+        manage(&settings, Manage::Clear)
+            .await
+            .unwrap()
+            .starts_with("deleted")
+    );
+    assert!(markers.status().await.unwrap().is_none());
+    assert!(
+        manage(&settings, Manage::Status)
+            .await
+            .unwrap()
+            .starts_with("no fatal error marker")
+    );
     cleanup(&url, &prefix).await;
 }

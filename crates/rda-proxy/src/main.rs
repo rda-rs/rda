@@ -14,6 +14,10 @@
 //! them: the gateway sessions survive worker deploys, and the proxy itself
 //! resumes its sessions after a restart.
 //!
+//! `rda-proxy fatal status|clear`, with the options of `rda-proxy
+//! gateway`, shows or deletes the fatal error marker that makes a restart
+//! of the gateway proxy wait after a rejected token or refused intents.
+//!
 //! Exit codes: 0 after a clean shutdown, 1 when serving failed, 2 for a
 //! usage error, 75 when `rda-proxy gateway` cannot start its shards before
 //! the daily session start limit resets (start it again later), 78 for a
@@ -64,6 +68,7 @@ Usage: rda-proxy <COMMAND> [OPTIONS]
 Commands:
   rest     Forward Discord REST requests with shared rate limits
   gateway  Run shards and publish their events to a Redis broker
+  fatal    Show or delete the gateway proxy's fatal error marker
   help     Show this help
 
 Run `rda-proxy <COMMAND> --help` for its options.";
@@ -81,6 +86,11 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("gateway") => ExitCode::from(gateway(&args[1..])),
+        Some("fatal") if args[1..].iter().any(|arg| arg == "-h" || arg == "--help") => {
+            say(&mut std::io::stdout(), format_args!("{FATAL_USAGE}"));
+            ExitCode::SUCCESS
+        }
+        Some("fatal") => ExitCode::from(fatal(&args[1..])),
         Some("help" | "-h" | "--help") => {
             say(&mut std::io::stdout(), format_args!("{USAGE}"));
             ExitCode::SUCCESS
@@ -105,6 +115,74 @@ fn main() -> ExitCode {
                 format_args!("error: missing command\n\n{USAGE}"),
             );
             ExitCode::from(EXIT_USAGE)
+        }
+    }
+}
+
+/// The help text of `rda-proxy fatal`.
+const FATAL_USAGE: &str = "\
+rda-proxy fatal: show or delete the gateway proxy's fatal error marker
+
+Usage: rda-proxy fatal <status|clear> [OPTIONS of rda-proxy gateway]
+
+When `rda-proxy gateway` stops because of a setting (a rejected token,
+intents Discord refuses, a wrong shard setting; exit code 78), it records
+that in Redis, and the next start with the same token, --intents and
+--shards waits before connecting to Discord: 1 minute, doubling up to
+30 minutes. Fix the cause, then run `rda-proxy fatal clear` with the
+proxy's settings (the same options and RDA_PROXY_* variables) so the next
+start connects at once. `status` shows the marker. Only Redis is
+contacted, never Discord. RDA clients with the same token and Redis
+prefix share the marker.
+
+Exit codes: 0 on success, 1 when Redis failed, 2 for a wrong command
+line, 78 for a wrong setting.";
+
+/// Runs `rda-proxy fatal status|clear` and returns the exit code.
+fn fatal(args: &[String]) -> u8 {
+    let action = match args.first().map(String::as_str) {
+        Some("status") => gateway::fatal::Manage::Status,
+        Some("clear") => gateway::fatal::Manage::Clear,
+        Some(other) => {
+            say(
+                &mut std::io::stderr(),
+                format_args!("error: unknown fatal command `{other}`\n\n{FATAL_USAGE}"),
+            );
+            return EXIT_USAGE;
+        }
+        None => {
+            say(
+                &mut std::io::stderr(),
+                format_args!("error: missing the fatal command (status or clear)\n\n{FATAL_USAGE}"),
+            );
+            return EXIT_USAGE;
+        }
+    };
+    let config = match load_gateway_config(&args[1..]) {
+        Ok(config) => config,
+        Err(code) => return code,
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            say(
+                &mut std::io::stderr(),
+                format_args!("error: cannot start the async runtime: {error}"),
+            );
+            return EXIT_FAILED;
+        }
+    };
+    match runtime.block_on(gateway::fatal::manage(&config, action)) {
+        Ok(text) => {
+            let _ = std::io::Write::write_all(&mut std::io::stdout(), text.as_bytes());
+            0
+        }
+        Err(message) => {
+            say(&mut std::io::stderr(), format_args!("error: {message}"));
+            EXIT_FAILED
         }
     }
 }
@@ -156,26 +234,9 @@ fn gateway_usage() -> String {
 
 /// Runs `rda-proxy gateway` and returns the exit code.
 fn gateway(args: &[String]) -> u8 {
-    let env = |name: &str| std::env::var(name).ok();
-    let config = gateway::GatewayConfig::load(
-        args,
-        &Sources {
-            env: &env,
-            env_names: std::env::vars_os()
-                .filter_map(|(name, _)| name.into_string().ok())
-                .collect(),
-            read: &|path| std::fs::read_to_string(path),
-        },
-    );
-    let config = match config {
+    let config = match load_gateway_config(args) {
         Ok(config) => config,
-        Err(error) => {
-            say(&mut std::io::stderr(), format_args!("error: {error}"));
-            return match error {
-                ConfigError::Usage(_) => EXIT_USAGE,
-                ConfigError::Invalid(_) => EXIT_CONFIG,
-            };
-        }
+        Err(code) => return code,
     };
     init_logs();
     let runtime = match tokio::runtime::Builder::new_multi_thread()
@@ -250,6 +311,29 @@ fn gateway(args: &[String]) -> u8 {
                 tracing::error!("{message}");
                 EXIT_TEMPFAIL
             }
+        }
+    })
+}
+
+/// Reads the settings of `rda-proxy gateway` from `args` and the
+/// environment; on an error, prints it and returns the exit code.
+fn load_gateway_config(args: &[String]) -> Result<gateway::GatewayConfig, u8> {
+    let env = |name: &str| std::env::var(name).ok();
+    gateway::GatewayConfig::load(
+        args,
+        &Sources {
+            env: &env,
+            env_names: std::env::vars_os()
+                .filter_map(|(name, _)| name.into_string().ok())
+                .collect(),
+            read: &|path| std::fs::read_to_string(path),
+        },
+    )
+    .map_err(|error| {
+        say(&mut std::io::stderr(), format_args!("error: {error}"));
+        match error {
+            ConfigError::Usage(_) => EXIT_USAGE,
+            ConfigError::Invalid(_) => EXIT_CONFIG,
         }
     })
 }

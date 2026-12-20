@@ -10,7 +10,8 @@
 //! stop, doubling up to 30 minutes, counted in Redis time. Meanwhile
 //! `/healthz` passes with `fatal: <reason>` and `/readyz` fails. The
 //! marker is deleted once every shard of a run has a session, and it
-//! expires after a day.
+//! expires after a day. `rda-proxy fatal status|clear` shows and deletes
+//! it by hand ([`manage`]).
 
 use std::future::Future;
 use std::sync::Arc;
@@ -54,8 +55,9 @@ pub(super) async fn wait(
         wait_secs = wait.remaining.as_secs(),
         "the last run with this token stopped with a fatal error; waiting before connecting to \
          Discord again, so a restart loop does not use up session starts. Fix the cause (for \
-         example set the current bot token, or enable the intents in the Developer Portal); \
-         other `--intents` or `--shards` start at once"
+         example set the current bot token, or enable the intents in the Developer Portal), \
+         then run `rda-proxy fatal clear` with the same settings to start at once; other \
+         `--intents` or `--shards` also start at once"
     );
     stats.set_fatal(Some(format!(
         "{} (the last run stopped with this; connecting again in {} s)",
@@ -68,6 +70,64 @@ pub(super) async fn wait(
     };
     stats.set_fatal(None);
     waited
+}
+
+/// What `rda-proxy fatal` does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Manage {
+    /// Shows the marker.
+    Status,
+    /// Deletes it.
+    Clear,
+}
+
+/// Runs `rda-proxy fatal status|clear` for the proxy configured by
+/// `config` and returns what to print. Connects to Redis only, never to
+/// Discord.
+///
+/// # Errors
+///
+/// A message when Redis cannot be reached or fails.
+pub(crate) async fn manage(config: &GatewayConfig, action: Manage) -> Result<String, String> {
+    let store = RedisStore::builder(&config.redis_url)
+        .prefix(&config.prefix)
+        .connect()
+        .await
+        // The error never holds the URL, so never its password.
+        .map_err(|error| format!("cannot connect to Redis: {error}"))?;
+    let markers = markers(config, &store);
+    let failed = |error| format!("Redis failed: {error}");
+    match action {
+        Manage::Clear => Ok(if markers.remove().await.map_err(failed)? {
+            "deleted the fatal error marker; the next start connects at once\n".to_owned()
+        } else {
+            "there was no fatal error marker\n".to_owned()
+        }),
+        Manage::Status => Ok(match markers.status().await.map_err(failed)? {
+            None => "no fatal error marker: the next start connects at once\n".to_owned(),
+            Some(status) => {
+                let mut out = format!(
+                    "the last run stopped with a fatal error ({} in a row): {}\n",
+                    status.count, status.reason
+                );
+                if !status.same_settings {
+                    out.push_str(
+                        "it was recorded with other intents or shards: a start with these \
+                         settings connects at once\n",
+                    );
+                } else if status.remaining.is_zero() {
+                    out.push_str("the wait is over: the next start connects at once\n");
+                } else {
+                    out.push_str(&format!(
+                        "a start with the same settings waits {} s more; fix the cause, then run \
+                         `rda-proxy fatal clear` to start at once\n",
+                        status.remaining.as_secs()
+                    ));
+                }
+                out
+            }
+        }),
+    }
 }
 
 /// Deletes the marker once every shard of the run has a session; never

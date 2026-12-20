@@ -1222,7 +1222,11 @@ token, including a 401 from `GET /gateway/bot`, a gateway close with
 went wrong and what to fix, and answers `/healthz` with
 `fatal: <reason>` (status 200) while `/readyz` fails. In coordinated
 mode a 4011 starts a reshard instead and writes nothing. The record is
-deleted once every shard of a run has a session.
+deleted once every shard of a run has a session. After fixing the cause,
+run `rda-proxy fatal clear` with the proxy's options or `RDA_PROXY_*`
+variables (for example `kubectl exec` into the pod) to delete it so the
+next start connects at once; `rda-proxy fatal status` shows it. Both
+contact only Redis.
 
 Temporary problems (network errors, Discord restarting a gateway
 connection, rate limits) are handled inside the client: it reconnects and

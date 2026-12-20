@@ -94,6 +94,10 @@ All crates in the workspace share one version and one changelog.
   tells when each received `READY` (`report_ready` then reports them),
   and `GENERATION_EPOCHS` keeps the session epochs of two generations
   apart.
+- `rda-proxy fatal status|clear`, with the options of `rda-proxy
+  gateway`, shows and deletes the gateway proxy's crash-loop marker
+  through Redis only, so a start after fixing the cause connects at
+  once.
 - `rda-proxy gateway` honours and writes the client's crash-loop
   marker in its Redis: a stop with exit code 78 (a rejected token, also
   a 401 from `GET /gateway/bot`, which now exits with 78 instead of 1;
