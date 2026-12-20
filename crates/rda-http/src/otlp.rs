@@ -1,9 +1,10 @@
 //! OpenTelemetry export over OTLP/HTTP (feature `otel-033`, native targets).
 //!
 //! The building blocks behind `rda::telemetry`'s OTLP export and the
-//! `rda-proxy` binaries' span export: an [`OtlpPipeline`] holds the
-//! OpenTelemetry 0.33 meter and tracer providers that send metrics and
-//! spans to a collector, as protobuf over HTTP, through this crate's own
+//! `rda-proxy` binaries' export: an [`OtlpPipeline`] holds the
+//! OpenTelemetry 0.33 meter, tracer and logger providers that send
+//! metrics, spans and log records to a collector, as protobuf over HTTP,
+//! through this crate's own
 //! [`ReqwestTransport`] (so with RDA's TLS settings and no second HTTP
 //! client). A bot does not use this module directly: `rda::telemetry`
 //! sets it up in one call.
@@ -17,9 +18,13 @@
 //!     .service_name("my-service")
 //!     .sampler(Sampler::parent_based_ratio(0.25));
 //! let pipeline = OtlpPipeline::start(&config)?;
-//! let subscriber = tracing_subscriber::registry().with(pipeline.layer("my-service"));
+//! let subscriber = tracing_subscriber::registry()
+//!     .with(pipeline.layer("my-service"))
+//!     .with(pipeline.log_layer());
 //! tracing::subscriber::with_default(subscriber, || {
 //!     let _span = tracing::info_span!("work").entered();
+//!     // Exported as a log record carrying the trace and span ID of `work`.
+//!     tracing::info!(guild = 42, "joined");
 //! });
 //! pipeline.shutdown();
 //! # Ok(()) }
@@ -29,10 +34,21 @@
 //! to the caller, who decides whether to install them as OpenTelemetry's
 //! global providers.
 //!
-//! The OpenTelemetry SDK runs its batch span processor and periodic
-//! metric reader on threads of its own; their requests are driven by a
-//! small runtime on one further thread (`rda-otlp`), shared by both
-//! signals and stopped when the pipeline is dropped.
+//! The OpenTelemetry SDK runs its batch span and log processors and its
+//! periodic metric reader on threads of its own; their requests are
+//! driven by a small runtime on one further thread (`rda-otlp`), shared
+//! by all three signals and stopped when the pipeline is dropped.
+//!
+//! # Logs
+//!
+//! [`OtlpPipeline::log_layer`] turns `tracing` events into OTLP log
+//! records (through `opentelemetry-appender-tracing`): the message, the
+//! level as severity, the target, and the event's fields as attributes.
+//! An event inside a span that [`OtlpPipeline::layer`] exports carries
+//! that span's trace and span ID, so a backend links the log record to
+//! its trace; an event outside such a span carries none. Events that the
+//! export itself causes (the HTTP client's own logging while it sends a
+//! batch) are never exported, so the export cannot feed itself.
 
 use std::fmt;
 use std::future::Future;
@@ -43,11 +59,13 @@ use opentelemetry::KeyValue;
 use opentelemetry::trace::{
     SpanContext, SpanId, TraceContextExt as _, TraceFlags, TraceId, TraceState, TracerProvider as _,
 };
+use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 use opentelemetry_http::{Bytes, HttpClient, HttpError, Request, Response};
 use opentelemetry_otlp::{
-    MetricExporter, SpanExporter, WithExportConfig as _, WithHttpConfig as _,
+    LogExporter, MetricExporter, SpanExporter, WithExportConfig as _, WithHttpConfig as _,
 };
 use opentelemetry_sdk::Resource;
+use opentelemetry_sdk::logs::{SdkLogger, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::SdkMeterProvider;
 use opentelemetry_sdk::trace::{SdkTracerProvider, Tracer};
 use rda_base::trace::TraceContext;
@@ -284,6 +302,8 @@ pub struct OtlpConfig {
     attributes: Vec<(String, String)>,
     metrics: bool,
     traces: bool,
+    logs: bool,
+    logs_endpoint: Option<String>,
     sampler: Sampler,
 }
 
@@ -291,10 +311,10 @@ impl OtlpConfig {
     /// Export to the collector at `endpoint`, its base URL as in the
     /// standard `OTEL_EXPORTER_OTLP_ENDPOINT` variable, such as
     /// `http://localhost:4318` (the OTLP/HTTP port): metrics go to
-    /// `{endpoint}/v1/metrics`, spans to `{endpoint}/v1/traces`.
-    /// `https://` URLs use RDA's TLS settings. Metrics and spans are both
-    /// exported, sampled by the default [`Sampler`]. The URL is checked by
-    /// [`OtlpPipeline::start`].
+    /// `{endpoint}/v1/metrics`, spans to `{endpoint}/v1/traces` and log
+    /// records to `{endpoint}/v1/logs`. `https://` URLs use RDA's TLS
+    /// settings. All three signals are exported, spans sampled by the
+    /// default [`Sampler`]. The URL is checked by [`OtlpPipeline::start`].
     pub fn new(endpoint: impl Into<String>) -> Self {
         Self {
             endpoint: endpoint.into(),
@@ -302,6 +322,8 @@ impl OtlpConfig {
             attributes: Vec::new(),
             metrics: true,
             traces: true,
+            logs: true,
+            logs_endpoint: None,
             sampler: Sampler::default(),
         }
     }
@@ -335,6 +357,55 @@ impl OtlpConfig {
         self
     }
 
+    /// Whether log records are exported (on by default); see
+    /// [`OtlpPipeline::log_layer`].
+    pub fn logs(mut self, exported: bool) -> Self {
+        self.logs = exported;
+        self
+    }
+
+    /// Applies a value of the standard `OTEL_LOGS_EXPORTER` variable:
+    /// `otlp` exports log records (the default), `none` turns their
+    /// export off. Case and surrounding spaces do not matter; a blank
+    /// value changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`OtlpError`] for another value, such as `console`: RDA exports
+    /// log records over OTLP only (log lines on standard error are
+    /// written by the `tracing` subscriber, not by this exporter).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::otlp::OtlpConfig;
+    ///
+    /// let config = OtlpConfig::new("http://localhost:4318");
+    /// assert_eq!(
+    ///     config.clone().logs_exporter("none").unwrap(),
+    ///     config.clone().logs(false)
+    /// );
+    /// assert!(config.logs_exporter("console").is_err());
+    /// ```
+    pub fn logs_exporter(self, name: &str) -> Result<Self, OtlpError> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "" => Ok(self),
+            "otlp" => Ok(self.logs(true)),
+            "none" => Ok(self.logs(false)),
+            _ => Err(OtlpError(Kind::LogsExporter(name.trim().to_owned()))),
+        }
+    }
+
+    /// The full URL log records are posted to, used as it is, instead of
+    /// `{endpoint}/v1/logs`: what the standard
+    /// `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` variable sets, such as
+    /// `http://log-collector:4318/v1/logs`. Metrics and spans still go to
+    /// the [base URL](Self::new). Checked by [`OtlpPipeline::start`].
+    pub fn logs_endpoint(mut self, url: impl Into<String>) -> Self {
+        self.logs_endpoint = Some(url.into());
+        self
+    }
+
     /// How traces are sampled; see [`Sampler`].
     pub fn sampler(mut self, sampler: Sampler) -> Self {
         self.sampler = sampler;
@@ -353,7 +424,15 @@ impl OtlpConfig {
         format!("{}/v1/{signal}", self.endpoint.trim_end_matches('/'))
     }
 
-    /// The resource every exported metric and span carries.
+    /// The URL log records are posted to.
+    fn logs_url(&self) -> String {
+        match &self.logs_endpoint {
+            Some(url) => url.trim().to_owned(),
+            None => self.signal_url("logs"),
+        }
+    }
+
+    /// The resource every exported metric, span and log record carries.
     fn resource(&self) -> Resource {
         let mut resource = Resource::builder();
         if let Some(name) = &self.service_name {
@@ -369,14 +448,19 @@ impl OtlpConfig {
     }
 }
 
-/// The meter and tracer providers of one [`OtlpConfig`], exporting to its
-/// collector. Dropping it stops nothing on its own: call
+/// The meter, tracer and logger providers of one [`OtlpConfig`],
+/// exporting to its collector. Dropping it stops nothing on its own: call
 /// [`shutdown`](Self::shutdown) to send what is left.
 #[derive(Debug)]
 pub struct OtlpPipeline {
     meter: Option<SdkMeterProvider>,
     tracer: Option<SdkTracerProvider>,
+    logger: Option<SdkLoggerProvider>,
 }
+
+/// The `tracing` layer of [`OtlpPipeline::log_layer`], which turns
+/// `tracing` events into OTLP log records.
+pub type LogLayer = OpenTelemetryTracingBridge<SdkLoggerProvider, SdkLogger>;
 
 impl OtlpPipeline {
     /// Builds the providers of `config` and starts their export threads.
@@ -391,7 +475,7 @@ impl OtlpPipeline {
             OtlpError(Kind::Build(error.to_string()))
         };
         let resource = config.resource();
-        // One client (and thread) for both signals.
+        // One client (and thread) for all signals.
         let client = OtlpClient::new()?;
         let meter = if config.metrics {
             let exporter = MetricExporter::builder()
@@ -412,7 +496,7 @@ impl OtlpPipeline {
         let tracer = if config.traces {
             let exporter = SpanExporter::builder()
                 .with_http()
-                .with_http_client(client)
+                .with_http_client(client.clone())
                 .with_endpoint(config.signal_url("traces"))
                 .build()
                 .map_err(failed)?;
@@ -422,13 +506,35 @@ impl OtlpPipeline {
                     // Set in every case: the SDK would otherwise read
                     // `OTEL_TRACES_SAMPLER` itself, with other rules.
                     .with_sampler(config.sampler.to_sdk())
+                    .with_resource(resource.clone())
+                    .build(),
+            )
+        } else {
+            None
+        };
+        let logger = if config.logs {
+            let exporter = LogExporter::builder()
+                .with_http()
+                .with_http_client(client)
+                .with_endpoint(config.logs_url())
+                .build()
+                .map_err(failed)?;
+            Some(
+                SdkLoggerProvider::builder()
+                    // The batch processor reads the standard `OTEL_BLRP_*`
+                    // variables (queue size, batch size, delay, timeout).
+                    .with_batch_exporter(exporter)
                     .with_resource(resource)
                     .build(),
             )
         } else {
             None
         };
-        Ok(Self { meter, tracer })
+        Ok(Self {
+            meter,
+            tracer,
+            logger,
+        })
     }
 
     /// The meter provider, when metrics are exported.
@@ -468,9 +574,37 @@ impl OtlpPipeline {
         Some(tracing_opentelemetry::layer().with_tracer(tracer))
     }
 
-    /// Exports the metrics and spans recorded so far, waiting until the
-    /// collector answered or the export timed out. It blocks the calling
-    /// thread: from async code, call it through `spawn_blocking`.
+    /// The logger provider, when log records are exported.
+    pub fn logger_provider(&self) -> Option<&SdkLoggerProvider> {
+        self.logger.as_ref()
+    }
+
+    /// A `tracing` layer that turns `tracing` events into OTLP log
+    /// records for export; `None` when log records are not exported.
+    ///
+    /// A record holds the event's message as its body, its level as
+    /// severity (TRACE to ERROR), its target, and its other fields as
+    /// attributes. An event inside a span exported by
+    /// [`layer`](Self::layer) (in the same subscriber) carries that
+    /// span's trace and span ID; without span export, or outside any
+    /// exported span, it carries none. Records are sent in batches (the
+    /// SDK reads the standard `OTEL_BLRP_SCHEDULE_DELAY`,
+    /// `OTEL_BLRP_MAX_QUEUE_SIZE`, `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE` and
+    /// `OTEL_BLRP_EXPORT_TIMEOUT` variables), and on
+    /// [`flush`](Self::flush) and [`shutdown`](Self::shutdown).
+    ///
+    /// Give it a per-layer filter to limit which events are exported,
+    /// usually the filter of the log lines. Events emitted while a batch
+    /// is being sent (by the HTTP client, on the export's own threads)
+    /// are left out, so the export does not log about itself.
+    pub fn log_layer(&self) -> Option<LogLayer> {
+        Some(OpenTelemetryTracingBridge::new(self.logger.as_ref()?))
+    }
+
+    /// Exports the metrics, spans and log records recorded so far,
+    /// waiting until the collector answered or the export timed out. It
+    /// blocks the calling thread: from async code, call it through
+    /// `spawn_blocking`.
     pub fn flush(&self) {
         if let Some(tracer) = &self.tracer {
             let _ = tracer.force_flush();
@@ -478,17 +612,25 @@ impl OtlpPipeline {
         if let Some(meter) = &self.meter {
             let _ = meter.force_flush();
         }
+        if let Some(logger) = &self.logger {
+            let _ = logger.force_flush();
+        }
     }
 
     /// Exports what is left and stops the export; values recorded
     /// afterwards are dropped and a second call does nothing. It blocks
-    /// the calling thread like [`flush`](Self::flush).
+    /// the calling thread like [`flush`](Self::flush). Log records go
+    /// last, so the ones written while spans and metrics are sent are
+    /// still exported.
     pub fn shutdown(&self) {
         if let Some(tracer) = &self.tracer {
             let _ = tracer.shutdown();
         }
         if let Some(meter) = &self.meter {
             let _ = meter.shutdown();
+        }
+        if let Some(logger) = &self.logger {
+            let _ = logger.shutdown();
         }
     }
 }
@@ -530,7 +672,8 @@ pub fn adopt_span(span: &tracing::Span, parent: Option<TraceContext>) -> Option<
     )
 }
 
-/// OTLP export could not be set up, or a sampler setting is wrong.
+/// OTLP export could not be set up, or a sampler or exporter setting is
+/// wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OtlpError(Kind);
 
@@ -539,6 +682,7 @@ enum Kind {
     Build(String),
     Sampler(String),
     SamplerArgument(String),
+    LogsExporter(String),
 }
 
 impl OtlpError {
@@ -566,6 +710,11 @@ impl fmt::Display for OtlpError {
             Kind::SamplerArgument(argument) => write!(
                 f,
                 "the sampling ratio `{argument}` is not a number from 0 to 1, such as `0.25`"
+            ),
+            Kind::LogsExporter(name) => write!(
+                f,
+                "the logs exporter `{name}` is not supported; use otlp, or none to turn log \
+                 export off"
             ),
         }
     }
@@ -600,6 +749,10 @@ impl OtlpClient {
             .name("rda-otlp".to_owned())
             // The requests spawned on the handle run while this blocks.
             .spawn(move || {
+                // The export's own requests must not make telemetry: a
+                // `tracing` event of the HTTP client would otherwise
+                // become a log record whose export logs again.
+                let _suppressed = opentelemetry::Context::enter_telemetry_suppressed_scope();
                 let _ = runtime.block_on(stopped);
             })
             .map_err(|error| failed(&error))?;

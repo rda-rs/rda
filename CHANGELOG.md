@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- OTLP log export in `rda_http::otlp` (feature `otel-033`):
+  `OtlpPipeline::log_layer` turns `tracing` events into OTLP log records
+  posted to `{endpoint}/v1/logs`, carrying the trace and span ID of the
+  enclosing exported span so backends link logs to traces.
+  `OtlpConfig::logs`, `OtlpConfig::logs_exporter` (the
+  `OTEL_LOGS_EXPORTER` values `otlp` and `none`) and
+  `OtlpConfig::logs_endpoint` (as `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`);
+  batching follows the `OTEL_BLRP_*` variables. `flush` and `shutdown`
+  send the records left.
 - The metric catalog (`rda_base::metrics::CATALOG`) lists the metrics
   `rda-proxy` serves on its own `/metrics`: `PROXY_REFUSALS_TOTAL`,
   `PROXY_UPSTREAM_ERRORS_TOTAL`, `PROXY_SHARED_LIMITS_UP`,
