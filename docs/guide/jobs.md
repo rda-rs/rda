@@ -284,6 +284,46 @@ async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
 }
 ```
 
+## Catching up after an outage
+
+When the bot comes back after hours offline, thousands of jobs can be
+due at once. A worker whose oldest due job has waited longer than
+twice its poll interval (one minute by default) switches to catch-up
+mode until it is back on time:
+
+- It starts jobs at a steady pace instead of all at once: at most 20
+  per second, and no more than half of what the REST rate limit leaves
+  for background work (7.5 per second with Discord's default limit of
+  50 requests per second). Replies to users keep their share.
+- It takes due jobs guild by guild in turn. A guild with 100,000
+  overdue reminders does not hold back the reminders of the other
+  guilds; within a guild, jobs keep their order.
+
+A job's guild is its *partition*: `.guild(guild)` sets it when you
+enqueue, `.partition(id)` sets any other 64-bit key (a user ID for DM
+reminders, say). Jobs without one share a partition.
+
+```rust
+jobs.enqueue(remind, reminder).guild(guild).after(hours(2)).await?;
+```
+
+`jobs.is_catching_up()` and the `rda_jobs_catch_up{queue}` metric show
+the mode. Change the pace, or turn it off for jobs that do not call
+Discord, with `CatchUp`:
+
+```rust
+let jobs = Jobs::new(store)
+    .catch_up(CatchUp::new().lag(mins(5)).rate(5, secs(1)));
+// For one worker you start yourself:
+let worker = jobs.worker(http).catch_up(CatchUp::disabled());
+```
+
+Fairness works on the jobs a worker has claimed: in catch-up mode it
+claims 64 due jobs ahead (`CatchUp::window`) and picks among them. If a
+single guild's backlog is due before everything else and fills the
+whole window, that guild still goes first until other guilds' jobs come
+into view; a larger window helps, at the cost of holding more claims.
+
 ## Dead jobs
 
 A job that cannot succeed is not thrown away. When its attempts are used

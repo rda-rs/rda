@@ -483,6 +483,9 @@ metrics! {
     JOBS_RUNNING = "jobs_running", Gauge, ["queue"];
     /// Jobs in the dead set, by queue. A rising value needs attention.
     JOBS_DEAD = "jobs_dead", Gauge, ["queue"];
+    /// `1` while a worker of the queue is in catch-up mode (it fell behind
+    /// and paces job starts until it has caught up), else `0`, by queue.
+    JOBS_CATCH_UP = "jobs_catch_up", Gauge, ["queue"];
     /// Runs whose claim on their job was lost to a cancellation or another
     /// worker, by job name.
     JOB_LEASE_LOST_TOTAL = "job_lease_lost_total", Counter, ["kind"];

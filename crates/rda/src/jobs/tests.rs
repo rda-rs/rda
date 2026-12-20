@@ -2262,3 +2262,304 @@ mod tracing_spans {
         assert_eq!(failed["otel.status_code"], "ERROR");
     }
 }
+
+/// Enqueues `count` probe jobs named `<prefix><n>`, each set up by `with`,
+/// and lets them become ten minutes overdue.
+async fn backlog(s: &Setup, jobs: &[(&str, usize, Option<u64>)]) {
+    for &(prefix, count, partition) in jobs {
+        for n in 0..count {
+            let mut schedule = s.jobs.enqueue_as::<Probe>(format!("{prefix}{n}"));
+            if let Some(partition) = partition {
+                schedule = match GuildId::new(partition) {
+                    // Guilds are partitions too; use both ways.
+                    Some(guild) if partition % 2 == 0 => schedule.guild(guild),
+                    _ => schedule.partition(partition),
+                };
+            }
+            schedule.await.unwrap();
+        }
+    }
+    s.clock.sleep(mins(10)).await;
+}
+
+impl Setup {
+    /// The payloads of the runs so far, in order.
+    fn ran(&self) -> Vec<String> {
+        self.log
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|e| e.0.clone())
+            .collect()
+    }
+
+    /// Asserts that every job of `expected` ran exactly once.
+    fn assert_each_ran_once(&self, expected: usize) {
+        let mut ran = self.ran();
+        ran.sort();
+        let before = ran.len();
+        ran.dedup();
+        assert_eq!(ran.len(), before, "a job ran twice");
+        assert_eq!(ran.len(), expected, "a job was lost");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_backlog_is_caught_up_at_a_paced_rate() {
+    let s = setup(Act::Succeed, fast());
+    backlog(&s, &[("job", 30, None)]).await;
+    assert!(!s.jobs.is_catching_up());
+    // The default REST budget would pace more slowly than asked here.
+    assert_eq!(test_http().global_limit(), 50);
+    let catch_up = CatchUp::new()
+        .rate(2, secs(1))
+        .burst(2)
+        .follow_rest_budget(false);
+    let worker = s.jobs.worker(test_http()).concurrency(8).catch_up(catch_up);
+    let (_stop, _worker) = spawn(worker);
+    s.clock.sleep(Duration::from_millis(10)).await;
+    assert!(s.jobs.is_catching_up(), "ten minutes behind");
+    assert_eq!(s.ran().len(), 2, "one burst");
+    for second in 1..=10 {
+        s.clock.sleep(secs(1)).await;
+        let ran = s.ran().len();
+        assert!(ran <= 2 + 2 * second, "{ran} runs after {second} s");
+        assert!(ran + 1 >= 2 * second, "{ran} runs after {second} s");
+    }
+    s.clock.sleep(secs(10)).await;
+    s.assert_each_ran_once(30);
+    assert!(!s.jobs.is_catching_up(), "caught up");
+    assert!(s.queued().await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_worker_that_keeps_up_is_not_paced() {
+    let s = setup(Act::Succeed, fast());
+    for n in 0..30 {
+        s.jobs.enqueue_as::<Probe>(format!("job{n}")).await.unwrap();
+    }
+    let catch_up = CatchUp::new().rate(1, secs(1)).burst(1);
+    let worker = s.jobs.worker(test_http()).concurrency(8).catch_up(catch_up);
+    let (_stop, _worker) = spawn(worker);
+    s.clock.sleep(secs(1)).await;
+    s.assert_each_ran_once(30);
+    assert!(!s.jobs.is_catching_up());
+
+    // Without catch-up, even a backlog runs at full speed.
+    let s = setup(Act::Succeed, fast());
+    backlog(&s, &[("job", 30, None)]).await;
+    let worker = s.jobs.worker(test_http()).catch_up(CatchUp::disabled());
+    let (_stop, _worker) = spawn(worker);
+    s.clock.sleep(secs(1)).await;
+    s.assert_each_ran_once(30);
+    assert!(!s.jobs.is_catching_up());
+}
+
+/// One partition with a large backlog, enqueued (and so due) first, then
+/// three small ones and jobs without a partition; run one at a time with
+/// `catch_up`. Returns the setup once all have run.
+async fn heavy_and_light(catch_up: CatchUp) -> Setup {
+    let s = setup(Act::Succeed, fast());
+    backlog(
+        &s,
+        &[
+            ("heavy", 40, Some(1)),
+            ("a", 3, Some(2)),
+            ("b", 3, Some(3)),
+            ("c", 3, Some(4)),
+            ("none", 3, None),
+        ],
+    )
+    .await;
+    let worker = s.jobs.worker(test_http()).concurrency(1).catch_up(catch_up);
+    let (stop, worker) = spawn(worker);
+    s.clock.sleep(secs(30)).await;
+    let _ = stop.send(());
+    worker.await.unwrap();
+    s.assert_each_ran_once(52);
+    s
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_heavy_partition_does_not_starve_the_others() {
+    // Without catch-up, the store's order alone: the light jobs wait for
+    // all heavy ones.
+    let s = heavy_and_light(CatchUp::disabled()).await;
+    let first_light = s.ran().iter().position(|name| !name.starts_with("heavy"));
+    assert_eq!(first_light, Some(40));
+
+    let catch_up = CatchUp::new()
+        .rate(10, secs(1))
+        .burst(1)
+        .follow_rest_budget(false);
+    let s = heavy_and_light(catch_up).await;
+    let ran = s.ran();
+    // The first claim (before the worker knew it was behind) took one
+    // heavy job; after that the five partitions take turns, so every
+    // light job runs within the first 1 + 5 × 3 runs instead of after
+    // the 40 heavy ones.
+    let last_light = ran
+        .iter()
+        .rposition(|name| !name.starts_with("heavy"))
+        .unwrap();
+    assert!(last_light < 16, "{ran:?}");
+    // Within a partition, jobs keep their order.
+    let heavy: Vec<_> = ran
+        .iter()
+        .filter(|name| name.starts_with("heavy"))
+        .collect();
+    let expected: Vec<_> = (0..40).map(|n| format!("heavy{n}")).collect();
+    assert_eq!(heavy, expected.iter().collect::<Vec<_>>());
+}
+
+#[tokio::test(start_paused = true)]
+async fn claimed_jobs_waiting_to_start_go_back_unchanged_at_shutdown() {
+    let s = setup(Act::Succeed, fast());
+    backlog(&s, &[("job", 20, None)]).await;
+    let catch_up = CatchUp::new()
+        .rate(1, secs(10))
+        .burst(1)
+        .follow_rest_budget(false);
+    let worker = s.jobs.worker(test_http()).catch_up(catch_up);
+    let (stop, worker) = spawn(worker);
+    // Long enough for the waiting claims to be renewed a few times.
+    s.clock.sleep(secs(95)).await;
+    let ran = s.ran().len();
+    assert!((10..=11).contains(&ran), "{ran}");
+    let _ = stop.send(());
+    worker.await.unwrap();
+    assert!(!s.jobs.is_catching_up());
+    let queued = s.jobs.store().queues().list(QUEUE, 100).await.unwrap();
+    assert_eq!(queued.len(), 20 - ran);
+    for job in &queued {
+        assert_eq!(job.attempt, 0, "no attempt used");
+        assert!(
+            matches!(job.state, rda_store::queue::JobState::Waiting { run_at } if run_at == Wall::from_unix_millis(START)),
+            "{:?}",
+            job.state
+        );
+    }
+    // Another worker runs the rest.
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()).catch_up(CatchUp::disabled()));
+    s.clock.sleep(secs(1)).await;
+    s.assert_each_ran_once(20);
+}
+
+/// Notes the payload of each run.
+#[cfg(all(
+    any(feature = "redis", feature = "postgres"),
+    not(target_arch = "wasm32")
+))]
+struct Named {
+    seen: Arc<Mutex<Vec<String>>>,
+    queue: &'static str,
+}
+
+#[cfg(all(
+    any(feature = "redis", feature = "postgres"),
+    not(target_arch = "wasm32")
+))]
+impl JobHandler for Named {
+    type Payload = String;
+    const NAME: &'static str = "named";
+
+    fn options(&self) -> JobOptions {
+        JobOptions::new().queue(self.queue)
+    }
+
+    fn run(&self, _ctx: JobCtx, payload: String) -> BoxFuture<'static, Result> {
+        self.seen.lock().unwrap().push(payload);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// A backlog of three partitions an hour overdue on `store`: a worker
+/// catches up on part of it and stops, putting the claims it had not
+/// started back unused; another runs the rest. Every job runs once.
+#[cfg(all(
+    any(feature = "redis", feature = "postgres"),
+    not(target_arch = "wasm32")
+))]
+async fn a_backlog_catches_up_on(store: Store) {
+    let clock = Arc::clone(store.clock());
+    let queue: &'static str =
+        Box::leak(format!("catch-up-{}", clock.wall().as_unix_millis()).into_boxed_str());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let jobs = Jobs::new(store).register(Named {
+        seen: Arc::clone(&seen),
+        queue,
+    });
+    let past = jobs.store_now().saturating_sub(hours(1));
+    for partition in 1..=3 {
+        for n in 0..10 {
+            jobs.enqueue_as::<Named>(format!("{partition}-{n}"))
+                .partition(partition)
+                .at(past)
+                .await
+                .unwrap();
+        }
+    }
+    let catch_up = CatchUp::new()
+        .rate(20, secs(1))
+        .burst(2)
+        .window(16)
+        .follow_rest_budget(false);
+    let worker = jobs.worker(test_http()).queue(queue).concurrency(2);
+    let (stop, worker) = spawn(worker.catch_up(catch_up));
+    clock.sleep(Duration::from_millis(600)).await;
+    assert!(jobs.is_catching_up());
+    let _ = stop.send(());
+    worker.await.unwrap();
+    assert!(!jobs.is_catching_up());
+    let ran = seen.lock().unwrap().len();
+    let store_queue = queues::store_queue(queue, None);
+    let left = jobs.store().queues().list(&store_queue, 100).await.unwrap();
+    assert!(ran > 0 && ran < 30, "{ran}");
+    assert_eq!(left.len(), 30 - ran);
+    assert!(left.iter().all(|job| job.attempt == 0), "{left:?}");
+
+    let worker = jobs.worker(test_http()).queue(queue);
+    let (_stop, _worker) = spawn(worker.catch_up(CatchUp::disabled()));
+    for _ in 0..100 {
+        if seen.lock().unwrap().len() >= 30 {
+            break;
+        }
+        clock.sleep(Duration::from_millis(100)).await;
+    }
+    let mut seen = seen.lock().unwrap().clone();
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), 30, "every job ran once");
+}
+
+#[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn a_backlog_catches_up_on_postgres() {
+    let Ok(url) = std::env::var("RDA_TEST_POSTGRES_URL") else {
+        return;
+    };
+    let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+    let store = rda_postgres::PostgresStore::builder(&url)
+        .schema("rda_test_jobs")
+        .connect()
+        .await
+        .unwrap();
+    a_backlog_catches_up_on(Store::from_postgres(store, clock)).await;
+}
+
+#[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn a_backlog_catches_up_on_redis() {
+    let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        return;
+    };
+    let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+    let prefix = crate::test_redis::prefix("catch-up");
+    let store = rda_redis::RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    a_backlog_catches_up_on(Store::from_redis(store, clock)).await;
+    crate::test_redis::delete_keys(&url, &prefix).await;
+}

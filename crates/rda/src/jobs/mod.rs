@@ -201,6 +201,36 @@
 //! the shard, and a job's [unique](Schedule::unique) key is unique within
 //! the part it is saved in.
 //!
+//! # Catch-up and fairness
+//!
+//! After an outage, thousands of jobs can be overdue at once. A worker
+//! whose oldest due job has waited longer than twice its
+//! [poll interval](Worker::poll_interval) enters *catch-up mode*: it
+//! starts jobs at a paced rate (20 per second at most, and no more than
+//! half of what the REST budget leaves for background work, so replies
+//! to users keep their share), and takes due jobs partition by partition
+//! in turn. A partition is usually a guild: [`Schedule::guild`] puts a job
+//! in its guild's partition, [`Schedule::partition`] in any other. So one
+//! guild with 100,000 overdue reminders does not hold back the reminders
+//! of the others, and within a guild jobs keep their order. The worker
+//! leaves the mode once it has caught up; [`Jobs::is_catching_up`] and the
+//! [`JOBS_CATCH_UP`](crate::metrics::JOBS_CATCH_UP) gauge report it. Tune
+//! or turn it off with [`Jobs::catch_up`] and [`CatchUp`]:
+//!
+//! ```
+//! # use std::time::Duration;
+//! # use rda::jobs::{CatchUp, Jobs};
+//! # fn demo(store: rda::store::Store) {
+//! let jobs = Jobs::new(store).catch_up(CatchUp::new().rate(5, Duration::from_secs(1)));
+//! # let _ = jobs; }
+//! ```
+//!
+//! Fairness applies to the jobs a worker has claimed: in catch-up mode it
+//! claims a [window](CatchUp::window) of due jobs ahead (64 by default)
+//! and chooses among them. A partition whose backlog fills the whole
+//! window, ahead of every other partition's due jobs, still goes first
+//! until the others come into view; a larger window widens the view.
+//!
 //! # Late jobs
 //!
 //! A job can be picked up long after it was due: the bot was down, or
@@ -308,9 +338,12 @@
 
 mod bulk;
 mod cap;
+mod catch_up;
 mod counters;
 mod ctx;
 mod drain;
+#[cfg(not(target_arch = "wasm32"))]
+mod fair;
 mod manage;
 #[cfg(not(target_arch = "wasm32"))]
 mod pacer;
@@ -328,7 +361,6 @@ use std::hash::{BuildHasher, RandomState};
 use std::marker::PhantomData;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
-#[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -344,6 +376,7 @@ use tracing::Instrument as _;
 
 pub use self::bulk::{BulkProgress, Chunk, JobProgress};
 pub use self::cap::MAX_GLOBAL_LIMIT;
+pub use self::catch_up::CatchUp;
 pub use self::counters::JobCounters;
 pub use self::ctx::JobCtx;
 pub use self::drain::{Drain, DrainReport};
@@ -985,6 +1018,8 @@ struct Settings {
     shard_affine: bool,
     /// The global limits of running jobs, by queue.
     limits: HashMap<&'static str, u32>,
+    /// How the workers catch up when they fall behind, when set.
+    catch_up: Option<CatchUp>,
 }
 
 struct Shared {
@@ -1000,6 +1035,9 @@ struct Shared {
     metrics: std::sync::OnceLock<Arc<dyn rda_base::metrics::MetricsSink>>,
     /// How far the store's clock is from the local one.
     store_time: store_time::StoreTime,
+    /// How many workers of this process are in catch-up mode, by job
+    /// queue.
+    catching_up: Mutex<HashMap<String, usize>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1023,6 +1061,7 @@ impl Jobs {
                 shard_total: AtomicU32::new(0),
                 metrics: std::sync::OnceLock::new(),
                 store_time: store_time::StoreTime::default(),
+                catching_up: Mutex::default(),
             }),
             registry: Arc::default(),
             settings: Arc::default(),
@@ -1087,6 +1126,7 @@ impl Jobs {
         for (queue, limit) in &other.settings.limits {
             settings.limits.entry(queue).or_insert(*limit);
         }
+        settings.catch_up = settings.catch_up.or(other.settings.catch_up);
         base
     }
 
@@ -1201,6 +1241,53 @@ impl Jobs {
     /// The [global limit](Self::global_limit) of `queue`, if it has one.
     pub fn global_limit_of(&self, queue: &str) -> Option<u32> {
         self.settings.limits.get(queue).copied()
+    }
+
+    /// Sets how the workers of every queue behave when they fall behind
+    /// (default [`CatchUp::new`]); a worker's own
+    /// [`Worker::catch_up`] takes precedence. See
+    /// [catch-up and fairness](self#catch-up-and-fairness).
+    #[must_use]
+    pub fn catch_up(mut self, catch_up: CatchUp) -> Self {
+        Arc::make_mut(&mut self.settings).catch_up = Some(catch_up);
+        self
+    }
+
+    /// The [catch-up settings](Self::catch_up) the workers use unless told
+    /// otherwise.
+    pub fn catch_up_settings(&self) -> CatchUp {
+        self.settings.catch_up.unwrap_or_default()
+    }
+
+    /// Whether a worker of this process is in catch-up mode: it fell
+    /// behind its queue and paces job starts until it has caught up (see
+    /// [`CatchUp`]). A health check can report this as degraded rather
+    /// than failing: the bot works, but its jobs run late.
+    pub fn is_catching_up(&self) -> bool {
+        let catching_up = self
+            .shared
+            .catching_up
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        catching_up.values().any(|&workers| workers > 0)
+    }
+
+    /// Records that a worker of `queue` entered (`active`) or left catch-up
+    /// mode; returns whether any worker of the queue is in it now.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn set_catching_up(&self, queue: &str, active: bool) -> bool {
+        let mut catching_up = self
+            .shared
+            .catching_up
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let workers = catching_up.entry(queue.to_owned()).or_default();
+        if active {
+            *workers += 1;
+        } else {
+            *workers = workers.saturating_sub(1);
+        }
+        *workers > 0
     }
 
     /// Starts enqueueing a `job` run with `payload`: due at once unless

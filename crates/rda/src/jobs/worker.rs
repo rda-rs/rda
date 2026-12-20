@@ -17,9 +17,11 @@ use rda_store::{QueueStore, StoreError};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
 use tracing::Instrument as _;
 
+use super::catch_up::{Change, Governor};
+use super::fair::{Ready, Waiting};
 use super::settle::{self, Finished, Outcome, Start, Write};
 use super::{
-    DEFAULT_QUEUE, JobCtx, JobId, JobOptions, Jobs, cap, queues, random, span, store_time,
+    CatchUp, DEFAULT_QUEUE, JobCtx, JobId, JobOptions, Jobs, cap, queues, random, span, store_time,
 };
 use crate::interaction::ctx::States;
 use crate::unwind::CatchUnwind;
@@ -73,6 +75,16 @@ const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
 /// worker that claims the job afterwards does not run it alongside;
 /// the job runs again once its claim lapses.
 ///
+/// # Catch-up and fairness
+///
+/// When the oldest due job it claims has waited too long (twice the poll
+/// interval by default), for example after an outage, the worker enters
+/// catch-up mode: it paces job starts with a token bucket, claims a
+/// window of due jobs ahead and starts them partition by partition (see
+/// [`Schedule::partition`](super::Schedule::partition)), so one guild with
+/// a large backlog does not hold back the others. It leaves the mode once
+/// it has caught up. See [`CatchUp`] for the details and settings.
+///
 /// It also purges the store's expired key-value entries every hour
 /// ([`Store::purge_expired`](crate::store::Store::purge_expired)), and
 /// dead jobs older than the [`dead_retention`](Self::dead_retention), so
@@ -100,6 +112,8 @@ pub struct Worker {
     poll_interval: Duration,
     grace: Duration,
     dead_retention: Duration,
+    /// Its own catch-up settings, else those of its jobs.
+    catch_up: Option<CatchUp>,
     http: Http,
     states: States,
 }
@@ -143,6 +157,7 @@ impl Worker {
             poll_interval: Duration::from_secs(30),
             grace: Duration::from_secs(5),
             dead_retention: DEAD_RETENTION,
+            catch_up: None,
             http,
             states: States::default(),
         }
@@ -211,6 +226,15 @@ impl Worker {
         self
     }
 
+    /// Sets how this worker behaves when it falls behind its queue,
+    /// instead of the settings of its jobs
+    /// ([`Jobs::catch_up`]); see [`CatchUp`].
+    #[must_use]
+    pub fn catch_up(mut self, catch_up: CatchUp) -> Self {
+        self.catch_up = Some(catch_up);
+        self
+    }
+
     /// The shared values jobs reach with [`JobCtx::state`].
     pub(crate) fn states(mut self, states: States) -> Self {
         self.states = states;
@@ -231,6 +255,10 @@ impl Worker {
         // The store-wide housekeeping runs in the default queue's worker
         // only, so several workers of a process do not repeat it.
         let housekeeper = self.queue == DEFAULT_QUEUE && self.shard.is_none();
+        let catch_up = self
+            .catch_up
+            .unwrap_or_else(|| self.jobs.catch_up_settings());
+        let governor = Governor::new(catch_up, self.poll_interval, self.http.global_limit());
         let mut pool = Pool {
             worker: &self,
             name,
@@ -239,6 +267,8 @@ impl Worker {
             queues: Arc::clone(self.jobs.store().queues()),
             tasks: JoinSet::new(),
             running: HashMap::new(),
+            ready: Ready::default(),
+            governor,
             runs: 0,
             stopping: false,
             slots: self.jobs.global_limit_of(&self.queue).map(|limit| {
@@ -306,7 +336,8 @@ impl Worker {
                     }
                 }
             }
-            if !pool.running.is_empty() {
+            // Claims of running and of waiting jobs need renewing.
+            if !pool.running.is_empty() || !pool.ready.is_empty() {
                 wake = wake.min(next_beat);
             }
             wake = wake.min(next_purge);
@@ -345,6 +376,7 @@ impl fmt::Debug for Worker {
             .field("poll_interval", &self.poll_interval)
             .field("shutdown_grace", &self.grace)
             .field("dead_retention", &self.dead_retention)
+            .field("catch_up", &self.catch_up)
             .finish_non_exhaustive()
     }
 }
@@ -360,6 +392,11 @@ struct Pool<'a> {
     /// Each task ends with its job, its run number and how it went.
     tasks: JoinSet<(JobId, u64, Outcome)>,
     running: HashMap<JobId, Running>,
+    /// Claimed jobs waiting to start: the look-ahead window of catch-up
+    /// mode, started fairly across partitions.
+    ready: Ready,
+    /// Decides when the worker is behind and paces starts then.
+    governor: Governor,
     /// How many runs were started, for [`Running::run`].
     runs: u64,
     stopping: bool,
@@ -388,8 +425,9 @@ impl Pool<'_> {
         store_time.observe(&*self.clock, sent, store_now);
     }
 
-    /// Claims and starts due jobs for the free slots; returns when the
-    /// next job is due if a slot is still free.
+    /// Claims due jobs for the free slots (and, in catch-up mode, a window
+    /// ahead) and starts as many as the slots and the catch-up pace allow;
+    /// returns when to look again if a slot is still free.
     async fn fill(&mut self) -> Result<Option<Mono>, StoreError> {
         let mut free = self.worker.concurrency - self.running.len();
         if self.slots.is_some() {
@@ -398,18 +436,50 @@ impl Pool<'_> {
                 Err(wake) => return Ok(wake),
             }
         }
+        let want = self.governor.window(free).saturating_sub(self.ready.len());
+        if want > 0
+            && let Err(error) = self.claim(want).await
+        {
+            self.trim_slots().await;
+            return Err(error);
+        }
+        self.pace();
+        let now = self.clock.mono();
+        let start = self.governor.take(free.min(self.ready.len()), now);
+        let store_now = self.store_now();
+        for _ in 0..start {
+            let Some(Waiting { claim, renewed }) = self.ready.next(store_now) else {
+                break;
+            };
+            self.start(claim, renewed).await;
+        }
+        self.trim_slots().await;
+        if self.running.len() >= self.worker.concurrency {
+            return Ok(None);
+        }
+        if !self.ready.is_empty() {
+            // Due jobs wait for the catch-up pace.
+            return Ok(Some(self.governor.next_token()));
+        }
+        let Some(due) = self.queues.next_due(&self.store_queue).await? else {
+            return Ok(None);
+        };
+        // Due times are store times; the wait is measured on the local
+        // monotonic clock.
+        let wait = due
+            .checked_duration_since(self.store_now())
+            .unwrap_or_default();
+        Ok(Some(self.clock.mono() + wait))
+    }
+
+    /// Claims up to `max` due jobs into the ready buffer; a job that is
+    /// still running here is adopted at once (see [`start`](Self::start)).
+    async fn claim(&mut self, max: usize) -> Result<(), StoreError> {
         let sent = self.clock.mono();
         let claimed = self
             .queues
-            .claim(&self.store_queue, &self.name, free, self.worker.visibility)
-            .await;
-        let claimed = match claimed {
-            Ok(claimed) => claimed,
-            Err(error) => {
-                self.trim_slots().await;
-                return Err(error);
-            }
-        };
+            .claim(&self.store_queue, &self.name, max, self.worker.visibility)
+            .await?;
         if let Some(first) = claimed.first() {
             self.observe(sent, first.locked_until);
         }
@@ -427,21 +497,47 @@ impl Pool<'_> {
         for claim in claimed {
             let claimed_at = store_time::claimed_at(&claim, self.worker.visibility);
             settle::observe_lag(self.sink(), &self.worker.queue, &claim, claimed_at);
-            self.start(claim, sent).await;
+            if self.running.contains_key(&claim.id) {
+                self.start(claim, sent).await;
+            } else {
+                self.ready.push(claim, sent);
+            }
         }
-        self.trim_slots().await;
-        if self.running.len() >= self.worker.concurrency {
-            return Ok(None);
-        }
-        let Some(due) = self.queues.next_due(&self.store_queue).await? else {
-            return Ok(None);
-        };
-        // Due times are store times; the wait is measured on the local
-        // monotonic clock.
-        let wait = due
-            .checked_duration_since(self.store_now())
+        Ok(())
+    }
+
+    /// Updates the catch-up mode from the lag of the longest-waiting
+    /// claimed job (none: nothing is due, no lag), and reports a change.
+    fn pace(&mut self) {
+        let lag = self
+            .ready
+            .oldest_due()
+            .and_then(|due| self.store_now().checked_duration_since(due))
             .unwrap_or_default();
-        Ok(Some(self.clock.mono() + wait))
+        let Some(change) = self.governor.observe(lag, self.clock.mono()) else {
+            return;
+        };
+        let queue = &self.worker.queue;
+        let active = change == Change::Started;
+        match change {
+            Change::Started => tracing::info!(
+                queue,
+                shard = self.worker.shard,
+                ?lag,
+                threshold = ?self.governor.threshold(),
+                "the job queue is behind; catching up at a paced rate, partition by partition"
+            ),
+            Change::Finished => tracing::info!(
+                queue,
+                shard = self.worker.shard,
+                ?lag,
+                "the job queue has caught up"
+            ),
+        }
+        let any = self.worker.jobs.set_catching_up(queue, active);
+        if let Some(sink) = self.sink() {
+            sink.set(metrics::JOBS_CATCH_UP, &[queue], f64::from(u8::from(any)));
+        }
     }
 
     /// Takes slots of the queue's global limit for up to `free` more jobs,
@@ -449,13 +545,17 @@ impl Pool<'_> {
     /// none, when to look again.
     async fn take_slots(&mut self, free: usize) -> Result<Result<usize, Option<Mono>>, StoreError> {
         let now = self.store_now();
-        match self.queues.next_due(&self.store_queue).await? {
-            None => return Ok(Err(None)),
-            Some(due) if due > now => {
-                let wait = due.checked_duration_since(now).unwrap_or_default();
-                return Ok(Err(Some(self.clock.mono() + wait)));
+        // Claimed jobs waiting to start need slots whatever the store
+        // holds.
+        if self.ready.is_empty() {
+            match self.queues.next_due(&self.store_queue).await? {
+                None => return Ok(Err(None)),
+                Some(due) if due > now => {
+                    let wait = due.checked_duration_since(now).unwrap_or_default();
+                    return Ok(Err(Some(self.clock.mono() + wait)));
+                }
+                Some(_) => {}
             }
-            Some(_) => {}
         }
         let running = self.running.len();
         let start = random((self.name.as_str(), self.clock.mono()));
@@ -488,7 +588,8 @@ impl Pool<'_> {
     }
 
     /// Starts a claimed job in its own task, or settles it at once when it
-    /// cannot run here. `sent` is when the claim request was sent.
+    /// cannot run here. `sent` is when the request of its claim, or of the
+    /// last renewal while it waited, was sent.
     async fn start(&mut self, claim: ClaimedJob, sent: Mono) {
         if let Some(run) = self.running.get_mut(&claim.id) {
             // The claim of a job still running here lapsed (renewals failed,
@@ -685,6 +786,41 @@ impl Pool<'_> {
         }
         self.stop_over_limit();
         self.trim_slots().await;
+        self.renew_ready().await;
+    }
+
+    /// Renews the claims of the jobs waiting in the ready buffer. A job
+    /// whose claim was lost, or could not be renewed for [`FENCE_FIFTHS`]
+    /// of the visibility, leaves the buffer without a write: once its
+    /// claim lapses it is due again, for this worker or another.
+    async fn renew_ready(&mut self) {
+        let visibility = self.worker.visibility;
+        let fence = visibility / 5 * FENCE_FIFTHS;
+        let mut dropped = Vec::new();
+        for waiting in self.ready.iter_mut() {
+            let sent = self.clock.mono();
+            let deadline = waiting.renewed.saturating_add(fence);
+            let result = tokio::select! {
+                biased;
+                result = self.queues.heartbeat(&waiting.claim, visibility) => result,
+                () = self.clock.sleep_until(deadline) => Err(StoreError::unavailable(
+                    "the store did not answer a claim renewal in time",
+                )),
+            };
+            match result {
+                Ok(_) => waiting.renewed = sent,
+                Err(error) => {
+                    let unrenewed = self.clock.mono().saturating_duration_since(waiting.renewed);
+                    if error.is_conflict() || unrenewed >= fence {
+                        tracing::debug!(job = %waiting.claim.id, %error, "dropping a claimed job that waited to start; its claim was lost or could not be renewed");
+                        dropped.push(waiting.claim.id);
+                    }
+                }
+            }
+        }
+        for id in dropped {
+            self.ready.remove(id);
+        }
     }
 
     /// Stops the most recently started jobs beyond the queue slots the
@@ -731,6 +867,19 @@ impl Pool<'_> {
     /// period, then puts the rest back on the queue.
     async fn drain(&mut self, beat: Duration) {
         self.stopping = true;
+        // Claimed jobs that never started go back as they were, due at
+        // the same time and without using an attempt.
+        for waiting in self.ready.take_all() {
+            let retry = Retry::at(waiting.claim.due_at).refund();
+            self.write(&waiting.claim, Write::Release(retry)).await;
+        }
+        if self.governor.is_active() {
+            let queue = &self.worker.queue;
+            let any = self.worker.jobs.set_catching_up(queue, false);
+            if let Some(sink) = self.sink() {
+                sink.set(metrics::JOBS_CATCH_UP, &[queue], f64::from(u8::from(any)));
+            }
+        }
         for run in self.running.values() {
             run.stop.cancel();
         }

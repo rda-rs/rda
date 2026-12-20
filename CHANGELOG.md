@@ -10,6 +10,22 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Job workers catch up after an outage without flooding Discord: when
+  the oldest due job has waited longer than twice the poll interval, a
+  worker enters catch-up mode, starts jobs through a token bucket (20
+  per second by default, held to half of the REST budget's background
+  share) and claims a window of due jobs ahead that it starts partition
+  by partition in turn, so one guild's backlog does not hold back the
+  others. It leaves the mode once it has caught up. Configure it with
+  `Jobs::catch_up` or `Worker::catch_up` and `CatchUp` (`lag`, `rate`,
+  `burst`, `window`, `follow_rest_budget`, `disabled`); watch it with
+  `Jobs::is_catching_up` and the `rda_jobs_catch_up{queue}` gauge.
+- `Schedule::partition` puts a job in a fairness partition; jobs
+  enqueued with `Schedule::guild` are in their guild's partition. The
+  partition is saved in the job's envelope as `"p"`; jobs saved
+  without one read as before.
+- `Http::global_limit` returns the client's share of the global rate
+  limit in requests per second.
 - Every REST pager (`guild_members`, `guild_bans`, `channel_messages`,
   the archived thread lists, `entitlements`, `scheduled_event_users`,
   `answer_voters`, `reaction_users`, `pins` and the audit log) takes
