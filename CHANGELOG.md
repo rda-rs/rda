@@ -35,6 +35,46 @@ All crates in the workspace share one version and one changelog.
   interaction responses still pass no breaker. New metrics
   `rda_rest_gateway_only_queued` and
   `rda_rest_gateway_only_dropped_total{reason}`.
+- Shards split across processes reshard together when the processes
+  share a store (Redis or PostgreSQL). A 4011 close no longer stops such
+  a client: it asks for a new shard generation in the store, every
+  process starts its shard range scaled to the new count while its old
+  shards keep serving (the new shards fill the cache, their events and
+  interactions are withheld), and all processes cut over once every new
+  shard is connected, keeping their old shards five seconds longer. A
+  preparation that misses its deadline is given up and asked for again.
+  A process started after a reshard scales its configured range to the
+  current generation. Persisted sessions still make 4011 fatal.
+
+- `rda_gateway::persist::generation`: the process side of resharding
+  across processes. `next_total` and `preparation_lead` size the next
+  shard generation and its deadline from the identify pacing, `rescale`
+  derives the part of the new generation a process runs from its
+  current shard range (processes splitting the old count split the new
+  one the same way without talking to each other), and
+  `GenerationWatch` follows the shared generation record and gives up a
+  preparation past its deadline. New metrics
+  `rda_gateway_shard_generation` and `rda_gateway_reshards_total{outcome}`.
+
+- The processes of a bot that share a store (Redis or PostgreSQL) share
+  one daily session start count: `rda_store::identify::SessionStartLedger`
+  keeps it, and `SessionStartGate::ledger` makes the gate record every
+  answer of `GET /gateway/bot`, read the shared count before a shard
+  takes a start or a mass identify is checked, and spend each start
+  there too. The client attaches it when its store is shared, and
+  `rda-proxy gateway` always does. A process now sees the starts of the
+  others at once; when the store is unreachable it counts locally as
+  before.
+
+- `rda_store::generation`: the shard generation record through which the
+  processes of a bot agree on its shard count. `GenerationStore` requests
+  the next generation (one compare-and-set wins when several processes
+  ask at once), collects ready reports from the processes running its
+  shards, cuts over in the write that makes every shard ready, and gives
+  up a preparation after its deadline. It works on every `Kv` backend.
+  `SessionStore::generation(g)` scopes session records and leases to one
+  generation, so the shards of an old and a new generation never share a
+  lease; generation 0 keeps the existing keys.
 
 - Downloads from Discord's CDN (`Http::download` and the attachment
   helpers built on it) pass a circuit breaker of their own,

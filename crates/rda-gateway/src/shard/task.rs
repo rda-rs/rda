@@ -600,8 +600,13 @@ async fn acquire_identify(
             .acquire(number)
             .await
             .map_err(|_| IdentifyBlocked::Queue)?;
+        // The other processes' starts, when the count is shared.
+        starts.sync().await;
         match starts.take(number) {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                starts.spend_shared().await;
+                return Ok(());
+            }
             // Other shards took the last starts while this one queued.
             Err(StartRefused::Exhausted { .. }) => {}
             Err(StartRefused::ReserveReached { reset_after }) => {

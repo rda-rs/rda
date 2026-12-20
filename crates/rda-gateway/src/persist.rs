@@ -25,6 +25,10 @@
 //!
 //! If Discord no longer knows the session (the window passed), it answers
 //! with an invalid session and the shard identifies as usual.
+//!
+//! [`generation`] holds the process side of resharding a bot whose shards
+//! run in several processes: they agree on a new shard generation through
+//! their shared store.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -36,6 +40,8 @@ use rda_store::session::SessionRecord;
 
 use crate::pipeline::watermark::Watermark;
 use crate::shard::session::ShardId;
+
+pub mod generation;
 
 /// How old a saved session may be and still be resumed: 2 minutes.
 ///

@@ -295,13 +295,59 @@ daily session start (see [session starts](#session-starts)): if the new
 generation would leave less than the reserve, the client stops with an
 error instead of starting it.
 
-With a shard range (shards split across processes) or persisted
-sessions, 4011 stays fatal: `run` returns an error, and the processes
-must be restarted with the new shard count (as with the gateway proxy,
-whose shard ranges are fixed). `ClientBuilder::auto_reshard(false)`
-makes it fatal always. The broker partitions of a split deployment do
-not depend on the shard count, so workers are not affected by a
-reshard of the gateway proxy.
+### Resharding across processes
+
+When the shards are split across processes (each runs a shard range)
+and the processes share a store (Redis or PostgreSQL), they reshard
+together. They agree on a *shard generation* through one entry in the
+store (`rda:shard-generation`): generation 0 is the configured shard
+count, and every reshard adds one.
+
+1. The process whose shard got 4011 reads the recommended count and
+   asks for the next generation in the store. If several processes ask
+   at once, one request wins and the others join it. The closed shard
+   stays stopped: its guilds receive nothing until the cut-over.
+2. Every process sees the request within a second and starts its part
+   of the new generation: its shard range scaled to the new count (a
+   process running `0..8/16` runs `0..16/32` after a reshard to 32), so
+   the processes split the new shards between them without further
+   setup. The new shards identify through the shared identify queue and
+   fill the cache, but their events reach no handler yet, and their
+   interactions are left to the old shards: the old generation keeps
+   serving.
+3. Once all of its new shards received `READY`, a process reports them
+   ready in the store. The report that completes the new generation
+   cuts over.
+4. Every process sees the cut-over within a second, hands its events to
+   the new shards, moves commands, health and jobs to them, and keeps
+   its old shards running for 5 more seconds before closing them, so
+   that no event falls between two processes switching at slightly
+   different moments.
+
+Within one process, an event both generations deliver is handled once,
+as above. Across processes it may be handled twice during those
+5 seconds: a guild's old shard can run in one process and its new shard
+in another. Keep handlers idempotent where that matters (most Discord
+actions are). A new generation that is not ready in time (twice what
+the identify pacing needs, at least two minutes; for example because a
+process crashed) is given up, and the process with the closed shard
+asks again. If the new shards of this process would leave less than the
+session start reserve, it stops with an error instead of asking.
+
+A process that restarts later reads the current generation and scales
+its configured range the same way, so the configuration does not change
+after a reshard. All processes of a bot must run a version that knows
+shard generations. `rda_gateway_shard_generation` shows the generation a
+process serves, and `rda_gateway_reshards_total{outcome}` counts
+`requested`, `cut_over` and `aborted`.
+
+With a shard range and no shared store, or with persisted sessions,
+4011 stays fatal: `run` returns an error, and the processes must be
+restarted with the new shard count (as with the gateway proxy, whose
+shard ranges are fixed). `ClientBuilder::auto_reshard(false)` makes it
+fatal always. The broker partitions of a split deployment do not depend
+on the shard count, so workers are not affected by a reshard of the
+gateway proxy.
 
 ## Choosing a store
 
@@ -1060,11 +1106,25 @@ anyway, down to the last start; use it only when you know the limit
 will last, for example right after it reset. `rda_gateway_session_starts_remaining`
 shows the count; alert well before it reaches the reserve.
 
-Raise the reserve with `ClientBuilder::session_start_reserve(n)` when
-several processes run shard ranges of one bot and may start at the same
-moment: each counts only its own starts until it reads the limit again,
-so they can see the full count at once. A reserve of 0 lets every start
-be used, like `allow_mass_identify()`. The size stays when the client
+With a store that several processes share (Redis or PostgreSQL), the
+processes of one bot share one count too. Each process writes every
+answer of `GET /gateway/bot` it reads into the store, reads the shared
+count before one of its shards takes a start and before it checks a
+start-up or a new generation, and takes every start of its own from the
+shared count as well. A process therefore sees the starts of the other
+processes at once, not only when it next reads the limit. The shared
+count is one entry (`rda:session-starts`) that expires a day after the
+limit resets. When the store cannot be reached, each process goes on
+with its own count and logs a warning; the store never keeps a shard
+from identifying. Two processes may still read the same count a moment
+before both take a start from it, which the reserve covers.
+
+Without a shared store, raise the reserve with
+`ClientBuilder::session_start_reserve(n)` when several processes run
+shard ranges of one bot and may start at the same moment: each counts
+only its own starts until it reads the limit again, so they can see the
+full count at once. A reserve of 0 lets every start be used, like
+`allow_mass_identify()`. The size stays when the client
 [reshards](#resharding).
 
 A bot whose `#[rda::main]` returns this error exits with code 75
@@ -1074,8 +1134,10 @@ again; let it back off, or alert on the exit code.
 
 `rda-proxy gateway` counts the starts of its shards the same way (from
 its own `GET /gateway/bot`; not with `--gateway-url`, which skips that
-request), refuses to start a shard range whose identifies would use the
-reserve, and stops when a shard does. It then exits with code 75. Its
+request), shares the count with the bot's other processes through its
+Redis store like a client with a shared store, refuses to start a shard
+range whose identifies would use the reserve, and stops when a shard
+does. It then exits with code 75. Its
 `--allow-mass-identify on` (`RDA_PROXY_ALLOW_MASS_IDENTIFY`) and
 `--session-start-reserve <N>` (`RDA_PROXY_SESSION_START_RESERVE`) do what
 the two builder methods do, and its `/metrics` shows
@@ -1281,6 +1343,8 @@ What the bot exports, and where each value comes from:
 | | `rda_gateway_oversized_total{event}` | per gateway message dropped for being larger than the message limit (`event` is `unknown` for compressed messages, whose contents are not kept); the event is lost |
 | | `rda_gateway_guild_oversized_repeated_total{shard}` | once each time a guild's `GUILD_CREATE` is lost (too large, or did not parse) for the third time in a row; the count is per guild across all the process's shards and survives a reshard, and `shard` is the shard of the third loss. The guild is fetched over REST each time and stays `Partial` |
 | | `rda_gateway_session_starts_remaining` | from `GET /gateway/bot`, then on every IDENTIFY and refresh |
+| | `rda_gateway_shard_generation` | the shard generation the process serves, when it reshards together with other processes; set at start-up (generation above 0) and at every cut-over |
+| | `rda_gateway_reshards_total{outcome}` | resharding across processes: `requested` (this process asked for a new generation), `cut_over`, `aborted` (a generation it prepared was given up) |
 | Process | `rda_build_info{version,features}`, `rda_fatal_state{reason}`, `rda_degraded_mode{mode}`, `rda_clock_skew_seconds` | at start-up, on a fatal stop, on each scrape |
 | REST | `rda_rest_requests_total{route,method,status}`, `rda_rest_request_duration_seconds{route}`, `rda_rest_ratelimit_wait_seconds{priority}`, `rda_rest_429_total{scope}`, `rda_cloudflare_ban_total`, `rda_rest_retries_total`, `rda_rest_timeouts_total` | per request |
 | | `rda_rest_invalid_requests_window` | on each scrape |

@@ -1497,3 +1497,37 @@ mod projection {
         cleanup(&url, &prefix).await;
     }
 }
+
+#[tokio::test]
+async fn processes_agree_on_shard_generations() {
+    use rda_store::generation::{GenerationRecord, GenerationStore};
+    let Some(url) = url() else { return };
+    let prefix = prefix("generation");
+    let connect = || RedisStore::builder(&url).prefix(&prefix).connect();
+    let one = GenerationStore::new(Arc::new(connect().await.unwrap()));
+    let two = GenerationStore::new(Arc::new(connect().await.unwrap()));
+    let seen = one.load(4).await.unwrap();
+    let (first, second) = tokio::join!(
+        one.request(&seen, 8, secs(300)),
+        two.request(&seen, 12, secs(300)),
+    );
+    let (first, second) = (first.unwrap(), second.unwrap());
+    assert!(first.changed ^ second.changed, "exactly one request wins");
+    let total = two.load(4).await.unwrap().next.unwrap().total;
+    let slices: Vec<_> = (0..total)
+        .step_by(2)
+        .map(|start| {
+            let store = if start % 4 == 0 {
+                one.clone()
+            } else {
+                two.clone()
+            };
+            tokio::spawn(async move { store.mark_ready(1, start, start + 2).await })
+        })
+        .collect();
+    for slice in slices {
+        slice.await.unwrap().unwrap();
+    }
+    assert_eq!(one.load(4).await.unwrap(), GenerationRecord::new(1, total));
+    cleanup(&url, &prefix).await;
+}

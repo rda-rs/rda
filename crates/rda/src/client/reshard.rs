@@ -24,10 +24,12 @@
 //!    position of the old one.
 
 use std::collections::HashSet;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rda_gateway::dispatch::Dispatch;
+use rda_base::metrics::MetricsSink as _;
+use rda_gateway::dispatch::{Dispatch, Envelope, Overflow};
+use rda_gateway::persist::generation::next_total;
 use rda_gateway::pipeline::process;
 use rda_gateway::shard::close::FatalReason;
 use rda_gateway::shard::control::{self, ShardHandle};
@@ -112,9 +114,47 @@ impl Launcher {
         filter: Arc<dyn FrameFilter>,
         configure: &mut dyn FnMut(u32, &mut ShardOptions),
     ) -> Generation {
+        self.launch_with(number, range, filter, None, configure)
+    }
+
+    /// Starts generation `number` with the shards of `range` *held*: they
+    /// connect and their events reach the cache, but no handler, until the
+    /// returned watch is [released](ReadyWatch::release). The watch also
+    /// tells when every shard of `range` received `READY`. Used when the
+    /// shards of a bot run in several processes, so the old generation of
+    /// another process serves a guild until every process cuts over.
+    pub(super) fn launch_held(
+        &self,
+        number: u64,
+        range: ShardRange,
+    ) -> (Generation, Arc<ReadyWatch>) {
+        let hold = Arc::new(AtomicBool::new(false));
+        let watch = Arc::new(ReadyWatch::new(
+            self.overlap.clone(),
+            range.end() - range.start(),
+            Some(Arc::clone(&hold)),
+        ));
+        let generation = self.launch_with(
+            number,
+            range,
+            Arc::clone(&watch) as Arc<dyn FrameFilter>,
+            Some(hold),
+            &mut |_, _| {},
+        );
+        (generation, watch)
+    }
+
+    fn launch_with(
+        &self,
+        number: u64,
+        range: ShardRange,
+        filter: Arc<dyn FrameFilter>,
+        hold: Option<Arc<AtomicBool>>,
+        configure: &mut dyn FnMut(u32, &mut ShardOptions),
+    ) -> Generation {
         let total = range.total();
         let cancel = self.stop.child();
-        let executor = self.observed(number);
+        let executor = self.observed(number, hold);
         let mut handles = Vec::with_capacity(usize::try_from(total).unwrap_or(0));
         for shard in 0..total {
             if !range.contains(shard) {
@@ -145,7 +185,7 @@ impl Launcher {
         filter: Arc<dyn FrameFilter>,
         configure: &mut dyn FnMut(u32, &mut ShardOptions),
     ) -> ShardHandle {
-        let executor = self.observed(generation.number);
+        let executor = self.observed(generation.number, None);
         self.spawn(
             generation.number,
             generation.range.total(),
@@ -158,12 +198,20 @@ impl Launcher {
     }
 
     /// The event dispatcher as generation `number` sees it: behind the
-    /// health monitor.
-    fn observed(&self, number: u64) -> Option<Arc<dyn Dispatch>> {
+    /// health monitor, and withholding every event while `hold` is not
+    /// set.
+    fn observed(&self, number: u64, hold: Option<Arc<AtomicBool>>) -> Option<Arc<dyn Dispatch>> {
         self.executor.clone().map(|dispatch| -> Arc<dyn Dispatch> {
+            let inner: Arc<dyn Dispatch> = match hold {
+                Some(released) => Arc::new(Held {
+                    inner: dispatch,
+                    released,
+                }),
+                None => dispatch,
+            };
             Arc::new(crate::health::Observed {
                 monitor: Arc::clone(&self.inner.health),
-                inner: dispatch,
+                inner,
                 generation: Some((number, Arc::clone(&self.current))),
             })
         })
@@ -246,6 +294,36 @@ impl Launcher {
         handle
     }
 
+    /// Makes `generation` the one the client serves: commands and voice go
+    /// to its shards, the health monitor follows them, and shard-affine
+    /// jobs follow its shard count (the old generation had `old_total`
+    /// shards; its job workers stay for jobs queued under its count). The
+    /// caller then stops the old generation.
+    pub(super) fn install(&self, generation: &mut Generation, old_total: u32, http: &Http) {
+        let inner = &self.inner;
+        let range = generation.range;
+        self.current.store(generation.number, Ordering::Release);
+        inner.health.reshard(range.shards());
+        *inner.shards.lock().unwrap_or_else(PoisonError::into_inner) =
+            std::mem::take(&mut generation.handles);
+        if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
+            jobs.set_shard_total(range.total());
+            for worker in jobs.workers(old_total..range.total(), http) {
+                let worker = worker.states(inner.router.states());
+                let stop = self.stop.clone();
+                // Tracked: shutdown waits for the running jobs.
+                let _ = self
+                    .tracker
+                    .spawn(async move { worker.run(stop.cancelled()).await });
+            }
+        }
+        inner.metrics.registry.set(
+            rda_base::metrics::GATEWAY_SHARD_GENERATION,
+            &[],
+            generation.number as f64,
+        );
+    }
+
     /// Reads the shard count Discord recommends now, starts generation
     /// `number` with it next to the running one (of `old` shards) and
     /// returns it once each of its shards received `READY`; see the
@@ -288,7 +366,7 @@ impl Launcher {
         );
         self.overlap.open();
         let range = ShardRange::full(total).expect("a shard count of at least one");
-        let watch = Arc::new(ReadyWatch::new(self.overlap.clone(), total));
+        let watch = Arc::new(ReadyWatch::new(self.overlap.clone(), total, None));
         let generation = self.launch(
             number,
             range,
@@ -300,39 +378,53 @@ impl Launcher {
     }
 }
 
-/// The shard count of the next generation: Discord's recommendation, at
-/// least one more than `old`, rounded up to a multiple of `multiple`
-/// (large bot sharding).
-pub(super) fn next_total(old: u32, recommended: u32, multiple: Option<u32>) -> u32 {
-    let total = recommended.max(old.saturating_add(1));
-    match multiple.filter(|&multiple| multiple > 1) {
-        Some(multiple) => total.div_ceil(multiple).saturating_mul(multiple),
-        None => total,
-    }
-}
-
 /// The overlap filter of a new generation that also notices when each of
 /// its shards received `READY`.
+///
+/// A held generation's watch (with `hold`) passes every dispatch on but
+/// `INTERACTION_CREATE` until it is [released](Self::release): the
+/// pipeline fills the cache while the dispatcher withholds the events
+/// (see [`Held`]), and an interaction is answered by the generation that
+/// serves its guild. The overlap only sees the generation's frames once
+/// it is released, so a withheld copy never suppresses the copy the
+/// serving generation delivers.
 #[derive(Debug)]
-struct ReadyWatch {
+pub(super) struct ReadyWatch {
     overlap: Overlap,
     total: usize,
     ready: Mutex<HashSet<u32>>,
     notify: Notify,
+    hold: Option<Arc<AtomicBool>>,
 }
 
 impl ReadyWatch {
-    fn new(overlap: Overlap, total: u32) -> Self {
+    /// A watch for `total` shards; with `hold`, held until it is set.
+    fn new(overlap: Overlap, total: u32, hold: Option<Arc<AtomicBool>>) -> Self {
         Self {
             overlap,
             total: usize::try_from(total).unwrap_or(usize::MAX),
             ready: Mutex::default(),
             notify: Notify::new(),
+            hold,
         }
     }
 
+    /// Lets a held generation's events through to the handlers.
+    pub(super) fn release(&self) {
+        if let Some(hold) = &self.hold {
+            hold.store(true, Ordering::Release);
+        }
+    }
+
+    /// Whether the generation is held.
+    fn held(&self) -> bool {
+        self.hold
+            .as_ref()
+            .is_some_and(|hold| !hold.load(Ordering::Acquire))
+    }
+
     /// Waits until every shard received `READY`.
-    async fn all_ready(&self) {
+    pub(super) async fn all_ready(&self) {
         loop {
             let notified = self.notify.notified();
             if self
@@ -351,31 +443,43 @@ impl ReadyWatch {
 
 impl FrameFilter for ReadyWatch {
     fn admit(&self, shard: u32, frame: &[u8]) -> bool {
+        let name = peek(frame)
+            .ok()
+            .and_then(|envelope| envelope.event_name(frame));
         // discord: discord-api-docs developers/events/gateway.mdx: READY
         // is the first dispatch of a new session.
-        let is_ready = peek(frame)
-            .ok()
-            .and_then(|envelope| envelope.event_name(frame).map(|name| name == b"READY"))
-            .unwrap_or(false);
+        let is_ready = name == Some(b"READY".as_slice());
         if is_ready {
             let mut ready = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
             if ready.insert(shard) && ready.len() >= self.total {
                 self.notify.notify_waiters();
             }
         }
+        if self.held() {
+            return name != Some(b"INTERACTION_CREATE".as_slice());
+        }
         self.overlap.admit(shard, frame)
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The dispatcher of a held generation: drops every event (completing its
+/// sequence number) until `released` is set, then passes them on.
+struct Held {
+    inner: Arc<dyn Dispatch>,
+    released: Arc<AtomicBool>,
+}
 
-    #[test]
-    fn the_next_shard_count_grows_and_respects_the_multiple() {
-        assert_eq!(next_total(2, 4, None), 4);
-        assert_eq!(next_total(4, 4, None), 5, "Discord's count is not enough");
-        assert_eq!(next_total(16, 20, Some(16)), 32);
-        assert_eq!(next_total(1, 1, Some(1)), 2);
+impl Dispatch for Held {
+    fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
+        if self.released.load(Ordering::Acquire) {
+            return self.inner.try_dispatch(envelope);
+        }
+        // Withheld: the generation serving the guild dispatches it.
+        drop(envelope);
+        Ok(())
+    }
+
+    fn abandon_heaviest_key(&self) -> usize {
+        self.inner.abandon_heaviest_key()
     }
 }

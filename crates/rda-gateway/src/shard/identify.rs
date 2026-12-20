@@ -14,7 +14,7 @@ use std::time::Duration;
 use rda_base::metrics::{self, MetricsSink};
 use rda_base::time::{Clock, Mono};
 use rda_model::gateway::GatewayBotSessionStartLimit;
-use rda_store::identify::IDENTIFY_INTERVAL;
+use rda_store::identify::{IDENTIFY_INTERVAL, SessionStartCount, SessionStartLedger};
 
 use super::close::FatalReason;
 use crate::rest::GatewayRest;
@@ -99,6 +99,16 @@ impl SessionStarts {
         ));
         self.fetched_at = now;
         self.max_concurrency = u16::try_from(limit.max_concurrency.max(1)).unwrap_or(u16::MAX);
+    }
+
+    /// Takes over a count another process shared: `remaining` of `total`
+    /// starts, resetting `reset_after` from `now`. Unlike
+    /// [`update`](Self::update), it does not count as a fetch, so the
+    /// refresh schedule stays as it was.
+    pub fn adopt(&mut self, remaining: u32, total: u32, reset_after: Duration, now: Mono) {
+        self.remaining = remaining;
+        self.total = total;
+        self.resets_at = now.saturating_add(reset_after);
     }
 
     /// Session starts left, as counted locally.
@@ -227,10 +237,11 @@ impl SessionStarts {
 /// - With no start left at all, a single shard waits until the limit
 ///   resets, offline, and identifies then.
 ///
-/// The count is per process. Several processes running shard ranges of
-/// one bot each count their own starts and see the others' only when they
-/// refresh, so the reserve, sized on the bot's whole shard count, is what
-/// keeps them apart between refreshes.
+/// The count is per process unless a [ledger](Self::ledger) shares it.
+/// Without one, several processes running shard ranges of one bot each
+/// count their own starts and see the others' only when they refresh, so
+/// the reserve, sized on the bot's whole shard count, is what keeps them
+/// apart between refreshes.
 pub struct SessionStartGate {
     clock: Arc<dyn Clock>,
     state: Mutex<GateState>,
@@ -239,6 +250,8 @@ pub struct SessionStartGate {
     rest: Option<Arc<dyn GatewayRest>>,
     metrics: Option<Arc<dyn MetricsSink>>,
     allow_mass_identify: bool,
+    /// The count shared with the bot's other processes.
+    ledger: Option<SessionStartLedger>,
 }
 
 #[derive(Debug)]
@@ -289,7 +302,34 @@ impl SessionStartGate {
             rest: None,
             metrics: None,
             allow_mass_identify: false,
+            ledger: None,
         }
+    }
+
+    /// Shares the count with the bot's other processes through `ledger`,
+    /// which must live in a store every process uses (Redis, Postgres).
+    ///
+    /// Without a ledger, each process counts only the starts of its own
+    /// shards and sees the others' when it next reads
+    /// `GET /gateway/bot`. With one:
+    ///
+    /// - every answer of `GET /gateway/bot` this gate reads is recorded in
+    ///   the ledger, for every process;
+    /// - before a shard takes a start, and before
+    ///   [`sync`](Self::sync) checks a mass identify, the gate takes over
+    ///   the shared count; every start a shard takes is spent in the
+    ///   ledger too.
+    ///
+    /// The ledger is consulted after the identify queue let the shard
+    /// through, so a shard refused for the reserve never holds a bucket's
+    /// turn. Two processes can still read the same count a moment before
+    /// both spend from it; the reserve covers that. When the store cannot
+    /// be reached, the gate goes on with its local count and logs a
+    /// warning: the store never keeps a shard from identifying.
+    #[must_use]
+    pub fn ledger(mut self, ledger: SessionStartLedger) -> Self {
+        self.ledger = Some(ledger);
+        self
     }
 
     /// Refreshes the count through `rest`. Without it the count is never
@@ -381,6 +421,72 @@ impl SessionStartGate {
         self.report(remaining);
     }
 
+    /// Takes over the count the bot's other processes share through the
+    /// [ledger](Self::ledger), if one is attached and holds a count. Call
+    /// it before [`check_mass`](Self::check_mass) so the check sees the
+    /// starts of every process; shards call it themselves before they take
+    /// a start.
+    pub async fn sync(&self) {
+        let Some(ledger) = &self.ledger else {
+            return;
+        };
+        match ledger.load().await {
+            Ok(Some(count)) => self.adopt(count),
+            Ok(None) => {}
+            Err(error) => tracing::warn!(
+                %error,
+                "cannot read the shared session start count; counting on locally"
+            ),
+        }
+    }
+
+    /// Records `limit`, a fresh answer of `GET /gateway/bot`, in the
+    /// [ledger](Self::ledger) for the bot's other processes. The gate does
+    /// it itself for every answer its refreshes read; call it once for the
+    /// answer the gate was created from. Without a ledger it does nothing.
+    pub async fn publish(&self, limit: &GatewayBotSessionStartLimit) {
+        let Some(ledger) = &self.ledger else {
+            return;
+        };
+        let clamp = |value: i64| u32::try_from(value.max(0)).unwrap_or(u32::MAX);
+        let reset_after =
+            Duration::from_millis(u64::try_from(limit.reset_after.max(0)).unwrap_or(0));
+        if let Err(error) = ledger
+            .record(clamp(limit.remaining), clamp(limit.total), reset_after)
+            .await
+        {
+            tracing::warn!(%error, "cannot share the session start count with the other processes");
+        }
+    }
+
+    /// Spends the start a shard just took in the ledger, and takes over
+    /// what is left there.
+    pub(crate) async fn spend_shared(&self) {
+        let Some(ledger) = &self.ledger else {
+            return;
+        };
+        match ledger.spend().await {
+            Ok(Some(count)) => self.adopt(count),
+            Ok(None) => {}
+            Err(error) => tracing::warn!(
+                %error,
+                "cannot spend a start of the shared session start count; counting on locally"
+            ),
+        }
+    }
+
+    fn adopt(&self, count: SessionStartCount) {
+        let remaining = {
+            let mut state = self.lock();
+            let now = self.clock.mono();
+            state
+                .starts
+                .adopt(count.remaining, count.total, count.reset_after, now);
+            state.starts.remaining()
+        };
+        self.report(remaining);
+    }
+
     /// Sizes the reserve for a new shard count, after resharding.
     pub fn set_shard_total(&self, shard_total: u32) {
         let mut state = self.lock();
@@ -441,7 +547,10 @@ impl SessionStartGate {
             None => None,
         };
         match fetched {
-            Some(limit) => self.update(&limit),
+            Some(limit) => {
+                self.update(&limit);
+                self.publish(&limit).await;
+            }
             None => {
                 let remaining = {
                     let mut state = self.lock();
@@ -834,6 +943,40 @@ mod tests {
         gate.refresh().await;
         assert_eq!(rest.calls.load(Ordering::SeqCst), 2);
         assert_eq!(gate.remaining(), 1000, "a failed refresh keeps the count");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn processes_sharing_a_ledger_see_each_others_starts() {
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let shared: Arc<dyn Clock> = Arc::new(clock.clone());
+        let store = Arc::new(rda_store::Memory::new(Arc::clone(&shared)));
+        let rest = Arc::new(Rest::default());
+        *rest.remaining.lock().unwrap() = Some(40);
+        let one = SessionStartGate::new(&limit(100), Arc::clone(&shared), 10)
+            .rest(Arc::clone(&rest) as Arc<dyn GatewayRest>)
+            .ledger(SessionStartLedger::new(store.clone()));
+        let two = SessionStartGate::new(&limit(100), Arc::clone(&shared), 10)
+            .ledger(SessionStartLedger::new(store.clone()));
+        // Nothing shared yet: both keep their own count.
+        two.sync().await;
+        assert_eq!(two.remaining(), 100);
+        // One process reads Discord's count, which every process takes over.
+        clock.advance(Duration::from_secs(3600)).await;
+        one.refresh().await;
+        two.sync().await;
+        assert_eq!((one.remaining(), two.remaining()), (40, 40));
+        // A start of either process is seen by the other.
+        two.take(1).unwrap();
+        two.spend_shared().await;
+        one.sync().await;
+        assert_eq!((one.remaining(), two.remaining()), (39, 39));
+        one.check_mass(34).unwrap();
+        assert!(one.check_mass(35).is_err(), "34 plus the reserve of 5");
+        // A gate without a ledger is not affected.
+        let alone = SessionStartGate::new(&limit(100), shared, 10);
+        alone.sync().await;
+        alone.spend_shared().await;
+        assert_eq!(alone.remaining(), 100);
     }
 
     #[tokio::test(start_paused = true)]

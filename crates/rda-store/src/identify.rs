@@ -1,4 +1,5 @@
-//! [`IdentifyQueue`]: who may open a new gateway session next.
+//! [`IdentifyQueue`]: who may open a new gateway session next, and
+//! [`SessionStartLedger`]: how many new sessions the bot may still open today.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -226,4 +227,210 @@ impl Drop for Acquire<'_> {
             bucket.cancelled.insert(self.ticket);
         }
     }
+}
+
+/// The format version of an encoded session start count.
+const LEDGER_VERSION: u32 = 1;
+
+/// How long the shared count outlives its reset: long enough for every
+/// process to read it once more, short enough that a bot that stopped for
+/// good does not leave it behind.
+const LEDGER_GRACE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// How often a [`SessionStartLedger::spend`] retries after losing a
+/// compare-and-set to another process.
+const LEDGER_ATTEMPTS: usize = 16;
+
+/// The bot's daily session start count as the [`SessionStartLedger`] holds
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SessionStartCount {
+    /// Session starts left until the limit resets.
+    pub remaining: u32,
+    /// The daily total.
+    pub total: u32,
+    /// Time until the limit resets, from the moment the count was read
+    /// (store time).
+    pub reset_after: Duration,
+}
+
+/// The daily session start count of a bot, shared by all of its processes
+/// through a [`Kv`](crate::Kv).
+///
+/// Every IDENTIFY uses one of the bot's daily session starts (the
+/// `session_start_limit` of `GET /gateway/bot`), and running out makes
+/// Discord end every session and reset the token. A process counts the
+/// starts of its own shards, but between two reads of `GET /gateway/bot`
+/// it does not see the starts of the other processes. The ledger closes
+/// that gap: each process [records](Self::record) every fresh answer from
+/// Discord, [spends](Self::spend) a start for every IDENTIFY of its own,
+/// and [reads](Self::load) the count before deciding whether many shards
+/// may identify at once. `rda-gateway`'s session start gate does all of
+/// this when given a ledger.
+///
+/// The count is one entry under [`KEY`](Self::KEY). It expires a day after
+/// the limit resets; after the reset it reads as unknown until a process
+/// records Discord's new answer.
+///
+/// # Examples
+///
+/// ```
+/// # async fn run(store: rda_store::Memory) -> Result<(), rda_store::StoreError> {
+/// use std::sync::Arc;
+/// use std::time::Duration;
+/// use rda_store::identify::SessionStartLedger;
+///
+/// let ledger = SessionStartLedger::new(Arc::new(store));
+/// // What `GET /gateway/bot` said.
+/// ledger.record(1000, 1000, Duration::from_secs(3600)).await?;
+/// let left = ledger.spend().await?.expect("a count is known");
+/// assert_eq!(left.remaining, 999);
+/// # Ok(()) }
+/// ```
+#[derive(Clone)]
+pub struct SessionStartLedger {
+    kv: Arc<dyn crate::Kv>,
+}
+
+impl fmt::Debug for SessionStartLedger {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SessionStartLedger").finish_non_exhaustive()
+    }
+}
+
+impl SessionStartLedger {
+    /// The key of the count.
+    pub const KEY: &'static str = "rda:session-starts";
+
+    /// The count in `kv`, which every process of the bot must share.
+    pub fn new(kv: Arc<dyn crate::Kv>) -> Self {
+        Self { kv }
+    }
+
+    /// Stores Discord's answer: `remaining` of `total` starts, resetting in
+    /// `reset_after`. Discord's count includes every IDENTIFY it has seen,
+    /// from any process, so it replaces whatever the ledger held.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`](crate::StoreError) when the backend fails.
+    pub async fn record(
+        &self,
+        remaining: u32,
+        total: u32,
+        reset_after: Duration,
+    ) -> Result<SessionStartCount, crate::StoreError> {
+        let now = self.kv.now().await?;
+        let resets_at = now.saturating_add(reset_after);
+        self.kv
+            .put(
+                Self::KEY,
+                encode_count(remaining, total, resets_at),
+                Some(reset_after.saturating_add(LEDGER_GRACE)),
+                crate::Expect::Any,
+            )
+            .await?;
+        Ok(SessionStartCount {
+            remaining,
+            total,
+            reset_after,
+        })
+    }
+
+    /// The shared count, or `None` when none was recorded or the limit has
+    /// reset since (then only a fresh answer from Discord tells).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`](crate::StoreError) when the backend fails or the
+    /// entry cannot be read.
+    pub async fn load(&self) -> Result<Option<SessionStartCount>, crate::StoreError> {
+        Ok(self.read().await?.map(|(count, _, _)| count))
+    }
+
+    /// Takes one start from the shared count and returns what is left;
+    /// `None` when no count is known (see [`load`](Self::load)), and
+    /// nothing is written then. A count already at zero stays at zero.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`](crate::StoreError) when the backend fails, the entry
+    /// cannot be read, or other processes kept changing it (a
+    /// [`Conflict`](crate::StoreErrorKind::Conflict) after several
+    /// attempts).
+    pub async fn spend(&self) -> Result<Option<SessionStartCount>, crate::StoreError> {
+        let mut last = None;
+        for _ in 0..LEDGER_ATTEMPTS {
+            let Some((count, resets_at, version)) = self.read().await? else {
+                return Ok(None);
+            };
+            let spent = SessionStartCount {
+                remaining: count.remaining.saturating_sub(1),
+                ..count
+            };
+            match self
+                .kv
+                .put(
+                    Self::KEY,
+                    encode_count(spent.remaining, spent.total, resets_at),
+                    Some(count.reset_after.saturating_add(LEDGER_GRACE)),
+                    crate::Expect::Version(version),
+                )
+                .await
+            {
+                Ok(_) => return Ok(Some(spent)),
+                Err(error) if error.kind() == crate::StoreErrorKind::Conflict => {
+                    last = Some(error);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Err(last.unwrap_or_else(|| {
+            crate::StoreError::conflict("the shared session start count kept changing")
+        }))
+    }
+
+    /// The live count, when it resets (store time) and its version.
+    async fn read(
+        &self,
+    ) -> Result<Option<(SessionStartCount, rda_base::time::Wall, u64)>, crate::StoreError> {
+        let Some(entry) = self.kv.get(Self::KEY).await? else {
+            return Ok(None);
+        };
+        let mut reader = crate::engine::Reader::new(&entry.value);
+        let version = reader.u32()?;
+        if version != LEDGER_VERSION {
+            return Err(crate::StoreError::corrupt(format!(
+                "the shared session start count has format version {version}, this version of \
+                 RDA reads {LEDGER_VERSION}"
+            )));
+        }
+        let remaining = reader.u32()?;
+        let total = reader.u32()?;
+        let resets_at = reader.wall()?;
+        let now = self.kv.now().await?;
+        Ok(resets_at
+            .checked_duration_since(now)
+            .and_then(|reset_after| {
+                (!reset_after.is_zero()).then_some((
+                    SessionStartCount {
+                        remaining,
+                        total,
+                        reset_after,
+                    },
+                    resets_at,
+                    entry.version,
+                ))
+            }))
+    }
+}
+
+fn encode_count(remaining: u32, total: u32, resets_at: rda_base::time::Wall) -> Vec<u8> {
+    crate::engine::Writer::default()
+        .u32(LEDGER_VERSION)
+        .u32(remaining)
+        .u32(total)
+        .wall(resets_at)
+        .0
 }

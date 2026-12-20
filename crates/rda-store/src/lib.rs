@@ -27,6 +27,8 @@
 //! # Domain stores
 //!
 //! - [`identify`]: the identify queue that paces new gateway sessions.
+//! - [`generation`]: the shard generation record through which the
+//!   processes of a bot agree on its shard count and reshard together.
 //! - [`session`]: gateway session records and cache snapshots, so a
 //!   restarted bot resumes its sessions instead of identifying.
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -34,6 +36,7 @@
 pub mod conformance;
 mod engine;
 mod error;
+pub mod generation;
 pub mod identify;
 pub mod kv;
 pub mod lease;

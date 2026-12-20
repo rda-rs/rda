@@ -238,6 +238,14 @@ metrics! {
     /// shard starts again with a new session once the lease is free.
     /// Worth an alert.
     GATEWAY_SESSION_LEASE_LOST_TOTAL = "gateway_session_lease_lost_total", Counter, ["shard", "reason"];
+    /// The shard generation this process serves: 0 until the bot first
+    /// resharded across its processes, then one more with every cut-over.
+    GATEWAY_SHARD_GENERATION = "gateway_shard_generation", Gauge, [];
+    /// Steps of resharding across processes, by `outcome`: `requested`
+    /// (this process asked for a new shard generation), `cut_over` (this
+    /// process switched to a new generation) and `aborted` (a generation
+    /// this process was preparing was given up).
+    GATEWAY_RESHARDS_TOTAL = "gateway_reshards_total", Counter, ["outcome"];
     /// Session starts (identifies) left in the current window.
     GATEWAY_SESSION_STARTS_REMAINING = "gateway_session_starts_remaining", Gauge, [];
     /// How long a shard waited in the identify queue.
