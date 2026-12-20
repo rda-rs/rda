@@ -120,14 +120,24 @@ impl Process {
 
     /// Accepts `count` connections, says HELLO and reads each IDENTIFY;
     /// returns them with their `[shard, total]`, sorted by shard.
+    ///
+    /// Every connection is accepted (and greeted) before any IDENTIFY is
+    /// awaited: the shards connect at once, but the shared identify queue
+    /// lets them identify only 5 s apart, and a shard whose WebSocket
+    /// handshake waits in the listener queue that long gives up its
+    /// connect attempt.
     async fn connect(&self, count: usize) -> Vec<(Connection, u32, u32)> {
-        let mut connected = Vec::new();
+        let mut accepted = Vec::new();
         for _ in 0..count {
             let mut connection = timeout(LIMIT, self.gateway.accept())
                 .await
                 .expect("a shard connects")
                 .unwrap();
             connection.hello(45_000).await.unwrap();
+            accepted.push(connection);
+        }
+        let mut connected = Vec::new();
+        for mut connection in accepted {
             let identify = timeout(LIMIT, connection.expect_op(2))
                 .await
                 .expect("the shard identifies")
