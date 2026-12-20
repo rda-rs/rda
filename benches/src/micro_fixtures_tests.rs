@@ -196,3 +196,11 @@ fn typical_messages_differ_only_in_their_ids() {
     assert_eq!(message.id.get(), 1_150_000_000_200_000_001);
     assert_eq!(message.channel_id.get(), CHANNEL_ID + 4);
 }
+
+#[test]
+fn ready_lists_the_numbered_guilds() {
+    let DispatchEvent::Ready(ready) = parse(EventKind::Ready, ready(10)) else {
+        panic!("expected READY");
+    };
+    assert_eq!(ready.guilds.len(), 10);
+}

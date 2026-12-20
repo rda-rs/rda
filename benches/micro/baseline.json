@@ -46,7 +46,7 @@
       "count": 11064
     },
     "micro_mem::cache::messages_window_after_eviction": {
-      "bytes": 1540155,
+      "bytes": 1545275,
       "count": 11064
     }
   },
@@ -56,17 +56,17 @@
     "valgrind": "valgrind-3.26.0"
   },
   "instructions": {
-    "micro_cache::cache::channel_lookup::medium_guild": 2669,
-    "micro_cache::cache::member::delete": 19266,
-    "micro_cache::cache::member::insert": 4290,
+    "micro_cache::cache::channel_lookup::medium_guild": 2681,
+    "micro_cache::cache::member::delete": 19614,
+    "micro_cache::cache::member::insert": 4264,
     "micro_cache::cache::member::update": 2463,
     "micro_cache::cache::member_lookup::medium_guild": 454,
     "micro_cache::cache::member_named::global_name_100_members": 25068,
     "micro_cache::cache::member_outranks::roles_50": 5285,
     "micro_cache::cache::mutual_guilds::two_guilds": 873,
-    "micro_cache::cache::permissions::roles_50_overwrites_20": 4485,
+    "micro_cache::cache::permissions::roles_50_overwrites_20": 4469,
     "micro_cache::cache::snapshot_cut::two_guilds": 5523,
-    "micro_cache::cache::snapshot_encode::two_guilds": 3167559,
+    "micro_cache::cache::snapshot_encode::two_guilds": 3144018,
     "micro_cache::cache::structure_rebuild::role_update": 9895,
     "micro_cache::cache::user_refcount::acquire": 2255,
     "micro_cache::cache::user_refcount::release": 942,
@@ -102,10 +102,12 @@
     "micro_http::rest::route_recognize::channel_message": 2876,
     "micro_http::rest::route_recognize::interaction_edit": 3410,
     "micro_http::rest::too_many::global": 8981,
-    "micro_pipeline::dispatch::with_cache::messages_0": 4505,
-    "micro_pipeline::dispatch::with_cache::messages_1": 155141,
-    "micro_pipeline::dispatch::with_cache::messages_100": 14942475,
-    "micro_pipeline::dispatch::without_cache::messages_100": 14796793
+    "micro_pipeline::dispatch::with_cache::messages_0": 4496,
+    "micro_pipeline::dispatch::with_cache::messages_1": 155115,
+    "micro_pipeline::dispatch::with_cache::messages_100": 14942387,
+    "micro_pipeline::dispatch::without_cache::messages_100": 14796848,
+    "micro_pipeline::startup::ready_and_guild_creates::guilds_10": 82476606,
+    "micro_pipeline::startup::snapshot_restore::guilds_10": 24559795
   },
   "noise_floor_instructions": 100,
   "tolerance_percent": 3.0

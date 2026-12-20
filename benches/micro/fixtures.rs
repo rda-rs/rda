@@ -731,3 +731,42 @@ pub(crate) fn members_chunk(index: usize, size: GuildSize, count: usize) -> Vec<
     .to_string()
     .into_bytes()
 }
+
+/// The bot's own user ID.
+pub(crate) const BOT_ID: u64 = 1_150_000_000_000_900_000;
+
+/// The `d` payload of the `READY` of a bot in numbered guilds `0..guilds`
+/// (all unavailable until their `GUILD_CREATE`), on shard 0 of 1.
+// discord: developers/events/gateway-events.mdx, "Ready Event Fields";
+// developers/resources/guild.mdx, "Example Unavailable Guild".
+pub(crate) fn ready(guilds: usize) -> Vec<u8> {
+    let guilds: Vec<Value> = (0..guilds)
+        .map(|index| {
+            json!({
+                "id": (FIRST_NUMBERED_GUILD_ID + index as u64).to_string(),
+                "unavailable": true,
+            })
+        })
+        .collect();
+    json!({
+        "v": 10,
+        "user": {
+            "id": BOT_ID.to_string(),
+            "username": "benchmark-bot",
+            "discriminator": "0",
+            "global_name": null,
+            "avatar": null,
+            "bot": true,
+            "verified": true,
+            "mfa_enabled": true,
+            "flags": 0,
+        },
+        "guilds": guilds,
+        "session_id": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+        "resume_gateway_url": "wss://gateway-us-east1-b.discord.gg",
+        "shard": [0, 1],
+        "application": {"id": BOT_ID.to_string(), "flags": 0},
+    })
+    .to_string()
+    .into_bytes()
+}

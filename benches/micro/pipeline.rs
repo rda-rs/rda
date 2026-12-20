@@ -1,5 +1,5 @@
 //! `micro-pipeline`: instruction counts of the gateway's processing task
-//! under Valgrind's Callgrind (with gungraun).
+//! and of startup under Valgrind's Callgrind (with gungraun).
 //!
 //! - `dispatch`: frames as the shard hands them on, through the processing
 //!   task (`rda_gateway::pipeline::process::run`): parsed, applied to the
@@ -8,6 +8,9 @@
 //!   sequence number and budget charge). The bot client's keyed executor,
 //!   which runs async handlers per ordering key, lives in the `rda` crate
 //!   and is not measured here: these counts are the layer below it.
+//! - `startup`: restoring a cache snapshot of a mid-size bot, and the
+//!   alternative without one: the `READY` and `GUILD_CREATE` burst of the
+//!   same guilds through the processing task.
 //!
 //! Linux only (Valgrind); elsewhere this builds to a stub. Run it through
 //! the gate, `cargo xtask bench-gate` (see `benches/README.md`).
@@ -25,7 +28,8 @@ mod linux {
     use bytes::{Bytes, BytesMut};
     use gungraun::{library_benchmark, library_benchmark_group};
     use rda_base::time::{Mono, Wall};
-    use rda_cache::Cache;
+    use rda_cache::snapshot::RestoreReport;
+    use rda_cache::{Cache, CachePolicy, MemberPolicy};
     use rda_gateway::dispatch::{Dispatch, Envelope, Overflow, Payload};
     use rda_gateway::pipeline::budget::{ByteBudget, ShardBudget};
     use rda_gateway::pipeline::process::{Stages, run};
@@ -38,6 +42,9 @@ mod linux {
     use tokio::sync::mpsc;
 
     use crate::fixtures::{self, FIRST_MEMBER_ID, GUILD_ID, GuildSize};
+
+    /// Guilds of the mid-size bot in the startup benchmarks.
+    const STARTUP_GUILDS: usize = 10;
 
     /// The dispatcher: a handler that looks at each event and lets it go.
     #[derive(Default)]
@@ -199,13 +206,87 @@ mod linux {
         name = dispatch;
         benchmarks = with_cache, without_cache
     );
+
+    /// The guild size of the mid-size bot: the medium guild (100 members
+    /// sent with the guild, half of them with a presence; 50 roles, 50
+    /// channels). The same 100 users are members of every guild.
+    const STARTUP_SIZE: GuildSize = GuildSize::MEDIUM;
+
+    fn startup_policy() -> CachePolicy {
+        CachePolicy::default().members(MemberPolicy::all())
+    }
+
+    /// The `READY` and the `GUILD_CREATE` of each of the bot's guilds.
+    fn startup_frames() -> Vec<Vec<u8>> {
+        let mut frames = vec![fixtures::dispatch(
+            "READY",
+            1,
+            &fixtures::ready(STARTUP_GUILDS),
+        )];
+        frames.extend((0..STARTUP_GUILDS).map(|index| {
+            fixtures::dispatch(
+                "GUILD_CREATE",
+                index as u64 + 2,
+                &fixtures::numbered_guild_create(index, STARTUP_SIZE),
+            )
+        }));
+        frames
+    }
+
+    fn guild_create_burst() -> Pipeline {
+        pipeline(
+            startup_frames(),
+            Some(Arc::new(Cache::with_policy(startup_policy()))),
+        )
+    }
+
+    // Startup without a snapshot: the `READY` of 10 guilds and their
+    // `GUILD_CREATE`s (140 KB each) parsed, applied to an empty cache and
+    // dispatched.
+    #[library_benchmark]
+    #[bench::guilds_10(args = (), setup = guild_create_burst)]
+    fn ready_and_guild_creates(input: Pipeline) -> Done {
+        drive(input)
+    }
+
+    /// An empty cache and the snapshot of a cache that went through the
+    /// startup burst.
+    fn snapshot() -> (Cache, Vec<u8>) {
+        let full = Cache::with_policy(startup_policy());
+        for index in 0..STARTUP_GUILDS {
+            let mut data = fixtures::numbered_guild_create(index, STARTUP_SIZE);
+            full.apply(
+                &DispatchEvent::from_json(EventKind::GuildCreate, &mut data)
+                    .expect("a valid fixture"),
+            );
+        }
+        let bytes = full.snapshot(0, 1).encode();
+        (Cache::with_policy(startup_policy()), bytes)
+    }
+
+    // Startup with a snapshot: the same 10 guilds restored into an empty
+    // cache (decompressed, decoded and rebuilt, users shared).
+    #[library_benchmark]
+    #[bench::guilds_10(args = (), setup = snapshot)]
+    fn snapshot_restore(input: (Cache, Vec<u8>)) -> (Cache, Vec<u8>, RestoreReport) {
+        let (cache, bytes) = input;
+        let report = cache
+            .restore(black_box(&bytes), 0, 1)
+            .expect("a valid snapshot");
+        (cache, bytes, report)
+    }
+
+    library_benchmark_group!(
+        name = startup;
+        benchmarks = ready_and_guild_creates, snapshot_restore
+    );
 }
 
 #[cfg(target_os = "linux")]
-use linux::dispatch;
+use linux::{dispatch, startup};
 
 #[cfg(target_os = "linux")]
-gungraun::main!(library_benchmark_groups = dispatch);
+gungraun::main!(library_benchmark_groups = dispatch, startup);
 
 #[cfg(not(target_os = "linux"))]
 fn main() {

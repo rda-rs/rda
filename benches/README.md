@@ -82,6 +82,13 @@ so CI uses them as a regression gate.
   100, is the cost of one event. The bot client's keyed executor (per-key
   lanes, async handlers, barriers) is in the `rda` crate, which this
   crate does not build; these counts are the layer it sits on.
+- `micro-pipeline`, group `startup`: a mid-size bot of 10 guilds the size
+  of the medium guild (100 members each, the same 100 users in every
+  guild; 50 roles, 50 channels, 30 emojis) coming up. Without a snapshot:
+  the `READY` and the 10 `GUILD_CREATE`s (140 KB each) through the
+  processing task into an empty cache that keeps every member. With one:
+  `Cache::restore` of the snapshot of that cache (LZ4 decompression,
+  decoding and rebuilding the guilds, users shared).
 
 ## Allocation counts (`micro-alloc`)
 
@@ -207,6 +214,7 @@ Current counts (Ubuntu 26.04, glibc 2.43, Valgrind 3.26.0, Rust 1.95.0):
 | processing task, typical messages: 0 / 1 / 100 | 4,505 / 155,141 / 14,942,475 |
 | processing task, 100 typical messages without the cache | 14,796,793 |
 | per typical message: with the cache / without | 149,380 / 147,923 |
+| startup, 10 guilds: `READY` + `GUILD_CREATE`s / snapshot restore | 82,476,606 / 24,559,795 |
 
 Current allocation counts (same environment):
 
