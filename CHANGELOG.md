@@ -43,8 +43,11 @@ All crates in the workspace share one version and one changelog.
   the job's name, ID, attempt, queue, store kind, the linked trace ID
   and the run's outcome (`completed`, `retry`, `dead`, `snoozed`,
   `expired`, `released`, `lost` or `interrupted`; failed runs get the
-  status `ERROR`). Enqueueing saves the current trace context with the
-  job. Runs of plain and singleton tasks are root `task.run` spans; an
+  status `ERROR`). Enqueueing is a short `job.enqueue` span (kind
+  `producer`) in the enqueuer's trace, recording the job's name, queue,
+  store kind, ID and outcome (`created`, `existing` or `failed`); its
+  trace context is saved with the job, so every run links to the
+  enqueue span. Runs of plain and singleton tasks are root `task.run` spans; an
   occurrence of a cluster task runs inside its job's `job.run` span.
   `rda_http::otlp::link_span` adds such a link to any span.
 - Jobs keep the trace context of the work that enqueued them:

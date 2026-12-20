@@ -14,9 +14,11 @@
 //! be retried, and run in another process) does not continue the trace
 //! of the work that asked for it: it starts a trace of its own with a
 //! *link* to that work ([`begin_linked`]), as the OpenTelemetry
-//! conventions for messaging recommend. Each attempt is then its own
-//! trace, short and complete, and a backend still leads from it to the
-//! enqueuer and back.
+//! conventions for messaging recommend. The work that asks is a short
+//! span of the kind `producer` (`job.enqueue`) in the enqueuer's trace,
+//! whose context is saved with the job, so the link of every run points
+//! at it. Each attempt is then its own trace, short and complete, and a
+//! backend still leads from it to the enqueue and the enqueuer and back.
 
 use rda_base::trace::TraceContext;
 

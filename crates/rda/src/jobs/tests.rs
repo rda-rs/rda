@@ -2056,7 +2056,7 @@ mod tracing_spans {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_enqueued_job_keeps_the_enqueuers_trace_context() {
+    async fn an_enqueued_job_keeps_the_context_of_its_enqueue_span() {
         let (jobs, _) = traced();
         let enqueue = jobs.enqueue_as::<Traced>(()).into_future();
         enqueuer().scope(enqueue).await.unwrap();
@@ -2068,8 +2068,13 @@ mod tracing_spans {
             .claim(&queue, "w", 2, secs(10))
             .await
             .unwrap();
-        let traces: Vec<_> = claimed.iter().map(|job| job.trace).collect();
-        assert_eq!(traces, [Some(enqueuer()), None]);
+        // The enqueue span is a child of the enqueuer, in its trace.
+        let inside = claimed[0].trace.expect("saved with a trace context");
+        assert_eq!(inside.trace_id(), enqueuer().trace_id());
+        assert_ne!(inside.span_id(), enqueuer().span_id());
+        // Outside any trace it starts one of its own.
+        let outside = claimed[1].trace.expect("saved with a trace context");
+        assert_ne!(outside.trace_id(), enqueuer().trace_id());
     }
 
     #[tokio::test(start_paused = true)]
@@ -2085,76 +2090,153 @@ mod tracing_spans {
         assert_ne!(run.trace_id(), enqueuer().trace_id());
     }
 
-    /// The `job.run` span records the enqueuer's trace ID and the outcome.
+    /// The spans named `job.enqueue` and `job.run` created while `work`
+    /// runs on a paused runtime, in order.
     #[cfg(feature = "telemetry")]
-    #[test]
-    fn the_run_span_names_the_linked_trace_and_the_outcome() {
+    struct Captured(Vec<(&'static str, std::collections::HashMap<String, String>)>);
+
+    #[cfg(feature = "telemetry")]
+    impl Captured {
+        /// The fields of the last span named `name`.
+        fn last(&self, name: &str) -> &std::collections::HashMap<String, String> {
+            let found = self.0.iter().rev().find(|(seen, _)| *seen == name);
+            &found.unwrap_or_else(|| panic!("no `{name}` span")).1
+        }
+    }
+
+    #[cfg(feature = "telemetry")]
+    fn capture(work: impl AsyncFnOnce()) -> Captured {
         use std::collections::HashMap;
         use tracing::field::{Field, Visit};
+        use tracing::span::Id;
         use tracing_subscriber::layer::{Context, SubscriberExt as _};
 
-        type Fields = Arc<Mutex<HashMap<String, String>>>;
+        type Spans = Arc<Mutex<Vec<(Id, &'static str, HashMap<String, String>)>>>;
 
-        struct Record(Fields);
+        struct Record<'a>(&'a mut HashMap<String, String>);
 
-        impl Visit for Record {
+        impl Visit for Record<'_> {
             fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
                 let text = format!("{value:?}").trim_matches('"').to_owned();
-                self.0.lock().unwrap().insert(field.name().to_owned(), text);
+                self.0.insert(field.name().to_owned(), text);
             }
         }
 
-        struct Capture(Fields);
+        struct Capture(Spans);
 
         impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Capture {
             fn on_new_span(
                 &self,
                 attrs: &tracing::span::Attributes<'_>,
-                _id: &tracing::span::Id,
+                id: &Id,
                 _ctx: Context<'_, S>,
             ) {
-                if attrs.metadata().name() == "job.run" {
-                    attrs.record(&mut Record(Arc::clone(&self.0)));
+                let name = attrs.metadata().name();
+                if matches!(name, "job.enqueue" | "job.run") {
+                    let mut fields = HashMap::new();
+                    attrs.record(&mut Record(&mut fields));
+                    self.0.lock().unwrap().push((id.clone(), name, fields));
                 }
             }
 
-            fn on_record(
-                &self,
-                _id: &tracing::span::Id,
-                values: &tracing::span::Record<'_>,
-                _ctx: Context<'_, S>,
-            ) {
-                values.record(&mut Record(Arc::clone(&self.0)));
+            fn on_record(&self, id: &Id, values: &tracing::span::Record<'_>, _ctx: Context<'_, S>) {
+                // The registry reuses the IDs of closed spans: the latest
+                // span with the ID is the open one.
+                let mut spans = self.0.lock().unwrap();
+                if let Some((_, _, fields)) = spans.iter_mut().rev().find(|(seen, ..)| seen == id) {
+                    values.record(&mut Record(fields));
+                }
             }
         }
 
-        let fields = Fields::default();
-        let subscriber = tracing_subscriber::registry().with(Capture(Arc::clone(&fields)));
+        let spans = Spans::default();
+        let subscriber = tracing_subscriber::registry().with(Capture(Arc::clone(&spans)));
         tracing::subscriber::with_default(subscriber, || {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .start_paused(true)
                 .build()
                 .unwrap();
-            runtime.block_on(async {
-                let (jobs, _) = traced();
-                enqueuer()
-                    .scope(jobs.enqueue_as::<Traced>(()).into_future())
-                    .await
-                    .unwrap();
-                jobs.drain(test_http()).run().await.unwrap();
-            });
+            runtime.block_on(work());
         });
-        let fields = fields.lock().unwrap();
+        let spans = std::mem::take(&mut *spans.lock().unwrap());
+        Captured(
+            spans
+                .into_iter()
+                .map(|(_, name, fields)| (name, fields))
+                .collect(),
+        )
+    }
+
+    /// The `job.run` span records the enqueue's trace ID and the outcome.
+    #[cfg(feature = "telemetry")]
+    #[test]
+    fn the_run_span_names_the_linked_trace_and_the_outcome() {
+        let spans = capture(async || {
+            let (jobs, _) = traced();
+            enqueuer()
+                .scope(jobs.enqueue_as::<Traced>(()).into_future())
+                .await
+                .unwrap();
+            jobs.drain(test_http()).run().await.unwrap();
+        });
+        let fields = spans.last("job.run");
         assert_eq!(
             fields["linked_trace_id"],
             "0af7651916cd43dd8448eb211c80319c"
         );
+        assert_eq!(fields["otel.kind"], "consumer");
         assert_eq!(fields["name"], "traced");
         assert_eq!(fields["store"], "memory");
         assert_eq!(fields["queue"], DEFAULT_QUEUE);
         assert_eq!(fields["attempt"], "1");
         assert_eq!(fields["outcome"], "completed");
         assert_ne!(fields["trace_id"], fields["linked_trace_id"]);
+        assert_eq!(
+            spans.last("job.enqueue")["trace_id"],
+            fields["linked_trace_id"]
+        );
+    }
+
+    /// The `job.enqueue` span is a producer span in the enqueuer's trace
+    /// that records the job and how saving it ended.
+    #[cfg(feature = "telemetry")]
+    #[test]
+    fn the_enqueue_span_records_the_job_and_the_outcome() {
+        let spans = capture(async || {
+            let (jobs, _) = traced();
+            let enqueued = enqueuer()
+                .scope(jobs.enqueue_as::<Traced>(()).unique("once").into_future())
+                .await
+                .unwrap();
+            assert!(matches!(enqueued, Enqueued::Created(_)));
+        });
+        let fields = spans.last("job.enqueue");
+        assert_eq!(fields["otel.kind"], "producer");
+        assert_eq!(fields["name"], "traced");
+        assert_eq!(fields["store"], "memory");
+        assert_eq!(fields["queue"], DEFAULT_QUEUE);
+        assert_eq!(fields["trace_id"], "0af7651916cd43dd8448eb211c80319c");
+        assert_eq!(fields["outcome"], "created");
+        assert!(fields["job"].parse::<u64>().is_ok(), "{fields:?}");
+        assert!(!fields.contains_key("otel.status_code"));
+
+        // A duplicate, and a job that is not registered.
+        let spans = capture(async || {
+            let (jobs, _) = traced();
+            jobs.enqueue_as::<Traced>(()).unique("once").await.unwrap();
+            jobs.enqueue_as::<Traced>(()).unique("once").await.unwrap();
+        });
+        assert_eq!(spans.0.len(), 2);
+        assert_eq!(spans.0[0].1["outcome"], "created");
+        assert_eq!(spans.last("job.enqueue")["outcome"], "existing");
+        let spans = capture(async || {
+            let clock = TestClock::new(Wall::from_unix_millis(START));
+            let unregistered = Jobs::new(Store::memory(Arc::new(clock)));
+            assert!(unregistered.enqueue_as::<Traced>(()).await.is_err());
+        });
+        let failed = spans.last("job.enqueue");
+        assert_eq!(failed["outcome"], "failed");
+        assert_eq!(failed["otel.status_code"], "ERROR");
     }
 }

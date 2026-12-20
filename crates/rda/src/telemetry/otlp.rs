@@ -258,11 +258,12 @@ mod tests {
         pipeline.discard();
     }
 
-    /// A job run exports its `job.run` span in a trace of its own, with a
-    /// link to the trace that enqueued the job.
+    /// Enqueueing exports a `job.enqueue` span in the enqueuer's trace,
+    /// and a job run exports its `job.run` span in a trace of its own,
+    /// with a link to the enqueue span.
     #[cfg(feature = "gateway")]
     #[test]
-    fn job_runs_are_exported_with_a_link_to_the_enqueuer() {
+    fn job_runs_are_exported_with_a_link_to_the_enqueue_span() {
         use std::sync::Arc;
 
         use rda_base::trace::TraceContext;
@@ -291,7 +292,7 @@ mod tests {
         let pipeline = Pipeline::start(&settings).unwrap().unwrap();
         let layer = pipeline.layer(EnvFilter::new("info")).unwrap();
         let subscriber = tracing_subscriber::registry().with(layer);
-        tracing::subscriber::with_default(subscriber, || {
+        let stored = tracing::subscriber::with_default(subscriber, || {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -303,18 +304,37 @@ mod tests {
                 let jobs = Jobs::new(crate::store::Store::memory(clock)).register(Quick);
                 let enqueue = std::future::IntoFuture::into_future(jobs.enqueue_as::<Quick>(()));
                 enqueuer.scope(enqueue).await.unwrap();
+                // Reads the context saved with the job, then puts it back.
+                let queues = jobs.store().queues();
+                let claimed = queues
+                    .claim(crate::jobs::QUEUE, "probe", 1, Duration::from_secs(10))
+                    .await
+                    .unwrap();
+                let stored = claimed[0].trace.unwrap();
+                let now = jobs.store().kv().now().await.unwrap();
+                let retry = rda_store::queue::Retry::at(now).refund();
+                queues.release(&claimed[0], retry).await.unwrap();
                 let http =
                     rda_http::client::Http::new(rda_model::secret::Token::new("token").unwrap());
                 jobs.drain(http).run().await.unwrap();
-            });
+                stored
+            })
         });
         pipeline.0.flush();
         let (line, body) = received.recv_timeout(Duration::from_secs(20)).unwrap();
         assert_eq!(line, "POST /v1/traces HTTP/1.1");
         assert!(contains(&body, b"job.run"));
-        // The link holds the enqueuer's trace and span ID as raw bytes.
+        assert!(contains(&body, b"job.enqueue"));
+        // The enqueue span is a child of the enqueuer (its parent span ID),
+        // in the enqueuer's trace.
+        assert_eq!(stored.trace_id(), enqueuer.trace_id());
         assert!(contains(&body, &enqueuer.trace_id().to_be_bytes()));
         assert!(contains(&body, &enqueuer.span_id().to_be_bytes()));
+        // The saved context is the enqueue span's: its span ID is in the
+        // body twice, as that span's ID and in the run's link.
+        let span_id = stored.span_id().to_be_bytes();
+        let count = body.windows(8).filter(|window| *window == span_id).count();
+        assert_eq!(count, 2, "the enqueue span and the run's link");
         pipeline.discard();
     }
 
