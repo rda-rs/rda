@@ -1211,6 +1211,19 @@ starts at once; the record is deleted once a run is fully ready and
 expires after a day. Exceeding the session start reserve is not such an
 error: it exits with code 75 and is not delayed.
 
+`rda-proxy gateway` keeps the same record in its Redis, under the same
+key, so a proxy and the bot's workers or clients with the same token and
+key prefix see each other's. A proxy that exits with code 78 (a rejected
+token, including a 401 from `GET /gateway/bot`, a gateway close with
+4004, 4010, 4012, 4013 or 4014, or 4011 when it cannot
+[reshard](#resharding-across-processes), for example with
+`--gateway-url`) writes it; the next start with the same token,
+`--intents` and `--shards` waits before it contacts Discord, logs what
+went wrong and what to fix, and answers `/healthz` with
+`fatal: <reason>` (status 200) while `/readyz` fails. In coordinated
+mode a 4011 starts a reshard instead and writes nothing. The record is
+deleted once every shard of a run has a session.
+
 Temporary problems (network errors, Discord restarting a gateway
 connection, rate limits) are handled inside the client: it reconnects and
 resumes the session, and it waits out rate limits before sending.

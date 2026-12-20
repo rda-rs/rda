@@ -602,3 +602,88 @@ async fn an_interaction_no_worker_reads_is_claimed_and_deferred() {
     stop(proxy, &mut connection).await;
     cleanup(&url, &prefix).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rejected_token_makes_the_next_start_wait_until_the_settings_change() {
+    let Some(url) = redis_url() else { return };
+    let prefix = prefix("proxy-fatal");
+    let gateway = FakeGateway::start().await.unwrap();
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+
+    // discord: discord-api-docs developers/topics/opcodes-and-status-codes.mdx,
+    // "Gateway Close Event Codes": 4004 authentication failed, not
+    // reconnectable.
+    let proxy = start(config(&url, &prefix, &gateway));
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection
+        .close(4004, "Authentication failed.")
+        .await
+        .unwrap();
+    let stopped = timeout(LIMIT, proxy.running).await.unwrap().unwrap();
+    let Stopped::Config(reason) = stopped else {
+        panic!("expected a setting error, got {stopped:?}");
+    };
+    let markers = super::fatal::markers(&config(&url, &prefix, &gateway), &store);
+    let status = markers
+        .status()
+        .await
+        .unwrap()
+        .expect("the marker was written");
+    assert_eq!(status.count, 1);
+    assert_eq!(status.reason, reason);
+    assert!(status.reason.contains("token"), "{reason}");
+    assert!(status.same_settings);
+
+    // The same settings wait without contacting Discord, live but not
+    // ready, and stop cleanly while waiting.
+    let proxy = start(config(&url, &prefix, &gateway));
+    timeout(LIMIT, async {
+        while proxy.stats.fatal().is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the proxy reports the fatal error");
+    assert!(proxy.stats.fatal().unwrap().contains("token"));
+    assert!(
+        timeout(Duration::from_secs(1), gateway.accept())
+            .await
+            .is_err(),
+        "no connection while waiting"
+    );
+    proxy.stop.send(()).unwrap();
+    let stopped = timeout(LIMIT, proxy.running).await.unwrap().unwrap();
+    assert!(matches!(stopped, Stopped::Clean), "{stopped:?}");
+
+    // Other intents start at once.
+    let mut other = config(&url, &prefix, &gateway);
+    other.intents = rda_model::gateway::Intents::GUILDS;
+    let proxy = start(other);
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(proxy.stats.fatal().is_none());
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    // A run with every shard ready deletes the marker.
+    timeout(LIMIT, async {
+        while markers.status().await.unwrap().is_some() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the marker is cleared once the proxy is ready");
+    stop(proxy, &mut connection).await;
+    cleanup(&url, &prefix).await;
+}

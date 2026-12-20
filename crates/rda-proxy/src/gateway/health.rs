@@ -6,7 +6,9 @@
 //! the proxy restarted, which would cost identifies. Readiness says every
 //! shard of the range has a session (READY or RESUMED since its last
 //! disconnect) and the proxy is not shutting down. Both answer with a
-//! status word only.
+//! status word only, except while the proxy waits after an earlier run's
+//! fatal error (see [`fatal`](super::fatal)): liveness then still passes,
+//! with `fatal: <reason>` as its body, and readiness fails.
 //!
 //! `GET /snapshot/{partition}` answers with a cache snapshot of the
 //! partition's guilds (`application/octet-stream`, the format of
@@ -58,6 +60,9 @@ pub(crate) struct GatewayStats {
     sessions: Mutex<BTreeMap<u32, bool>>,
     /// Set once the proxy shuts down.
     stopping: AtomicBool,
+    /// While the proxy waits after an earlier run's fatal error: what went
+    /// wrong.
+    fatal: Mutex<Option<String>>,
 }
 
 impl GatewayStats {
@@ -83,6 +88,20 @@ impl GatewayStats {
     /// Marks the proxy as shutting down: it is no longer ready.
     pub(crate) fn stop(&self) {
         self.stopping.store(true, Ordering::Relaxed);
+    }
+
+    /// Shows `reason` in the liveness answer while the proxy waits after
+    /// an earlier run's fatal error; `None` once the wait is over.
+    pub(crate) fn set_fatal(&self, reason: Option<String>) {
+        *self.fatal.lock().unwrap_or_else(PoisonError::into_inner) = reason;
+    }
+
+    /// The fatal error the proxy waits after, if it does.
+    pub(crate) fn fatal(&self) -> Option<String> {
+        self.fatal
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Whether every shard has a session and the proxy is not stopping.
@@ -309,7 +328,14 @@ impl Handler for GatewayManagement {
                 return self.snapshot(&request, partition).await;
             }
             match path.as_str() {
-                "/healthz" => plain(StatusCode::OK, "ok\n"),
+                "/healthz" => match self.stats.fatal() {
+                    Some(reason) => Response::builder()
+                        .status(StatusCode::OK)
+                        .header(CONTENT_TYPE, "text/plain; charset=utf-8")
+                        .body(Bytes::from(format!("fatal: {reason}\n")))
+                        .unwrap_or_else(|_| Response::new(Bytes::new())),
+                    None => plain(StatusCode::OK, "ok\n"),
+                },
                 "/readyz" if self.stats.is_ready() => plain(StatusCode::OK, "ready\n"),
                 "/readyz" => plain(StatusCode::SERVICE_UNAVAILABLE, "not ready\n"),
                 "/metrics" => Response::builder()
@@ -367,6 +393,29 @@ mod tests {
         assert_eq!(
             get(&management, "/snapshot/1").await.0,
             StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn a_fatal_wait_stays_live_and_shows_its_reason() {
+        let stats = Arc::new(GatewayStats::default());
+        let management = GatewayManagement::new(Arc::clone(&stats));
+        stats.set_fatal(Some("the bot token is invalid".to_owned()));
+        assert_eq!(
+            get(&management, "/healthz").await,
+            (
+                StatusCode::OK,
+                "fatal: the bot token is invalid\n".to_owned()
+            )
+        );
+        assert_eq!(
+            get(&management, "/readyz").await.0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        stats.set_fatal(None);
+        assert_eq!(
+            get(&management, "/healthz").await,
+            (StatusCode::OK, "ok\n".to_owned())
         );
     }
 

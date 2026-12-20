@@ -29,11 +29,18 @@
 //! When Discord closes a shard with 4011 (sharding required), the proxies
 //! of the bot reshard together through the shard generation record in
 //! Redis instead of stopping (see [`reshard`]).
+//!
+//! A stop that only the operator can fix (a rejected token, intents Discord
+//! refuses) leaves a fatal error marker in Redis, shared with RDA clients
+//! of the same token; the next start waits before it contacts Discord, so
+//! an orchestrator's restart loop does not use up session starts (see
+//! [`fatal`]).
 
 mod bus;
 mod commands;
 pub(crate) mod config;
 mod defer;
+pub(crate) mod fatal;
 pub(crate) mod health;
 mod leases;
 mod publish;
@@ -68,6 +75,7 @@ use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
 use rda_gateway::source::log::{LogBroker, PartitionLog};
 use rda_http::client::Http;
+use rda_http::error::HttpError;
 use rda_kafka::{KafkaLog, SaslMechanism};
 use rda_model::gateway::GatewayBotSessionStartLimit;
 use rda_nats::NatsLog;
@@ -99,7 +107,9 @@ pub(crate) enum Stopped {
     /// A clean shutdown.
     Clean,
     /// A setting is wrong (token, intents, shard range); restarting will
-    /// not help.
+    /// not help. Recorded as the fatal error marker, so a restart with the
+    /// same settings waits before it contacts Discord (see [`fatal`]).
+    /// A 4011 close is one only when the proxy cannot reshard.
     Config(String),
     /// Something failed that a restart may fix.
     Failed(String),
@@ -111,6 +121,10 @@ pub(crate) enum Stopped {
 /// Runs the gateway proxy until `signal` completes or a shard stops for
 /// good, keeping `cache` (with [`minimal_policy`]) up to date with the
 /// published events.
+///
+/// Before it contacts Discord it waits as long as the fatal error marker
+/// of an earlier run asks (see [`fatal`]), and when it stops because of a
+/// setting ([`Stopped::Config`]) it writes the marker.
 pub(crate) async fn run(
     config: GatewayConfig,
     cache: Arc<Cache>,
@@ -127,6 +141,32 @@ pub(crate) async fn run(
         // The error never holds the URL, so never its password.
         Err(error) => return Stopped::Failed(format!("cannot connect to Redis: {error}")),
     };
+    let markers = fatal::markers(&config, &store);
+    let mut signal = std::pin::pin!(signal);
+    if !fatal::wait(&markers, &stats, &*clock, signal.as_mut()).await {
+        return Stopped::Clean;
+    }
+    let clearing = fatal::clear_once_ready(&markers, &stats, &*clock);
+    let stopped = tokio::select! {
+        stopped = serve(config, store, cache, Arc::clone(&clock), Arc::clone(&stats), signal) => stopped,
+        () = clearing => unreachable!("never completes"),
+    };
+    if let Stopped::Config(reason) = &stopped {
+        markers.record(reason).await;
+    }
+    stopped
+}
+
+/// [`run`] with the Redis connection made and the fatal error marker
+/// checked.
+async fn serve(
+    config: GatewayConfig,
+    store: RedisStore,
+    cache: Arc<Cache>,
+    clock: Arc<dyn Clock>,
+    stats: Arc<GatewayStats>,
+    signal: impl Future<Output = ()>,
+) -> Stopped {
     let projection = config.projection.map(|settings| {
         tracing::info!(
             members_per_guild = settings.members,
@@ -957,7 +997,16 @@ async fn gateway(
         .api()
         .get_bot_gateway()
         .await
-        .map_err(|error| Stopped::Failed(format!("cannot read GET /gateway/bot: {error}")))?;
+        .map_err(|error| match error {
+            // discord: discord-api-docs developers/topics/
+            // opcodes-and-status-codes.mdx, "HTTP Response Codes": 401,
+            // the Authorization header was missing or invalid.
+            HttpError::Unauthorized => Stopped::Config(format!(
+                "Discord rejected the bot token (401 from GET /gateway/bot): {}",
+                FatalReason::TokenInvalid.advice()
+            )),
+            error => Stopped::Failed(format!("cannot read GET /gateway/bot: {error}")),
+        })?;
     // discord: topics/gateway.mdx, "Get Gateway Bot": the recommended
     // shard count and `session_start_limit.max_concurrency`.
     let total = u32::try_from(gateway.shards.max(1)).unwrap_or(1);

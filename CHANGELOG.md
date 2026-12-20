@@ -94,6 +94,14 @@ All crates in the workspace share one version and one changelog.
   tells when each received `READY` (`report_ready` then reports them),
   and `GENERATION_EPOCHS` keeps the session epochs of two generations
   apart.
+- `rda-proxy gateway` honours and writes the client's crash-loop
+  marker in its Redis: a stop with exit code 78 (a rejected token, also
+  a 401 from `GET /gateway/bot`, which now exits with 78 instead of 1;
+  close codes 4004, 4010, 4012 to 4014; 4011 when the proxy cannot
+  reshard) makes the next start with the same token, `--intents` and
+  `--shards` wait before it contacts Discord, 1 minute doubling up to
+  30 minutes. Meanwhile `/healthz` answers `fatal: <reason>` and
+  `/readyz` fails; the marker is deleted once every shard has a session.
 - `rda_gateway::persist::fatal`: the crash-loop marker protocol of the
   client as a shared building block. `FatalMarkers` reads (`pending`),
   records, clears and, for operator tools, shows (`status`) and deletes
