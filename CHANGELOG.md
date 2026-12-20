@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Span export over OTLP (`otel-033`): with `Telemetry::otlp`,
+  `telemetry::init_with` adds a `tracing-opentelemetry` layer, so event
+  dispatch, interaction handler and REST request spans (and the bot's
+  own spans inside them) go to `{endpoint}/v1/traces`. Spans are
+  filtered by `DEFAULT_TRACE_FILTER` or `Telemetry::trace_filter`,
+  independently of the log filter; `Telemetry::otlp_traces(false)`
+  exports metrics only. A handler's span continues the trace its event
+  carried, and its trace ID is the one logged as `trace_id`. `init_with`
+  also installs the global tracer provider and the W3C trace context
+  propagator; `telemetry::flush` and `telemetry::shutdown` cover spans.
 - A client set up with `HttpBuilder::rest_proxy` sends the W3C
   `traceparent` of the current trace with requests to the proxy, and
   `rda-proxy rest` records its trace ID as `trace_id` on the

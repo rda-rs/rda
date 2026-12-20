@@ -51,19 +51,36 @@
 //!
 //! Metrics: a client built after this call sends its metrics (the
 //! `rda_*` catalog) to the collector every 60 seconds, besides serving
-//! them on `/metrics`; see [`meter_sink`]. Requests go through RDA's own
-//! HTTP client and TLS settings, on a thread of their own.
+//! them on `/metrics`; see [`meter_sink`].
+//!
+//! Traces: RDA's `tracing` spans become OpenTelemetry spans (through
+//! `tracing-opentelemetry`), filtered by [`DEFAULT_TRACE_FILTER`] or
+//! [`Telemetry::trace_filter`]: every event dispatch (`event.dispatch`),
+//! interaction handler (`handler`) and REST request (`rest.request`),
+//! with the spans of the bot's own code inside them. An event that came
+//! through a gateway proxy and a broker continues the trace the proxy
+//! started for it (the W3C `traceparent` travels in the event envelope
+//! and the broker message), and REST requests through a REST proxy pass
+//! the trace on in their `traceparent` header. The trace ID is the one
+//! the log lines show as `trace_id`, and the first six hex digits of it
+//! are the [error reference](crate::Error::reference) a user sees.
+//! Without `otel-033` the same trace IDs are still made, carried and
+//! logged; they are only not exported.
+//!
+//! Requests go through RDA's own HTTP client and TLS settings, on a
+//! thread of their own.
 //!
 //! Like the subscriber, OTLP export is process-wide: `init_with` installs
-//! the OpenTelemetry global meter provider, and nothing else in RDA
-//! installs global providers. A client flushes the export when it shuts
+//! the OpenTelemetry global meter and tracer providers and the W3C trace
+//! context propagator, and nothing else in RDA installs global providers. A client flushes the export when it shuts
 //! down; [`shutdown`] at the end of `main` sends what is left. On wasm32
 //! there is no OTLP export.
 
 use std::fmt;
 
-use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::MakeWriter;
+use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::{EnvFilter, Layer, Registry};
 
 #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
 mod otlp;
@@ -74,6 +91,16 @@ pub use self::otlp::{flush, meter_sink, shutdown};
 /// one: warnings and errors from everything, and RDA's own lifecycle
 /// messages (connections, command sync) at INFO.
 pub const DEFAULT_FILTER: &str = "warn,rda=info";
+
+/// The filter of the spans exported over OTLP when
+/// [`Telemetry::trace_filter`] sets none: RDA's event dispatch,
+/// interaction handler and REST request spans (some of them at DEBUG),
+/// the INFO spans of everything RDA runs, and warnings and errors from
+/// everything else as span events. Independent of the log filter.
+pub const DEFAULT_TRACE_FILTER: &str = "warn,rda=info,rda::executor=debug,rda_http::client=debug";
+
+/// A layer of the subscriber `init_with` builds.
+type BoxedLayer = Box<dyn Layer<Registry> + Send + Sync>;
 
 /// How log lines are written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -242,7 +269,8 @@ impl Telemetry {
     /// `endpoint` is the collector's base URL, as in the standard
     /// `OTEL_EXPORTER_OTLP_ENDPOINT` variable, such as
     /// `http://localhost:4318` (the OTLP/HTTP port): metrics go to
-    /// `{endpoint}/v1/metrics`. `https://` URLs use RDA's TLS settings.
+    /// `{endpoint}/v1/metrics` and spans to `{endpoint}/v1/traces`.
+    /// `https://` URLs use RDA's TLS settings.
     /// The URL is checked by [`init_with`].
     ///
     /// See the [module documentation](self#opentelemetry-export-feature-otel-033)
@@ -282,6 +310,26 @@ impl Telemetry {
         self
     }
 
+    /// Whether spans are exported over [OTLP](Self::otlp) (on by
+    /// default). Turn it off to export metrics only; trace IDs are still
+    /// made, carried and logged.
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    pub fn otlp_traces(mut self, exported: bool) -> Self {
+        self.otlp.traces = exported;
+        self
+    }
+
+    /// The filter of the spans exported over [OTLP](Self::otlp), in
+    /// `RUST_LOG` syntax, instead of [`DEFAULT_TRACE_FILTER`]: it limits
+    /// which spans (and which events, as span events) are exported,
+    /// independently of the [log filter](Self::filter). Checked by
+    /// [`init_with`].
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    pub fn trace_filter(mut self, directives: impl Into<String>) -> Self {
+        self.otlp.trace_filter = Some(directives.into());
+        self
+    }
+
     /// The filter the subscriber would use: the one set with
     /// [`filter`](Self::filter), else `RUST_LOG`, else [`DEFAULT_FILTER`].
     fn effective_filter(&self) -> Result<EnvFilter, TelemetryError> {
@@ -292,14 +340,15 @@ impl Telemetry {
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| DEFAULT_FILTER.to_owned()),
         };
-        EnvFilter::try_new(&directives)
-            .map_err(|error| TelemetryError(Kind::Filter(directives, error.to_string())))
+        parse_filter(directives)
     }
 
-    /// Builds the subscriber, writing to `writer`.
+    /// Builds the subscriber: the log lines, written to `writer`, and the
+    /// `extra` layer (span export) if there is one.
     fn build<W>(
         &self,
         writer: W,
+        extra: Option<BoxedLayer>,
     ) -> Result<Box<dyn tracing::Subscriber + Send + Sync>, TelemetryError>
     where
         W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
@@ -308,23 +357,30 @@ impl Telemetry {
         let ansi = self
             .ansi
             .unwrap_or_else(|| std::io::IsTerminal::is_terminal(&std::io::stderr()));
-        let builder = tracing_subscriber::fmt()
-            .with_env_filter(filter)
+        let lines = tracing_subscriber::fmt::layer()
             .with_writer(writer)
             .with_ansi(ansi)
             .with_target(self.targets);
-        Ok(match self.format {
-            LogFormat::Text => Box::new(builder.finish()),
-            LogFormat::Pretty => Box::new(builder.pretty().finish()),
-            LogFormat::Json => Box::new(
-                builder
-                    .json()
-                    .with_current_span(true)
-                    .with_span_list(true)
-                    .finish(),
-            ),
-        })
+        let lines = match self.format {
+            LogFormat::Text => lines.with_filter(filter).boxed(),
+            LogFormat::Pretty => lines.pretty().with_filter(filter).boxed(),
+            LogFormat::Json => lines
+                .json()
+                .with_current_span(true)
+                .with_span_list(true)
+                .with_filter(filter)
+                .boxed(),
+        };
+        let mut layers = vec![lines];
+        layers.extend(extra);
+        Ok(Box::new(Registry::default().with(layers)))
     }
+}
+
+/// `directives` as a filter.
+fn parse_filter(directives: String) -> Result<EnvFilter, TelemetryError> {
+    EnvFilter::try_new(&directives)
+        .map_err(|error| TelemetryError(Kind::Filter(directives, error.to_string())))
 }
 
 /// Installs the process-wide log subscriber with the format from
@@ -344,20 +400,44 @@ pub fn init() -> Result<(), TelemetryError> {
 /// writing to standard error.
 ///
 /// With [OTLP export](Telemetry::otlp) (feature `otel-033`) it also
-/// starts the exporters and installs the OpenTelemetry global meter
-/// provider; see the [module documentation](self).
+/// starts the exporters, adds the span export layer, and installs the
+/// OpenTelemetry global meter and tracer providers and the W3C trace
+/// context propagator; see the [module documentation](self).
 ///
 /// # Errors
 ///
-/// [`TelemetryError`] for an invalid filter, an OTLP endpoint that is not
-/// a valid URL, or when a subscriber is already installed (by an earlier
-/// call or by other code). Nothing is installed then.
+/// [`TelemetryError`] for an invalid log or trace filter, an OTLP
+/// endpoint that is not a valid URL, or when a subscriber is already
+/// installed (by an earlier call or by other code). Nothing is installed
+/// then.
 pub fn init_with(telemetry: Telemetry) -> Result<(), TelemetryError> {
-    let subscriber = telemetry.build(std::io::stderr)?;
+    #[cfg(not(all(feature = "otel-033", not(target_arch = "wasm32"))))]
+    let subscriber = telemetry.build(std::io::stderr, None)?;
     #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
-    let pipeline = match telemetry.otlp.endpoint {
-        Some(_) => Some(otlp::Pipeline::start(&telemetry.otlp)?),
-        None => None,
+    let (subscriber, pipeline) = {
+        let trace_filter = parse_filter(
+            telemetry
+                .otlp
+                .trace_filter
+                .clone()
+                .unwrap_or_else(|| DEFAULT_TRACE_FILTER.to_owned()),
+        )?;
+        let pipeline = match telemetry.otlp.endpoint {
+            Some(_) => Some(otlp::Pipeline::start(&telemetry.otlp)?),
+            None => None,
+        };
+        let layer = pipeline
+            .as_ref()
+            .and_then(|pipeline| pipeline.layer(trace_filter));
+        match telemetry.build(std::io::stderr, layer) {
+            Ok(subscriber) => (subscriber, pipeline),
+            Err(error) => {
+                if let Some(pipeline) = pipeline {
+                    pipeline.discard();
+                }
+                return Err(error);
+            }
+        }
     };
     let installed = tracing::subscriber::set_global_default(subscriber)
         .map_err(|_| TelemetryError(Kind::AlreadySet));
@@ -441,7 +521,7 @@ mod tests {
 
     fn log_with(telemetry: &Telemetry) -> String {
         let buffer = Buffer::default();
-        let subscriber = telemetry.build(buffer.clone()).unwrap();
+        let subscriber = telemetry.build(buffer.clone(), None).unwrap();
         tracing::subscriber::with_default(subscriber, || {
             let span = tracing::info_span!("handler", name = "ping");
             let _entered = span.enter();
@@ -475,7 +555,7 @@ mod tests {
     fn invalid_settings_are_explained() {
         let error = Telemetry::text()
             .filter("rda=loud")
-            .build(Buffer::default())
+            .build(Buffer::default(), None)
             .err()
             .unwrap();
         assert!(error.to_string().contains("invalid log filter `rda=loud`"));

@@ -76,6 +76,7 @@ otel-033 = [
     "dep:opentelemetry_sdk",
     "dep:opentelemetry-otlp",
     "dep:opentelemetry-http",
+    "dep:tracing-opentelemetry",
 ]
 # Receive interactions over HTTP (`rda::http_mode`): an Interactions
 # Endpoint URL server with signature checks, routed like gateway ones.
@@ -238,6 +239,8 @@ opentelemetry = { workspace = true, optional = true, features = ["trace", "metri
 opentelemetry_sdk = { workspace = true, optional = true, features = ["trace", "metrics"] }
 opentelemetry-otlp = { workspace = true, optional = true, features = ["http-proto", "trace", "metrics"] }
 opentelemetry-http = { workspace = true, optional = true }
+# Turns the spans RDA's `tracing` spans into OpenTelemetry spans.
+tracing-opentelemetry = { workspace = true, optional = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
@@ -256,6 +259,8 @@ aws-lc-rs = { workspace = true, features = ["aws-lc-sys", "prebuilt-nasm"] }
 tokio-postgres = { workspace = true }
 # Removes the keys the tests against a real Redis server wrote.
 redis = { workspace = true }
+# Collects exported spans in the tests of the OpenTelemetry layer.
+opentelemetry_sdk = { workspace = true, features = ["trace", "testing"] }
 
 [lints]
 workspace = true

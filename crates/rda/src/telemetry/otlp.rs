@@ -9,16 +9,22 @@ use std::sync::{Arc, OnceLock};
 
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::MeterProvider as _;
+use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_http::{Bytes, HttpClient, HttpError, Request, Response};
-use opentelemetry_otlp::{MetricExporter, WithExportConfig as _, WithHttpConfig as _};
+use opentelemetry_otlp::{
+    MetricExporter, SpanExporter, WithExportConfig as _, WithHttpConfig as _,
+};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::SdkMeterProvider;
+use opentelemetry_sdk::propagation::TraceContextPropagator;
+use opentelemetry_sdk::trace::SdkTracerProvider;
 use rda_base::metrics::OtelMeterSink;
 use rda_http::transport::{
     ReqwestTransport, Transport, TransportConfig, TransportError, TransportErrorKind,
 };
+use tracing_subscriber::{EnvFilter, Layer as _};
 
-use super::{Kind, TelemetryError};
+use super::{BoxedLayer, Kind, TelemetryError};
 
 /// The name of the instrumentation scope RDA's metrics and spans are
 /// reported under.
@@ -36,6 +42,10 @@ pub(super) struct OtlpSettings {
     pub(super) attributes: Vec<(String, String)>,
     /// Whether metrics are exported.
     pub(super) metrics: bool,
+    /// Whether spans are exported.
+    pub(super) traces: bool,
+    /// The filter of the exported spans, if not the default.
+    pub(super) trace_filter: Option<String>,
 }
 
 impl OtlpSettings {
@@ -43,6 +53,7 @@ impl OtlpSettings {
     pub(super) fn new() -> Self {
         Self {
             metrics: true,
+            traces: true,
             ..Self::default()
         }
     }
@@ -75,6 +86,7 @@ impl OtlpSettings {
 #[derive(Debug)]
 pub(super) struct Pipeline {
     meter: Option<SdkMeterProvider>,
+    tracer: Option<SdkTracerProvider>,
 }
 
 /// The installed pipeline: process-wide, like the subscriber it belongs
@@ -84,31 +96,70 @@ static INSTALLED: OnceLock<Pipeline> = OnceLock::new();
 impl Pipeline {
     /// Builds the providers of `settings`; nothing is installed yet.
     pub(super) fn start(settings: &OtlpSettings) -> Result<Self, TelemetryError> {
+        let failed = |error: opentelemetry_otlp::ExporterBuildError| {
+            TelemetryError(Kind::Otlp(error.to_string()))
+        };
         let resource = settings.resource();
+        // One client (and thread) for both signals.
+        let client = OtlpClient::new()?;
         let meter = if settings.metrics {
             let exporter = MetricExporter::builder()
                 .with_http()
-                .with_http_client(OtlpClient::new()?)
+                .with_http_client(client.clone())
                 .with_endpoint(settings.signal_url("metrics"))
                 .build()
-                .map_err(|error| TelemetryError(Kind::Otlp(error.to_string())))?;
+                .map_err(failed)?;
             Some(
                 SdkMeterProvider::builder()
                     .with_periodic_exporter(exporter)
+                    .with_resource(resource.clone())
+                    .build(),
+            )
+        } else {
+            None
+        };
+        let tracer = if settings.traces {
+            let exporter = SpanExporter::builder()
+                .with_http()
+                .with_http_client(client)
+                .with_endpoint(settings.signal_url("traces"))
+                .build()
+                .map_err(failed)?;
+            Some(
+                SdkTracerProvider::builder()
+                    .with_batch_exporter(exporter)
                     .with_resource(resource)
                     .build(),
             )
         } else {
             None
         };
-        Ok(Self { meter })
+        Ok(Self { meter, tracer })
     }
 
-    /// Installs the pipeline: the global meter provider, and the
-    /// pipeline itself for [`flush`] and [`shutdown`].
+    /// The layer that turns `tracing` spans into OpenTelemetry spans for
+    /// export, limited to the spans `filter` passes; `None` without span
+    /// export.
+    pub(super) fn layer(&self, filter: EnvFilter) -> Option<BoxedLayer> {
+        let tracer = self.tracer.as_ref()?.tracer(SCOPE);
+        Some(
+            tracing_opentelemetry::layer()
+                .with_tracer(tracer)
+                .with_filter(filter)
+                .boxed(),
+        )
+    }
+
+    /// Installs the pipeline: the global meter and tracer providers, the
+    /// W3C trace context propagator, and the pipeline itself for
+    /// [`flush`] and [`shutdown`].
     pub(super) fn install(self) {
         if let Some(meter) = &self.meter {
             opentelemetry::global::set_meter_provider(meter.clone());
+        }
+        if let Some(tracer) = &self.tracer {
+            opentelemetry::global::set_tracer_provider(tracer.clone());
+            opentelemetry::global::set_text_map_propagator(TraceContextPropagator::new());
         }
         // `init_with` installs a subscriber once, so this is the first.
         let _ = INSTALLED.set(self);
@@ -117,18 +168,22 @@ impl Pipeline {
     /// Stops the providers without installing them, after the subscriber
     /// could not be installed.
     pub(super) fn discard(self) {
-        if let Some(meter) = &self.meter {
-            let _ = meter.shutdown();
-        }
+        self.shutdown();
     }
 
     fn flush(&self) {
+        if let Some(tracer) = &self.tracer {
+            let _ = tracer.force_flush();
+        }
         if let Some(meter) = &self.meter {
             let _ = meter.force_flush();
         }
     }
 
     fn shutdown(&self) {
+        if let Some(tracer) = &self.tracer {
+            let _ = tracer.shutdown();
+        }
         if let Some(meter) = &self.meter {
             let _ = meter.shutdown();
         }
@@ -175,11 +230,13 @@ pub fn shutdown() {
 /// The OTLP exporters' HTTP client: rda-http's transport (with RDA's TLS
 /// configuration), driven by a runtime on a thread of its own, since the
 /// exporters run on the OpenTelemetry SDK's threads, outside any runtime.
+/// Clones share the transport and the thread.
+#[derive(Clone)]
 struct OtlpClient {
     transport: Arc<ReqwestTransport>,
     runtime: tokio::runtime::Handle,
-    /// Stops the runtime's thread when the client is dropped.
-    _stop: tokio::sync::oneshot::Sender<()>,
+    /// Stops the runtime's thread when the last clone is dropped.
+    _stop: Arc<tokio::sync::oneshot::Sender<()>>,
 }
 
 impl OtlpClient {
@@ -202,7 +259,7 @@ impl OtlpClient {
         Ok(Self {
             transport: Arc::new(transport),
             runtime: handle,
-            _stop: stop,
+            _stop: Arc::new(stop),
         })
     }
 }
@@ -329,6 +386,33 @@ mod tests {
         let contains = |needle: &[u8]| body.windows(needle.len()).any(|window| window == needle);
         assert!(contains(metrics::REST_RETRIES_TOTAL.as_bytes()));
         assert!(contains(b"test-bot"));
+        pipeline.discard();
+    }
+
+    #[test]
+    fn spans_are_posted_to_the_collector() {
+        use tracing_subscriber::layer::SubscriberExt as _;
+
+        let (endpoint, received) = collector();
+        let mut settings = OtlpSettings::new();
+        settings.endpoint = Some(endpoint);
+        settings.service_name = Some("test-bot".to_owned());
+        settings.metrics = false;
+        let pipeline = Pipeline::start(&settings).unwrap();
+        let layer = pipeline.layer(EnvFilter::new("info")).unwrap();
+        let subscriber = tracing_subscriber::registry().with(layer);
+        tracing::subscriber::with_default(subscriber, || {
+            let _span = tracing::info_span!("handler", name = "ping").entered();
+            tracing::debug_span!("filtered.out").in_scope(|| {});
+        });
+        pipeline.flush();
+        let (line, content_type, body) = received.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(line, "POST /v1/traces HTTP/1.1");
+        assert_eq!(content_type, "application/x-protobuf");
+        let contains = |needle: &[u8]| body.windows(needle.len()).any(|window| window == needle);
+        assert!(contains(b"handler"));
+        assert!(contains(b"test-bot"));
+        assert!(!contains(b"filtered.out"), "the trace filter applies");
         pipeline.discard();
     }
 
