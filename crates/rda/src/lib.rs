@@ -55,6 +55,7 @@
 //! | `telemetry` | `telemetry::init()`: one-call log setup |
 //! | `metrics-025` | `metrics::MetricsFacade`: RDA's metrics through the `metrics` 0.25 facade (`ClientBuilder::metrics_sink`) |
 //! | `otel-033` | OpenTelemetry 0.33: `metrics::OtelMeterSink`, and OTLP export of metrics, spans and logs in `telemetry` (`Telemetry::otlp`); includes `telemetry` |
+//! | `oauth` | OAuth2 user authorizations (`oauth`): single-use state, the checked callback, encrypted token storage and single-flight refresh |
 //! | `flows` | Flows: one `async fn` that spans several interactions |
 //! | `config-file` | Reading `rda.toml` with typed user sections |
 //! | `persist` | Saving gateway sessions on shutdown and resuming them at the next start |
@@ -112,7 +113,7 @@ compile_error!(
 use rda_store as _;
 
 #[cfg(all(
-    any(feature = "gateway", feature = "flows"),
+    any(feature = "gateway", feature = "flows", feature = "oauth"),
     not(target_arch = "wasm32")
 ))]
 mod base64url;
@@ -167,6 +168,8 @@ pub mod members;
 pub mod middleware;
 #[cfg(feature = "framework")]
 pub mod monetization;
+#[cfg(all(feature = "oauth", not(target_arch = "wasm32")))]
+pub mod oauth;
 #[cfg(feature = "framework")]
 mod observe;
 #[cfg(all(feature = "persist", not(target_arch = "wasm32")))]

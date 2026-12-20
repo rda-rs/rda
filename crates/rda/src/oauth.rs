@@ -1,0 +1,257 @@
+//! OAuth2 user authorizations: the authorization code grant from the
+//! first link to a stored, self-refreshing user token.
+//!
+//! The protocol pieces live in [`rda::http::oauth`](rda_http::oauth) and
+//! need no store: the authorization URL, PKCE, the redirect checks and
+//! the token endpoints. This module adds what needs state that outlives
+//! one request, kept in the bot's [`Store`]:
+//!
+//! - **Pending authorizations.** [`OAuthManager::authorize`] makes a
+//!   random `state` (128 bits) and a PKCE verifier, keeps both in the
+//!   store for ten minutes and returns the URL to send the user to.
+//!   [`OAuthManager::callback`] takes the pending authorization back,
+//!   exactly once, checks the `state`, the issuer (`iss`, RFC 9207) and
+//!   Discord's answer, and exchanges the code with the verifier. An
+//!   unknown, expired or reused `state` is
+//!   [`OAuthError::StateMismatch`].
+//!
+//! # Examples
+//!
+//! The two routes of a web server that lets users link their Discord
+//! account:
+//!
+//! ```no_run
+//! use rda::http::oauth::{ClientSecret, OAuth};
+//! use rda::model::application::OAuth2Scope;
+//! use rda::model::id::ApplicationId;
+//! use rda::oauth::OAuthManager;
+//! use rda::store::Store;
+//!
+//! # async fn run(http: rda::http::client::Http, store: Store, query: &str) -> rda::Result {
+//! let app = ApplicationId::new(157730590492196864).unwrap();
+//! let oauth = OAuth::new(&http, app)
+//!     .client_secret(ClientSecret::new(std::env::var("DISCORD_CLIENT_SECRET")?))
+//!     .redirect_uri("https://example.com/callback");
+//! let manager = OAuthManager::builder(oauth, &store).build();
+//!
+//! // GET /login: send the user to Discord.
+//! let authorization = manager
+//!     .authorize()
+//!     .scopes([OAuth2Scope::Identify, OAuth2Scope::RoleConnectionsWrite])
+//!     .await?;
+//! let redirect_to = authorization.url();
+//! # let _ = redirect_to;
+//!
+//! // GET /callback?code=..&state=..&iss=..: Discord sent the user back.
+//! let grant = manager.callback(query).await?;
+//! let me = grant.http().get_my_user().await?;
+//! # let _ = me;
+//! # Ok(())
+//! # }
+//! ```
+
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda_http::error::HttpError;
+use rda_http::oauth::{AuthorizationUrlError, OAuth, RedirectError};
+use rda_rt::crypto::RandomError;
+use rda_store::{Kv, StoreError};
+
+use crate::store::Store;
+
+mod codec;
+mod pending;
+
+pub use self::pending::{Authorization, AuthorizeBuilder, Callback, Grant};
+pub use rda_http::oauth::{
+    AccessToken, ClientSecret, ISSUER, OAuthHttp, Prompt, RefreshToken, ScopeSet, TokenGrant,
+};
+
+/// How long a pending authorization waits for its callback unless
+/// [`OAuthManagerBuilder::pending_ttl`] says otherwise: 10 minutes, long
+/// enough to read Discord's consent page and log in on the way.
+pub const DEFAULT_PENDING_TTL: Duration = Duration::from_secs(10 * 60);
+
+/// Runs the authorization code grant against the bot's [`Store`]: makes
+/// authorization links and completes their callbacks.
+///
+/// Build one per application with [`builder`](Self::builder) and share
+/// it: it is cheap to clone, and every clone uses the same state. Every
+/// process of a bot that shares the store (Redis, Postgres) can answer
+/// the callback of a link another process made.
+///
+/// See the [module documentation](self) for the flow.
+#[derive(Clone)]
+pub struct OAuthManager {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    oauth: OAuth,
+    kv: Arc<dyn Kv>,
+    pending_ttl: Duration,
+}
+
+impl OAuthManager {
+    /// Starts a manager for the OAuth2 client `oauth`, keeping its state
+    /// in `store`.
+    ///
+    /// `oauth` must have the redirect URI registered for the application
+    /// ([`OAuth::redirect_uri`]); a confidential client (a web server)
+    /// also sets its client secret.
+    pub fn builder(oauth: OAuth, store: &Store) -> OAuthManagerBuilder {
+        OAuthManagerBuilder {
+            oauth,
+            store: store.clone(),
+            pending_ttl: DEFAULT_PENDING_TTL,
+        }
+    }
+
+    /// The OAuth2 client, for the requests this manager does not wrap
+    /// (client credentials, a bot invite URL).
+    pub fn oauth(&self) -> &OAuth {
+        &self.inner.oauth
+    }
+
+    /// The store key of the pending authorization with `state`: a hash,
+    /// so the state itself is not visible in the store's key space.
+    fn pending_key(&self, state: &str) -> String {
+        let hash = rda_rt::crypto::hmac_sha256(b"rda-oauth-state", state.as_bytes());
+        let mut key = format!("rda:oauth:{}:state:", self.inner.oauth.client_id().get());
+        for byte in &hash[..16] {
+            key.push_str(&format!("{byte:02x}"));
+        }
+        key
+    }
+}
+
+impl fmt::Debug for OAuthManager {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OAuthManager")
+            .field("oauth", &self.inner.oauth)
+            .field("pending_ttl", &self.inner.pending_ttl)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Configures an [`OAuthManager`]; made by [`OAuthManager::builder`].
+#[must_use = "call `build` to create the manager"]
+pub struct OAuthManagerBuilder {
+    oauth: OAuth,
+    store: Store,
+    pending_ttl: Duration,
+}
+
+impl OAuthManagerBuilder {
+    /// How long an authorization link stays valid: a callback that comes
+    /// later fails with [`OAuthError::StateMismatch`].
+    /// [`DEFAULT_PENDING_TTL`] (10 minutes) by default; raised to one
+    /// second when shorter.
+    pub fn pending_ttl(mut self, ttl: Duration) -> Self {
+        self.pending_ttl = ttl.max(Duration::from_secs(1));
+        self
+    }
+
+    /// Creates the manager.
+    pub fn build(self) -> OAuthManager {
+        OAuthManager {
+            inner: Arc::new(Inner {
+                oauth: self.oauth,
+                kv: Arc::clone(self.store.kv()),
+                pending_ttl: self.pending_ttl,
+            }),
+        }
+    }
+}
+
+impl fmt::Debug for OAuthManagerBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OAuthManagerBuilder")
+            .field("oauth", &self.oauth)
+            .field("pending_ttl", &self.pending_ttl)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why an OAuth2 operation of this module failed.
+///
+/// Converts into [`rda::Error`](crate::Error) with `?`.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum OAuthError {
+    /// The callback's `state` names no pending authorization: it is
+    /// unknown (forged, or made by another application), expired, or was
+    /// already used. Send the user back to the start; never exchange
+    /// anything after this error.
+    StateMismatch,
+    /// The callback failed a check other than the `state`: the issuer is
+    /// not Discord (a possible mix-up attack), Discord reported an error
+    /// (such as `access_denied` when the user cancelled), or there is no
+    /// code.
+    Redirect(RedirectError),
+    /// The authorization URL is invalid, such as a scope with a space.
+    Url(AuthorizationUrlError),
+    /// A request to Discord failed.
+    Http(HttpError),
+    /// The store failed.
+    Store(StoreError),
+    /// No secure random value could be drawn for a `state` or verifier.
+    Random(RandomError),
+    /// A stored record could not be read: it was written by an
+    /// incompatible version or damaged.
+    Corrupt(&'static str),
+}
+
+impl fmt::Display for OAuthError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::StateMismatch => f.write_str(
+                "the OAuth2 callback's state is unknown, expired or already used; start the \
+                 authorization again",
+            ),
+            Self::Redirect(error) => write!(f, "the OAuth2 callback failed its checks: {error}"),
+            Self::Url(error) => write!(f, "the OAuth2 authorization URL is invalid: {error}"),
+            Self::Http(error) => write!(f, "an OAuth2 request failed: {error}"),
+            Self::Store(error) => write!(f, "the OAuth2 state could not be stored: {error}"),
+            Self::Random(error) => write!(f, "{error}"),
+            Self::Corrupt(what) => write!(f, "the stored {what} is unreadable"),
+        }
+    }
+}
+
+impl std::error::Error for OAuthError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Redirect(error) => Some(error),
+            Self::Url(error) => Some(error),
+            Self::Http(error) => Some(error),
+            Self::Store(error) => Some(error),
+            Self::Random(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<StoreError> for OAuthError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+impl From<HttpError> for OAuthError {
+    fn from(error: HttpError) -> Self {
+        Self::Http(error)
+    }
+}
+
+/// `N` bytes from the secure random source.
+fn random<const N: usize>() -> Result<[u8; N], OAuthError> {
+    let mut bytes = [0; N];
+    rda_rt::crypto::fill_random(&mut bytes).map_err(OAuthError::Random)?;
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests;
