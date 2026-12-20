@@ -2814,6 +2814,7 @@ dependencies = [
  "allocation-counter",
  "fastrand",
  "rda-base",
+ "rda-cache",
  "rda-gateway",
  "rda-model",
  "rda-postgres",
