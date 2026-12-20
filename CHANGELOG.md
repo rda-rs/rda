@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Registry::with_forward` passes every value a registry records on to
+  a second sink (overflow-folded labels included; `replace_gauge`
+  forwards `0` for the series it removed), and
+  `ClientBuilder::metrics_sink` uses it: the client keeps serving
+  `/metrics` from its registry and sends the same values to the sink,
+  reading its state gauges every `METRICS_COLLECT_INTERVAL` (15 s) while
+  it runs so push-based systems get them without a scrape.
 - The model types written by hand now report payload drift like the
   generated ones: a `Sku` without `name`, `slug` or `flags` and an OAuth2
   `TokenResponse` without `scope` count under
