@@ -10,6 +10,26 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Span export from `rda-proxy rest` and `rda-proxy gateway`:
+  `--otlp-endpoint` (or `OTEL_EXPORTER_OTLP_ENDPOINT`), named by
+  `OTEL_SERVICE_NAME` (default `rda-proxy-rest` / `rda-proxy-gateway`).
+  The gateway proxy exports a `gateway.receive` span per event whose IDs
+  are the envelope's `traceparent`, so workers' spans have their parent
+  in the collector; the REST proxy's `proxy.request` span continues the
+  client's trace. Spans left are flushed on shutdown. Default feature
+  `otel-033` of the binary.
+- Trace sampling: `rda::telemetry::Sampler` and `Telemetry::sampler`
+  (always on/off, trace ID ratio and their parent-based forms; default
+  parent-based always on), also from `OTEL_TRACES_SAMPLER` and
+  `OTEL_TRACES_SAMPLER_ARG` in `Telemetry::from_env` and in the proxies.
+  Unsupported values are refused instead of replaced by the default.
+- `rda_http::otlp` (feature `otel-033`): the OTLP pipeline behind
+  `rda::telemetry` and the proxies (`OtlpConfig`, `OtlpPipeline`,
+  `Sampler`, `adopt_span`).
+- The Redis Streams broker stores an event's `traceparent` in a stream
+  field of its own, next to the envelope, like the NATS and Kafka
+  headers; consumers prefer it and fall back to the envelope's copy.
+
 - `deploy/otel/collector.yaml`: an OpenTelemetry Collector
   configuration that receives a bot's OTLP export and passes metrics to
   Prometheus and spans to Tempo or Jaeger.

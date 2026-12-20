@@ -1422,9 +1422,12 @@ the first six hex digits of that trace ID: search the logs for
 The trace crosses processes in a split deployment, as a W3C
 `traceparent`:
 
-- `rda-proxy gateway` starts a trace for every event it receives and
-  puts it in the event's envelope. The NATS and Kafka brokers also carry
-  it as a `traceparent` message header, for tools that read the stream.
+- `rda-proxy gateway` starts a trace for every event it receives (its
+  `gateway.receive` span) and puts it in the event's envelope. The NATS
+  and Kafka brokers also carry it as a `traceparent` message header, and
+  the Redis broker as a `traceparent` field of the stream entry, for
+  tools that read the stream; workers take it from there and fall back
+  to the envelope's copy.
 - A worker continues that trace: its `event.dispatch` or `handler` span
   is a child of the proxy's.
 - A REST request a handler makes through `rda-proxy rest` sends the
@@ -1450,7 +1453,8 @@ telemetry::shutdown(); // send what is left before the process exits
 ```
 
 `telemetry::init()` does the same from the standard
-`OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_SERVICE_NAME` variables.
+`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`
+and `OTEL_TRACES_SAMPLER_ARG` variables.
 
 - Metrics: the `rda_*` catalog, every 60 seconds, to
   `{endpoint}/v1/metrics`. A client built after `init_with` sends them on
@@ -1463,6 +1467,66 @@ telemetry::shutdown(); // send what is left before the process exits
   `.otlp_traces(false)`. The exported trace IDs are the ones the log
   lines and error references show.
 
+### Sampling
+
+By default every trace is exported. To export a share of the traffic,
+choose a sampler:
+
+```rust
+use rda::telemetry::{self, Sampler, Telemetry};
+
+telemetry::init_with(
+    Telemetry::json()
+        .otlp("http://otel-collector:4318")
+        .sampler(Sampler::parent_based_ratio(0.1)),
+)?;
+```
+
+or set the standard variables, `OTEL_TRACES_SAMPLER=parentbased_traceidratio`
+and `OTEL_TRACES_SAMPLER_ARG=0.1`. The supported values are `always_on`,
+`always_off`, `traceidratio`, `parentbased_always_on` (the default),
+`parentbased_always_off` and `parentbased_traceidratio`; the ratio is a
+number from 0 to 1 (1 when unset). Any other value, including the remote
+samplers `jaeger_remote` and `xray`, is refused at start-up rather than
+silently replaced by the default.
+
+A parent-based sampler decides only for traces that start in its own
+process and follows the sampled flag of a `traceparent` it continues. In
+a split deployment, set the ratio on `rda-proxy gateway`, where every
+event's trace starts, and keep the workers on the default: they then
+export exactly the traces the proxy sampled, with no partial traces. A
+bot in one process samples its own events. A trace that is not sampled
+keeps its IDs in log lines and error references; only its spans are not
+exported.
+
+### Export from the proxies
+
+`rda-proxy rest` and `rda-proxy gateway` export their spans too, with
+`--otlp-endpoint` or the same `OTEL_EXPORTER_OTLP_ENDPOINT` variable:
+
+```sh
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \
+OTEL_TRACES_SAMPLER=parentbased_traceidratio OTEL_TRACES_SAMPLER_ARG=0.1 \
+  rda-proxy gateway --redis redis://redis:6379
+```
+
+- `rda-proxy gateway` exports one `gateway.receive` span per event it
+  publishes, with the shard, event name and sequence number. Its IDs are
+  the envelope's `traceparent`, so a worker's `event.dispatch` and
+  `handler` spans appear below it in the tracing backend.
+- `rda-proxy rest` exports a `proxy.request` span per forwarded request,
+  below the `rest.request` span of the client that sent it.
+- `OTEL_SERVICE_NAME` names the service (default `rda-proxy-gateway` and
+  `rda-proxy-rest`); `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`
+  choose the sampler as above. The proxies export spans only; their
+  metrics stay on the metrics port's `/metrics`.
+- A wrong endpoint or sampler stops the proxy at start-up with exit code
+  78. The spans left are sent when the proxy shuts down.
+- The OpenTelemetry support is the binary's default `otel-033` feature;
+  a proxy built without it refuses `--otlp-endpoint`.
+
+### Process-wide setup
+
 OTLP export is process-wide like the log subscriber: `init_with`
 installs the OpenTelemetry global meter and tracer providers and the
 W3C trace context propagator, and nothing else in RDA installs global
@@ -1471,10 +1535,6 @@ state. A client flushes the export when it shuts down.
 `deploy/otel/collector.yaml` is a starting point for a collector that
 serves the metrics to Prometheus and sends the spans to Tempo or
 Jaeger.
-
-The proxy processes do not export spans themselves yet: in a tracing
-backend, a worker's spans point to a parent span (the proxy's) that is
-not there. Their trace IDs still match the proxies' log lines.
 
 ## Metrics and dashboards
 
