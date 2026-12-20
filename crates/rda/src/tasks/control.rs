@@ -251,7 +251,7 @@ impl TaskControl {
     /// task runs next one new period after its last scheduled run (at
     /// once, if that time has passed), and every new period from there; a
     /// fixed-delay task waits the new delay after its current or last run.
-    /// A [cron](super::TaskOptions::cron) task becomes a fixed-rate task.
+    /// A cron task becomes a fixed-rate task.
     ///
     /// The change lasts until the process ends, also across a restart of
     /// the runner.
