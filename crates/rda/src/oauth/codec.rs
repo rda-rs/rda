@@ -16,6 +16,10 @@ impl Writer {
         self.0.push(value);
     }
 
+    pub(super) fn i64(&mut self, value: i64) {
+        self.0.extend_from_slice(&value.to_be_bytes());
+    }
+
     /// Writes `bytes` behind a 4-byte length.
     pub(super) fn bytes(&mut self, bytes: &[u8]) {
         // Records hold tokens and URLs, far below 4 GiB.
@@ -58,10 +62,20 @@ impl<'a> Reader<'a> {
         self.take(1).map(|bytes| bytes[0])
     }
 
+    pub(super) fn i64(&mut self) -> Option<i64> {
+        let mut out = [0; 8];
+        out.copy_from_slice(self.take(8)?);
+        Some(i64::from_be_bytes(out))
+    }
+
     pub(super) fn bytes(&mut self) -> Option<&'a [u8]> {
         let mut len = [0; 4];
         len.copy_from_slice(self.take(4)?);
         self.take(u32::from_be_bytes(len) as usize)
+    }
+
+    pub(super) fn string(&mut self) -> Option<String> {
+        String::from_utf8(self.bytes()?.to_vec()).ok()
     }
 
     pub(super) fn optional(&mut self) -> Option<Option<&'a [u8]>> {
@@ -90,13 +104,15 @@ mod tests {
         writer.bytes(b"abc");
         writer.optional(None);
         writer.optional(Some(b"x"));
+        writer.i64(-5);
         let record = writer.0;
 
         let mut reader = Reader::new(&record);
         assert_eq!(reader.u8(), Some(1));
-        assert_eq!(reader.bytes(), Some(&b"abc"[..]));
+        assert_eq!(reader.string().as_deref(), Some("abc"));
         assert_eq!(reader.optional(), Some(None));
         assert_eq!(reader.optional(), Some(Some(&b"x"[..])));
+        assert_eq!(reader.i64(), Some(-5));
         assert_eq!(reader.u8(), None);
 
         let mut short = Reader::new(&record[..4]);

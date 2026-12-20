@@ -14,6 +14,12 @@
 //!   Discord's answer, and exchanges the code with the verifier. An
 //!   unknown, expired or reused `state` is
 //!   [`OAuthError::StateMismatch`].
+//! - **Stored tokens.** [`OAuthManager::save`] keeps a user's token in a
+//!   [`TokenStore`]; [`KvTokenStore`] puts it in the bot's store,
+//!   encrypted with AES-256-GCM under a [`TokenKey`] and bound to the
+//!   user, so neither the store's operator nor a copied record reveals or
+//!   moves it. Access and refresh tokens are typed secrets whose `Debug`
+//!   hides them; they are never logged.
 //!
 //! # Examples
 //!
@@ -24,7 +30,7 @@
 //! use rda::http::oauth::{ClientSecret, OAuth};
 //! use rda::model::application::OAuth2Scope;
 //! use rda::model::id::ApplicationId;
-//! use rda::oauth::OAuthManager;
+//! use rda::oauth::{OAuthManager, TokenKey};
 //! use rda::store::Store;
 //!
 //! # async fn run(http: rda::http::client::Http, store: Store, query: &str) -> rda::Result {
@@ -32,7 +38,9 @@
 //! let oauth = OAuth::new(&http, app)
 //!     .client_secret(ClientSecret::new(std::env::var("DISCORD_CLIENT_SECRET")?))
 //!     .redirect_uri("https://example.com/callback");
-//! let manager = OAuthManager::builder(oauth, &store).build();
+//! let manager = OAuthManager::builder(oauth, &store)
+//!     .token_key(TokenKey::from_env("OAUTH_TOKEN_KEY")?)
+//!     .build();
 //!
 //! // GET /login: send the user to Discord.
 //! let authorization = manager
@@ -45,7 +53,7 @@
 //! // GET /callback?code=..&state=..&iss=..: Discord sent the user back.
 //! let grant = manager.callback(query).await?;
 //! let me = grant.http().get_my_user().await?;
-//! # let _ = me;
+//! manager.save(me.id, grant.token()).await?;
 //! # Ok(())
 //! # }
 //! ```
@@ -56,15 +64,18 @@ use std::time::Duration;
 
 use rda_http::error::HttpError;
 use rda_http::oauth::{AuthorizationUrlError, OAuth, RedirectError};
+use rda_model::id::UserId;
 use rda_rt::crypto::RandomError;
-use rda_store::{Kv, StoreError};
+use rda_store::{Expect, Kv, StoreError};
 
 use crate::store::Store;
 
 mod codec;
 mod pending;
+mod tokens;
 
 pub use self::pending::{Authorization, AuthorizeBuilder, Callback, Grant};
+pub use self::tokens::{KvTokenStore, StoredToken, TokenKey, TokenKeyError, TokenStore};
 pub use rda_http::oauth::{
     AccessToken, ClientSecret, ISSUER, OAuthHttp, Prompt, RefreshToken, ScopeSet, TokenGrant,
 };
@@ -91,6 +102,7 @@ pub struct OAuthManager {
 struct Inner {
     oauth: OAuth,
     kv: Arc<dyn Kv>,
+    tokens: Option<Arc<dyn TokenStore>>,
     pending_ttl: Duration,
 }
 
@@ -105,6 +117,7 @@ impl OAuthManager {
         OAuthManagerBuilder {
             oauth,
             store: store.clone(),
+            tokens: None,
             pending_ttl: DEFAULT_PENDING_TTL,
         }
     }
@@ -113,6 +126,46 @@ impl OAuthManager {
     /// (client credentials, a bot invite URL).
     pub fn oauth(&self) -> &OAuth {
         &self.inner.oauth
+    }
+
+    /// Stores `token` as the token of `user`, replacing any earlier one:
+    /// after a [`callback`](Self::callback), with the user's ID read from
+    /// [`OAuthHttp::get_my_user`].
+    ///
+    /// # Errors
+    ///
+    /// [`OAuthError::NoTokenStore`] when the manager has no token store,
+    /// or the store's error.
+    pub async fn save(&self, user: UserId, token: &TokenGrant) -> Result<(), OAuthError> {
+        self.tokens()?.save(user, token, Expect::Any).await?;
+        Ok(())
+    }
+
+    /// Deletes the stored token of `user` without telling Discord; returns
+    /// whether there was one. To end the authorization at Discord too,
+    /// revoke the token first.
+    ///
+    /// # Errors
+    ///
+    /// [`OAuthError::NoTokenStore`] when the manager has no token store,
+    /// or the store's error.
+    pub async fn forget(&self, user: UserId) -> Result<bool, OAuthError> {
+        self.tokens()?.delete(user, Expect::Any).await
+    }
+
+    /// The stored token of `user` as it is, without refreshing it, or
+    /// `None` when there is none.
+    ///
+    /// # Errors
+    ///
+    /// [`OAuthError::NoTokenStore`] when the manager has no token store,
+    /// or the store's error.
+    pub async fn stored(&self, user: UserId) -> Result<Option<TokenGrant>, OAuthError> {
+        Ok(self.tokens()?.load(user).await?.map(|stored| stored.token))
+    }
+
+    fn tokens(&self) -> Result<&Arc<dyn TokenStore>, OAuthError> {
+        self.inner.tokens.as_ref().ok_or(OAuthError::NoTokenStore)
     }
 
     /// The store key of the pending authorization with `state`: a hash,
@@ -141,10 +194,26 @@ impl fmt::Debug for OAuthManager {
 pub struct OAuthManagerBuilder {
     oauth: OAuth,
     store: Store,
+    tokens: Option<Arc<dyn TokenStore>>,
     pending_ttl: Duration,
 }
 
 impl OAuthManagerBuilder {
+    /// Keeps user tokens in the manager's store, encrypted with `key`
+    /// ([`KvTokenStore`]).
+    pub fn token_key(self, key: TokenKey) -> Self {
+        let application = self.oauth.client_id();
+        let tokens = KvTokenStore::new(&self.store, application, key);
+        self.tokens(tokens)
+    }
+
+    /// Keeps user tokens in `tokens`, such as a [`KvTokenStore`] with a
+    /// [previous key](KvTokenStore::previous_key) or a store of your own.
+    pub fn tokens(mut self, tokens: impl TokenStore) -> Self {
+        self.tokens = Some(Arc::new(tokens));
+        self
+    }
+
     /// How long an authorization link stays valid: a callback that comes
     /// later fails with [`OAuthError::StateMismatch`].
     /// [`DEFAULT_PENDING_TTL`] (10 minutes) by default; raised to one
@@ -160,6 +229,7 @@ impl OAuthManagerBuilder {
             inner: Arc::new(Inner {
                 oauth: self.oauth,
                 kv: Arc::clone(self.store.kv()),
+                tokens: self.tokens,
                 pending_ttl: self.pending_ttl,
             }),
         }
@@ -171,6 +241,7 @@ impl fmt::Debug for OAuthManagerBuilder {
         f.debug_struct("OAuthManagerBuilder")
             .field("oauth", &self.oauth)
             .field("pending_ttl", &self.pending_ttl)
+            .field("tokens", &self.tokens.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -202,6 +273,20 @@ pub enum OAuthError {
     /// A stored record could not be read: it was written by an
     /// incompatible version or damaged.
     Corrupt(&'static str),
+    /// The stored token of the user could not be decrypted: it was
+    /// written under a key the token store does not have (a lost or
+    /// rotated key without [`KvTokenStore::previous_key`]) or was changed.
+    /// The user has to authorize again.
+    Decrypt {
+        /// The user.
+        user: UserId,
+    },
+    /// A token could not be encrypted for storage.
+    Encrypt,
+    /// The operation needs a token store, and the manager has none: set
+    /// one with [`OAuthManagerBuilder::token_key`] or
+    /// [`OAuthManagerBuilder::tokens`].
+    NoTokenStore,
 }
 
 impl fmt::Display for OAuthError {
@@ -217,6 +302,16 @@ impl fmt::Display for OAuthError {
             Self::Store(error) => write!(f, "the OAuth2 state could not be stored: {error}"),
             Self::Random(error) => write!(f, "{error}"),
             Self::Corrupt(what) => write!(f, "the stored {what} is unreadable"),
+            Self::Decrypt { user } => write!(
+                f,
+                "the stored OAuth2 token of user {user} could not be decrypted: the token key \
+                 differs from the one it was written with, or the record was changed"
+            ),
+            Self::Encrypt => f.write_str("an OAuth2 token could not be encrypted"),
+            Self::NoTokenStore => f.write_str(
+                "the OAuth2 manager has no token store; set one with \
+                 `OAuthManagerBuilder::token_key`",
+            ),
         }
     }
 }

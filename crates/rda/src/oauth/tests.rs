@@ -10,9 +10,10 @@ use rda_base::time::{Wall, secs};
 use rda_http::oauth::{ClientSecret, OAuth, RedirectError};
 use rda_http::transport::{Transport, TransportError};
 use rda_model::application::OAuth2Scope;
-use rda_model::id::ApplicationId;
+use rda_model::id::{ApplicationId, UserId};
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
+use rda_store::Expect;
 
 use super::*;
 
@@ -340,4 +341,195 @@ async fn states_are_random_and_not_stored_in_the_clear() {
     let key = manager.pending_key(first.state());
     assert!(!key.contains(first.state()));
     assert!(setup.store.kv().get(&key).await.unwrap().is_some());
+}
+
+fn user(id: u64) -> UserId {
+    UserId::new(id).unwrap()
+}
+
+fn grant(access: &str, refresh: Option<&str>, expires_at: Wall) -> TokenGrant {
+    TokenGrant::new(
+        AccessToken::new(access),
+        refresh.map(RefreshToken::new),
+        ScopeSet::parse("identify guilds"),
+        expires_at,
+    )
+}
+
+fn key(byte: u8) -> TokenKey {
+    TokenKey::new(&[byte; 32])
+}
+
+fn token_store(setup: &Setup, key: TokenKey) -> KvTokenStore {
+    KvTokenStore::new(&setup.store, setup.oauth.client_id(), key)
+}
+
+fn token_record_key(setup: &Setup, user: UserId) -> String {
+    format!(
+        "rda:oauth:{}:token:{}",
+        setup.oauth.client_id().get(),
+        user.get()
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn tokens_round_trip_encrypted() {
+    let setup = Setup::new();
+    let manager = OAuthManager::builder(setup.oauth.clone(), &setup.store)
+        .token_key(key(1))
+        .build();
+    let token = grant(
+        "secret-access",
+        Some("secret-refresh"),
+        Wall::from_unix_millis(5_000),
+    );
+    manager.save(user(42), &token).await.unwrap();
+
+    let loaded = manager.stored(user(42)).await.unwrap().unwrap();
+    assert_eq!(loaded, token);
+    assert_eq!(manager.stored(user(43)).await.unwrap(), None);
+
+    let raw = setup
+        .store
+        .kv()
+        .get(&token_record_key(&setup, user(42)))
+        .await
+        .unwrap()
+        .unwrap();
+    let text = String::from_utf8_lossy(&raw.value);
+    assert!(!text.contains("secret-access") && !text.contains("secret-refresh"));
+    assert_eq!(raw.value[..2], [1, 1], "format version and key ID");
+
+    // Without a refresh token too.
+    let bare = grant("only-access", None, Wall::from_unix_millis(9));
+    manager.save(user(42), &bare).await.unwrap();
+    assert_eq!(manager.stored(user(42)).await.unwrap().unwrap(), bare);
+
+    assert!(manager.forget(user(42)).await.unwrap());
+    assert_eq!(manager.stored(user(42)).await.unwrap(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn tampered_moved_or_foreign_key_records_fail_to_decrypt() {
+    let setup = Setup::new();
+    let store = token_store(&setup, key(1));
+    let token = grant("access", Some("refresh"), Wall::from_unix_millis(5_000));
+    store.save(user(42), &token, Expect::Any).await.unwrap();
+    let kv = setup.store.kv();
+    let record = kv
+        .get(&token_record_key(&setup, user(42)))
+        .await
+        .unwrap()
+        .unwrap()
+        .value;
+
+    // Another key.
+    let other = token_store(&setup, key(2));
+    let error = other.load(user(42)).await.unwrap_err();
+    assert!(
+        matches!(error, OAuthError::Decrypt { user: u } if u == user(42)),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("could not be decrypted"));
+
+    // A changed byte in the ciphertext.
+    let mut changed = record.clone();
+    let last = changed.len() - 1;
+    changed[last] ^= 1;
+    kv.put(
+        &token_record_key(&setup, user(42)),
+        changed,
+        None,
+        Expect::Any,
+    )
+    .await
+    .unwrap();
+    let error = store.load(user(42)).await.unwrap_err();
+    assert!(matches!(error, OAuthError::Decrypt { .. }), "{error:?}");
+
+    // A record copied to another user.
+    kv.put(
+        &token_record_key(&setup, user(7)),
+        record.clone(),
+        None,
+        Expect::Any,
+    )
+    .await
+    .unwrap();
+    let error = store.load(user(7)).await.unwrap_err();
+    assert!(matches!(error, OAuthError::Decrypt { .. }), "{error:?}");
+
+    // An unknown format version.
+    let mut future = record;
+    future[0] = 9;
+    kv.put(
+        &token_record_key(&setup, user(8)),
+        future,
+        None,
+        Expect::Any,
+    )
+    .await
+    .unwrap();
+    let error = store.load(user(8)).await.unwrap_err();
+    assert!(matches!(error, OAuthError::Corrupt(_)), "{error:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rotated_key_reads_old_records_and_writes_new_ones() {
+    let setup = Setup::new();
+    let old = token_store(&setup, key(1));
+    let token = grant("access", Some("refresh"), Wall::from_unix_millis(5_000));
+    old.save(user(42), &token, Expect::Any).await.unwrap();
+
+    let rotated = token_store(&setup, key(2).id(2)).previous_key(key(1));
+    let loaded = rotated.load(user(42)).await.unwrap().unwrap();
+    assert_eq!(loaded.token, token);
+    rotated
+        .save(user(42), &token, Expect::Version(loaded.version))
+        .await
+        .unwrap();
+    let raw = setup
+        .store
+        .kv()
+        .get(&token_record_key(&setup, user(42)))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(raw.value[1], 2);
+    // A stale version conflicts.
+    let stale = rotated
+        .save(user(42), &token, Expect::Version(loaded.version))
+        .await
+        .unwrap_err();
+    assert!(matches!(&stale, OAuthError::Store(error) if error.is_conflict()));
+}
+
+#[test]
+fn token_keys_load_from_base64_and_hide_themselves() {
+    // 32 bytes of 0xfb: '+' and '/' in the standard alphabet.
+    let standard = "+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/s=";
+    let url_safe = "-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_s";
+    assert_eq!(TokenKey::from_base64(standard).unwrap().key_id(), 1);
+    assert_eq!(
+        TokenKey::from_base64(&format!(" {url_safe}\n"))
+            .unwrap()
+            .id(3)
+            .key_id(),
+        3
+    );
+    let short = TokenKey::from_base64("c2hvcnQ=").unwrap_err();
+    assert!(short.to_string().contains("openssl rand -base64 32"));
+    assert!(!short.to_string().contains("c2hvcnQ"));
+    assert!(TokenKey::from_base64("not base64!").is_err());
+    let missing = TokenKey::from_env("RDA_TEST_OAUTH_KEY_THAT_IS_NOT_SET").unwrap_err();
+    assert!(matches!(missing, TokenKeyError::Missing { .. }));
+    assert_eq!(format!("{:?}", key(1)), "TokenKey { id: 1, .. }");
+}
+
+#[tokio::test(start_paused = true)]
+async fn token_operations_need_a_token_store() {
+    let setup = Setup::new();
+    let manager = setup.manager();
+    let error = manager.stored(user(1)).await.unwrap_err();
+    assert!(matches!(error, OAuthError::NoTokenStore), "{error:?}");
 }
