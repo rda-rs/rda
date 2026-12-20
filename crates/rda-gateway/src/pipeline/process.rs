@@ -197,7 +197,7 @@ impl Stages {
     /// a row: dropped for being larger than the shard's message limit
     /// ([`Lifecycle::Oversized`]) or not parsed
     /// ([`Payload::ParseError`]). With the cache, such a guild is fetched
-    /// over REST every time (see [`Stages::cache`]). The first two losses
+    /// over REST every time (see `Stages::cache`, with the `cache` feature). The first two losses
     /// are logged at `debug`; the third logs one `error` naming the shard,
     /// the guild, the event and its size, and counts once in
     /// `rda_gateway_guild_oversized_repeated_total{shard}`; later ones
@@ -271,7 +271,7 @@ impl Stages {
 
     /// Runs the queued cache commands of `shard`; returns how many ran.
     /// The events that announce what the commands changed (see
-    /// [`Stages::cache`]) are appended to `announce`.
+    /// `Stages::cache`, with the `cache` feature) are appended to `announce`.
     fn run_commands(
         &self,
         shard: u32,
