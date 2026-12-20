@@ -160,6 +160,7 @@ pub mod interaction;
     all(feature = "worker-09", target_arch = "wasm32")
 ))]
 pub mod jobs;
+pub mod linked_roles;
 #[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 mod main_entry;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -617,6 +618,63 @@ pub use rda_macros::command;
 /// ```
 #[cfg(feature = "framework")]
 pub use rda_macros::Choice;
+
+/// Makes a struct the values of an application's linked roles
+/// ([`RoleMetadata`](crate::linked_roles::RoleMetadata)); see
+/// [`linked_roles`].
+///
+/// Each field is one role connection metadata record, marked with the
+/// comparison servers can require of it:
+///
+/// | Comparison | Field type | The user's value must be |
+/// |---|---|---|
+/// | `integer_gte`, `integer_lte` | an integer (`i64`, `u32`, ..) | at least / at most the server's |
+/// | `integer_eq`, `integer_neq` | an integer | equal / not equal to the server's |
+/// | `datetime_gte`, `datetime_lte` | a [`Timestamp`](crate::model::timestamp::Timestamp) | at least / at most so many days ago |
+/// | `boolean_eq`, `boolean_neq` | `bool` | true / false |
+///
+/// An `Option` of the type leaves the value out when `None`. Other field
+/// keys:
+///
+/// - `key = ".."`: the record's key, 1-50 characters of `a-z`, `0-9` and
+///   `_`; the field name by default. Renaming a key changes the record:
+///   servers that required the old one lose the requirement.
+/// - `name = ".."`: the name server admins see (1-100 characters); the
+///   field name in words by default (`trophy_count` → "Trophy count").
+/// - `description = ".."` (1-200 characters); the first paragraph of the
+///   field's doc comment by default. One of the two is required.
+/// - `name_localizations("de" = "..", ..)` and
+///   `description_localizations(..)`: translations by Discord locale.
+///
+/// A field marked `#[meta(platform_username)]` (a `String`, or an
+/// `Option<String>`) is the user's name on your platform instead, and
+/// `#[meta(skip)]` leaves a field out. Every field needs one of these
+/// markers. Discord's limits (at most five records, unique keys, the key
+/// characters, the lengths, the locales) are checked at compile time.
+/// `#[meta(crate = path)]` on the struct changes the `rda` path.
+///
+/// ```
+/// use rda::linked_roles::RoleMetadata;
+/// use rda::model::timestamp::Timestamp;
+///
+/// #[derive(rda::RoleConnectionMetadata)]
+/// struct Rank {
+///     /// Reached at least this level
+///     #[meta(integer_gte, name = "Level")]
+///     level: i64,
+///     /// Played for at least this many days
+///     #[meta(datetime_lte, key = "first_game", name = "Playing since")]
+///     first_game: Option<Timestamp>,
+/// }
+///
+/// let rank = Rank { level: 3, first_game: None };
+/// assert_eq!(Rank::records().len(), 2);
+/// assert_eq!(
+///     serde_json::to_string(&rank.to_connection()).unwrap(),
+///     r#"{"metadata":{"level":"3"}}"#,
+/// );
+/// ```
+pub use rda_macros::RoleConnectionMetadata;
 
 /// Makes a struct with named fields a typed modal form
 /// ([`Modal`](crate::interaction::modal::Modal)); see

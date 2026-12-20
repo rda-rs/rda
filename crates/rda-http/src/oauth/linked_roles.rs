@@ -401,8 +401,14 @@ impl fmt::Display for LinkedRolesError {
 
 impl std::error::Error for LinkedRolesError {}
 
-/// Checks a full set of metadata records.
-pub(crate) fn validate_records(records: &[RoleConnectionMetadata]) -> Result<(), LinkedRolesError> {
+/// Checks a full set of metadata records, as
+/// [`Api::update_application_role_connections_metadata`] sends them: at most
+/// five, each within Discord's limits, and no key twice.
+///
+/// # Errors
+///
+/// The first [`LinkedRolesError`] found.
+pub fn validate_records(records: &[RoleConnectionMetadata]) -> Result<(), LinkedRolesError> {
     if records.len() > ROLE_CONNECTION_METADATA_RECORDS {
         return Err(LinkedRolesError::TooManyRecords {
             count: records.len(),

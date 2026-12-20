@@ -10,6 +10,22 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `#[derive(RoleConnectionMetadata)]` and `rda::linked_roles`: a struct
+  whose fields are an application's linked role values. Each field is
+  one role connection metadata record, marked with its comparison
+  (`#[meta(integer_gte, name = "Level")]`, `integer_lte`, `integer_eq`,
+  `integer_neq`, `datetime_gte`, `datetime_lte`, `boolean_eq`,
+  `boolean_neq`), with an optional `key`, `name`, `description` (the
+  field's doc comment by default) and translations; a
+  `#[meta(platform_username)]` field is the user's name on the
+  platform. Discord's limits (five records, unique keys, key
+  characters, lengths, locales) are compile errors. The derived
+  `RoleMetadata` gives the records to register and turns a value into
+  a user's role connection (integers and timestamps as strings,
+  booleans as `1`/`0`, `None` left out). `IntegerValue`,
+  `BooleanValue`, `DatetimeValue` and `PlatformUsername` take custom
+  field types. `rda::http::oauth::validate_records` is now public.
+
 - Job workers catch up after an outage without flooding Discord: when
   the oldest due job has waited longer than twice the poll interval, a
   worker enters catch-up mode, starts jobs through a token bucket (20
