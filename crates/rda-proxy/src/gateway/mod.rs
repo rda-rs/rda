@@ -25,6 +25,10 @@
 //! Workers send gateway commands (presence, voice state, member requests)
 //! back through the broker's per-shard command streams; the proxy sends
 //! them on its shards (see [`commands`]).
+//!
+//! When Discord closes a shard with 4011 (sharding required), the proxies
+//! of the bot reshard together through the shard generation record in
+//! Redis instead of stopping (see [`reshard`]).
 
 mod bus;
 mod commands;
@@ -33,6 +37,9 @@ mod defer;
 pub(crate) mod health;
 mod leases;
 mod publish;
+mod reshard;
+#[cfg(test)]
+mod reshard_tests;
 mod starts;
 #[cfg(test)]
 mod tests;
@@ -40,17 +47,24 @@ mod tests;
 mod workers;
 
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::time::{Clock, Mono};
 use rda_cache::Cache;
+use rda_gateway::persist::generation::{
+    GENERATION_EPOCHS, GenerationStep, GenerationSteps, GenerationWatch, ReadyWatch, report_ready,
+};
 use rda_gateway::persist::{DEFAULT_MAX_SESSION_AGE, SessionPark, StoredSession, resume_from};
 use rda_gateway::pipeline::lost_guilds::LostGuildCreates;
+use rda_gateway::shard::close::FatalReason;
 use rda_gateway::shard::command::BotPresence;
 use rda_gateway::shard::control;
+use rda_gateway::shard::identify::SessionStartGate;
+use rda_gateway::shard::overlap::{DEFAULT_OVERLAP_WINDOW, FrameFilter, Overlap};
 use rda_gateway::shard::session::{SessionConfig, ShardId};
-use rda_gateway::shard::task::{self, ShardOptions};
+use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
 use rda_gateway::source::log::{LogBroker, PartitionLog};
 use rda_http::client::Http;
 use rda_kafka::{KafkaLog, SaslMechanism};
@@ -60,6 +74,7 @@ use rda_redis::broker::RedisBroker;
 use rda_redis::{RedisCacheProjection, RedisIdentifyQueue, RedisStore};
 use rda_rt::tokio::{Cancellation, TaskTracker, TokioRuntime};
 use rda_store::Lease;
+use rda_store::generation::{GenerationRecord, GenerationStore};
 use rda_store::identify::SessionStartLedger;
 use rda_store::session::{SessionStore, SnapshotStore};
 use tokio::sync::mpsc;
@@ -140,6 +155,33 @@ pub(crate) async fn run(
              end at one or at the total"
         ));
     }
+    let config = Arc::new(config);
+    // The proxies (and clients running shard ranges) of a bot reshard
+    // together through the generation record in Redis. Without GET
+    // /gateway/bot (`--gateway-url`) the proxy cannot read a new shard
+    // count, so it runs generation 0 and 4011 stays fatal.
+    let generations = GenerationStore::new(Arc::new(store.clone()));
+    let configured = shards;
+    let (number, shards) = match &limit {
+        Some(_) => match generations.load(configured.total).await {
+            Ok(record) => match reshard::scaled(configured, record.total) {
+                Some(shards) => (record.generation, shards),
+                None => {
+                    return Stopped::Config(format!(
+                        "the shard range {configured} runs no shard of the current generation of \
+                         {} shards",
+                        record.total
+                    ));
+                }
+            },
+            Err(error) => {
+                return Stopped::Failed(format!(
+                    "cannot read the shard generation in Redis: {error}"
+                ));
+            }
+        },
+        None => (0, configured),
+    };
     let sessions = SessionStore::new(Arc::new(store.clone()), Arc::new(store.clone()));
     let snapshots = SnapshotStore::new(Arc::new(store.clone()));
     let owner = format!(
@@ -148,37 +190,34 @@ pub(crate) async fn run(
         clock.wall().as_unix_millis()
     );
     let mut signal = std::pin::pin!(signal);
-    // Renewed from the moment each is taken until the sessions are saved:
-    // waiting here for a later shard's lease, restoring a snapshot and the
-    // drain at shutdown may each take longer than a lease lasts.
-    let leases = ShardLeases::start(sessions.clone(), SESSION_LEASE, Arc::clone(&clock));
-    let mut held = Vec::new();
-    for number in shards.start..shards.end {
-        let leased = tokio::select! {
-            leased = lease(&sessions, number, &owner, &*clock) => Some(leased),
-            () = &mut signal => None,
-        };
-        let Some((lease, asked)) = leased else {
-            leases.release().await;
-            return Stopped::Clean;
-        };
-        leases.push(lease.clone(), asked);
-        let shard = ShardId {
-            number,
-            total: shards.total,
-        };
-        let stored = resumable(
-            &sessions, &snapshots, &cache, shard, &lease, &config, &*clock,
-        )
-        .await;
-        held.push((shard, stored, SessionPark::new()));
-    }
+    let leasing = Leasing {
+        sessions: sessions.clone(),
+        snapshots: snapshots.clone(),
+        cache: Arc::clone(&cache),
+        config: Arc::clone(&config),
+        owner,
+        clock: Arc::clone(&clock),
+    };
+    let starting = Cancellation::new();
+    let taking = leasing.take(number, shards, true, starting.clone());
+    let mut taking = std::pin::pin!(taking);
+    let taken = tokio::select! {
+        taken = &mut taking => taken,
+        () = &mut signal => {
+            starting.cancel();
+            let _ = taking.await;
+            None
+        }
+    };
+    let Some(mut current) = taken else {
+        return Stopped::Clean;
+    };
     // Without GET /gateway/bot (`--gateway-url`) there is no limit to count.
-    let session_starts = match limit {
+    let session_starts = match &limit {
         Some((http, limit)) => {
             let gate = starts::gate(
-                &limit,
-                http,
+                limit,
+                http.clone(),
                 Arc::clone(&clock),
                 shards.total,
                 &config,
@@ -187,20 +226,21 @@ pub(crate) async fn run(
             // Every proxy of the bot counts its starts in Redis.
             .ledger(SessionStartLedger::new(Arc::new(store.clone())));
             // Discord's answer just read counts every process's starts so far.
-            gate.publish(&limit).await;
+            gate.publish(limit).await;
             Some(Arc::new(gate))
         }
         None => None,
     };
     if let Some(gate) = &session_starts {
         // Resumed sessions take no start.
-        let identifying = held
+        let identifying = current
+            .slots
             .iter()
             .filter(|(_, stored, _)| stored.is_none())
             .count();
         let identifying = u32::try_from(identifying).unwrap_or(u32::MAX);
         if let Err(stopped) = starts::check_startup(gate, identifying) {
-            leases.release().await;
+            current.leases.release().await;
             return stopped;
         }
     }
@@ -220,82 +260,316 @@ pub(crate) async fn run(
             match auto_defer(&config, delay, redis, &clock, &stats, &shard_tasks, &cancel) {
                 Ok(queue) => Some(queue),
                 Err(stopped) => {
-                    leases.release().await;
+                    current.leases.release().await;
                     return stopped;
                 }
             }
         }
         _ => None,
     };
-    // One count for all shards: a guild keeps its count whichever shard
-    // reports it.
-    let lost_guild_creates = Arc::new(LostGuildCreates::new());
-    let mut handles = std::collections::HashMap::new();
-    for (shard, stored, park) in &mut held {
-        let mut session = SessionConfig::new(config.token.clone(), *shard, config.intents);
-        session.presence = last_presence(&broker, shard.number).await;
-        let mut options = ShardOptions::new(session, url.clone());
-        let (handle, control) = control::channel();
-        options.control = Some(control);
-        options.metrics = Some(stats.shard_metrics.clone());
-        options.session_starts = session_starts.clone();
-        handles.insert(shard.number, handle);
+    // Each dispatch both generations deliver around a cut-over is
+    // published once.
+    let overlap = Overlap::new(Arc::clone(&clock), DEFAULT_OVERLAP_WINDOW);
+    let launcher = Launcher {
+        config: Arc::clone(&config),
+        url,
+        broker: broker.clone(),
+        caches: (Arc::clone(&cache), projection),
+        // One count for all shards: a guild keeps its count whichever
+        // shard reports it.
+        lost_guild_creates: Arc::new(LostGuildCreates::new()),
+        identify,
+        session_starts: session_starts.clone(),
+        clock: Arc::clone(&clock),
+        stats: Arc::clone(&stats),
+        routes: Arc::clone(&routes),
+        defer,
+        shard_tasks: shard_tasks.clone(),
+        publishers: publishers.clone(),
+        stop_publishing: stop_publishing.clone(),
+        exits,
+    };
+    let generation_cancel = cancel.child();
+    let handles = launcher
+        .launch(
+            number,
+            &mut current.slots,
+            Arc::new(overlap.clone()),
+            None,
+            &generation_cancel,
+        )
+        .await;
+    for (shard, ..) in &current.slots {
         stats.add_shard(shard.number);
-        let session_id = stored.as_ref().map(|stored| stored.session_id.clone());
-        options.resume = stored.take();
-        options.park = Some(park.clone());
-        let (events, received) = mpsc::channel(EVENT_SLOTS);
-        let run = task::run(
-            options,
-            Arc::clone(&clock),
-            identify.clone(),
-            events,
-            cancel.clone(),
-        );
-        let exits = exits.clone();
-        let _ = shard_tasks.spawn(async move {
-            let _ = exits.send(run.await);
-        });
-        let _ = publishers.spawn(publish::run(
-            (shard.number, shard.total),
-            received,
-            broker.clone(),
-            publish::Caches {
-                cache: Arc::clone(&cache),
-                projection: projection.clone(),
-                lost: Arc::clone(&lost_guild_creates),
-                metrics: stats.shard_metrics.clone(),
-            },
-            session_id,
-            Arc::clone(&clock),
-            Arc::clone(&stats),
-            Arc::clone(&routes),
-            defer.clone(),
-            stop_publishing.clone(),
-        ));
     }
-    drop(exits);
-    if let Some(gate) = session_starts {
+    let mut current = Running {
+        number,
+        taken: current,
+        handles,
+        cancel: generation_cancel,
+        watch: None,
+    };
+    if number > 0 {
+        reshard::count_generation(&stats, number);
+    }
+    if let Some(gate) = session_starts.clone() {
         let stop = cancel.clone();
         let _ = shard_tasks.spawn(async move { gate.run_refresh(stop.cancelled()).await });
     }
+    let mut forwarding = cancel.child();
     let _ = shard_tasks.spawn(forward_commands(
         broker.clone(),
         shards,
-        handles,
-        routes,
+        current.handles.clone(),
+        Arc::clone(&routes),
         Arc::clone(&clock),
         Arc::clone(&stats),
-        cancel.clone(),
+        forwarding.clone(),
     ));
-    tracing::info!(%shards, partitions = config.partitions, "rda-proxy gateway is running");
-    let stopped = tokio::select! {
-        () = &mut signal => Stopped::Clean,
-        exit = exited.recv() => starts::stopped_by(exit),
-        () = leases.lost() => Stopped::Failed(
-            "lost a shard's session lease: it expired or another process took it".to_owned(),
-        ),
+    tracing::info!(%shards, generation = number, partitions = config.partitions, "rda-proxy gateway is running");
+    let mut coordination = limit.map(|(http, _)| {
+        let mut steps = GenerationSteps::new(GenerationWatch::new(
+            generations.clone(),
+            Arc::clone(&clock),
+            configured.total,
+        ));
+        steps.start_at(&GenerationRecord::new(number, shards.total));
+        reshard::Coordination {
+            store: generations.clone(),
+            steps,
+            configured,
+            http,
+        }
+    });
+    // The generation being prepared, the leases of one being taken, the
+    // cut-over waiting for it, a request for the next generation, and
+    // whether a shard of this proxy got 4011.
+    let mut prepared: Option<Running> = None;
+    let mut acquiring: Option<Pin<Box<dyn Future<Output = Option<Taken>> + Send>>> = None;
+    let mut pending_cutover: Option<(u64, u32)> = None;
+    let mut requesting: Option<reshard::Requesting> = None;
+    let mut sharding_required = false;
+    let stopped = loop {
+        // The cut-over, once this proxy's part of the new generation runs.
+        if let Some((next, _)) = pending_cutover
+            && prepared
+                .as_ref()
+                .is_some_and(|prepared| prepared.number == next)
+        {
+            pending_cutover = None;
+            let new = prepared.take().expect("checked");
+            tracing::info!(
+                generation = new.number,
+                shards = %new.taken.shards,
+                "every process of the bot has its new shards connected: cutting over"
+            );
+            overlap.open();
+            if let Some(watch) = &new.watch {
+                watch.release();
+            }
+            // The new shards all received READY before the cut-over.
+            stats.replace_shards(new.taken.slots.iter().map(|(shard, ..)| shard.number));
+            // Workers route their commands by the new count from now on.
+            forwarding.cancel();
+            forwarding = cancel.child();
+            let _ = shard_tasks.spawn(forward_commands(
+                broker.clone(),
+                new.taken.shards,
+                new.handles.clone(),
+                Arc::clone(&routes),
+                Arc::clone(&clock),
+                Arc::clone(&stats),
+                forwarding.clone(),
+            ));
+            reshard::count(&stats, "cut_over");
+            reshard::count_generation(&stats, new.number);
+            sharding_required = false;
+            let old = std::mem::replace(&mut current, new);
+            reshard::retire(
+                old.retire(),
+                overlap.clone(),
+                Arc::clone(&clock),
+                &cancel,
+                &shard_tasks,
+            );
+        }
+        // The leases of this proxy's part of a new generation are taken
+        // before its shards start.
+        if let Some(coordination) = &coordination
+            && prepared.is_none()
+            && acquiring.is_none()
+            && let Some((next, total)) =
+                reshard::wanted(coordination.steps.last(), pending_cutover, current.number)
+            && let Some(slice) = reshard::scaled(coordination.configured, total)
+        {
+            acquiring = Some(Box::pin(leasing.take(next, slice, false, cancel.child())));
+        }
+        tokio::select! {
+            () = &mut signal => break Stopped::Clean,
+            exit = exited.recv() => match exit {
+                Some((generation, ShardExit::Fatal(FatalReason::ShardingRequired)))
+                    if generation >= current.number && coordination.is_some() =>
+                {
+                    let coordination = coordination.as_ref().expect("guarded");
+                    sharding_required = true;
+                    if generation > current.number {
+                        // Discord's count moved on while the new shards
+                        // connected: give the generation up and ask again.
+                        tracing::warn!(
+                            generation,
+                            "Discord requires more shards than the new generation has; giving it up"
+                        );
+                        reshard::abandon(coordination.store.clone(), generation, &shard_tasks);
+                        continue;
+                    }
+                    if requesting.is_none()
+                        && coordination.steps.last().is_some_and(|last| last.next.is_none())
+                    {
+                        requesting = Some(reshard::request(
+                            coordination.store.clone(),
+                            coordination.http.clone(),
+                            coordination.steps.last().cloned().expect("checked"),
+                            coordination.configured,
+                            session_starts.clone(),
+                            Arc::clone(&clock),
+                            Arc::clone(&stats),
+                        ));
+                    }
+                }
+                // A replaced generation's shards closing.
+                Some((generation, _)) if generation < current.number => {}
+                // A prepared generation's shard stopping is not the end of
+                // the proxy unless it stopped for good.
+                Some((generation, exit)) => {
+                    let _ = generation;
+                    break starts::stopped_by(Some(exit));
+                }
+                None => break starts::stopped_by(None),
+            },
+            () = current.taken.leases.lost() => break Stopped::Failed(
+                "lost a shard's session lease: it expired or another process took it".to_owned(),
+            ),
+            () = async { prepared.as_ref().expect("guarded").taken.leases.lost().await },
+                if prepared.is_some() =>
+            {
+                // The preparation cannot complete here any more: stop this
+                // part and give the generation up; the deadline would.
+                let lost = prepared.take().expect("guarded");
+                tracing::error!(
+                    generation = lost.number,
+                    "lost a new shard's session lease; giving up the new generation"
+                );
+                if let Some(coordination) = &coordination {
+                    reshard::abandon(coordination.store.clone(), lost.number, &shard_tasks);
+                }
+                reshard::count(&stats, "aborted");
+                let _ = shard_tasks.spawn(lost.retire());
+            }
+            step = async { coordination.as_mut().expect("guarded").next().await },
+                if coordination.is_some() =>
+            {
+                match step {
+                    GenerationStep::CutOver { generation, total } if generation == current.number + 1 => {
+                        pending_cutover = Some((generation, total));
+                    }
+                    GenerationStep::Abandoned { generation } => {
+                        if let Some(given_up) = prepared.take_if(|prepared| prepared.number == generation) {
+                            reshard::count(&stats, "aborted");
+                            let _ = shard_tasks.spawn(given_up.retire());
+                        }
+                        let coordination = coordination.as_ref().expect("guarded");
+                        if sharding_required && requesting.is_none() {
+                            requesting = Some(reshard::request(
+                                coordination.store.clone(),
+                                coordination.http.clone(),
+                                coordination.steps.last().cloned().unwrap_or_else(|| {
+                                    GenerationRecord::new(current.number, current.taken.shards.total)
+                                }),
+                                coordination.configured,
+                                session_starts.clone(),
+                                Arc::clone(&clock),
+                                Arc::clone(&stats),
+                            ));
+                        }
+                    }
+                    GenerationStep::Prepare { generation, .. }
+                    | GenerationStep::CutOver { generation, .. }
+                        if generation > current.number + 1 =>
+                    {
+                        break Stopped::Failed(format!(
+                            "the bot's processes moved from shard generation {} to {generation} \
+                             without this proxy; restart it to join the current generation",
+                            current.number
+                        ));
+                    }
+                    // A preparation starts at the top of the loop.
+                    _ => {}
+                }
+            }
+            acquired = async { acquiring.as_mut().expect("guarded").await },
+                if acquiring.is_some() =>
+            {
+                acquiring = None;
+                let Some(mut taken) = acquired else { continue };
+                let wanted = coordination.as_ref().and_then(|coordination| {
+                    reshard::wanted(coordination.steps.last(), pending_cutover, current.number)
+                });
+                if prepared.is_some() || wanted != Some((taken.number, taken.shards.total)) {
+                    // Given up or replaced while the leases were taken.
+                    let _ = shard_tasks.spawn(async move { taken.leases.release().await });
+                    continue;
+                }
+                let number = taken.number;
+                let slice = taken.shards;
+                tracing::info!(
+                    generation = number,
+                    shards = %slice,
+                    "starting this proxy's part of the new shard generation"
+                );
+                let watch = Arc::new(ReadyWatch::held(overlap.clone(), slice.end - slice.start));
+                let generation_cancel = cancel.child();
+                let handles = launcher
+                    .launch(
+                        number,
+                        &mut taken.slots,
+                        Arc::clone(&watch) as Arc<dyn FrameFilter>,
+                        Some(Arc::clone(&watch)),
+                        &generation_cancel,
+                    )
+                    .await;
+                let (store, report, clock, stop) = (
+                    generations.clone(),
+                    Arc::clone(&watch),
+                    Arc::clone(&clock),
+                    generation_cancel.clone(),
+                );
+                let _ = shard_tasks.spawn(async move {
+                    let reporting =
+                        report_ready(&store, number, slice.start, slice.end, &report, &*clock);
+                    tokio::select! {
+                        () = reporting => {}
+                        () = stop.cancelled() => {}
+                    }
+                });
+                prepared = Some(Running {
+                    number,
+                    taken,
+                    handles,
+                    cancel: generation_cancel,
+                    watch: Some(watch),
+                });
+            }
+            requested = async { requesting.as_mut().expect("guarded").await },
+                if requesting.is_some() =>
+            {
+                requesting = None;
+                if let Err(stopped) = requested {
+                    break stopped;
+                }
+            }
+        }
     };
+    drop((acquiring, requesting, coordination));
     tracing::info!("shutting down: publishing the last events");
     stats.stop();
     cancel.cancel();
@@ -311,12 +585,242 @@ pub(crate) async fn run(
         stop_publishing.cancel();
         let _ = publishers.shutdown(&*clock, Duration::from_secs(5)).await;
     }
-    save(
-        &sessions, &snapshots, &cache, &leases, &held, &config, &*clock,
-    )
-    .await;
-    leases.release().await;
+    // A prepared generation is saved too: if it takes over while this
+    // proxy is down, the next start resumes it.
+    for running in std::iter::once(current).chain(prepared) {
+        let taken = running.taken;
+        save(
+            &taken.sessions,
+            &snapshots,
+            &cache,
+            &taken.leases,
+            &taken.slots,
+            &config,
+            &*clock,
+        )
+        .await;
+        taken.leases.release().await;
+    }
     stopped
+}
+
+/// A shard with the session it resumes and where it parks its session.
+type Slot = (ShardId, Option<StoredSession>, SessionPark);
+
+/// The shards of one generation whose leases the proxy holds.
+pub(crate) struct Taken {
+    /// The generation.
+    number: u64,
+    /// Its shards this proxy runs.
+    shards: Shards,
+    /// The sessions and leases of the generation.
+    sessions: SessionStore,
+    leases: ShardLeases,
+    slots: Vec<Slot>,
+}
+
+/// A generation of the proxy's shards that runs.
+struct Running {
+    number: u64,
+    taken: Taken,
+    handles: std::collections::HashMap<u32, rda_gateway::shard::control::ShardHandle>,
+    /// Stops its shard tasks (their publishers drain).
+    cancel: Cancellation,
+    /// The hold and ready watch of a generation started next to another.
+    watch: Option<Arc<ReadyWatch>>,
+}
+
+impl Running {
+    /// Stops the generation for good: its shards close with 1000 (their
+    /// sessions end), and its leases are released without saving.
+    async fn retire(self) {
+        for handle in self.handles.values() {
+            handle.stop();
+        }
+        self.cancel.cancel();
+        self.taken.leases.release().await;
+    }
+}
+
+/// What taking a generation's leases needs.
+struct Leasing {
+    sessions: SessionStore,
+    snapshots: SnapshotStore,
+    cache: Arc<Cache>,
+    config: Arc<GatewayConfig>,
+    owner: String,
+    clock: Arc<dyn Clock>,
+}
+
+impl Leasing {
+    /// Takes the session lease of every shard of `shards` in generation
+    /// `number` (waiting while another process holds one) and reads their
+    /// saved sessions: resumable ones are kept when `resume` is set, and
+    /// removed otherwise (the shards of a generation being prepared start
+    /// with new sessions). `None` once `stop` fired; the leases taken so
+    /// far are released then.
+    ///
+    /// The leases are renewed from the moment each is taken until the
+    /// sessions are saved: waiting for a later shard's lease, restoring a
+    /// snapshot and the drain at shutdown may each take longer than a
+    /// lease lasts.
+    fn take(
+        &self,
+        number: u64,
+        shards: Shards,
+        resume: bool,
+        stop: Cancellation,
+    ) -> impl Future<Output = Option<Taken>> + Send + 'static {
+        let sessions = self.sessions.clone().generation(number);
+        let snapshots = self.snapshots.clone();
+        let cache = Arc::clone(&self.cache);
+        let config = Arc::clone(&self.config);
+        let owner = self.owner.clone();
+        let clock = Arc::clone(&self.clock);
+        async move {
+            let leases = ShardLeases::start(sessions.clone(), SESSION_LEASE, Arc::clone(&clock));
+            let mut slots = Vec::new();
+            for shard in shards.start..shards.end {
+                let leased = tokio::select! {
+                    leased = lease(&sessions, shard, &owner, &*clock) => Some(leased),
+                    () = stop.cancelled() => None,
+                };
+                let Some((lease, asked)) = leased else {
+                    leases.release().await;
+                    return None;
+                };
+                leases.push(lease.clone(), asked);
+                let shard = ShardId {
+                    number: shard,
+                    total: shards.total,
+                };
+                let stored = if resume {
+                    resumable(
+                        &sessions, &snapshots, &cache, shard, &lease, &config, &*clock,
+                    )
+                    .await
+                } else {
+                    discard(&sessions, &snapshots, shard.number, &lease).await;
+                    None
+                };
+                slots.push((shard, stored, SessionPark::new()));
+            }
+            Some(Taken {
+                number,
+                shards,
+                sessions,
+                leases,
+                slots,
+            })
+        }
+    }
+}
+
+/// Starts the shards of a generation, with their publishers.
+struct Launcher {
+    config: Arc<GatewayConfig>,
+    url: String,
+    broker: Bus,
+    caches: (Arc<Cache>, Option<Arc<RedisCacheProjection>>),
+    lost_guild_creates: Arc<LostGuildCreates>,
+    identify: Arc<RedisIdentifyQueue>,
+    session_starts: Option<Arc<SessionStartGate>>,
+    clock: Arc<dyn Clock>,
+    stats: Arc<GatewayStats>,
+    routes: Arc<commands::Routes>,
+    defer: Option<defer::DeferQueue>,
+    shard_tasks: TaskTracker,
+    publishers: TaskTracker,
+    stop_publishing: Cancellation,
+    exits: mpsc::UnboundedSender<(u64, ShardExit)>,
+}
+
+impl Launcher {
+    /// Starts a shard per slot of generation `number`, until `cancel`
+    /// fires, and returns their handles. `filter` sees every dispatch
+    /// frame; while `hold` holds the generation, its publishers drop the
+    /// events instead of publishing them.
+    async fn launch(
+        &self,
+        number: u64,
+        slots: &mut [Slot],
+        filter: Arc<dyn FrameFilter>,
+        hold: Option<Arc<ReadyWatch>>,
+        cancel: &Cancellation,
+    ) -> std::collections::HashMap<u32, rda_gateway::shard::control::ShardHandle> {
+        let mut handles = std::collections::HashMap::new();
+        for (shard, stored, park) in slots {
+            let mut session =
+                SessionConfig::new(self.config.token.clone(), *shard, self.config.intents);
+            session.presence = last_presence(&self.broker, shard.number).await;
+            let mut options = ShardOptions::new(session, self.url.clone());
+            let (handle, control) = control::channel();
+            options.control = Some(control);
+            options.metrics = Some(self.stats.shard_metrics.clone());
+            options.session_starts = self.session_starts.clone();
+            options.filter = Some(Arc::clone(&filter));
+            // The generations' session epochs never meet, so the positions
+            // workers see do not repeat across a reshard.
+            options.epoch_base = number * GENERATION_EPOCHS;
+            handles.insert(shard.number, handle);
+            let session_id = stored.as_ref().map(|stored| stored.session_id.clone());
+            options.resume = stored.take();
+            options.park = Some(park.clone());
+            let (events, received) = mpsc::channel(EVENT_SLOTS);
+            let run = task::run(
+                options,
+                Arc::clone(&self.clock),
+                self.identify.clone(),
+                events,
+                cancel.clone(),
+            );
+            let exits = self.exits.clone();
+            let _ = self.shard_tasks.spawn(async move {
+                let _ = exits.send((number, run.await));
+            });
+            let _ = self.publishers.spawn(publish::run(
+                (shard.number, shard.total),
+                received,
+                self.broker.clone(),
+                publish::Caches {
+                    cache: Arc::clone(&self.caches.0),
+                    projection: self.caches.1.clone(),
+                    lost: Arc::clone(&self.lost_guild_creates),
+                    metrics: self.stats.shard_metrics.clone(),
+                },
+                session_id,
+                Arc::clone(&self.clock),
+                Arc::clone(&self.stats),
+                Arc::clone(&self.routes),
+                self.defer.clone(),
+                hold.clone(),
+                self.stop_publishing.clone(),
+            ));
+        }
+        handles
+    }
+}
+
+/// Deletes the session saved for `shard` (and its snapshot) under `lease`:
+/// the shards of a generation being prepared connect with new sessions.
+async fn discard(sessions: &SessionStore, snapshots: &SnapshotStore, shard: u32, lease: &Lease) {
+    let record = match sessions.load(shard).await {
+        Ok(Some(record)) => record,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::debug!(%error, shard, "the saved session is unreadable");
+            return;
+        }
+    };
+    if let Err(error) = sessions.delete(shard, lease).await {
+        tracing::warn!(%error, shard, "cannot remove the saved session");
+        return;
+    }
+    if let Some(id) = record.snapshot
+        && let Err(error) = snapshots.delete(shard, id).await
+    {
+        tracing::warn!(%error, shard, "cannot delete an unused cache snapshot");
+    }
 }
 
 /// Starts deferring interactions no worker read within `delay` of

@@ -354,11 +354,25 @@ their leases.
 
 With a shard range and no shared store, or with persisted sessions and
 automatic sharding (no shard range), 4011 stays fatal: `run` returns an
-error, and the processes must be restarted with the new shard count
-(as with the gateway proxy, whose shard ranges are fixed). `ClientBuilder::auto_reshard(false)` makes it
-fatal always. The broker partitions of a split deployment do not depend
-on the shard count, so workers are not affected by a reshard of the
-gateway proxy.
+error, and the processes must be restarted with the new shard count.
+`ClientBuilder::auto_reshard(false)` makes it fatal always.
+
+The [gateway proxy](#several-processes-the-gateway-proxy-and-workers)
+takes part in the same protocol through its Redis (it always has a
+shared store): each `rda-proxy gateway` scales its `--shards` range,
+takes the leases of its new shards in the new generation, connects them
+with their events neither published nor applied to its cache, reports
+them ready, and at the cut-over publishes from the new shards, announces
+the new shard count to the workers (which route their commands by it)
+and closes the old shards with code 1000 after 5 seconds. An event both
+generations of one proxy deliver is published once; across proxies it
+may be published twice in those 5 seconds. Each generation's shards
+have their own session epochs, so the sequence positions workers see
+never repeat across a reshard. Proxies and clients running shard ranges
+on the same store reshard together. With `--gateway-url` (no
+`GET /gateway/bot`) the proxy cannot read the new count, and 4011 stays
+fatal there. The broker partitions do not depend on the shard count, so
+workers keep their partitions through a reshard.
 
 ## Choosing a store
 

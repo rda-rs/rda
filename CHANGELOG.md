@@ -52,6 +52,19 @@ All crates in the workspace share one version and one changelog.
   during or after a reshard resumes the right sessions. After the
   cut-over the old shards close with code 1000 and release their leases.
 
+- `rda-proxy gateway` reshards together with the bot's other gateway
+  processes instead of stopping on 4011 (unless `--gateway-url` is set):
+  it follows the shard generation record in Redis, starts its scaled
+  shard range held (events neither published nor cached, leases in the
+  new generation), reports it ready, and at the cut-over publishes from
+  the new shards, announces the new shard count to the workers, moves
+  the worker command streams and closes the old shards with code 1000
+  after 5 seconds. An event both generations of one proxy deliver is
+  published once. Each generation's shards use their own session
+  epochs and session records; a restart resumes the generation the bot
+  runs. Metrics `rda_gateway_shard_generation` and
+  `rda_gateway_reshards_total{outcome}`.
+
 - `rda_gateway::persist::generation`: the process side of resharding
   across processes. `next_total` and `preparation_lead` size the next
   shard generation and its deadline from the identify pacing, `rescale`

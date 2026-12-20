@@ -66,6 +66,15 @@ impl GatewayStats {
         self.sessions().insert(shard, false);
     }
 
+    /// Tracks `shards` instead of the shards tracked so far, each with a
+    /// session: after a reshard's cut-over, every new shard received
+    /// `READY`.
+    pub(crate) fn replace_shards(&self, shards: impl IntoIterator<Item = u32>) {
+        let mut sessions = self.sessions();
+        sessions.clear();
+        sessions.extend(shards.into_iter().map(|shard| (shard, true)));
+    }
+
     /// Records whether `shard` has a session now.
     pub(crate) fn set_session(&self, shard: u32, connected: bool) {
         self.sessions().insert(shard, connected);

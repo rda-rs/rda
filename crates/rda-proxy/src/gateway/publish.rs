@@ -25,6 +25,7 @@ use rda_base::metrics::Registry;
 use rda_base::time::Clock;
 use rda_cache::{Cache, EventPosition};
 use rda_gateway::dispatch::Payload;
+use rda_gateway::persist::generation::ReadyWatch;
 use rda_gateway::pipeline::lost_guilds::{Loss, LostGuildCreates};
 use rda_gateway::pipeline::process::{mark_unparsed, parse};
 use rda_gateway::pipeline::watermark::SeqToken;
@@ -143,6 +144,12 @@ pub(crate) struct Caches {
 /// Every stored `INTERACTION_CREATE` is handed to `defer`, when the proxy
 /// defers interactions (`--auto-defer-after`).
 ///
+/// While `hold` holds the shard's generation (a new generation prepared
+/// next to the serving one during a reshard), its events are dropped:
+/// neither published nor applied to the caches. Their sequence numbers
+/// complete, so the shard's watermark passes them; the serving generation
+/// publishes the same events.
+///
 /// When `stop` fires, the publisher gives up: what is still unpublished is
 /// dropped unfinished, so the watermark stays before it and the next start
 /// resumes from there.
@@ -157,6 +164,7 @@ pub(crate) async fn run(
     stats: Arc<GatewayStats>,
     routes: Arc<Routes>,
     defer: Option<DeferQueue>,
+    hold: Option<Arc<ReadyWatch>>,
     stop: Cancellation,
 ) {
     let mut envelopes = Vec::with_capacity(BATCH);
@@ -179,6 +187,20 @@ pub(crate) async fn run(
         let Some(first) = first else { break };
         let mut next = Some(first);
         while let Some(event) = next.take() {
+            if hold.as_ref().is_some_and(|hold| hold.is_held()) {
+                // Withheld: the serving generation publishes it. The
+                // session it starts is still the one later events belong to.
+                if let ShardEvent::Dispatch { frame, .. } = &event
+                    && let Some(started) = ready_session(frame)
+                {
+                    session_id = Some(started);
+                }
+                drop(event);
+                if envelopes.len() < BATCH {
+                    next = events.try_recv().ok();
+                }
+                continue;
+            }
             if let ShardEvent::Disconnected { .. } = event {
                 stats.set_session(shard, false);
             }
@@ -236,6 +258,13 @@ pub(crate) async fn run(
             if envelopes.len() < BATCH {
                 next = events.try_recv().ok();
             }
+        }
+        if envelopes.is_empty() {
+            // Nothing to publish (a held generation's events, or no
+            // dispatch): the sequence numbers complete now.
+            apply.clear();
+            held.clear();
+            continue;
         }
         let Some(ids) = publish(&broker, &envelopes, &*clock, &stats, &stop).await else {
             break;
@@ -302,12 +331,10 @@ fn envelope(
         .event_name(frame)
         .and_then(|name| std::str::from_utf8(name).ok())?
         .to_owned();
-    // discord: topics/gateway-events.mdx, "Ready": `d.session_id`.
     if name == "READY"
-        && let Some(data) = peeked.data(frame)
-        && let Ok(ready) = serde_json::from_slice::<Ready<'_>>(data)
+        && let Some(started) = ready_session(frame)
     {
-        *session_id = Some(ready.session_id.to_owned());
+        *session_id = Some(started);
     }
     let (epoch, number) = match seq {
         Some(token) => (token.epoch(), token.seq()),
@@ -330,6 +357,17 @@ fn envelope(
         frame.clone(),
         clock.wall(),
     ))
+}
+
+/// The session a `READY` frame starts; `None` for any other frame.
+fn ready_session(frame: &[u8]) -> Option<String> {
+    let peeked = peek(frame).ok()?;
+    if peeked.event_name(frame)? != b"READY" {
+        return None;
+    }
+    // discord: topics/gateway-events.mdx, "Ready": `d.session_id`.
+    let ready = serde_json::from_slice::<Ready<'_>>(peeked.data(frame)?).ok()?;
+    Some(ready.session_id.to_owned())
 }
 
 /// The control envelopes for the READY `ready` of a shard of `total`: one

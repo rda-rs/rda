@@ -153,7 +153,9 @@ pub(crate) fn message(id: u64, guild: u64) -> String {
 
 /// A consumer of the broker, handing over each delivery's event name and
 /// sequence number (and acknowledging it).
-fn consume(broker: RedisBroker) -> (mpsc::UnboundedReceiver<(String, u64, String)>, Cancellation) {
+pub(crate) fn consume(
+    broker: RedisBroker,
+) -> (mpsc::UnboundedReceiver<(String, u64, String)>, Cancellation) {
     let consumer = broker
         .consumer("test")
         .lease_ttl(Duration::from_secs(1))
