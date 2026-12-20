@@ -2,7 +2,7 @@
 
 RDA's large-scale simulation and benchmarks. Internal crate, never
 published. The instruction-count and allocation benchmarks of the CI gate
-are bench targets ([below](#instruction-counts-micro-gateway-micro-cache-micro-http)); the
+are bench targets ([below](#instruction-counts-micro-gateway-micro-cache-micro-http-micro-pipeline)); the
 simulation and the other benchmarks run from one binary:
 
 ```sh
@@ -31,9 +31,9 @@ nightly and on demand in the **Benchmarks** workflow
 containers), which uploads the JSON files as an artifact. Choose `full`
 when starting it by hand for the large sizes.
 
-## Instruction counts (`micro-gateway`, `micro-cache`, `micro-http`)
+## Instruction counts (`micro-gateway`, `micro-cache`, `micro-http`, `micro-pipeline`)
 
-Three bench targets count the instructions of the hot paths under
+Four bench targets count the instructions of the hot paths under
 Valgrind's Callgrind with [gungraun](https://crates.io/crates/gungraun)
 (formerly iai-callgrind). Every benchmark runs once, in its own process;
 setup (building payloads, filling the cache) is not counted. The counts
@@ -71,6 +71,17 @@ so CI uses them as a regression gate.
   every tenth command changed. The client of the request benchmark runs
   on a tokio runtime that is never driven, so no request is sent and its
   rate limiter never runs.
+- `micro-pipeline` (`micro/pipeline.rs`), group `dispatch`: typical
+  0.9 KB `MESSAGE_CREATE` frames, queued as the shard hands them on
+  (charged to the byte budget, with a sequence token), through the
+  processing task (`pipeline::process::run`) on a current-thread runtime:
+  parsed, applied to a cache holding the medium guild, wrapped in an
+  envelope and handed to a dispatcher whose handler looks at the message
+  and drops the envelope. 0, 1 and 100 messages, and 100 without the
+  cache stage; the difference between 100 messages and none, divided by
+  100, is the cost of one event. The bot client's keyed executor (per-key
+  lanes, async handlers, barriers) is in the `rda` crate, which this
+  crate does not build; these counts are the layer it sits on.
 
 ## Allocation counts (`micro-alloc`)
 
@@ -120,6 +131,9 @@ allocation fails, and so do more than 3% more live bytes.
 
 The JSON lines carry the derived `bytes_per_member` and
 `bytes_per_message` next to the gated counts.
+The live allocation counts are exact. The bytes after eviction vary by a
+few KB between runs, because the message store's hashing is seeded
+randomly; the 3% tolerance covers that.
 
 The payloads (`micro/fixtures.rs`) are synthetic, made-up data in
 Discord's shapes; `cargo test -p rda-bench` checks on every platform that
@@ -190,6 +204,9 @@ Current counts (Ubuntu 26.04, glibc 2.43, Valgrind 3.26.0, Rust 1.95.0):
 | interaction response: deferred / autocomplete (25 choices) | 602 / 32,483 |
 | command comparison, 100: unchanged / changed | 5,164,319 / 5,684,838 |
 | command comparison, 1,000: unchanged / changed | 52,116,329 / 57,209,426 |
+| processing task, typical messages: 0 / 1 / 100 | 4,505 / 155,141 / 14,942,475 |
+| processing task, 100 typical messages without the cache | 14,796,793 |
+| per typical message: with the cache / without | 149,380 / 147,923 |
 
 Current allocation counts (same environment):
 

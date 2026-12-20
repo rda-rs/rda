@@ -28,14 +28,15 @@ bytes = { workspace = true }
 rda-cache = { workspace = true, features = ["snapshot"] }
 
 # The instruction-count benchmarks (`micro-gateway`, `micro-cache`,
-# `micro-http`) run under Valgrind, which exists on Linux only; elsewhere
+# `micro-http`, `micro-pipeline`) run under Valgrind, which exists on Linux only; elsewhere
 # they build to a stub.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 flate2 = { workspace = true }
 gungraun = { workspace = true }
 # Response headers and the transport trait of the REST benchmarks.
 http = { workspace = true }
-rda-gateway = { workspace = true, features = ["compress-zlib", "compress-zstd"] }
+# The processing task with its cache stage (`micro-pipeline`).
+rda-gateway = { workspace = true, features = ["cache", "compress-zlib", "compress-zstd"] }
 rda-http = { workspace = true }
 zstd = { workspace = true }
 
@@ -52,6 +53,11 @@ harness = false
 [[bench]]
 name = "micro-http"
 path = "micro/http.rs"
+harness = false
+
+[[bench]]
+name = "micro-pipeline"
+path = "micro/pipeline.rs"
 harness = false
 
 # Allocation counts with the counting allocator; runs on every platform.

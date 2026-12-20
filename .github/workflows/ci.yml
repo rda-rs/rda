@@ -194,13 +194,13 @@ jobs:
     name: Instruction-count benchmarks
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # The micro-gateway, micro-cache and micro-http benchmarks under
-    # Valgrind, the micro-alloc allocation counts and the micro-mem live
-    # memory, compared with benches/micro/baseline.json (fails on +3%
-    # instructions or bytes, or one more allocation). The instruction counts include glibc's allocator and
-    # depend on the compiler, so the job runs in the distribution and with
-    # the Rust version the baseline was measured with; update all three
-    # together.
+    # The micro-gateway, micro-cache, micro-http and micro-pipeline
+    # benchmarks under Valgrind, the micro-alloc allocation counts and the
+    # micro-mem live memory, compared with benches/micro/baseline.json
+    # (fails on +3% instructions or bytes, or one more allocation). The
+    # instruction counts include glibc's allocator and depend on the
+    # compiler, so the job runs in the distribution and with the Rust
+    # version the baseline was measured with; update all three together.
     container: ubuntu:26.04
     env:
       # Docker's seccomp profile refuses to switch ASLR off (`setarch -R`);
