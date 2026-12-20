@@ -1,9 +1,10 @@
 //! The `data` of incoming interactions: what was used and with which
 //! values.
 
-use super::read::{Fields, Reader};
+use super::read::{Fields, Reader, enum_value};
 use super::resolved::{Parsed, ResolvedData};
 use crate::component::MessageComponentType;
+use crate::decode::{DecodeReport, Degradation};
 use crate::generated::interaction::{
     ApplicationCommandOptionType, ApplicationCommandType, InteractionType,
 };
@@ -59,21 +60,87 @@ impl InteractionData {
     /// Never fails: what cannot be read is kept as
     /// [`Parsed::Unparsed`], left out, or (when `data` is not an object
     /// at all) kept whole as [`Unparsed`](Self::Unparsed); see
-    /// [`unparsed_fields`](Self::unparsed_fields).
+    /// [`unparsed_fields`](Self::unparsed_fields). Use
+    /// [`parse_reported`](Self::parse_reported) to count what was
+    /// tolerated.
     pub fn parse(kind: InteractionType, data: Option<RawValue>) -> Self {
+        Self::parse_reported(kind, data, &mut DecodeReport::new())
+    }
+
+    /// Reads `data` like [`parse`](Self::parse) and adds what the read
+    /// tolerated to `report`, so that drift in interaction payloads shows
+    /// up next to that of the other payloads (see
+    /// [`decode`](crate::decode)):
+    ///
+    /// - a field that is absent though Discord documents it (the name of
+    ///   a command, the custom ID of a component or modal), or that has a
+    ///   shape RDA cannot read and was left out, counts as a
+    ///   [`MissingField`](Degradation::MissingField) of its type, such as
+    ///   `CommandData`/`name`; data that is not an object counts as
+    ///   `Interaction`/`data`;
+    /// - an option, component or resolved entry kept as
+    ///   [`Parsed::Unparsed`], or a resolved entry left out because its
+    ///   key is not an ID, counts as a
+    ///   [`DroppedElement`](Degradation::DroppedElement) of its type, such
+    ///   as `User` or `ModalComponent`;
+    /// - data of an interaction type, and modal components of a type,
+    ///   this version does not know count as an
+    ///   [`UnknownVariant`](Degradation::UnknownVariant); command, option,
+    ///   component and channel types it does not know as an
+    ///   [`UnknownValue`](Degradation::UnknownValue);
+    /// - the resolved users, members, roles, messages and attachments are
+    ///   parsed with the same report, so what their own parsers tolerate
+    ///   is counted too.
+    ///
+    /// The value is the same as [`parse`](Self::parse) gives.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::decode::{DecodeReport, Degradation};
+    /// use rda_model::interaction::{InteractionData, InteractionType};
+    ///
+    /// let data = serde_json::from_str(r#"{"component_type": 2}"#).unwrap();
+    /// let mut report = DecodeReport::new();
+    /// let data =
+    ///     InteractionData::parse_reported(InteractionType::MessageComponent, Some(data), &mut report);
+    /// assert_eq!(data.as_component().unwrap().custom_id, "");
+    /// let missing = Degradation::MissingField { type_name: "ComponentData", field: "custom_id" };
+    /// assert_eq!(report.count(missing), 1);
+    /// ```
+    pub fn parse_reported(
+        kind: InteractionType,
+        data: Option<RawValue>,
+        report: &mut DecodeReport,
+    ) -> Self {
         let Some(data) = data.filter(|data| !data.is_null()) else {
             return Self::None;
         };
-        match kind {
+        let data = match kind {
             InteractionType::ApplicationCommand
-            | InteractionType::ApplicationCommandAutocomplete => CommandData::read(data)
-                .map_or_else(Self::Unparsed, |data| Self::Command(Box::new(data))),
-            InteractionType::MessageComponent => ComponentData::read(data)
-                .map_or_else(Self::Unparsed, |data| Self::Component(Box::new(data))),
-            InteractionType::ModalSubmit => ModalSubmitData::read(data)
-                .map_or_else(Self::Unparsed, |data| Self::ModalSubmit(Box::new(data))),
-            _ => Self::Unknown(data),
-        }
+            | InteractionType::ApplicationCommandAutocomplete => {
+                CommandData::read(data, report).map(|data| Self::Command(Box::new(data)))
+            }
+            InteractionType::MessageComponent => {
+                ComponentData::read(data, report).map(|data| Self::Component(Box::new(data)))
+            }
+            InteractionType::ModalSubmit => {
+                ModalSubmitData::read(data, report).map(|data| Self::ModalSubmit(Box::new(data)))
+            }
+            _ => {
+                report.note(Degradation::UnknownVariant {
+                    type_name: "InteractionData",
+                });
+                Ok(Self::Unknown(data))
+            }
+        };
+        data.unwrap_or_else(|data| {
+            report.note(Degradation::MissingField {
+                type_name: "Interaction",
+                field: "data",
+            });
+            Self::Unparsed(data)
+        })
     }
 
     /// The number of fields and entries that could not be read: `0` when
@@ -150,13 +217,13 @@ pub struct CommandData {
 impl CommandData {
     // discord: developers/interactions/receiving-and-responding.mdx,
     // "Application Command Data Structure".
-    fn read(data: RawValue) -> Result<Self, RawValue> {
-        let mut fields = Fields::of(data)?;
+    fn read(data: RawValue, report: &mut DecodeReport) -> Result<Self, RawValue> {
+        let mut fields = Fields::of(data, "CommandData")?;
         let mut reader = Reader::default();
         let r = &mut reader;
         let name = fields.take("name");
         if name.is_none() {
-            r.skip();
+            r.skip(&name);
         }
         let options = r.list(fields.take("options"));
         let mut data = Self {
@@ -164,7 +231,7 @@ impl CommandData {
             name: r.string(name).unwrap_or_default(),
             kind: r
                 .int(fields.take("type"))
-                .map(ApplicationCommandType::from_value),
+                .map(|kind| enum_value!(r, ApplicationCommandType, kind)),
             guild_id: r.id(fields.take("guild_id")),
             target_id: r.id(fields.take("target_id")),
             options: options
@@ -174,7 +241,7 @@ impl CommandData {
             resolved: ResolvedData::read(r, fields.take("resolved")),
             unparsed: 0,
         };
-        data.unparsed = reader.unparsed;
+        data.unparsed = reader.finish(report);
         Ok(data)
     }
 
@@ -274,17 +341,17 @@ impl CommandDataOption {
         let named = raw.get("name").and_then(RawValue::as_str).is_some();
         let kind = raw.get("type").and_then(RawValue::as_i64);
         let (true, true, Some(kind)) = (scalar, named, kind) else {
-            return reader.unparsed(raw);
+            return reader.unparsed(raw, "CommandDataOption");
         };
-        let mut fields = match Fields::of(raw) {
+        let mut fields = match Fields::of(raw, "CommandDataOption") {
             Ok(fields) => fields,
-            Err(raw) => return reader.unparsed(raw),
+            Err(raw) => return reader.unparsed(raw, "CommandDataOption"),
         };
         let options = reader.list(fields.take("options"));
         Parsed::Value(Self {
             name: reader.string(fields.take("name")).unwrap_or_default(),
-            kind: ApplicationCommandOptionType::from_value(kind),
-            value: fields.take("value"),
+            kind: enum_value!(reader, ApplicationCommandOptionType, kind),
+            value: fields.take("value").into_value(),
             options: options
                 .into_iter()
                 .map(|option| Self::read(reader, option))
@@ -354,24 +421,24 @@ impl ComponentData {
     // discord: developers/interactions/receiving-and-responding.mdx,
     // "Message Component Data Structure": `custom_id`, `component_type`,
     // `values` (always present for select menus) and `resolved`.
-    fn read(data: RawValue) -> Result<Self, RawValue> {
-        let mut fields = Fields::of(data)?;
+    fn read(data: RawValue, report: &mut DecodeReport) -> Result<Self, RawValue> {
+        let mut fields = Fields::of(data, "ComponentData")?;
         let mut reader = Reader::default();
         let r = &mut reader;
         let custom_id = fields.take("custom_id");
         if custom_id.is_none() {
-            r.skip();
+            r.skip(&custom_id);
         }
         let mut data = Self {
             custom_id: r.string(custom_id).unwrap_or_default(),
             component_type: r
                 .int(fields.take("component_type"))
-                .map(MessageComponentType::from_value),
+                .map(|kind| enum_value!(r, MessageComponentType, kind)),
             values: r.strings(fields.take("values")),
             resolved: ResolvedData::read(r, fields.take("resolved")),
             unparsed: 0,
         };
-        data.unparsed = reader.unparsed;
+        data.unparsed = reader.finish(report);
         Ok(data)
     }
 
@@ -414,13 +481,13 @@ impl ModalSubmitData {
     // discord: developers/interactions/receiving-and-responding.mdx,
     // "Modal Submit Data Structure": `custom_id`, `components` and
     // `resolved`.
-    fn read(data: RawValue) -> Result<Self, RawValue> {
-        let mut fields = Fields::of(data)?;
+    fn read(data: RawValue, report: &mut DecodeReport) -> Result<Self, RawValue> {
+        let mut fields = Fields::of(data, "ModalSubmitData")?;
         let mut reader = Reader::default();
         let r = &mut reader;
         let custom_id = fields.take("custom_id");
         if custom_id.is_none() {
-            r.skip();
+            r.skip(&custom_id);
         }
         let components = r.list(fields.take("components"));
         let mut data = Self {
@@ -432,7 +499,7 @@ impl ModalSubmitData {
             resolved: ResolvedData::read(r, fields.take("resolved")),
             unparsed: 0,
         };
-        data.unparsed = reader.unparsed;
+        data.unparsed = reader.finish(report);
         Ok(data)
     }
 
@@ -577,9 +644,9 @@ impl ModalComponent {
     // input has a `custom_id`.
     fn read(reader: &mut Reader, raw: RawValue) -> Parsed<Self> {
         let Some(kind) = raw.get("type").and_then(RawValue::as_i64) else {
-            return reader.unparsed(raw);
+            return reader.unparsed(raw, "ModalComponent");
         };
-        let kind = MessageComponentType::from_value(kind);
+        let kind = enum_value!(reader, MessageComponentType, kind);
         let named = raw.get("custom_id").and_then(RawValue::as_str).is_some();
         let value = raw.get("value");
         let strings = match raw.get("values") {
@@ -607,14 +674,17 @@ impl ModalComponent {
                 named && matches!(value, None | Some(RawValue::Null | RawValue::String(_)))
             }
             MessageComponentType::Checkbox => named && matches!(value, Some(RawValue::Bool(_))),
-            _ => return Parsed::Value(Self::Unknown(raw)),
+            _ => {
+                reader.unknown_variant("ModalComponent");
+                return Parsed::Value(Self::Unknown(raw));
+            }
         };
         if !valid {
-            return reader.unparsed(raw);
+            return reader.unparsed(raw, "ModalComponent");
         }
-        let mut fields = match Fields::of(raw) {
+        let mut fields = match Fields::of(raw, "ModalComponent") {
             Ok(fields) => fields,
-            Err(raw) => return reader.unparsed(raw),
+            Err(raw) => return reader.unparsed(raw, "ModalComponent"),
         };
         let r = reader;
         let id = r.int(fields.take("id"));
@@ -632,7 +702,7 @@ impl ModalComponent {
                 }
             }
             MessageComponentType::Label => {
-                let child = fields.take("component").unwrap_or_default();
+                let child = fields.take("component").into_value().unwrap_or_default();
                 Self::Label {
                     id,
                     component: Box::new(Self::read(r, child)),

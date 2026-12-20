@@ -17,6 +17,17 @@ All crates in the workspace share one version and one changelog.
   version does not know, an `ActivityButton` or a `RateLimitMetadata` of
   an unknown shape under `rda_model_elements_degraded_total{type,reason}`.
   What parses and what fails is unchanged.
+- `InteractionData::parse_reported`, `InteractionDetails::parse_reported`
+  and `ResolvedData::from_raw_reported` read incoming interactions like
+  their unreported counterparts and add what they tolerated to a
+  `DecodeReport`: a field that is absent or cannot be read as a missing
+  field of its type (for example `CommandData`/`name`), an option,
+  modal component or resolved entry that cannot be read as a dropped
+  element, unknown interaction, component, option and channel types as
+  unknown values or shapes, and what the parsers of the resolved users,
+  members, roles, messages and attachments tolerated.
+  `DecodeReport::note` lets code that reads payloads by hand add its own
+  degradations.
 - When the gateway proxy's automatic defer (`--auto-defer-after`)
   fails (Discord refuses it, it comes too late, or the request does not
   get through), the proxy now releases the interaction's claim, so a

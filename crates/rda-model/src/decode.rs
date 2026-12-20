@@ -29,7 +29,14 @@
 //! `TokenResponse` without a documented field it can do without, a
 //! `SkuKind` this version does not know, and an `ActivityButton` or
 //! `RateLimitMetadata` of an unknown shape are counted like their
-//! generated counterparts.
+//! generated counterparts. The second-stage reading of incoming
+//! interactions (`InteractionData::parse_reported`,
+//! `InteractionDetails::parse_reported` and
+//! `ResolvedData::from_raw_reported` in the `interaction` module) counts
+//! a field it cannot read as a missing field and an option, component or
+//! resolved entry it cannot read as a dropped element. Code outside this
+//! crate that reads payloads by hand adds its own with
+//! [`note`](DecodeReport::note).
 //!
 //! [`MODEL_MISSING_FIELD_TOTAL`]: rda_base::metrics::MODEL_MISSING_FIELD_TOTAL
 //! [`MODEL_ELEMENTS_DEGRADED_TOTAL`]: rda_base::metrics::MODEL_ELEMENTS_DEGRADED_TOTAL
@@ -174,6 +181,28 @@ impl DecodeReport {
     /// they first happened.
     pub fn iter(&self) -> impl Iterator<Item = (Degradation, u64)> + '_ {
         self.entries.iter().copied()
+    }
+
+    /// Counts `degradation` once more.
+    ///
+    /// The parsers of this crate do this themselves. It is for code that
+    /// reads Discord payloads by hand and tolerates drift of its own, so
+    /// that it is counted and [recorded](Self::record) with the rest; use
+    /// the static Rust names of the types and the JSON names of the
+    /// fields involved, so the metric labels stay bounded.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::decode::{DecodeReport, Degradation};
+    ///
+    /// let mut report = DecodeReport::new();
+    /// let dropped = Degradation::DroppedElement { type_name: "Entitlement" };
+    /// report.note(dropped);
+    /// assert_eq!(report.count(dropped), 1);
+    /// ```
+    pub fn note(&mut self, degradation: Degradation) {
+        self.add(degradation, 1);
     }
 
     /// Adds the counts of `other` to this report.

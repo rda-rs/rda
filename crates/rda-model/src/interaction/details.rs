@@ -2,8 +2,9 @@
 //! languages, the app's permissions, the context and the installations
 //! that authorized it.
 
-use super::read::Reader;
+use super::read::{Field, Reader, enum_value};
 use crate::application::ApplicationIntegrationType;
+use crate::decode::DecodeReport;
 use crate::generated::interaction::InteractionContextType;
 use crate::id::{GuildId, UserId};
 use crate::permissions::Permissions;
@@ -71,11 +72,44 @@ pub struct InteractionDetails {
 impl InteractionDetails {
     /// Reads the fields from `payload`, a whole interaction.
     ///
-    /// Never fails: see the [type docs](Self).
+    /// Never fails: see the [type docs](Self). Use
+    /// [`parse_reported`](Self::parse_reported) to count what was
+    /// tolerated.
     pub fn parse(payload: &RawValue) -> Self {
-        let field = |key: &str| payload.get(key).filter(|value| !value.is_null()).cloned();
+        Self::parse_reported(payload, &mut DecodeReport::new())
+    }
+
+    /// Reads the fields like [`parse`](Self::parse) and adds what the read
+    /// tolerated to `report` (see [`decode`](crate::decode)): a field that
+    /// has a shape RDA cannot read counts as a
+    /// [`MissingField`](crate::decode::Degradation::MissingField) of
+    /// `InteractionDetails`, such as `InteractionDetails`/`app_permissions`,
+    /// and locales, contexts and installation types this version does not
+    /// know as an
+    /// [`UnknownValue`](crate::decode::Degradation::UnknownValue). The
+    /// value is the same as [`parse`](Self::parse) gives.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::decode::{DecodeReport, Degradation};
+    /// use rda_model::interaction::InteractionDetails;
+    ///
+    /// let payload = serde_json::from_str(r#"{"locale": "de", "app_permissions": 2048}"#).unwrap();
+    /// let mut report = DecodeReport::new();
+    /// let details = InteractionDetails::parse_reported(&payload, &mut report);
+    /// assert_eq!(details.app_permissions, None);
+    /// let odd = Degradation::MissingField {
+    ///     type_name: "InteractionDetails",
+    ///     field: "app_permissions",
+    /// };
+    /// assert_eq!(report.count(odd), 1);
+    /// ```
+    pub fn parse_reported(payload: &RawValue, report: &mut DecodeReport) -> Self {
+        let field = |key| Field::new("InteractionDetails", key, payload.get(key).cloned());
         let mut reader = Reader::default();
         let r = &mut reader;
+        let size_limit = Field::new("InteractionDetails", "attachment_size_limit", None);
         let attachment_size_limit = r.int(field("attachment_size_limit"));
         let mut details = Self {
             locale: r.typed(field("locale")),
@@ -89,13 +123,13 @@ impl InteractionDetails {
             attachment_size_limit: attachment_size_limit.and_then(|limit| {
                 let limit = u64::try_from(limit).ok();
                 if limit.is_none() {
-                    r.skip();
+                    r.skip(&size_limit);
                 }
                 limit
             }),
             unparsed: 0,
         };
-        details.unparsed = reader.unparsed;
+        details.unparsed = reader.finish(report);
         details
     }
 
@@ -146,33 +180,33 @@ impl AuthorizingIntegrationOwners {
     /// Reads the map of installation types (`"0"`, `"1"`) to IDs. Keys of
     /// installation types RDA does not know are left out; entries that
     /// cannot be read are counted.
-    fn read(r: &mut Reader, value: Option<RawValue>) -> Self {
+    fn read(r: &mut Reader, mut field: Field) -> Self {
         let mut owners = Self::default();
-        let entries = match value {
+        let entries = match field.take_value() {
             None => return owners,
             Some(RawValue::Object(entries)) => entries,
             Some(_) => {
-                r.skip();
+                r.skip(&field);
                 return owners;
             }
         };
         for (key, value) in entries {
             let kind = key
                 .parse::<i64>()
-                .map(ApplicationIntegrationType::from_value);
+                .map(|kind| enum_value!(r, ApplicationIntegrationType, kind));
             match kind {
                 Ok(ApplicationIntegrationType::GuildInstall) => {
                     owners.guild_install = true;
                     // `"0"` means a DM with the bot, not a malformed ID.
                     if value.as_str() != Some("0") {
-                        owners.guild_id = r.id(Some(value));
+                        owners.guild_id = r.id(field.with(Some(value)));
                     }
                 }
                 Ok(ApplicationIntegrationType::UserInstall) => {
-                    owners.user_install = r.id(Some(value));
+                    owners.user_install = r.id(field.with(Some(value)));
                 }
                 Ok(_) => {}
-                Err(_) => r.skip(),
+                Err(_) => r.skip(&field),
             }
         }
         owners

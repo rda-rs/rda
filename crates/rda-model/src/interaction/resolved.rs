@@ -3,8 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use super::read::{Fields, Reader};
+use super::read::{Field, Fields, Reader, enum_value};
 use crate::channel::{ChannelType, Thread, ThreadMetadata};
+use crate::decode::DecodeReport;
 use crate::guild::GuildChannel;
 use crate::guild::{BasicGuildMember, GuildRole};
 use crate::id::{AttachmentId, ChannelId, GuildId, MessageId, RoleId, UserId};
@@ -102,10 +103,14 @@ impl ResolvedMember {
     // included) as a string of bits.
     fn read(reader: &mut Reader, raw: RawValue) -> Parsed<Self> {
         let permissions = raw.get("permissions").cloned();
-        match reader.entry::<BasicGuildMember>(raw) {
+        match reader.entry::<BasicGuildMember>(raw, "ResolvedMember") {
             Parsed::Value(member) => Parsed::Value(Self {
                 member,
-                permissions: reader.permissions(permissions),
+                permissions: reader.permissions(Field::new(
+                    "ResolvedMember",
+                    "permissions",
+                    permissions,
+                )),
             }),
             Parsed::Unparsed(raw) => Parsed::Unparsed(raw),
         }
@@ -164,16 +169,16 @@ impl ResolvedChannel {
         let id = raw.get("id").and_then(RawValue::as_str);
         let kind = raw.get("type").and_then(RawValue::as_i64);
         let (Some(id), Some(kind)) = (id.and_then(|id| id.parse().ok()), kind) else {
-            return reader.unparsed(raw);
+            return reader.unparsed(raw, "ResolvedChannel");
         };
-        let mut fields = match Fields::of(raw) {
+        let mut fields = match Fields::of(raw, "ResolvedChannel") {
             Ok(fields) => fields,
-            Err(raw) => return reader.unparsed(raw),
+            Err(raw) => return reader.unparsed(raw, "ResolvedChannel"),
         };
         let r = reader;
         Parsed::Value(Self {
             id,
-            kind: ChannelType::from_value(kind),
+            kind: enum_value!(r, ChannelType, kind),
             name: r.string(fields.take("name")).unwrap_or_default(),
             guild_id: r.id(fields.take("guild_id")),
             parent_id: r.id(fields.take("parent_id")),
@@ -272,30 +277,58 @@ impl ResolvedData {
     /// that is not an object, is left out. Anything other than an object
     /// gives empty maps.
     pub fn from_raw(raw: RawValue) -> Self {
-        Self::read(&mut Reader::default(), Some(raw))
+        Self::from_raw_reported(raw, &mut DecodeReport::new())
     }
 
-    /// Reads `value`, counting what could not be read in `reader`.
-    pub(super) fn read(reader: &mut Reader, value: Option<RawValue>) -> Self {
+    /// Reads `data.resolved` like [`from_raw`](Self::from_raw) and adds
+    /// what the read tolerated to `report`: entries kept as
+    /// [`Parsed::Unparsed`] or left out count as a dropped element of
+    /// their type (`User`, `ResolvedMember`, `GuildRole`,
+    /// `ResolvedChannel`, `Message`, `Attachment`), and what the parsers of
+    /// the users, members, roles, messages and attachments tolerate is
+    /// counted too (see [`decode`](crate::decode)).
+    pub fn from_raw_reported(raw: RawValue, report: &mut DecodeReport) -> Self {
+        let mut reader = Reader::default();
+        let resolved = Self::read(
+            &mut reader,
+            Field::new("Interaction", "resolved", Some(raw)),
+        );
+        reader.finish(report);
+        resolved
+    }
+
+    /// Reads `field`, counting what could not be read in `reader`.
+    pub(super) fn read(reader: &mut Reader, field: Field) -> Self {
         // discord: developers/interactions/receiving-and-responding.mdx,
         // "Resolved Data Structure": maps from snowflake strings to
         // objects under `users`, `members`, `roles`, `channels`,
         // `messages` and `attachments`; all optional.
-        let mut fields = match value.map(Fields::of) {
+        let mut field = field;
+        let mut fields = match field.take_value() {
             None => return Self::default(),
-            Some(Ok(fields)) => fields,
-            Some(Err(_)) => {
-                reader.skip();
-                return Self::default();
-            }
+            Some(raw) => match Fields::of(raw, "ResolvedData") {
+                Ok(fields) => fields,
+                Err(_) => {
+                    reader.skip(&field);
+                    return Self::default();
+                }
+            },
         };
         Self {
-            users: reader.map(fields.take("users"), Reader::entry),
-            members: reader.map(fields.take("members"), ResolvedMember::read),
-            roles: reader.map(fields.take("roles"), Reader::entry),
-            channels: reader.map(fields.take("channels"), ResolvedChannel::read),
-            messages: reader.map(fields.take("messages"), Reader::entry),
-            attachments: reader.map(fields.take("attachments"), Reader::entry),
+            users: reader.entries(fields.take("users"), "User"),
+            members: reader.map(
+                fields.take("members"),
+                "ResolvedMember",
+                ResolvedMember::read,
+            ),
+            roles: reader.entries(fields.take("roles"), "GuildRole"),
+            channels: reader.map(
+                fields.take("channels"),
+                "ResolvedChannel",
+                ResolvedChannel::read,
+            ),
+            messages: reader.entries(fields.take("messages"), "Message"),
+            attachments: reader.entries(fields.take("attachments"), "Attachment"),
         }
     }
 
@@ -326,9 +359,15 @@ impl ResolvedData {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::decode::Degradation;
 
     fn raw(json: &str) -> RawValue {
         serde_json::from_str(json).unwrap()
+    }
+
+    /// Reads `value` as the `resolved` field of command data.
+    fn read(reader: &mut Reader, value: Option<RawValue>) -> ResolvedData {
+        ResolvedData::read(reader, Field::new("CommandData", "resolved", value))
     }
 
     // The shapes follow the examples in developers/interactions/
@@ -360,7 +399,7 @@ mod tests {
     #[test]
     fn reads_every_kind_of_entry() {
         let mut reader = Reader::default();
-        let resolved = ResolvedData::read(&mut reader, Some(raw(RESOLVED)));
+        let resolved = read(&mut reader, Some(raw(RESOLVED)));
         assert_eq!(reader.unparsed, 0);
         assert_eq!(resolved.unparsed_entries(), 0);
         let user_id: UserId = "53908232506183680".parse().unwrap();
@@ -395,7 +434,7 @@ mod tests {
         );
         assert_ne!(guest, RESOLVED);
         let mut reader = Reader::default();
-        let resolved = ResolvedData::read(&mut reader, Some(raw(&guest)));
+        let resolved = read(&mut reader, Some(raw(&guest)));
         assert_eq!(reader.unparsed, 0);
         let user_id: UserId = "53908232506183680".parse().unwrap();
         let member = resolved.members[&user_id].value().unwrap();
@@ -409,7 +448,7 @@ mod tests {
         let member = RESOLVED.replace(r#""pending": false, "#, "");
         assert_ne!(member, RESOLVED);
         let mut reader = Reader::default();
-        let resolved = ResolvedData::read(&mut reader, Some(raw(&member)));
+        let resolved = read(&mut reader, Some(raw(&member)));
         assert_eq!(reader.unparsed, 0);
         let user_id: UserId = "53908232506183680".parse().unwrap();
         let member = resolved.members[&user_id].value().unwrap();
@@ -419,7 +458,7 @@ mod tests {
     #[test]
     fn a_malformed_entry_is_kept_raw_and_the_rest_is_read() {
         let mut reader = Reader::default();
-        let resolved = ResolvedData::read(
+        let resolved = read(
             &mut reader,
             Some(raw(r#"{
                 "users": {"1": {"id": "1", "username": "ada", "discriminator": "0"},
@@ -432,7 +471,16 @@ mod tests {
         );
         // `users.2`, `users.not-an-id`, `messages.3`, `channels.4`,
         // `channels.5.position` and `roles`.
-        assert_eq!(reader.unparsed, 6);
+        let mut report = DecodeReport::new();
+        assert_eq!(reader.finish(&mut report), 6);
+        let dropped = |type_name| Degradation::DroppedElement { type_name };
+        let missing = |type_name, field| Degradation::MissingField { type_name, field };
+        assert_eq!(report.count(dropped("User")), 2);
+        assert_eq!(report.count(dropped("Message")), 1);
+        assert_eq!(report.count(dropped("ResolvedChannel")), 1);
+        assert_eq!(report.count(missing("ResolvedChannel", "position")), 1);
+        assert_eq!(report.count(missing("ResolvedData", "roles")), 1);
+        assert_eq!(report.total(), 6, "{report:?}");
         assert_eq!(resolved.unparsed_entries(), 3);
         assert!(resolved.users[&"1".parse().unwrap()].value().is_some());
         let odd = &resolved.users[&"2".parse().unwrap()];
@@ -447,9 +495,9 @@ mod tests {
     #[test]
     fn anything_but_an_object_reads_as_empty() {
         let mut reader = Reader::default();
-        assert!(ResolvedData::read(&mut reader, Some(RawValue::Int(1))).is_empty());
+        assert!(read(&mut reader, Some(RawValue::Int(1))).is_empty());
         assert_eq!(reader.unparsed, 1);
-        assert!(ResolvedData::read(&mut reader, None).is_empty());
+        assert!(read(&mut reader, None).is_empty());
         assert_eq!(reader.unparsed, 1);
     }
 }

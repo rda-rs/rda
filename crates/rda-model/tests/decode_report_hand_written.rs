@@ -131,3 +131,165 @@ fn rate_limit_metadata_of_an_unknown_shape_is_counted() {
     DispatchEvent::from_json_reported(EventKind::RateLimited, json, &mut report).unwrap();
     assert_eq!(report.count(unknown), 0, "{report:?}");
 }
+
+mod interactions {
+    use rda_model::decode::{DecodeReport, Degradation};
+    use rda_model::interaction::{
+        InteractionData, InteractionDetails, InteractionType, ModalComponent, Parsed, ResolvedData,
+    };
+    use rda_model::raw::RawValue;
+
+    use super::missing;
+
+    fn raw(json: &str) -> RawValue {
+        serde_json::from_str(json).unwrap()
+    }
+
+    fn dropped(type_name: &'static str) -> Degradation {
+        Degradation::DroppedElement { type_name }
+    }
+
+    /// Parses `json` both ways, checks they agree and returns the
+    /// reported parse with its report.
+    fn parse(kind: InteractionType, json: &str) -> (InteractionData, DecodeReport) {
+        let mut report = DecodeReport::new();
+        let reported = InteractionData::parse_reported(kind, Some(raw(json)), &mut report);
+        assert_eq!(InteractionData::parse(kind, Some(raw(json))), reported);
+        (reported, report)
+    }
+
+    #[test]
+    fn command_data_counts_missing_fields_and_unreadable_options() {
+        // discord: developers/interactions/receiving-and-responding.mdx,
+        // "Application Command Data Structure": `name` is always sent.
+        let (data, report) = parse(
+            InteractionType::ApplicationCommand,
+            r#"{"id": "1", "type": 1, "options": [
+                {"name": "member", "type": 6, "value": "53908232506183680"},
+                {"type": 3, "value": "no name"}],
+              "resolved": {"users": {"53908232506183680": {"id": "53908232506183680",
+                  "username": "mason"}}}}"#,
+        );
+        let command = data.as_command().unwrap();
+        assert_eq!(command.name, "");
+        assert!(command.options[1].is_unparsed());
+        assert_eq!(command.unparsed_fields(), 2);
+        assert_eq!(report.count(missing("CommandData", "name")), 1);
+        assert_eq!(report.count(dropped("CommandDataOption")), 1);
+        // The resolved user lacks `discriminator`: counted by the user's
+        // own parser, which reads it as empty.
+        assert_eq!(report.count(missing("User", "discriminator")), 1);
+        assert_eq!(report.total(), 3, "{report:?}");
+    }
+
+    #[test]
+    fn a_matching_command_reports_nothing() {
+        let (data, report) = parse(
+            InteractionType::ApplicationCommand,
+            r#"{"id": "1", "name": "info", "type": 1,
+                "options": [{"name": "page", "type": 4, "value": 2}]}"#,
+        );
+        assert_eq!(data.unparsed_fields(), 0);
+        assert!(report.is_empty(), "{report:?}");
+    }
+
+    #[test]
+    fn component_data_counts_bad_values_and_unknown_component_types() {
+        let (data, report) = parse(
+            InteractionType::MessageComponent,
+            r#"{"custom_id": "pick", "component_type": 99, "values": ["a", 7, "b"]}"#,
+        );
+        let component = data.as_component().unwrap();
+        assert_eq!(component.values, ["a", "b"]);
+        assert_eq!(report.count(missing("ComponentData", "values")), 1);
+        let unknown = Degradation::UnknownValue {
+            type_name: "MessageComponentType",
+        };
+        assert_eq!(report.count(unknown), 1);
+        assert_eq!(report.total(), 2, "{report:?}");
+    }
+
+    #[test]
+    fn modal_data_counts_unreadable_and_unknown_components() {
+        let (data, report) = parse(
+            InteractionType::ModalSubmit,
+            r#"{"custom_id": "form", "components": [
+                {"type": 4, "custom_id": "text", "value": "Über"},
+                {"type": 4, "custom_id": "broken"},
+                {"type": 2, "custom_id": "button"}]}"#,
+        );
+        let modal = data.as_modal_submit().unwrap();
+        assert_eq!(modal.component("text").unwrap().text(), Some("Über"));
+        assert!(modal.components[1].is_unparsed());
+        assert!(matches!(
+            modal.components[2],
+            Parsed::Value(ModalComponent::Unknown(_))
+        ));
+        assert_eq!(report.count(dropped("ModalComponent")), 1);
+        let shape = Degradation::UnknownVariant {
+            type_name: "ModalComponent",
+        };
+        assert_eq!(report.count(shape), 1);
+        assert_eq!(report.total(), 2, "{report:?}");
+    }
+
+    #[test]
+    fn unknown_and_unparsed_data_are_counted() {
+        let mut report = DecodeReport::new();
+        let data = InteractionData::parse_reported(
+            InteractionType::Ping,
+            Some(raw(r#"{"x": 1}"#)),
+            &mut report,
+        );
+        assert!(matches!(data, InteractionData::Unknown(_)));
+        let shape = Degradation::UnknownVariant {
+            type_name: "InteractionData",
+        };
+        assert_eq!(report.count(shape), 1);
+
+        let data = InteractionData::parse_reported(
+            InteractionType::ModalSubmit,
+            Some(raw("[1]")),
+            &mut report,
+        );
+        assert!(matches!(data, InteractionData::Unparsed(_)));
+        assert_eq!(report.count(missing("Interaction", "data")), 1);
+        assert_eq!(report.total(), 2, "{report:?}");
+    }
+
+    #[test]
+    fn resolved_entries_that_cannot_be_read_are_counted() {
+        let json = r#"{"roles": {"1": {"id": "1"}, "x": {}},
+            "channels": {"2": {"id": "2", "type": 99, "name": "new"}}}"#;
+        let mut report = DecodeReport::new();
+        let resolved = ResolvedData::from_raw_reported(raw(json), &mut report);
+        assert_eq!(resolved, ResolvedData::from_raw(raw(json)));
+        assert!(resolved.roles[&"1".parse().unwrap()].is_unparsed());
+        assert_eq!(report.count(dropped("GuildRole")), 2);
+        let unknown = Degradation::UnknownValue {
+            type_name: "ChannelType",
+        };
+        assert_eq!(report.count(unknown), 1);
+        assert_eq!(report.total(), 3, "{report:?}");
+    }
+
+    #[test]
+    fn details_count_unreadable_fields_and_unknown_values() {
+        let payload = raw(r#"{"locale": "xx", "app_permissions": 2048, "context": 0,
+                "authorizing_integration_owners": {"0": "81", "9": "5"},
+                "attachment_size_limit": -1}"#);
+        let mut report = DecodeReport::new();
+        let details = InteractionDetails::parse_reported(&payload, &mut report);
+        assert_eq!(details, InteractionDetails::parse(&payload));
+        assert_eq!(details.app_permissions, None);
+        assert_eq!(details.attachment_size_limit, None);
+        assert_eq!(details.unparsed_fields(), 2);
+        let field = |field| missing("InteractionDetails", field);
+        assert_eq!(report.count(field("app_permissions")), 1);
+        assert_eq!(report.count(field("attachment_size_limit")), 1);
+        let unknown = |type_name| Degradation::UnknownValue { type_name };
+        assert_eq!(report.count(unknown("Locale")), 1);
+        assert_eq!(report.count(unknown("ApplicationIntegrationType")), 1);
+        assert_eq!(report.total(), 4, "{report:?}");
+    }
+}
