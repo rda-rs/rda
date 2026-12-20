@@ -106,7 +106,7 @@ impl InteractionDetails {
     /// assert_eq!(report.count(odd), 1);
     /// ```
     pub fn parse_reported(payload: &RawValue, report: &mut DecodeReport) -> Self {
-        let field = |key| Field::new("InteractionDetails", key, payload.get(key).cloned());
+        let field = |key| Field::new("InteractionDetails", key, payload.get(key));
         let mut reader = Reader::default();
         let r = &mut reader;
         let size_limit = Field::new("InteractionDetails", "attachment_size_limit", None);
@@ -180,9 +180,9 @@ impl AuthorizingIntegrationOwners {
     /// Reads the map of installation types (`"0"`, `"1"`) to IDs. Keys of
     /// installation types RDA does not know are left out; entries that
     /// cannot be read are counted.
-    fn read(r: &mut Reader, mut field: Field) -> Self {
+    fn read(r: &mut Reader, field: Field<'_>) -> Self {
         let mut owners = Self::default();
-        let entries = match field.take_value() {
+        let entries = match field.value() {
             None => return owners,
             Some(RawValue::Object(entries)) => entries,
             Some(_) => {

@@ -113,10 +113,72 @@ impl InteractionData {
         data: Option<RawValue>,
         report: &mut DecodeReport,
     ) -> Self {
-        let Some(data) = data.filter(|data| !data.is_null()) else {
+        let Some(data) = data else {
             return Self::None;
         };
-        let data = match kind {
+        // What is kept whole is moved, not copied.
+        match Self::read(kind, &data, report) {
+            Read::Typed(read) => read,
+            Read::Unknown => Self::Unknown(data),
+            Read::Unparsed => Self::Unparsed(data),
+        }
+    }
+
+    /// Reads `data` like [`parse_reported`](Self::parse_reported), where
+    /// it is: for data that stays in the interaction's payload, which
+    /// would otherwise have to be cloned first. Only what the typed data
+    /// keeps is copied out (names, values, resolved objects); data of an
+    /// unknown interaction type, or data that is not an object, is copied
+    /// whole into [`Unknown`](Self::Unknown) or
+    /// [`Unparsed`](Self::Unparsed).
+    ///
+    /// The value and what is added to `report` are the same as
+    /// [`parse_reported`](Self::parse_reported) gives for a clone of
+    /// `data`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::decode::DecodeReport;
+    /// use rda_model::interaction::{InteractionData, InteractionType};
+    /// use rda_model::raw::RawValue;
+    ///
+    /// let payload: RawValue = serde_json::from_str(
+    ///     r#"{"type": 3, "data": {"custom_id": "vote:7", "component_type": 2}}"#,
+    /// )
+    /// .unwrap();
+    /// let mut report = DecodeReport::new();
+    /// let data = InteractionData::parse_borrowed(
+    ///     InteractionType::MessageComponent,
+    ///     payload.get("data"),
+    ///     &mut report,
+    /// );
+    /// assert_eq!(data.as_component().unwrap().custom_id, "vote:7");
+    /// assert!(report.is_empty());
+    /// ```
+    pub fn parse_borrowed(
+        kind: InteractionType,
+        data: Option<&RawValue>,
+        report: &mut DecodeReport,
+    ) -> Self {
+        let Some(data) = data else {
+            return Self::None;
+        };
+        match Self::read(kind, data, report) {
+            Read::Typed(read) => read,
+            Read::Unknown => Self::Unknown(data.clone()),
+            Read::Unparsed => Self::Unparsed(data.clone()),
+        }
+    }
+
+    /// Reads `data` for an interaction of type `kind`, noting what was
+    /// tolerated in `report`; says so instead when the data is to be kept
+    /// whole.
+    fn read(kind: InteractionType, data: &RawValue, report: &mut DecodeReport) -> Read {
+        if data.is_null() {
+            return Read::Typed(Self::None);
+        }
+        let read = match kind {
             InteractionType::ApplicationCommand
             | InteractionType::ApplicationCommandAutocomplete => {
                 CommandData::read(data, report).map(|data| Self::Command(Box::new(data)))
@@ -131,16 +193,19 @@ impl InteractionData {
                 report.note(Degradation::UnknownVariant {
                     type_name: "InteractionData",
                 });
-                Ok(Self::Unknown(data))
+                return Read::Unknown;
             }
         };
-        data.unwrap_or_else(|data| {
-            report.note(Degradation::MissingField {
-                type_name: "Interaction",
-                field: "data",
-            });
-            Self::Unparsed(data)
-        })
+        match read {
+            Some(read) => Read::Typed(read),
+            None => {
+                report.note(Degradation::MissingField {
+                    type_name: "Interaction",
+                    field: "data",
+                });
+                Read::Unparsed
+            }
+        }
     }
 
     /// The number of fields and entries that could not be read: `0` when
@@ -190,6 +255,17 @@ impl InteractionData {
     }
 }
 
+/// What [`InteractionData::read`] made of the data: typed data, or the
+/// variant that keeps the data whole.
+enum Read {
+    /// Typed data (or none, for `null`).
+    Typed(InteractionData),
+    /// Data of an interaction type this version does not know.
+    Unknown,
+    /// Data that is not an object.
+    Unparsed,
+}
+
 /// The data of a command use or an autocomplete request.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -217,8 +293,8 @@ pub struct CommandData {
 impl CommandData {
     // discord: developers/interactions/receiving-and-responding.mdx,
     // "Application Command Data Structure".
-    fn read(data: RawValue, report: &mut DecodeReport) -> Result<Self, RawValue> {
-        let mut fields = Fields::of(data, "CommandData")?;
+    fn read(data: &RawValue, report: &mut DecodeReport) -> Option<Self> {
+        let fields = Fields::of(data, "CommandData")?;
         let mut reader = Reader::default();
         let r = &mut reader;
         let name = fields.take("name");
@@ -235,14 +311,14 @@ impl CommandData {
             guild_id: r.id(fields.take("guild_id")),
             target_id: r.id(fields.take("target_id")),
             options: options
-                .into_iter()
+                .iter()
                 .map(|option| CommandDataOption::read(r, option))
                 .collect(),
             resolved: ResolvedData::read(r, fields.take("resolved")),
             unparsed: 0,
         };
         data.unparsed = reader.finish(report);
-        Ok(data)
+        Some(data)
     }
 
     /// The subcommand path used: `["config", "set"]` for
@@ -326,7 +402,7 @@ impl CommandDataOption {
     // "Application Command Interaction Data Option Structure": `name` and
     // `type` always; `value` (string, integer, double or boolean) or
     // `options`; `focused` in autocomplete.
-    fn read(reader: &mut Reader, raw: RawValue) -> Parsed<Self> {
+    fn read(reader: &mut Reader, raw: &RawValue) -> Parsed<Self> {
         let scalar = matches!(
             raw.get("value"),
             None | Some(
@@ -343,17 +419,16 @@ impl CommandDataOption {
         let (true, true, Some(kind)) = (scalar, named, kind) else {
             return reader.unparsed(raw, "CommandDataOption");
         };
-        let mut fields = match Fields::of(raw, "CommandDataOption") {
-            Ok(fields) => fields,
-            Err(raw) => return reader.unparsed(raw, "CommandDataOption"),
+        let Some(fields) = Fields::of(raw, "CommandDataOption") else {
+            return reader.unparsed(raw, "CommandDataOption");
         };
         let options = reader.list(fields.take("options"));
         Parsed::Value(Self {
             name: reader.string(fields.take("name")).unwrap_or_default(),
             kind: enum_value!(reader, ApplicationCommandOptionType, kind),
-            value: fields.take("value").into_value(),
+            value: fields.take("value").to_value(),
             options: options
-                .into_iter()
+                .iter()
                 .map(|option| Self::read(reader, option))
                 .collect(),
             focused: reader.bool(fields.take("focused")).unwrap_or(false),
@@ -421,8 +496,8 @@ impl ComponentData {
     // discord: developers/interactions/receiving-and-responding.mdx,
     // "Message Component Data Structure": `custom_id`, `component_type`,
     // `values` (always present for select menus) and `resolved`.
-    fn read(data: RawValue, report: &mut DecodeReport) -> Result<Self, RawValue> {
-        let mut fields = Fields::of(data, "ComponentData")?;
+    fn read(data: &RawValue, report: &mut DecodeReport) -> Option<Self> {
+        let fields = Fields::of(data, "ComponentData")?;
         let mut reader = Reader::default();
         let r = &mut reader;
         let custom_id = fields.take("custom_id");
@@ -439,7 +514,7 @@ impl ComponentData {
             unparsed: 0,
         };
         data.unparsed = reader.finish(report);
-        Ok(data)
+        Some(data)
     }
 
     /// Whether the component is a select menu.
@@ -481,8 +556,8 @@ impl ModalSubmitData {
     // discord: developers/interactions/receiving-and-responding.mdx,
     // "Modal Submit Data Structure": `custom_id`, `components` and
     // `resolved`.
-    fn read(data: RawValue, report: &mut DecodeReport) -> Result<Self, RawValue> {
-        let mut fields = Fields::of(data, "ModalSubmitData")?;
+    fn read(data: &RawValue, report: &mut DecodeReport) -> Option<Self> {
+        let fields = Fields::of(data, "ModalSubmitData")?;
         let mut reader = Reader::default();
         let r = &mut reader;
         let custom_id = fields.take("custom_id");
@@ -493,14 +568,14 @@ impl ModalSubmitData {
         let mut data = Self {
             custom_id: r.string(custom_id).unwrap_or_default(),
             components: components
-                .into_iter()
+                .iter()
                 .map(|component| ModalComponent::read(r, component))
                 .collect(),
             resolved: ResolvedData::read(r, fields.take("resolved")),
             unparsed: 0,
         };
         data.unparsed = reader.finish(report);
-        Ok(data)
+        Some(data)
     }
 
     /// Every submitted component that could be read, depth first: rows
@@ -642,7 +717,7 @@ impl ModalComponent {
     // Upload (19, `values`), Radio Group (21, `value` or null), Checkbox
     // Group (22, `values`) and Checkbox (23, boolean `value`); every
     // input has a `custom_id`.
-    fn read(reader: &mut Reader, raw: RawValue) -> Parsed<Self> {
+    fn read(reader: &mut Reader, raw: &RawValue) -> Parsed<Self> {
         let Some(kind) = raw.get("type").and_then(RawValue::as_i64) else {
             return reader.unparsed(raw, "ModalComponent");
         };
@@ -676,15 +751,14 @@ impl ModalComponent {
             MessageComponentType::Checkbox => named && matches!(value, Some(RawValue::Bool(_))),
             _ => {
                 reader.unknown_variant("ModalComponent");
-                return Parsed::Value(Self::Unknown(raw));
+                return Parsed::Value(Self::Unknown(raw.clone()));
             }
         };
         if !valid {
             return reader.unparsed(raw, "ModalComponent");
         }
-        let mut fields = match Fields::of(raw, "ModalComponent") {
-            Ok(fields) => fields,
-            Err(raw) => return reader.unparsed(raw, "ModalComponent"),
+        let Some(fields) = Fields::of(raw, "ModalComponent") else {
+            return reader.unparsed(raw, "ModalComponent");
         };
         let r = reader;
         let id = r.int(fields.take("id"));
@@ -695,14 +769,11 @@ impl ModalComponent {
                 let children = r.list(fields.take("components"));
                 Self::ActionRow {
                     id,
-                    components: children
-                        .into_iter()
-                        .map(|child| Self::read(r, child))
-                        .collect(),
+                    components: children.iter().map(|child| Self::read(r, child)).collect(),
                 }
             }
             MessageComponentType::Label => {
-                let child = fields.take("component").into_value().unwrap_or_default();
+                let child = fields.take("component").value().unwrap_or(&RawValue::Null);
                 Self::Label {
                     id,
                     component: Box::new(Self::read(r, child)),

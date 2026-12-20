@@ -22,7 +22,11 @@ use rda_bench::measure::{Heap, heap};
 use rda_cache::{Cache, CachePolicy, MemberPolicy};
 use rda_gateway::dispatch::Payload;
 use rda_gateway::pipeline::process::parse;
+use rda_model::decode::DecodeReport;
 use rda_model::gateway::{DispatchEvent, EventKind};
+use rda_model::interaction::{InteractionData, InteractionDetails, InteractionType};
+use rda_model::json::FromJson;
+use rda_model::raw::RawValue;
 
 use crate::fixtures::{FIRST_MEMBER_ID, GUILD_ID, GuildSize, OTHER_GUILD_ID};
 
@@ -81,7 +85,7 @@ fn message_frame() -> Bytes {
 
 fn main() {
     let new_user = FIRST_MEMBER_ID + 10_000;
-    let benchmarks: [(&str, Heap); 7] = [
+    let benchmarks: [(&str, Heap); 8] = [
         // Peek and parse of a typical 0.9 KB `MESSAGE_CREATE` frame: short
         // text, author and member, no embeds, attachments or components.
         (
@@ -125,6 +129,28 @@ fn main() {
                     ))
                 },
                 parse,
+            ),
+        ),
+        // The second stage of the same payload, parsed: its typed `data`
+        // and the other typed top-level fields, read from the payload as
+        // the interaction worker does (the payload stays whole).
+        (
+            "interaction_create::read",
+            count(
+                || {
+                    RawValue::from_json(&mut fixtures::interaction_create())
+                        .expect("a valid fixture")
+                },
+                |payload| {
+                    let mut report = DecodeReport::new();
+                    let data = InteractionData::parse_borrowed(
+                        InteractionType::ApplicationCommand,
+                        payload.get("data"),
+                        &mut report,
+                    );
+                    let details = InteractionDetails::parse_reported(&payload, &mut report);
+                    (payload, data, details, report)
+                },
             ),
         ),
         // A parsed medium `GUILD_CREATE` (140 KB) applied to an empty

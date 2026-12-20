@@ -49,7 +49,11 @@ so CI uses them as a regression gate.
   `PRESENCE_UPDATE`, `INTERACTION_CREATE` and a components V2 message;
   the guild of an event that failed to parse (`DispatchParseError::guild_id`,
   which steps over the payload except for its top-level `id` and
-  `guild_id`) for a 3 KB message and a 140 KB guild.
+  `guild_id`) for a 3 KB message and a 140 KB guild; and the second stage
+  of an interaction as the interaction worker reads it (the typed `data`
+  of a slash command with a subcommand, four options and a resolved user
+  and member, and the other typed top-level fields), from the parsed
+  `INTERACTION_CREATE` payload, which stays whole.
 - `micro-cache` (`micro/cache.rs`): member insert, update and delete
   (the delete also drops the member's user), adding and removing a member
   whose user is shared with another guild (reference counting only), the
@@ -100,7 +104,8 @@ so CI uses them as a regression gate.
 receive path with the counting global allocator of `rda_bench::measure`:
 peek and parse of a typical `MESSAGE_CREATE` (short text, author and
 member, nothing else), of a rich one (embed, attachment, reaction,
-mention, a row of buttons) and of an `INTERACTION_CREATE` frame, the rich
+mention, a row of buttons) and of an `INTERACTION_CREATE` frame, the
+second stage of that interaction read from its parsed payload, the rich
 `MESSAGE_CREATE` frame parsed and applied to a cache with the default
 policy, a parsed medium `GUILD_CREATE` applied to an empty cache, and a
 member insert (new user, and a user already cached through another
@@ -197,6 +202,7 @@ Current counts (Ubuntu 26.04, glibc 2.43, Valgrind 3.26.0, Rust 1.95.0):
 | parse `GUILD_CREATE` S (15 KB) / M (140 KB) / L (560 KB) | 842,141 / 7,737,785 / 31,914,162 |
 | parse `PRESENCE_UPDATE` (0.6 KB) | 22,201 |
 | parse `INTERACTION_CREATE` (2.5 KB) | 81,851 |
+| read interaction data and details from the payload | 19,006 |
 | parse components V2 message (3.6 KB) | 226,305 |
 | member insert / update / delete | 4,201 / 2,476 / 19,267 |
 | shared user: add / remove | 2,270 / 942 |
@@ -229,6 +235,7 @@ Current allocation counts (same environment):
 | parse rich `MESSAGE_CREATE` frame (2.8 KB) | 20 | 16,329 |
 | rich `MESSAGE_CREATE` parsed and applied (default policy) | 20 | 16,329 |
 | parse `INTERACTION_CREATE` frame (2.5 KB) | 35 | 9,551 |
+| read interaction data and details from the payload | 14 | 9,344 |
 | apply `GUILD_CREATE` M (100 members, 50 roles, 50 channels) | 857 | 183,483 |
 | member insert: new user / shared user | 6 / 2 | 736 / 216 |
 

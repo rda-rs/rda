@@ -21,8 +21,12 @@ mod linux {
     use rda_gateway::pipeline::process;
     use rda_gateway::shard::compress::{Decompressor, Inflated, Scheme};
     use rda_gateway::shard::peek::{Envelope, peek};
+    use rda_model::decode::DecodeReport;
     use rda_model::gateway::{DispatchEvent, EventKind};
     use rda_model::id::GuildId;
+    use rda_model::interaction::{InteractionData, InteractionDetails, InteractionType};
+    use rda_model::json::FromJson;
+    use rda_model::raw::RawValue;
     use serde_json::json;
 
     use crate::fixtures::{self, GUILD_ID, GuildSize};
@@ -266,9 +270,32 @@ mod linux {
         (failed, guild)
     }
 
+    fn interaction_payload() -> RawValue {
+        RawValue::from_json(&mut fixtures::interaction_create()).expect("a valid fixture")
+    }
+
+    // The second stage of reading an `INTERACTION_CREATE` payload (2.5 KB)
+    // as the interaction worker does: its typed `data` (a subcommand with
+    // four options and a resolved user and member) and the other typed
+    // top-level fields, read from the payload, which stays whole.
+    #[library_benchmark]
+    #[bench::command(args = (), setup = interaction_payload)]
+    fn interaction_read(
+        payload: RawValue,
+    ) -> (RawValue, InteractionData, InteractionDetails, DecodeReport) {
+        let mut report = DecodeReport::new();
+        let data = InteractionData::parse_borrowed(
+            InteractionType::ApplicationCommand,
+            black_box(&payload).get("data"),
+            &mut report,
+        );
+        let details = InteractionDetails::parse_reported(black_box(&payload), &mut report);
+        (payload, data, details, report)
+    }
+
     library_benchmark_group!(
         name = gateway;
-        benchmarks = peek_fast, peek_slow, decompress, parse, unparsed_guild_id
+        benchmarks = peek_fast, peek_slow, decompress, parse, unparsed_guild_id, interaction_read
     );
 }
 

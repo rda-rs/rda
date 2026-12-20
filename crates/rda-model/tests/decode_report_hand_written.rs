@@ -149,12 +149,17 @@ mod interactions {
         Degradation::DroppedElement { type_name }
     }
 
-    /// Parses `json` both ways, checks they agree and returns the
+    /// Parses `json` every way (plain, reported, and reported in place),
+    /// checks they agree on the value and the report, and returns the
     /// reported parse with its report.
     fn parse(kind: InteractionType, json: &str) -> (InteractionData, DecodeReport) {
         let mut report = DecodeReport::new();
         let reported = InteractionData::parse_reported(kind, Some(raw(json)), &mut report);
         assert_eq!(InteractionData::parse(kind, Some(raw(json))), reported);
+        let mut in_place = DecodeReport::new();
+        let borrowed = InteractionData::parse_borrowed(kind, Some(&raw(json)), &mut in_place);
+        assert_eq!(borrowed, reported);
+        assert_eq!(in_place, report);
         (reported, report)
     }
 
@@ -231,6 +236,71 @@ mod interactions {
         };
         assert_eq!(report.count(shape), 1);
         assert_eq!(report.total(), 2, "{report:?}");
+    }
+
+    #[test]
+    fn data_read_in_place_matches_and_reports_like_a_clone() {
+        // Every shape the reader handles, kept whole or not.
+        let cases = [
+            (InteractionType::Ping, r#"{"x": 1}"#),
+            (InteractionType::ModalSubmit, "[1]"),
+            (InteractionType::ApplicationCommand, "null"),
+            (InteractionType::ApplicationCommand, r#""text""#),
+            (
+                InteractionType::ApplicationCommandAutocomplete,
+                r#"{"id": "1", "name": "find", "type": 1, "options": [
+                    {"name": "query", "type": 3, "value": "Stra", "focused": true},
+                    {"name": "limit", "type": 4, "value": [1]}]}"#,
+            ),
+            (
+                InteractionType::MessageComponent,
+                r#"{"custom_id": "who", "component_type": 5, "values": ["7"],
+                    "resolved": {"users": {"7": {"id": "7", "username": "a",
+                        "discriminator": "0", "avatar": null}, "x": {}},
+                      "members": {"7": {"roles": [], "joined_at": null,
+                        "permissions": "8"}, "8": {"roles": 1}}}}"#,
+            ),
+            (
+                InteractionType::ModalSubmit,
+                r#"{"custom_id": "form", "components": [
+                    {"type": 18, "id": 1, "component": {"type": 3, "custom_id": "pick",
+                        "values": ["a"]}},
+                    {"type": 18, "id": 2},
+                    {"type": 1, "components": [{"type": 4, "custom_id": "t", "value": "x"}]},
+                    {"type": 77, "custom_id": "future"}]}"#,
+            ),
+        ];
+        for (kind, json) in cases {
+            let mut cloned = DecodeReport::new();
+            let expected = InteractionData::parse_reported(kind, Some(raw(json)), &mut cloned);
+            let payload = raw(json);
+            let mut in_place = DecodeReport::new();
+            let read = InteractionData::parse_borrowed(kind, Some(&payload), &mut in_place);
+            assert_eq!(read, expected, "{json}");
+            assert_eq!(in_place, cloned, "{json}");
+            // The payload is left as it was.
+            assert_eq!(payload, raw(json), "{json}");
+        }
+        let mut report = DecodeReport::new();
+        assert_eq!(
+            InteractionData::parse_borrowed(InteractionType::Ping, None, &mut report),
+            InteractionData::None
+        );
+        assert!(report.is_empty());
+    }
+
+    #[test]
+    fn a_repeated_key_reads_its_first_value() {
+        // As `RawValue::get` and the shape checks before the read see it.
+        let (data, report) = parse(
+            InteractionType::ApplicationCommand,
+            r#"{"name": "first", "id": "1", "type": 1, "name": "second", "options": [
+                {"name": "page", "type": 4, "value": 2, "value": "two"}]}"#,
+        );
+        let command = data.as_command().unwrap();
+        assert_eq!(command.name, "first");
+        assert_eq!(command.option("page").unwrap().as_i64(), Some(2));
+        assert!(report.is_empty(), "{report:?}");
     }
 
     #[test]

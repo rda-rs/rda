@@ -140,6 +140,37 @@ impl RawValue {
     pub fn into_typed<T: serde_core::de::DeserializeOwned>(self) -> Result<T, RawError> {
         T::deserialize(self)
     }
+
+    /// Reads the value as a model type without consuming it, like
+    /// [`into_typed`](Self::into_typed) on a clone but without copying the
+    /// parts the type does not keep.
+    ///
+    /// Use it when the value must stay available afterwards, for example
+    /// to keep it as sent when it does not parse.
+    ///
+    /// # Errors
+    ///
+    /// [`RawError`] when the value does not have the type's shape, for
+    /// example a missing required field.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::raw::RawValue;
+    /// use rda_model::user::User;
+    ///
+    /// let raw: RawValue = serde_json::from_str(
+    ///     r#"{"id": "80351110224678912", "username": "nelly", "discriminator": "0", "avatar": null}"#,
+    /// )
+    /// .unwrap();
+    /// let user: User = raw.to_typed().unwrap();
+    /// assert_eq!(user.username, "nelly");
+    /// // The raw value is still there.
+    /// assert_eq!(raw.get("username").and_then(RawValue::as_str), Some("nelly"));
+    /// ```
+    pub fn to_typed<T: serde_core::de::DeserializeOwned>(&self) -> Result<T, RawError> {
+        T::deserialize(self)
+    }
 }
 
 /// The object keys of a response that this version of RDA does not know,

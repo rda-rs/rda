@@ -101,8 +101,8 @@ impl ResolvedMember {
     // discord: developers/resources/guild.mdx, "Guild Member Object":
     // `permissions` is sent in the interaction object (resolved members
     // included) as a string of bits.
-    fn read(reader: &mut Reader, raw: RawValue) -> Parsed<Self> {
-        let permissions = raw.get("permissions").cloned();
+    fn read(reader: &mut Reader, raw: &RawValue) -> Parsed<Self> {
+        let permissions = raw.get("permissions");
         match reader.entry::<BasicGuildMember>(raw, "ResolvedMember") {
             Parsed::Value(member) => Parsed::Value(Self {
                 member,
@@ -164,16 +164,15 @@ impl ResolvedChannel {
     // `last_pin_timestamp`, `nsfw`, `parent_id`, `guild_id`, `flags`,
     // `rate_limit_per_user`, `topic`, `position`, and for threads
     // `thread_metadata`.
-    fn read(reader: &mut Reader, raw: RawValue) -> Parsed<Self> {
+    fn read(reader: &mut Reader, raw: &RawValue) -> Parsed<Self> {
         // Without an ID and a type the entry is no channel at all.
         let id = raw.get("id").and_then(RawValue::as_str);
         let kind = raw.get("type").and_then(RawValue::as_i64);
         let (Some(id), Some(kind)) = (id.and_then(|id| id.parse().ok()), kind) else {
             return reader.unparsed(raw, "ResolvedChannel");
         };
-        let mut fields = match Fields::of(raw, "ResolvedChannel") {
-            Ok(fields) => fields,
-            Err(raw) => return reader.unparsed(raw, "ResolvedChannel"),
+        let Some(fields) = Fields::of(raw, "ResolvedChannel") else {
+            return reader.unparsed(raw, "ResolvedChannel");
         };
         let r = reader;
         Parsed::Value(Self {
@@ -291,24 +290,23 @@ impl ResolvedData {
         let mut reader = Reader::default();
         let resolved = Self::read(
             &mut reader,
-            Field::new("Interaction", "resolved", Some(raw)),
+            Field::new("Interaction", "resolved", Some(&raw)),
         );
         reader.finish(report);
         resolved
     }
 
     /// Reads `field`, counting what could not be read in `reader`.
-    pub(super) fn read(reader: &mut Reader, field: Field) -> Self {
+    pub(super) fn read(reader: &mut Reader, field: Field<'_>) -> Self {
         // discord: developers/interactions/receiving-and-responding.mdx,
         // "Resolved Data Structure": maps from snowflake strings to
         // objects under `users`, `members`, `roles`, `channels`,
         // `messages` and `attachments`; all optional.
-        let mut field = field;
-        let mut fields = match field.take_value() {
+        let fields = match field.value() {
             None => return Self::default(),
             Some(raw) => match Fields::of(raw, "ResolvedData") {
-                Ok(fields) => fields,
-                Err(_) => {
+                Some(fields) => fields,
+                None => {
                     reader.skip(&field);
                     return Self::default();
                 }
@@ -367,7 +365,10 @@ mod tests {
 
     /// Reads `value` as the `resolved` field of command data.
     fn read(reader: &mut Reader, value: Option<RawValue>) -> ResolvedData {
-        ResolvedData::read(reader, Field::new("CommandData", "resolved", value))
+        ResolvedData::read(
+            reader,
+            Field::new("CommandData", "resolved", value.as_ref()),
+        )
     }
 
     // The shapes follow the examples in developers/interactions/

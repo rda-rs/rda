@@ -379,7 +379,7 @@ fn read_invoker(
     let raw_user = raw_member
         .and_then(|member| member.get("user"))
         .or_else(|| payload.get("user"));
-    let user = match raw_user.cloned().map(RawValue::into_typed::<User>) {
+    let user = match raw_user.map(RawValue::to_typed::<User>) {
         Some(Ok(user)) if user.id == user_id => user,
         _ => {
             unparsed += 1;
@@ -401,7 +401,7 @@ fn read_invoker(
             .and_then(RawValue::as_str)
             .and_then(|bits| bits.parse::<u128>().ok())
             .map(Permissions::from_bits_retain);
-        match raw.clone().into_typed::<BasicGuildMember>() {
+        match raw.to_typed::<BasicGuildMember>() {
             Ok(member) => Some(Member {
                 user: user.clone(),
                 member,
@@ -446,7 +446,7 @@ fn read_entitlements(
     let mut unparsed = 0;
     let entitlements = items
         .iter()
-        .map(|item| match item.clone().into_typed() {
+        .map(|item| match item.to_typed() {
             Ok(entitlement) => Parsed::Value(entitlement),
             Err(_) => {
                 unparsed += 1;
@@ -915,8 +915,7 @@ impl InteractionWorker {
         // The second stage: never fails, keeps what it cannot read raw,
         // and counts what it tolerated in the client's drift metrics.
         let mut report = DecodeReport::new();
-        let data =
-            InteractionData::parse_reported(core.kind, payload.get("data").cloned(), &mut report);
+        let data = InteractionData::parse_borrowed(core.kind, payload.get("data"), &mut report);
         let details = InteractionDetails::parse_reported(&payload, &mut report);
         let (entitlements, odd_entitlements) =
             read_entitlements(payload.get("entitlements"), &mut report);

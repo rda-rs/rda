@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `RawValue::to_typed` reads a raw value as a model type without
+  consuming it, copying out only what the type keeps; use it instead of
+  `clone().into_typed()` when the raw value must stay available.
+- `InteractionData::parse_borrowed` reads an interaction's `data` where
+  it is in the payload, with the same result and drift report as
+  `parse_reported` on a clone of it.
 - `deploy/otel/collector.yaml` has a logs pipeline that passes the
   exported log records to Loki over OTLP/HTTP; the Helm chart's
   `values.yaml` and the Dockerfiles mention log export and
@@ -4379,6 +4385,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The interaction worker reads an interaction's typed data, invoker and
+  entitlements from the payload it keeps, instead of cloning the parts
+  first: reading the data and details of a slash command with four
+  options and a resolved user and member takes 14 allocations instead of
+  39 and about half the instructions (19,000 instead of 36,200). The
+  interaction parsers copy out only what the typed data keeps. When a
+  key is repeated in an interaction's `data`, its first value is read
+  everywhere, as `RawValue::get` reads it.
 - Gateway events are parsed straight into the box their `DispatchEvent`
   variant holds, and boxed fields (such as `referenced_message`) into
   theirs: a large payload is copied into the heap once, where the parser
