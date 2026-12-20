@@ -517,7 +517,36 @@ metrics! {
     /// bot was built without it (close code 4017).
     VOICE_DAVE_REQUIRED_TOTAL = "voice_dave_required_total", Counter, [];
 
-    // Proxy.
+    // Proxy. `rda-proxy` serves these on its own `/metrics` (and exports
+    // them over OTLP); a bot never reports them. Their text is the help
+    // the proxies have always served, so it stays as it is.
+    /// Requests the proxy answered itself instead of forwarding them, by
+    /// reason.
+    PROXY_REFUSALS_TOTAL = "proxy_refusals_total", Counter, ["reason"];
+    /// Requests the proxy could not exchange with Discord.
+    PROXY_UPSTREAM_ERRORS_TOTAL = "proxy_upstream_errors_total", Counter, [];
+    /// Whether the last call to the rate limits shared in Redis succeeded
+    /// (1) or the proxy uses its fallback (0).
+    PROXY_SHARED_LIMITS_UP = "proxy_shared_limits_up", Gauge, [];
+    /// Times a request waited because a bucket or the global limit was
+    /// used up across the proxy cluster.
+    PROXY_SHARED_LIMIT_WAITS_TOTAL = "proxy_shared_limit_waits_total", Counter, [];
+    /// Calls to the rate limits shared in Redis that failed.
+    PROXY_SHARED_LIMIT_ERRORS_TOTAL = "proxy_shared_limit_errors_total", Counter, [];
+    /// Gateway events the proxy stored in the broker.
+    PROXY_GATEWAY_PUBLISHED_TOTAL = "proxy_gateway_published_total", Counter, [];
+    /// Publish round trips to the broker that failed and were retried.
+    PROXY_GATEWAY_PUBLISH_FAILURES_TOTAL = "proxy_gateway_publish_failures_total", Counter, [];
+    /// Batches of events the proxy could not write to the cache
+    /// projection in Redis.
+    PROXY_GATEWAY_PROJECTION_FAILURES_TOTAL = "proxy_gateway_projection_failures_total", Counter, [];
+    /// Gateway commands from workers, by outcome: sent on the shard,
+    /// failed, stale (waited too long), rejected (did not decode).
+    PROXY_GATEWAY_COMMANDS_TOTAL = "proxy_gateway_commands_total", Counter, ["outcome"];
+    /// Shards this proxy runs.
+    PROXY_GATEWAY_SHARDS = "proxy_gateway_shards", Gauge, [];
+    /// Shards of this proxy with a gateway session.
+    PROXY_GATEWAY_SHARDS_CONNECTED = "proxy_gateway_shards_connected", Gauge, [];
     /// Interactions the gateway proxy's automatic defer
     /// (`rda-proxy gateway --auto-defer-after`) decided on, by outcome:
     /// `sent` (deferred by the proxy), `failed` (Discord refused the defer

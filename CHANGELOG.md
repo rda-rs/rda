@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The metric catalog (`rda_base::metrics::CATALOG`) lists the metrics
+  `rda-proxy` serves on its own `/metrics`: `PROXY_REFUSALS_TOTAL`,
+  `PROXY_UPSTREAM_ERRORS_TOTAL`, `PROXY_SHARED_LIMITS_UP`,
+  `PROXY_SHARED_LIMIT_WAITS_TOTAL`, `PROXY_SHARED_LIMIT_ERRORS_TOTAL`,
+  `PROXY_GATEWAY_PUBLISHED_TOTAL`, `PROXY_GATEWAY_PUBLISH_FAILURES_TOTAL`,
+  `PROXY_GATEWAY_PROJECTION_FAILURES_TOTAL`,
+  `PROXY_GATEWAY_COMMANDS_TOTAL`, `PROXY_GATEWAY_SHARDS` and
+  `PROXY_GATEWAY_SHARDS_CONNECTED`, with the names, labels and help texts
+  the proxies already served.
 - Span export from `rda-proxy rest` and `rda-proxy gateway`:
   `--otlp-endpoint` (or `OTEL_EXPORTER_OTLP_ENDPOINT`), named by
   `OTEL_SERVICE_NAME` (default `rda-proxy-rest` / `rda-proxy-gateway`).
@@ -4326,6 +4335,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `rda-proxy rest` keeps its counters in an `rda_base::metrics::Registry`:
+  `/metrics` lists metrics in name order and series in label order, and
+  a metric without any series yet is left out instead of shown as an
+  empty header. Names, labels, help texts and values are unchanged.
 - `Error::reference` inside an event or interaction handler is now the
   trace's correlation ID, the first six hex digits of the trace ID the
   handler's span records as `trace_id`, so the reference shown to a user
