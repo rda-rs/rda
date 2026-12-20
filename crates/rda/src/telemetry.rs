@@ -67,6 +67,17 @@
 //! Without `otel-033` the same trace IDs are still made, carried and
 //! logged; they are only not exported.
 //!
+//! Sampling: [`Telemetry::sampler`] (or the standard
+//! `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` variables, read by
+//! [`Telemetry::from_env`]) chooses which traces are exported. The default
+//! follows the decision of the process that started the trace and
+//! records every trace that starts here; [`Sampler::parent_based_ratio`]
+//! exports a share of the traffic. In a split deployment set the ratio on
+//! the gateway proxy, where an event's trace starts, and leave the
+//! workers parent-based: they then export exactly the traces the proxy
+//! sampled. Traces that are not sampled keep their IDs in log lines and
+//! error references.
+//!
 //! Requests go through RDA's own HTTP client and TLS settings, on a
 //! thread of their own.
 //!
@@ -86,6 +97,8 @@ use tracing_subscriber::{EnvFilter, Layer, Registry};
 mod otlp;
 #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
 pub use self::otlp::{flush, meter_sink, shutdown};
+#[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+pub use rda_http::otlp::Sampler;
 
 /// The filter used when neither [`Telemetry::filter`] nor `RUST_LOG` sets
 /// one: warnings and errors from everything, and RDA's own lifecycle
@@ -171,16 +184,25 @@ impl Telemetry {
     ///
     /// With the `otel-033` feature it also reads the standard
     /// OpenTelemetry variables: `OTEL_EXPORTER_OTLP_ENDPOINT` turns on
-    /// [OTLP export](Self::otlp) to that base URL, and
-    /// `OTEL_SERVICE_NAME` sets the [service name](Self::service_name).
+    /// [OTLP export](Self::otlp) to that base URL, `OTEL_SERVICE_NAME`
+    /// sets the [service name](Self::service_name), and
+    /// `OTEL_TRACES_SAMPLER` with `OTEL_TRACES_SAMPLER_ARG` set the
+    /// [sampler](Self::sampler) (see [`Sampler::parse`] for the values).
     ///
     /// # Errors
     ///
-    /// [`TelemetryError`] when `RDA_LOG_FORMAT` holds another value.
+    /// [`TelemetryError`] when `RDA_LOG_FORMAT` holds another value, or
+    /// (with `otel-033`) `OTEL_TRACES_SAMPLER` names a sampler that is not
+    /// supported or `OTEL_TRACES_SAMPLER_ARG` is not a ratio from 0 to 1.
     pub fn from_env() -> Result<Self, TelemetryError> {
-        let telemetry = match std::env::var("RDA_LOG_FORMAT") {
-            Err(_) => Self::text(),
-            Ok(value) => match value.trim().to_ascii_lowercase().as_str() {
+        Self::from_variables(&|name| std::env::var(name).ok())
+    }
+
+    /// [`from_env`](Self::from_env) with the variables `variable` looks up.
+    fn from_variables(variable: &dyn Fn(&str) -> Option<String>) -> Result<Self, TelemetryError> {
+        let telemetry = match variable("RDA_LOG_FORMAT") {
+            None => Self::text(),
+            Some(value) => match value.trim().to_ascii_lowercase().as_str() {
                 "" | "text" => Self::text(),
                 "pretty" => Self::pretty(),
                 "json" => Self::json(),
@@ -189,17 +211,19 @@ impl Telemetry {
         };
         #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
         let telemetry = {
-            let variable = |name| {
-                std::env::var(name)
-                    .ok()
-                    .filter(|value| !value.trim().is_empty())
-            };
+            let set = |name| variable(name).filter(|value| !value.trim().is_empty());
             let mut telemetry = telemetry;
-            if let Some(endpoint) = variable("OTEL_EXPORTER_OTLP_ENDPOINT") {
+            if let Some(endpoint) = set("OTEL_EXPORTER_OTLP_ENDPOINT") {
                 telemetry = telemetry.otlp(endpoint);
             }
-            if let Some(name) = variable("OTEL_SERVICE_NAME") {
+            if let Some(name) = set("OTEL_SERVICE_NAME") {
                 telemetry = telemetry.service_name(name);
+            }
+            if let Some(name) = set("OTEL_TRACES_SAMPLER") {
+                let argument = variable("OTEL_TRACES_SAMPLER_ARG");
+                let sampler = Sampler::parse(&name, argument.as_deref())
+                    .map_err(|error| TelemetryError(Kind::Otlp(error.to_string())))?;
+                telemetry = telemetry.sampler(sampler);
             }
             telemetry
         };
@@ -319,6 +343,32 @@ impl Telemetry {
         self
     }
 
+    /// How the traces exported over [OTLP](Self::otlp) are sampled
+    /// (default: [`Sampler::parent_based_always_on`], every trace). See
+    /// the [module documentation](self#opentelemetry-export-feature-otel-033)
+    /// for where to sample in a split deployment.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::telemetry::{self, Sampler, Telemetry};
+    ///
+    /// # fn main() -> rda::Result {
+    /// // A tenth of the traces that start in this process, and every
+    /// // trace another process sampled.
+    /// telemetry::init_with(
+    ///     Telemetry::json()
+    ///         .otlp("http://otel-collector:4318")
+    ///         .sampler(Sampler::parent_based_ratio(0.1)),
+    /// )?;
+    /// # Ok(()) }
+    /// ```
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    pub fn sampler(mut self, sampler: Sampler) -> Self {
+        self.otlp.sampler = sampler;
+        self
+    }
+
     /// The filter of the spans exported over [OTLP](Self::otlp), in
     /// `RUST_LOG` syntax, instead of [`DEFAULT_TRACE_FILTER`]: it limits
     /// which spans (and which events, as span events) are exported,
@@ -422,10 +472,7 @@ pub fn init_with(telemetry: Telemetry) -> Result<(), TelemetryError> {
                 .clone()
                 .unwrap_or_else(|| DEFAULT_TRACE_FILTER.to_owned()),
         )?;
-        let pipeline = match telemetry.otlp.endpoint {
-            Some(_) => Some(otlp::Pipeline::start(&telemetry.otlp)?),
-            None => None,
-        };
+        let pipeline = otlp::Pipeline::start(&telemetry.otlp)?;
         let layer = pipeline
             .as_ref()
             .and_then(|pipeline| pipeline.layer(trace_filter));
@@ -481,11 +528,7 @@ impl fmt::Display for TelemetryError {
             Kind::AlreadySet => f.write_str(
                 "a log subscriber is already installed; call telemetry::init once, at the start of main",
             ),
-            Kind::Otlp(error) => write!(
-                f,
-                "OTLP export could not be set up ({error}); give `Telemetry::otlp` the \
-                 collector's base URL, such as `http://localhost:4318`"
-            ),
+            Kind::Otlp(error) => f.write_str(error),
         }
     }
 }
@@ -549,6 +592,48 @@ mod tests {
         assert!(output.contains("hidden at info"));
         let quiet = log_with(&Telemetry::text().ansi(false).filter("warn"));
         assert!(quiet.is_empty(), "{quiet}");
+    }
+
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    #[test]
+    fn the_standard_variables_set_the_export_and_the_sampler() {
+        let variables = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| (*value).to_owned())
+            }
+        };
+        let telemetry = Telemetry::from_variables(&variables(&[
+            ("RDA_LOG_FORMAT", "json"),
+            ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318"),
+            ("OTEL_SERVICE_NAME", "music-bot"),
+            ("OTEL_TRACES_SAMPLER", "parentbased_traceidratio"),
+            ("OTEL_TRACES_SAMPLER_ARG", "0.25"),
+        ]))
+        .unwrap();
+        assert_eq!(
+            telemetry,
+            Telemetry::json()
+                .otlp("http://collector:4318")
+                .service_name("music-bot")
+                .sampler(Sampler::parent_based_ratio(0.25))
+        );
+        let plain = Telemetry::from_variables(&variables(&[("OTEL_TRACES_SAMPLER", " ")])).unwrap();
+        assert_eq!(plain, Telemetry::text());
+        let error =
+            Telemetry::from_variables(&variables(&[("OTEL_TRACES_SAMPLER", "xray")])).unwrap_err();
+        assert!(
+            error.to_string().contains("`xray` is not supported"),
+            "{error}"
+        );
+        let error = Telemetry::from_variables(&variables(&[
+            ("OTEL_TRACES_SAMPLER", "traceidratio"),
+            ("OTEL_TRACES_SAMPLER_ARG", "2"),
+        ]))
+        .unwrap_err();
+        assert!(error.to_string().contains("from 0 to 1"), "{error}");
     }
 
     #[test]

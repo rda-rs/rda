@@ -71,12 +71,9 @@ metrics-025 = ["rda-base/metrics-025"]
 otel-033 = [
     "telemetry",
     "rda-base/otel-033",
-    "dep:tokio",
+    "rda-http/otel-033",
     "dep:opentelemetry",
     "dep:opentelemetry_sdk",
-    "dep:opentelemetry-otlp",
-    "dep:opentelemetry-http",
-    "dep:tracing-opentelemetry",
 ]
 # Receive interactions over HTTP (`rda::http_mode`): an Interactions
 # Endpoint URL server with signature checks, routed like gateway ones.
@@ -232,15 +229,12 @@ worker = { workspace = true, optional = true }
 # `rda::tls`: the TLS backend this build selected.
 rda-rt = { workspace = true, features = ["tls"] }
 tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync"] }
-# OTLP export of `otel-033`, kept out of the public API except for the
-# versioned `opentelemetry` types the feature names. No HTTP client of
-# their own: requests go through rda-http's `ReqwestTransport`.
+# OTLP export of `otel-033` (built by rda-http's `otlp`): the global
+# meter and tracer providers and the W3C propagator `telemetry::init_with`
+# installs. Kept out of the public API except for the versioned
+# `opentelemetry` types the feature names.
 opentelemetry = { workspace = true, optional = true, features = ["trace", "metrics"] }
 opentelemetry_sdk = { workspace = true, optional = true, features = ["trace", "metrics"] }
-opentelemetry-otlp = { workspace = true, optional = true, features = ["http-proto", "trace", "metrics"] }
-opentelemetry-http = { workspace = true, optional = true }
-# Turns the spans RDA's `tracing` spans into OpenTelemetry spans.
-tracing-opentelemetry = { workspace = true, optional = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
@@ -259,8 +253,6 @@ aws-lc-rs = { workspace = true, features = ["aws-lc-sys", "prebuilt-nasm"] }
 tokio-postgres = { workspace = true }
 # Removes the keys the tests against a real Redis server wrote.
 redis = { workspace = true }
-# Collects exported spans in the tests of the OpenTelemetry layer.
-opentelemetry_sdk = { workspace = true, features = ["trace", "testing"] }
 
 [lints]
 workspace = true
