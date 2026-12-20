@@ -70,6 +70,8 @@ rda-store = { path = "../rda-store", features = ["local"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
+# Captures the spans flows record (tests/flow_traces.rs).
+tracing-subscriber = { workspace = true, features = ["registry", "std"] }
 # Removes the keys the tests against a real Redis server wrote.
 redis = { workspace = true }
 
