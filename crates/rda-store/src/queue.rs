@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::Wall;
+use rda_base::trace::TraceContext;
 
 use crate::StoreError;
 pub use crate::signal::{QueueListener, QueueSignals};
@@ -99,6 +100,17 @@ pub struct NewJob {
     pub unique_key: Option<Box<str>>,
     /// How urgent the job is; see [`QueueStore::claim`].
     pub priority: JobPriority,
+    /// The trace context of the work that enqueued the job, saved with it
+    /// and handed back with every claim ([`ClaimedJob::trace`]), so the
+    /// runs of the job can be linked to the trace that asked for them,
+    /// whichever process claims it and however much later. `None` (the
+    /// default) saves none.
+    ///
+    /// The store keeps it as a W3C `traceparent` and hands it back as it
+    /// was saved; it does not look at it otherwise. Jobs saved before a
+    /// backend kept trace contexts, and jobs enqueued through a path that
+    /// cannot carry one, come back with `None`.
+    pub trace: Option<TraceContext>,
 }
 
 impl NewJob {
@@ -109,7 +121,16 @@ impl NewJob {
             run_at: None,
             unique_key: None,
             priority: JobPriority::Normal,
+            trace: None,
         }
+    }
+
+    /// Saves `trace`, the trace context of the enqueuing work, with the
+    /// job; see [`trace`](Self::trace).
+    #[must_use]
+    pub fn trace(mut self, trace: Option<TraceContext>) -> Self {
+        self.trace = trace;
+        self
     }
 
     /// Delays the job until `at`.
@@ -193,14 +214,19 @@ pub struct ClaimedJob {
     /// releases and claims come between, so a runner can carry a note
     /// from one claim of a job to the next in it.
     pub last_error: Option<AttemptError>,
+    /// The trace context saved with the job when it was enqueued
+    /// ([`NewJob::trace`]), or `None` when it was saved without one (or
+    /// before the backend kept them). A runner links the run's trace to
+    /// it.
+    pub trace: Option<TraceContext>,
 }
 
 impl ClaimedJob {
     /// Claim `claim` of job `id` on `queue`, with `payload`, valid until
     /// `locked_until` for a job that became due at `due_at` (store
     /// times). It is the first attempt, has [`Normal`](JobPriority::Normal)
-    /// priority, no checkpoint and no last error until the setters say
-    /// otherwise.
+    /// priority, no checkpoint, no last error and no trace context until
+    /// the setters say otherwise.
     pub fn new(
         id: JobId,
         queue: impl Into<Box<str>>,
@@ -220,7 +246,16 @@ impl ClaimedJob {
             locked_until,
             due_at,
             last_error: None,
+            trace: None,
         }
+    }
+
+    /// Sets the job's saved [`trace`](Self::trace) context, `None` for
+    /// none.
+    #[must_use]
+    pub fn trace(mut self, trace: Option<TraceContext>) -> Self {
+        self.trace = trace;
+        self
     }
 
     /// Sets the [`attempt`](Self::attempt) this claim is.
@@ -808,7 +843,8 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     }
 
     /// Puts dead job `id` back on `queue`, waiting until `at` with no
-    /// attempts used, its checkpoint and errors kept.
+    /// attempts used, its checkpoint, errors and
+    /// [trace context](NewJob::trace) kept.
     ///
     /// Returns `None` when the dead set has no job `id`, and otherwise
     /// [`Enqueued::Created`] with the job's own ID. When the job had a

@@ -8,10 +8,17 @@
 //! due jobs and recovery needs no sweep. A dead job lives only in
 //! [`Table::Dead`] under `(queue, id)`: its death time and reason followed by
 //! its job record.
+//!
+//! A job record holds, in order: the attempt count, the priority level,
+//! the run time, the claim token, the worker, the claim lapse, the unique
+//! key, the checkpoint, the newest errors, the enqueuer's trace context
+//! (a `traceparent`, or none) and, taking the rest of the value, the
+//! payload.
 
 use std::time::Duration;
 
 use rda_base::time::Wall;
+use rda_base::trace::TraceContext;
 
 use super::{Reader, Table, Txn, Writer, deadline, name_prefix, next_id, ordered, prefix_end};
 use crate::StoreError;
@@ -32,6 +39,8 @@ struct Record {
     checkpoint: Option<Vec<u8>>,
     /// The newest failed attempts, oldest first, at most [`MAX_ERRORS`].
     errors: Vec<AttemptError>,
+    /// The trace context of the enqueuing work, if it had one.
+    trace: Option<TraceContext>,
     payload: Vec<u8>,
 }
 
@@ -148,6 +157,12 @@ fn decode_from(mut reader: Reader<'_>) -> Result<Record, StoreError> {
             message: reader.text()?,
         });
     }
+    // A trace context that does not parse is dropped rather than making
+    // the whole job unreadable: it only links traces.
+    let trace = reader
+        .opt()?
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(TraceContext::from_traceparent);
     Ok(Record {
         attempt,
         priority,
@@ -158,6 +173,7 @@ fn decode_from(mut reader: Reader<'_>) -> Result<Record, StoreError> {
         unique_key,
         checkpoint,
         errors,
+        trace,
         payload: reader.rest().to_vec(),
     })
 }
@@ -184,7 +200,10 @@ fn encode_into(writer: Writer, record: &Record) -> Vec<u8> {
             .wall(error.at)
             .bytes(error.message.as_bytes());
     }
-    writer.rest(&record.payload)
+    let trace = record.trace.map(|trace| trace.traceparent());
+    writer
+        .opt(trace.as_deref().map(str::as_bytes))
+        .rest(&record.payload)
 }
 
 /// A dead job: when and why it died, then its record.
@@ -278,6 +297,7 @@ pub(crate) fn enqueue(
         unique_key: job.unique_key,
         checkpoint: None,
         errors: Vec::new(),
+        trace: job.trace,
         payload: job.payload,
     };
     if let Some(unique) = &record.unique_key {
@@ -366,6 +386,7 @@ pub(crate) fn claim(
             checkpoint: record.checkpoint,
             payload: record.payload,
             last_error: record.errors.pop(),
+            trace: record.trace,
         });
     }
     Ok(Claimed {

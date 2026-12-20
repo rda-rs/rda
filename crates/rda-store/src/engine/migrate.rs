@@ -32,12 +32,18 @@ pub(super) fn migrate(txn: &mut dyn Txn, from: u64, to: u64) -> Result<(), Store
         match version {
             1 => v1_to_v2(txn)?,
             2 => v2_to_v3(txn)?,
+            3 => v3_to_v4(txn)?,
             _ => {
                 return Err(StoreError::corrupt(format!(
                     "there is no migration from store format version {version}"
                 )));
             }
         }
+    }
+    if from < 3 && to >= 3 {
+        // Rebuilt once the records are in the current layout, which is
+        // the only one the queue code reads.
+        queue::rebuild_due_index(txn)?;
     }
     Ok(())
 }
@@ -56,7 +62,8 @@ fn v1_to_v2(txn: &mut dyn Txn) -> Result<(), StoreError> {
 
 /// Version 3 added the priority of a job (`Normal` in a migrated record,
 /// written right after the attempt count, in live and dead records) and
-/// keyed the due index by priority level, which is rebuilt.
+/// keyed the due index by priority level, which [`migrate`] rebuilds at
+/// the end.
 fn v2_to_v3(txn: &mut dyn Txn) -> Result<(), StoreError> {
     let level = u32::from(JobPriority::Normal.level()).to_be_bytes();
     rewrite(txn, Table::Jobs, |raw| {
@@ -71,8 +78,27 @@ fn v2_to_v3(txn: &mut dyn Txn) -> Result<(), StoreError> {
         let at = raw.len() - reader.0.len();
         skip_v2_fields(&mut reader).ok()?;
         Some(insert(raw, at + 4, &level))
+    })
+}
+
+/// Version 4 added the trace context of the enqueuing work (none in a
+/// migrated record, written just before the payload, in live and dead
+/// records).
+fn v3_to_v4(txn: &mut dyn Txn) -> Result<(), StoreError> {
+    let none = u32::MAX.to_be_bytes();
+    rewrite(txn, Table::Jobs, |raw| {
+        let mut reader = Reader::new(raw);
+        skip_v3_fields(&mut reader).ok()?;
+        Some(insert(raw, raw.len() - reader.0.len(), &none))
     })?;
-    queue::rebuild_due_index(txn)
+    rewrite(txn, Table::Dead, |raw| {
+        // Death time and reason, then the job record.
+        let mut reader = Reader::new(raw);
+        reader.u64().ok()?;
+        reader.bytes().ok()?;
+        skip_v3_fields(&mut reader).ok()?;
+        Some(insert(raw, raw.len() - reader.0.len(), &none))
+    })
 }
 
 /// The fields of a version 1 job record before its payload.
@@ -90,6 +116,25 @@ fn skip_v1_fields(reader: &mut Reader<'_>) -> Result<(), StoreError> {
 /// The fields of a version 2 job record before its payload.
 fn skip_v2_fields(reader: &mut Reader<'_>) -> Result<(), StoreError> {
     skip_v1_fields(reader)?;
+    for _ in 0..reader.u32()? {
+        reader.u32()?; // attempt
+        reader.u64()?; // time
+        reader.bytes()?; // message
+    }
+    Ok(())
+}
+
+/// The fields of a version 3 job record before its payload: a version 2
+/// record with the priority level after the attempt count.
+fn skip_v3_fields(reader: &mut Reader<'_>) -> Result<(), StoreError> {
+    reader.u32()?; // attempt
+    reader.u32()?; // priority level
+    reader.u64()?; // run time
+    reader.u64()?; // claim
+    reader.bytes()?; // worker
+    reader.u64()?; // locked until
+    reader.opt()?; // unique key
+    reader.opt()?; // checkpoint
     for _ in 0..reader.u32()? {
         reader.u32()?; // attempt
         reader.u64()?; // time
@@ -122,8 +167,8 @@ fn insert(raw: &[u8], at: usize, bytes: &[u8]) -> Vec<u8> {
 }
 
 /// Writes job `id` of `queue` (due at `run_at`, waiting, no unique key or
-/// checkpoint) in the layout of format `version` (1 or 2), with its due
-/// entry, plus for version 2 a dead job `id + 1` that died with reason
+/// checkpoint) in the layout of format `version` (1, 2 or 3), with its due
+/// entry, plus from version 2 a dead job `id + 1` that died with reason
 /// `"gave up"`, and marks the store as written in that format: a store as
 /// an older version of RDA left it.
 #[cfg(all(test, feature = "local", not(target_arch = "wasm32")))]
@@ -139,8 +184,10 @@ pub(crate) fn write_old_format(
     use rda_base::time::Wall;
 
     let record = |writer: Writer| {
+        let writer = writer.u32(0);
+        // Version 3 put the priority level (Normal) after the attempt.
+        let writer = if version >= 3 { writer.u32(1) } else { writer };
         let writer = writer
-            .u32(0)
             .wall(run_at)
             .u64(0)
             .bytes(b"")
@@ -157,6 +204,10 @@ pub(crate) fn write_old_format(
     };
     txn.put(Table::Jobs, &key(id), &record(Writer::default()))?;
     let mut due = name_prefix(queue);
+    if version >= 3 {
+        // Version 3 keyed the due index by priority level.
+        due.push(1);
+    }
     due.extend_from_slice(&ordered(run_at).to_be_bytes());
     due.extend_from_slice(&id.to_be_bytes());
     txn.put(Table::Due, &due, &[])?;

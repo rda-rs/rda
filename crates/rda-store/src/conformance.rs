@@ -43,7 +43,8 @@ use crate::queue::{
 use crate::{StoreError, StoreErrorKind};
 
 /// Runs [`kv`], [`lease`], [`queue`], [`priorities`], [`dead_jobs`],
-/// [`inspection`], [`extreme_times`] and [`signals`] against one store. It
+/// [`inspection`], [`extreme_times`], [`trace_contexts`] and [`signals`]
+/// against one store. It
 /// needs a backend with a dead set; one without runs the other suites one
 /// by one.
 ///
@@ -63,6 +64,7 @@ where
     dead_jobs(store, &advance).await;
     inspection(store, &advance).await;
     extreme_times(store).await;
+    trace_contexts(store).await;
     signals(store).await;
 }
 
@@ -1137,6 +1139,68 @@ where
     for job in &claimed {
         ok(store.complete(job).await, "complete");
     }
+}
+
+/// Tests that [`QueueStore`] keeps a job's [trace context](NewJob::trace):
+/// every claim hands back the one it was enqueued with, also after a
+/// release and after [`bury`](QueueStore::bury) and
+/// [`retry_dead`](QueueStore::retry_dead); a job enqueued without one is
+/// claimed without one. Needs a backend with a dead set.
+///
+/// # Panics
+///
+/// Panics when the store violates the contract or an operation fails.
+pub async fn trace_contexts<S>(store: &S)
+where
+    S: QueueStore + ?Sized,
+{
+    use rda_base::trace::TraceContext;
+
+    let q = "conformance:trace";
+    let trace = TraceContext::new(
+        0x0af7_6519_16cd_43dd_8448_eb21_1c80_319c,
+        0xb7ad_6b71_6920_3331,
+        true,
+    );
+    let claim_one = async || {
+        let mut jobs = ok(store.claim(q, "w", 1, secs(10)).await, "claim");
+        assert_eq!(jobs.len(), 1, "one job is due");
+        jobs.remove(0)
+    };
+    let id = ok(
+        store.enqueue(q, NewJob::new(vec![1]).trace(trace)).await,
+        "enqueue",
+    )
+    .id();
+    let first = claim_one().await;
+    assert_eq!(
+        first.trace, trace,
+        "a claim carries the enqueued trace context"
+    );
+    let now = due_now(store, q).await;
+    ok(store.fail(&first, Retry::at(now), "e").await, "fail");
+    let second = claim_one().await;
+    assert_eq!(
+        second.trace, trace,
+        "a released job keeps its trace context"
+    );
+    ok(store.bury(&second, "gave_up", None).await, "bury");
+    let retried = ok(store.retry_dead(q, id, now).await, "retry_dead");
+    assert_eq!(retried, Some(Enqueued::Created(id)));
+    let third = claim_one().await;
+    assert_eq!(
+        third.trace, trace,
+        "a retried dead job keeps its trace context"
+    );
+    ok(store.complete(&third).await, "complete");
+
+    ok(store.enqueue(q, NewJob::new(vec![2])).await, "enqueue");
+    let plain = claim_one().await;
+    assert_eq!(
+        plain.trace, None,
+        "a job enqueued without a trace context has none"
+    );
+    ok(store.complete(&plain).await, "complete");
 }
 
 /// The store time, read through a job's run time (the queue has no `now`).

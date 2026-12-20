@@ -124,7 +124,7 @@ pub trait Txn {
 ///
 /// Raise it whenever a record or key layout changes, and add the step from
 /// the previous version to [`migrate::migrate`].
-pub(crate) const FORMAT_VERSION: u64 = 3;
+pub(crate) const FORMAT_VERSION: u64 = 4;
 const FORMAT_KEY: &[u8] = b"format";
 const COUNTER_KEY: &[u8] = b"counter";
 

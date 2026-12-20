@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
+use rda_base::trace::TraceContext;
 use rda_store::StoreError;
 use rda_store::queue::{
     AttemptError, ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, JobPriority, JobState,
@@ -63,8 +64,8 @@ macro_rules! errors {
 }
 
 /// `$1` queue, `$2` payload, `$3` run time or NULL, `$4` unique key or
-/// NULL, `$5` priority level, `$6` now or NULL.
-const ENQUEUE: &str = "SELECT created, id FROM {s}.enqueue($1, $2, $3, $4, $5, $6)";
+/// NULL, `$5` priority level, `$6` now or NULL, `$7` traceparent or NULL.
+const ENQUEUE: &str = "SELECT created, id FROM {s}.enqueue($1, $2, $3, $4, $5, $6, $7)";
 
 /// `$1` queue, `$2` worker, `$3` max, `$4` visibility in ms, `$5` now or
 /// NULL. Claims due jobs in rank order (the expression of the
@@ -92,7 +93,8 @@ FROM picked, t
 WHERE j.id = picked.id
 RETURNING j.id, j.attempt, j.priority, j.claim, j.locked_until, picked.due_at, j.payload,
     j.checkpoint, ",
-    errors!()
+    errors!(),
+    ", j.trace"
 );
 
 /// `$1` id, `$2` queue, `$3` claim, `$4` visibility in ms, `$5` now or
@@ -133,16 +135,17 @@ RETURNING 1";
 const BURY: &str = "
 WITH gone AS (
     DELETE FROM {s}.jobs WHERE id = $1 AND queue = $2 AND claim = $3
-    RETURNING id, queue, priority, payload, checkpoint, unique_key, attempt, errors
+    RETURNING id, queue, priority, payload, checkpoint, unique_key, attempt, errors, trace
 )
 INSERT INTO {s}.dead_jobs
-    (id, queue, priority, payload, checkpoint, unique_key, attempt, errors, reason, died_at)
+    (id, queue, priority, payload, checkpoint, unique_key, attempt, errors, reason, died_at,
+     trace)
 SELECT id, queue, priority, payload, checkpoint, unique_key, attempt,
     CASE
         WHEN $5::text IS NULL THEN errors
         ELSE {s}.push_error(errors, attempt, coalesce($6, {s}.now_ms()), $5)
     END,
-    $4, coalesce($6, {s}.now_ms())
+    $4, coalesce($6, {s}.now_ms()), trace
 FROM gone
 RETURNING 1";
 
@@ -377,6 +380,7 @@ impl QueueStore for PostgresStore {
             let unique = job.unique_key.as_deref();
             let level = i16::from(job.priority.level());
             let now = self.now_param();
+            let trace = job.trace.map(|trace| trace.traceparent());
             let row = self
                 .query_opt(
                     ENQUEUE,
@@ -387,6 +391,7 @@ impl QueueStore for PostgresStore {
                         (&unique, Type::TEXT),
                         (&level, Type::INT2),
                         (&now, Type::INT8),
+                        (&trace, Type::TEXT),
                     ],
                 )
                 .await?;
@@ -435,7 +440,13 @@ impl QueueStore for PostgresStore {
                     .attempt(attempt(row, 1, get(row, 0, what)?, what)?)
                     .priority(priority(row, 2, what)?)
                     .checkpoint(get(row, 7, what)?)
-                    .last_error(attempt_errors(row, 8, get(row, 0, what)?, what)?.pop()))
+                    .last_error(attempt_errors(row, 8, get(row, 0, what)?, what)?.pop())
+                    // A trace context that does not parse only loses the
+                    // link; it never makes the job unreadable.
+                    .trace(
+                        get::<Option<&str>>(row, 12, what)?
+                            .and_then(TraceContext::from_traceparent),
+                    ))
                 })
                 .collect::<Result<Vec<_>, StoreError>>()?;
             // `RETURNING` keeps no order: hand the jobs out in claim order.

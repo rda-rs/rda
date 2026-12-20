@@ -565,6 +565,67 @@ async fn transactional_jobs_follow_the_transaction() {
 }
 
 #[tokio::test]
+async fn trace_contexts_are_optional_and_never_make_a_job_unreadable() {
+    let Some(url) = url() else { return };
+    let schema = schema("trace");
+    let (store, _clock) = frozen_store(&url, &schema).await;
+    let client = client(&url).await;
+    let trace = rda_base::trace::TraceContext::from_traceparent(
+        "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+    );
+    // The enqueue statement of an older version (six arguments, no trace
+    // context) still works and saves the job without one. Run times are
+    // in the past: the store's clock is frozen.
+    let old = format!(
+        "SELECT created, id FROM \"{schema}\".enqueue('q', '\\x01'::bytea, 0, NULL, 1::smallint, NULL)"
+    );
+    client.execute(&old, &[]).await.unwrap();
+    let claimed = store.claim("q", "w", 1, secs(30)).await.unwrap();
+    assert_eq!(claimed.len(), 1);
+    assert_eq!(claimed[0].trace, None);
+    store.complete(&claimed[0]).await.unwrap();
+    // A damaged value only loses the link.
+    let id = store
+        .enqueue("q", NewJob::new(vec![2]).trace(trace))
+        .await
+        .unwrap()
+        .id();
+    let edit = format!("UPDATE \"{schema}\".jobs SET trace = 'garbage' WHERE id = $1");
+    client
+        .execute(&edit, &[&i64::try_from(id.0).unwrap()])
+        .await
+        .unwrap();
+    let claimed = store.claim("q", "w", 1, secs(30)).await.unwrap();
+    assert_eq!(claimed.len(), 1, "the job is still claimed");
+    assert_eq!(claimed[0].trace, None);
+    store.complete(&claimed[0]).await.unwrap();
+    // A job added in a transaction of the caller's own keeps it too.
+    let job = store.transactional(
+        "q",
+        NewJob::new(vec![3])
+            .trace(trace)
+            .run_at(Wall::from_unix_millis(0)),
+    );
+    let row = client
+        .query_one(
+            job.statement(),
+            &[
+                &job.queue(),
+                &job.payload(),
+                &job.run_at_millis(),
+                &job.unique_key(),
+                &job.priority_level(),
+            ],
+        )
+        .await
+        .unwrap();
+    job.outcome(row.get(0), row.get(1)).unwrap();
+    let claimed = store.claim("q", "w", 1, secs(30)).await.unwrap();
+    assert_eq!(claimed[0].trace, trace);
+    drop_schema(&url, &schema).await;
+}
+
+#[tokio::test]
 async fn rows_edited_by_hand_do_not_break_listing() {
     let Some(url) = url() else { return };
     let schema = schema("edited_rows");

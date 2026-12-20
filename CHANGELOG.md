@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Jobs keep the trace context of the work that enqueued them:
+  `NewJob::trace` saves a W3C `traceparent` with the job and
+  `ClaimedJob::trace` hands it back with every claim, also after a
+  release and after a dead job is retried. Every backend stores it: the
+  memory and local stores (local store format version 4, migrated on
+  open), Redis (a `t` field in the job hash) and Postgres (schema
+  migration 8 adds a `trace` column to `jobs` and `dead_jobs`; a
+  `TransactionalJob` names it in its statement, with the same five
+  parameters). Jobs saved before come back without one, and a value
+  that does not parse only drops the link. The conformance suite checks
+  it with `conformance::trace_contexts`.
 - `RawValue::to_typed` reads a raw value as a model type without
   consuming it, copying out only what the type keeps; use it instead of
   `clone().into_typed()` when the raw value must stay available.

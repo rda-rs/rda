@@ -66,10 +66,21 @@ impl PostgresStore {
     /// workers read.
     ///
     /// A job without a [run time](NewJob::run_at) is due at the start of
-    /// the transaction (server time).
+    /// the transaction (server time). The job's [trace
+    /// context](NewJob::trace), if any, is written into the statement
+    /// itself, so the parameters stay the same five.
     pub fn transactional(&self, queue: &str, job: NewJob) -> TransactionalJob {
+        let statement = match job.trace {
+            None => self.enqueue_statement(),
+            // A `traceparent` is lowercase hex and dashes only: safe as
+            // a literal.
+            Some(trace) => self.enqueue_statement().replace(
+                "$5)",
+                &format!("$5, job_trace => '{}')", trace.traceparent()),
+            ),
+        };
         TransactionalJob {
-            statement: self.enqueue_statement(),
+            statement,
             queue: queue.to_owned(),
             payload: job.payload,
             run_at: job.run_at.map(Wall::as_unix_millis),
@@ -81,7 +92,9 @@ impl PostgresStore {
 
 impl TransactionalJob {
     /// The SQL statement: `SELECT created, id FROM <schema>.enqueue($1, $2,
-    /// $3, $4, $5)`; see [`PostgresStore::enqueue_statement`].
+    /// $3, $4, $5)`, see [`PostgresStore::enqueue_statement`]; for a job
+    /// with a trace context, the statement also names it as a literal
+    /// (`job_trace => '00-…'`).
     pub fn statement(&self) -> &str {
         &self.statement
     }

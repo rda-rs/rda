@@ -748,6 +748,7 @@ mod tests {
         assert_eq!(claimed[0].id.0, 7);
         assert_eq!(claimed[0].payload, b"hi");
         assert_eq!(claimed[0].priority, JobPriority::Normal);
+        assert_eq!(claimed[0].trace, None, "old records carry no trace context");
         let dead = store.dead("mail", 10).await.unwrap();
         if version >= 2 {
             assert_eq!(dead.len(), 1);
@@ -778,6 +779,42 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_format_2_file_is_migrated_and_keeps_its_data() {
         migrates_from(2).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_format_3_file_is_migrated_and_keeps_its_data() {
+        migrates_from(3).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn trace_contexts_survive_a_reopen_and_the_dead_set() {
+        use crate::queue::{NewJob, QueueStore};
+        use rda_base::trace::TraceContext;
+
+        let dir = scratch();
+        let path = dir.join("store.redb");
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
+        let open = || LocalStore::open(&path, Arc::new(clock.clone()), runtime.clone());
+        let trace = TraceContext::from_traceparent(
+            "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+        );
+        let store = open().unwrap();
+        let job = NewJob::new(b"hi".to_vec()).trace(trace);
+        let id = store.enqueue("mail", job).await.unwrap().id();
+        drop(store);
+
+        let store = open().unwrap();
+        let visibility = std::time::Duration::from_secs(60);
+        let claimed = store.claim("mail", "w", 1, visibility).await.unwrap();
+        assert_eq!(claimed[0].trace, trace);
+        store.bury(&claimed[0], "gave up", None).await.unwrap();
+        let now = Wall::from_unix_millis(1_700_000_000_000);
+        store.retry_dead("mail", id, now).await.unwrap();
+        let claimed = store.claim("mail", "w", 1, visibility).await.unwrap();
+        assert_eq!(claimed[0].trace, trace, "a retried dead job keeps it");
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test(start_paused = true)]

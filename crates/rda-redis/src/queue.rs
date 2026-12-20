@@ -9,7 +9,9 @@
 //! - `:seq` counter for claim tokens;
 //! - `:job:<id>` hash: `a` attempt, `p` priority level, `r` run time,
 //!   `c` claim token (0 while waiting), `w` worker, `l` claim lapse, `u`
-//!   unique key, `cp` checkpoint, `d` payload;
+//!   unique key, `cp` checkpoint, `t` the enqueuer's trace context (a
+//!   `traceparent`, absent when there was none, as in jobs saved before
+//!   it was kept), `d` payload;
 //! - `:err:<id>` list of the newest errors, `attempt|time|message`;
 //! - `:due:<level>` sorted set per priority level, scored by the due time
 //!   (run time while waiting, claim lapse while claimed), so a lapsed claim
@@ -35,6 +37,7 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
+use rda_base::trace::TraceContext;
 use rda_store::StoreError;
 use rda_store::queue::{
     AttemptError, ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, JobPriority, JobState,
@@ -191,7 +194,8 @@ fn queue_script(body: &str) -> Script {
 
 /// `ARGV[2]` payload, `[3]` run time or '', `[4]` unique key or '', `[5]`
 /// level, `[6]` the signal channel, `[7]` the queue's name, `[8]` the new
-/// job's ID from the store's counter. Returns `{created, id}`.
+/// job's ID from the store's counter, `[9]` traceparent or ''. Returns
+/// `{created, id}`.
 static ENQUEUE: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
@@ -210,6 +214,7 @@ if ARGV[4] ~= '' then
   redis.call('HSET', job(id), 'u', ARGV[4])
   redis.call('HSET', b .. ':unique', ARGV[4], id)
 end
+if ARGV[9] ~= '' then redis.call('HSET', job(id), 't', ARGV[9]) end
 redis.call('ZADD', b .. ':due:' .. ARGV[5], score(run), pad(id))
 redis.call('ZADD', b .. ':ids', id, pad(id))
 redis.call('PUBLISH', ARGV[6], ARGV[7])
@@ -220,8 +225,8 @@ return {1, tonumber(id)}
 
 /// `ARGV[2]` worker, `[3]` max, `[4]` visibility ms, `[5]` aging ms per
 /// level. Returns `{jobs, quarantined}`: `{id, attempt, level, claim,
-/// lapse, due, payload, checkpoint, last error}` per claimed job (the last
-/// error as a list of none or one), and the IDs of the
+/// lapse, due, payload, checkpoint, last error, trace}` per claimed job
+/// (the last error as a list of none or one), and the IDs of the
 /// unreadable jobs it quarantined on the way.
 static CLAIM: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
@@ -273,9 +278,9 @@ for i = 1, math.min(max, #candidates) do
   redis.call('HSET', job(c[1]), 'c', claim, 'w', ARGV[2], 'l', lapse)
   redis.call('ZADD', b .. ':due:' .. c[3], score(lapse), pad(c[1]))
   redis.call('ZADD', b .. ':claimed', score(lapse), pad(c[1]))
-  local h = redis.call('HMGET', job(c[1]), 'd', 'cp')
+  local h = redis.call('HMGET', job(c[1]), 'd', 'cp', 't')
   local last = redis.call('LRANGE', errors(c[1]), -1, -1)
-  table.insert(out, {c[1], attempt, c[3], claim, lapse, due, h[1], h[2], last})
+  table.insert(out, {c[1], attempt, c[3], claim, lapse, due, h[1], h[2], last, h[3]})
 end
 return {out, quarantined}
 ",
@@ -768,6 +773,18 @@ fn dead_job(value: Value) -> Result<DeadJob, StoreError> {
     .errors(attempt_errors(errors)?))
 }
 
+/// The saved trace context of a claimed job: `None` when the job has
+/// none, or when it does not parse (it only links traces, so it never
+/// makes a job unreadable).
+fn trace_context(value: Value) -> Option<TraceContext> {
+    match value {
+        Value::BulkString(bytes) => std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(TraceContext::from_traceparent),
+        _ => None,
+    }
+}
+
 impl QueueStore for RedisStore {
     fn listen(&self, queue: &str) -> Option<QueueListener> {
         self.queue_listener(queue)
@@ -791,6 +808,9 @@ impl QueueStore for RedisStore {
                 self.signal_channel().into_bytes(),
                 queue.as_bytes().to_vec(),
                 arg(self.next_job_id().await?),
+                job.trace
+                    .map(|trace| trace.traceparent().into_bytes())
+                    .unwrap_or_default(),
             ];
             enqueued(self.run(&ENQUEUE, queue, args).await?)
         })
@@ -837,6 +857,7 @@ impl QueueStore for RedisStore {
                         payload,
                         checkpoint,
                         last,
+                        trace,
                     ] = fields(job, what)?;
                     Ok(ClaimedJob::new(
                         JobId(number(&id, what)?),
@@ -849,7 +870,8 @@ impl QueueStore for RedisStore {
                     .attempt(number(&attempt, what)?)
                     .priority(priority(&level, what)?)
                     .checkpoint(reply::optional_bytes(checkpoint, what)?)
-                    .last_error(attempt_errors(last)?.pop()))
+                    .last_error(attempt_errors(last)?.pop())
+                    .trace(trace_context(trace)))
                 })
                 .collect()
         })

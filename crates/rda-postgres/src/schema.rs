@@ -23,6 +23,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (5, include_str!("../migrations/0005_identify.sql")),
     (6, include_str!("../migrations/0006_claim_order_range.sql")),
     (7, include_str!("../migrations/0007_ledger.sql")),
+    (8, include_str!("../migrations/0008_job_trace.sql")),
 ];
 
 /// The schema version this build of the crate creates and expects.

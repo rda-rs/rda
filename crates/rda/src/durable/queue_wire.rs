@@ -15,7 +15,7 @@ use rda_store::{QueueStore, StoreError, StoreErrorKind};
 /// The first byte of every message, so a Worker and a Durable Object of
 /// different builds refuse each other's messages instead of misreading
 /// them.
-const FORMAT: u8 = 1;
+const FORMAT: u8 = 2;
 
 /// A queue call from the Worker.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +68,8 @@ impl Call {
                 out.u8(1).text(queue).bytes(&job.payload);
                 out.opt_wall(job.run_at).opt_text(job.unique_key.as_deref());
                 out.u8(job.priority.level());
+                let trace = job.trace.map(|trace| trace.traceparent());
+                out.opt_text(trace.as_deref());
             }
             Self::Remove(queue, id) => _ = out.u8(2).text(queue).u64(id.0),
             Self::List(queue, after, limit) => {
@@ -101,6 +103,9 @@ impl Call {
                 job.run_at = input.opt_wall()?;
                 job.unique_key = input.opt_text()?.map(Into::into);
                 job.priority = input.priority()?;
+                job.trace = input
+                    .opt_text()?
+                    .and_then(|text| rda_base::trace::TraceContext::from_traceparent(&text));
                 Self::Enqueue(queue, job)
             }
             2 => Self::Remove(queue, JobId(input.u64()?)),
@@ -490,7 +495,10 @@ mod tests {
         let job = NewJob::new(b"{}".to_vec())
             .run_at(at(1_800_000_000_000))
             .unique("remind:1")
-            .priority(JobPriority::Low);
+            .priority(JobPriority::Low)
+            .trace(rda_base::trace::TraceContext::from_traceparent(
+                "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+            ));
         let calls = [
             Call::Enqueue("rda:jobs".into(), job),
             Call::Enqueue("q".into(), NewJob::new(Vec::new())),

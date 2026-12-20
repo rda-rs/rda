@@ -150,6 +150,43 @@ async fn unreadable_job_records_are_quarantined() {
 }
 
 #[tokio::test]
+async fn jobs_without_a_readable_trace_context_still_run() {
+    let Some(url) = url() else { return };
+    let prefix = prefix("trace");
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    let mut connection = crate::common::raw(&url).await;
+    let base = format!("{prefix}{{q:q}}");
+    let trace = rda_base::trace::TraceContext::from_traceparent(
+        "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+    );
+    // A record as an older version wrote it has no `t` field; a damaged
+    // one only loses the link.
+    for damaged in [false, true] {
+        let id = store
+            .enqueue("q", NewJob::new(vec![1]).trace(trace))
+            .await
+            .unwrap()
+            .id();
+        let key = format!("{base}:job:{id}");
+        let command = if damaged {
+            redis::cmd("HSET").arg(key).arg("t").arg("garbage").clone()
+        } else {
+            redis::cmd("HDEL").arg(key).arg("t").clone()
+        };
+        let _: () = command.query_async(&mut connection).await.unwrap();
+        let claimed = store.claim("q", "w", 1, secs(10)).await.unwrap();
+        assert_eq!(claimed.len(), 1, "the job is not quarantined");
+        assert_eq!(claimed[0].trace, None);
+        store.complete(&claimed[0]).await.unwrap();
+    }
+    cleanup(&url, &prefix).await;
+}
+
+#[tokio::test]
 async fn unreadable_records_are_kept_aside_and_dead_ones_skipped() {
     let Some(url) = url() else { return };
     let prefix = prefix("corrupt-dead");
