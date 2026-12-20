@@ -169,17 +169,9 @@ impl<'de> serde_core::Deserialize<'de> for SkuFlags {
     }
 }
 
-impl crate::json::FromJson for Sku {
-    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Sku")
-    }
-}
-
-impl crate::json::FromJson for Vec<Sku> {
-    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Vec<Sku>")
-    }
-}
+crate::de::plain!(SkuFlags);
+crate::de::plain_or_unknown!(SkuKind => UnknownValue);
+crate::de::from_json!(Sku => "Sku", Vec<Sku> => "Vec<Sku>");
 
 impl serde_core::Serialize for Sku {
     fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -195,15 +187,20 @@ impl serde_core::Serialize for Sku {
     }
 }
 
-impl<'de> serde_core::Deserialize<'de> for Sku {
-    fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_map(SkuVisitor)
+crate::de::deserialize_via_decode!(Sku);
+
+impl<'de> crate::de::Decode<'de> for Sku {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(SkuVisitor(cx))
     }
 }
 
-struct SkuVisitor;
+struct SkuVisitor<'c>(&'c mut crate::decode::Context);
 
-impl<'de> serde_core::de::Visitor<'de> for SkuVisitor {
+impl<'de> serde_core::de::Visitor<'de> for SkuVisitor<'_> {
     type Value = Sku;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -213,16 +210,19 @@ impl<'de> serde_core::de::Visitor<'de> for SkuVisitor {
     fn visit_map<A: serde_core::de::MapAccess<'de>>(self, mut map: A) -> Result<Sku, A::Error> {
         use serde_core::de::Error as _;
 
+        use crate::de::{next, or_default};
+
+        let cx = self.0;
         let (mut id, mut kind, mut application_id) = (None, None, None);
         let (mut name, mut slug, mut flags) = (None, None, None);
         while let Some(key) = map.next_key::<Str>()? {
             match &*key {
-                "id" => id = Some(map.next_value()?),
-                "type" => kind = Some(map.next_value()?),
-                "application_id" => application_id = Some(map.next_value()?),
-                "name" => name = Some(map.next_value()?),
-                "slug" => slug = Some(map.next_value()?),
-                "flags" => flags = Some(map.next_value()?),
+                "id" => id = Some(next(&mut map, cx)?),
+                "type" => kind = Some(next(&mut map, cx)?),
+                "application_id" => application_id = Some(next(&mut map, cx)?),
+                "name" => name = Some(next(&mut map, cx)?),
+                "slug" => slug = Some(next(&mut map, cx)?),
+                "flags" => flags = Some(next(&mut map, cx)?),
                 // Discord sends more keys than it documents
                 // (`dependent_sku_id`, `access_type`, `features`, ...).
                 _ => {
@@ -235,9 +235,12 @@ impl<'de> serde_core::de::Visitor<'de> for SkuVisitor {
             kind: kind.ok_or_else(|| A::Error::missing_field("type"))?,
             application_id: application_id
                 .ok_or_else(|| A::Error::missing_field("application_id"))?,
-            name: name.unwrap_or_default(),
-            slug: slug.unwrap_or_default(),
-            flags: flags.unwrap_or_default(),
+            // discord: developers/resources/sku.mdx, "SKU Object": `name`,
+            // `slug` and `flags` are documented on every SKU; their absence
+            // reads as empty and is counted as a missing field.
+            name: or_default(name, cx, "Sku", "name"),
+            slug: or_default(slug, cx, "Sku", "slug"),
+            flags: or_default(flags, cx, "Sku", "flags"),
         })
     }
 }

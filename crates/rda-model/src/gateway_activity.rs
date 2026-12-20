@@ -113,8 +113,9 @@ impl<'de> serde_core::Deserialize<'de> for ActivityButton {
     }
 }
 
-// Parsed by its `Deserialize` impl inside generated types.
-crate::de::plain!(ActivityButton);
+// Parsed by its `Deserialize` impl inside generated types; an `Unknown`
+// value is counted as an unknown shape.
+crate::de::plain_or_unknown!(ActivityButton => UnknownVariant);
 
 #[cfg(test)]
 mod tests {

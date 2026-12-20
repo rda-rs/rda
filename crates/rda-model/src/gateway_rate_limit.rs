@@ -104,8 +104,9 @@ impl<'de> serde_core::Deserialize<'de> for RateLimitMetadata {
     }
 }
 
-// Parsed by its `Deserialize` impl inside generated types.
-crate::de::plain!(RateLimitMetadata);
+// Parsed by its `Deserialize` impl inside generated types; an `Unknown`
+// value is counted as an unknown shape.
+crate::de::plain_or_unknown!(RateLimitMetadata => UnknownVariant);
 
 #[cfg(test)]
 mod tests {

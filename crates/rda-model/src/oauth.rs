@@ -75,21 +75,21 @@ impl fmt::Debug for RedactedWebhook<'_> {
     }
 }
 
-impl crate::json::FromJson for TokenResponse {
-    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "TokenResponse")
+crate::de::from_json!(TokenResponse => "TokenResponse");
+crate::de::deserialize_via_decode!(TokenResponse);
+
+impl<'de> crate::de::Decode<'de> for TokenResponse {
+    fn decode<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+        cx: &mut crate::decode::Context,
+    ) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(TokenResponseVisitor(cx))
     }
 }
 
-impl<'de> serde_core::Deserialize<'de> for TokenResponse {
-    fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_map(TokenResponseVisitor)
-    }
-}
+struct TokenResponseVisitor<'c>(&'c mut crate::decode::Context);
 
-struct TokenResponseVisitor;
-
-impl<'de> serde_core::de::Visitor<'de> for TokenResponseVisitor {
+impl<'de> serde_core::de::Visitor<'de> for TokenResponseVisitor<'_> {
     type Value = TokenResponse;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -129,8 +129,9 @@ impl<'de> serde_core::de::Visitor<'de> for TokenResponseVisitor {
             expires_in: expires_in.ok_or_else(|| A::Error::missing_field("expires_in"))?,
             refresh_token,
             // Discord documents `scope` on every response; tolerate its
-            // absence as "no scopes" rather than failing the exchange.
-            scope: scope.unwrap_or_default(),
+            // absence as "no scopes" rather than failing the exchange, and
+            // count it as a missing field.
+            scope: crate::de::or_default(scope, self.0, "TokenResponse", "scope"),
             webhook,
             guild,
         })

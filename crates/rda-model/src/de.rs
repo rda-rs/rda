@@ -360,6 +360,81 @@ macro_rules! plain {
 // defined.
 pub(crate) use plain;
 
+/// `Deserialize` for hand-written types whose real parser is their
+/// [`Decode`] impl, the way the generated types do it: the parse runs with
+/// a context nobody reads, so a plain serde parse behaves exactly like a
+/// reported one and the parser is compiled once. Attributes before a type
+/// (its docs) go on its impl.
+macro_rules! deserialize_via_decode {
+    ($($(#[$meta:meta])* $ty:ty),* $(,)?) => {$(
+        $(#[$meta])*
+        impl<'de> serde_core::Deserialize<'de> for $ty {
+            fn deserialize<D: serde_core::Deserializer<'de>>(
+                deserializer: D,
+            ) -> Result<Self, D::Error> {
+                <$ty as crate::de::Decode<'de>>::decode(
+                    deserializer,
+                    &mut crate::decode::Context::default(),
+                )
+            }
+        }
+    )*};
+}
+
+pub(crate) use deserialize_via_decode;
+
+/// `FromJson` for hand-written types that implement [`Decode`], like the
+/// generated impls: [`from_json`](crate::json::FromJson::from_json) through
+/// [`json::decode`](crate::json::decode) and
+/// [`from_json_reported`](crate::json::FromJson::from_json_reported)
+/// through [`json::decode_reported`](crate::json::decode_reported), so the
+/// type's degradations reach the caller's report. `target` names the type
+/// in parse errors.
+macro_rules! from_json {
+    ($($ty:ty => $target:literal),* $(,)?) => {$(
+        impl crate::json::FromJson for $ty {
+            fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+                crate::json::decode::<$ty>(json, $target)
+            }
+
+            fn from_json_reported(
+                json: &[u8],
+                report: &mut crate::decode::DecodeReport,
+            ) -> Result<Self, crate::json::JsonError> {
+                crate::json::decode_reported::<$ty>(json, $target, report)
+            }
+        }
+    )*};
+}
+
+pub(crate) use from_json;
+
+/// [`Decode`] for hand-written enums and unions with an `Unknown` variant:
+/// parsed by their `Deserialize` impl, and an `Unknown` value is counted as
+/// a [`Degradation::UnknownValue`] (enums) or
+/// [`Degradation::UnknownVariant`] (unions, for object shapes) under the
+/// type's name.
+macro_rules! plain_or_unknown {
+    ($($ty:ident => $degradation:ident),* $(,)?) => {$(
+        impl<'de> crate::de::Decode<'de> for $ty {
+            fn decode<D: serde_core::Deserializer<'de>>(
+                deserializer: D,
+                cx: &mut crate::decode::Context,
+            ) -> Result<Self, D::Error> {
+                let value = <Self as serde_core::Deserialize<'de>>::deserialize(deserializer)?;
+                if let Self::Unknown(..) = &value {
+                    cx.note(crate::decode::Degradation::$degradation {
+                        type_name: stringify!($ty),
+                    });
+                }
+                Ok(value)
+            }
+        }
+    )*};
+}
+
+pub(crate) use plain_or_unknown;
+
 plain!(
     bool,
     i64,

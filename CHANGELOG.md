@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The model types written by hand now report payload drift like the
+  generated ones: a `Sku` without `name`, `slug` or `flags` and an OAuth2
+  `TokenResponse` without `scope` count under
+  `rda_model_missing_field_total{type,field}`, and a `SkuKind` this
+  version does not know, an `ActivityButton` or a `RateLimitMetadata` of
+  an unknown shape under `rda_model_elements_degraded_total{type,reason}`.
+  What parses and what fails is unchanged.
 - When the gateway proxy's automatic defer (`--auto-defer-after`)
   fails (Discord refuses it, it comes too late, or the request does not
   get through), the proxy now releases the interaction's claim, so a

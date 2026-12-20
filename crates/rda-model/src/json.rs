@@ -69,8 +69,8 @@ pub trait FromJson: Sized {
     /// The buffer is only read: the `json-simd` backend parses a copy.
     /// Nothing is added to `report` when the parse fails.
     ///
-    /// Every generated model type reports its degradations; the few
-    /// hand-written ones use this default, which parses with
+    /// Every model type of this crate reports its degradations. The
+    /// default, for implementations outside it, parses with
     /// [`from_json`](Self::from_json) and reports nothing.
     ///
     /// # Errors

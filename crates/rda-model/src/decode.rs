@@ -25,9 +25,11 @@
 //! Nothing here is global: a report belongs to the caller that passed it
 //! in, so two clients in one process never mix their counts.
 //!
-//! Degradations inside the few hand-written model types (for example the
-//! resolved data of an interaction) are not reported; those types parse as
-//! they always do.
+//! The model types written by hand report the same way: a `Sku` or OAuth2
+//! `TokenResponse` without a documented field it can do without, a
+//! `SkuKind` this version does not know, and an `ActivityButton` or
+//! `RateLimitMetadata` of an unknown shape are counted like their
+//! generated counterparts.
 //!
 //! [`MODEL_MISSING_FIELD_TOTAL`]: rda_base::metrics::MODEL_MISSING_FIELD_TOTAL
 //! [`MODEL_ELEMENTS_DEGRADED_TOTAL`]: rda_base::metrics::MODEL_ELEMENTS_DEGRADED_TOTAL
