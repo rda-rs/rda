@@ -70,7 +70,7 @@ davey = { version = "0.2.1", default-features = false }
 # precomputed tables to keep the wasm module small).
 ed25519-dalek = { version = "2.2.0", default-features = false }
 # Test-only: rda-voice's fake voice server plays the MLS external sender.
-openmls = { version = "0.8.3", default-features = false }
+openmls = { version = "0.9.2", default-features = false }
 openmls_basic_credential = "0.5.0"
 openmls_rust_crypto = "0.5.1"
 # Opus encoding and decoding for rda-voice (mixing PCM, receiving audio):
