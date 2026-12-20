@@ -1,0 +1,31 @@
+rda brand assets: licensing
+===========================
+
+Mascot artwork
+--------------
+
+The mascot artwork, that is mascot.svg, everything under poses/ (including
+poses/round/), and the matching files under png/ (png/mascot.png and
+everything under png/poses/), is licensed under the Creative Commons
+Attribution 4.0 International License (CC BY 4.0).
+
+  Summary: https://creativecommons.org/licenses/by/4.0/
+  Legal code: https://creativecommons.org/licenses/by/4.0/legalcode
+
+Attribution: "rda axolotl by the rda project", with a link to
+https://github.com/rda-rs/rda where practical.
+
+Logo, wordmark and name
+-----------------------
+
+All other files in this directory (the marks, icons, favicons, avatars,
+lockups, wordmarks and the social card) and the name "rda" identify the
+project. They are not covered by CC BY 4.0 or by the code licences of this
+repository. See "Using the logo and name" in README.md for what is allowed.
+
+Source code
+-----------
+
+The code that generates these files (tools/brand/) is licensed like the
+rest of the repository, under the MIT License or the Apache License 2.0, at
+your option.

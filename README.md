@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/mark.svg" alt="The rda axolotl" width="220">
+  <img src="assets/brand/poses/round/coding.svg" alt="The rda axolotl coding on a laptop" width="220">
 </p>
 
 # RDA — Rust Discord API
@@ -179,6 +179,10 @@ Licensed under either of
 - MIT license ([LICENSE-MIT](LICENSE-MIT))
 
 at your option.
+
+The rda axolotl mascot is licensed under CC BY 4.0. The logo and the name
+"rda" are not under an open licence; see [assets/brand](assets/brand) for
+how they may be used.
 
 Parts of the generated code are derived from Discord's OpenAPI specification,
 which is MIT-licensed; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
