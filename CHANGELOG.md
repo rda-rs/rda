@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_test::flow::FlowHarness` (feature `flows` of rda-test, on by
+  default) drives a flow end to end: it starts the flow from a slash
+  command, answers its prompts by button action or label, select or
+  modal (`click`, `select`, `submit`), moves the test clock
+  (`advance`) and runs the flow timeouts that became due
+  (`run_due_jobs`), restarts the bot on the same store and signing key
+  (`restart`, `restart_with` for changed routes, `restart_on` to reopen
+  a store file) and reads where an instance stands (`instance`).
 - `rda::flow::inspect` (feature `test-util`) reads the saved state of a
   flow instance from the store as a `FlowSnapshot`: its flow and
   version, its `FlowStatus` (running, finished, timed out or failed),
