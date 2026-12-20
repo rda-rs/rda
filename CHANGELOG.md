@@ -51,6 +51,11 @@ All crates in the workspace share one version and one changelog.
   field of its own, next to the envelope, like the NATS and Kafka
   headers; consumers prefer it and fall back to the envelope's copy.
 
+- The Helm chart's `values.yaml`, the `rda-proxy` Dockerfile and
+  `deploy/docker/bot.Dockerfile` show commented
+  `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and
+  `OTEL_TRACES_SAMPLER` settings for each component, pointing at
+  `deploy/otel/collector.yaml`.
 - `deploy/otel/collector.yaml`: an OpenTelemetry Collector
   configuration that receives a bot's OTLP export and passes metrics to
   Prometheus and spans to Tempo or Jaeger.

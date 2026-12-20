@@ -17,6 +17,16 @@
 # A bot that calls `ClientBuilder::health_server(address)` answers
 # /healthz and /readyz on that address (use 0.0.0.0 inside a container);
 # publish that port only to the orchestrator.
+#
+# A bot built with the `otel-033` feature that calls `telemetry::init()`
+# exports metrics and spans to an OpenTelemetry collector (such as one set
+# up from deploy/otel/collector.yaml) when the standard variables are set:
+#
+#   docker run ... \
+#     -e OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \
+#     -e OTEL_SERVICE_NAME=my-bot \
+#     -e OTEL_TRACES_SAMPLER=parentbased_always_on \
+#     my-bot
 
 FROM rust:1.95-bookworm AS build
 ARG BOT

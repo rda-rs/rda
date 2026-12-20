@@ -1789,6 +1789,11 @@ Every setting is described in `values.yaml`. What the chart does:
   `networkPolicy.enabled` keeps the health, metrics and snapshot ports
   inside the release, and `serviceMonitor.enabled` adds Prometheus
   Operator ServiceMonitors.
+- **OpenTelemetry.** Each component's `env` has commented examples of
+  `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and
+  `OTEL_TRACES_SAMPLER` (a 10% ratio on the gateway proxy, parent-based
+  everywhere else), for a collector such as `deploy/otel/collector.yaml`;
+  see [Traces and OpenTelemetry](#traces-and-opentelemetry).
 
 ## Current limits
 

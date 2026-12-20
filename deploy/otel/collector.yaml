@@ -7,6 +7,11 @@
 #           .service_name("my-bot"),
 #   )?;
 #
+# or `telemetry::init()` with OTEL_EXPORTER_OTLP_ENDPOINT set, and what
+# `rda-proxy rest` and `rda-proxy gateway` export with the same variable
+# (or `--otlp-endpoint`). The Helm chart's values.yaml and the Dockerfiles
+# show the variables for each component.
+#
 # Metrics are served to Prometheus on port 8889 and spans go to a
 # tracing backend that accepts OTLP over gRPC, such as Grafana Tempo or
 # Jaeger. The metrics keep their `rda_*` names, but the exporter may add
