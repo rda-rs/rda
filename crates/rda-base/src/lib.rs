@@ -16,6 +16,9 @@
 //!   [`Registry`](metrics::Registry) that renders them for Prometheus.
 //! - [`skew`]: the [`SkewEstimator`](skew::SkewEstimator), which estimates how
 //!   far the local clock is from Discord's.
+//! - [`trace`]: the W3C [`TraceContext`](trace::TraceContext) that ties the
+//!   work for one event together across processes, and the correlation ID
+//!   of errors.
 //!
 //! Bot authors normally reach these types through the `rda` crate. Depend on
 //! `rda-base` directly when implementing a runtime, a clock or a library that must
@@ -27,3 +30,4 @@ pub mod metrics;
 pub mod rt;
 pub mod skew;
 pub mod time;
+pub mod trace;

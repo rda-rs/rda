@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_base::trace`: the W3C `TraceContext` (trace ID, span ID, sampled
+  flag) with `traceparent` parsing and formatting by the W3C rules,
+  random roots and children, and `correlation_id` (the trace ID's first
+  six hex digits). `TraceContext::scope` makes a context current while
+  a future runs, on any executor and without a tracing subscriber;
+  `trace::current` reads it.
 - Feature `otel-033` of `rda`: OTLP export in `rda::telemetry`.
   `Telemetry::otlp(endpoint)` (with `service_name`,
   `resource_attribute` and `otlp_metrics`) makes `init_with` start an
